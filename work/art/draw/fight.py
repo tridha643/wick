@@ -14,6 +14,17 @@ def fpic(i):
     if i not in memo:
         at, b = FX.t['fx_pictures']; w = FX.rd(at + i * 8, 8, b); px = FX.tiles(w[1] | w[2] << 8, w[3], w[0]); l = FX.rd(w[4] | w[5] << 8, w[3] * 4, b); memo[i] = [(sg(l[j * 4 + 1]), sg(l[j * 4]), px[l[j * 4 + 2] // 2], l[j * 4 + 3]) for j in range(w[3])]
     return memo[i]
+def missing(layer, tag):
+    """Rows with something in them that the chip would leave out, for each kind of thing; and the most sprites a line that hero, effect and creature ask for."""
+    n = np.zeros(144, int); must = np.zeros(144, int); gone = {}; k = 0
+    for (x, y, px, *_), w in zip(layer, tag):
+        if not (-16 < y < 144): continue
+        if -8 < x < 160: k += 1
+        for j in range(max(0, -y), min(16, 144 - y)):
+            if (n[y + j] >= 10 or k > 40) and px[j].any() and -8 < x < 160: gone[w] = gone.get(w, 0) + 1
+            n[y + j] += 1; must[y + j] += w in ('hero', 'effect', 'creature')
+    return gone, int(must.max())
+LS, LC, LP = 5, 7, 9  # frames after a hit, a launching critical and a clash before the star comes: the arc is on its last picture by then
 class Fight:
     def __init__(s, area, grid, props, lit, x, cam=None):
         s.n = area; g = grid.split(); s.wide = len(g[0]) * 16; s.im = np.array(room(CELLS[area], grid, props, lit, w=len(g[0]), h=9)); s.lit = lit; s.scr = Screen(160, 144); s.frames = []; s.log = []
@@ -27,8 +38,8 @@ class Fight:
     def shot(s, i, x, y, left=False, vx=0, vy=0, n=2, h=3, life=0): s.fx.append(dict(w=i, k=n, h=h, x=x, y=y, l=left, vx=vx, vy=vy, g=0, stay=0, t=0, drag=1., life=life or n * h)); return s
     def ground(s, name, x, times=(4, 10, 40)): s.fl.append([name, int(x), 0, times]); return s
     def pop(s, n, x, y, mult=0): s.pops.append([n, x, y, 0, mult]); return s
-    def sparks(s, x, y, d, n=3):
-        for i, (nm, vx, vy) in enumerate((('spark', 3.4, -.4), ('spark_high', 2.8, -2.2), ('spark_low', 2.6, 1.2), ('spark_up', .8, -3))[:n]): s.add(nm, x + d * 6, y, d < 0, vx * d, vy, drag=.88)
+    def sparks(s, x, y, d, n=2, late=0):
+        for i, (nm, vx, vy) in enumerate((('spark', 3.4, -.4), ('spark_high', 2.8, -2.2), ('spark_low', 2.6, 1.2), ('spark_up', .8, -3))[:n]): s.add(nm, x + d * 6, y, d < 0, vx * d, vy, drag=.88, late=late)
         return s
     def tick(s, dx=0, dy=0):
         s.t += 1; stop = s.freeze > 0; s.freeze -= 1; s.shake -= 1; X, Y = int(s.x), int(s.y)
@@ -53,7 +64,7 @@ class Fight:
                 if i >= m[1] * q['loops']: continue
                 sp = fpic(m[0] + i % m[1])
             keep.append(q); (small if q.get('n', '')[:4] in ('spar', 'embe', 'puff') else a).extend((int(q['x']) + (-8 - sx if q['l'] else sx), int(q['y']) + sy, px, pal, q['l']) for sx, sy, px, pal in sp)
-        s.fx = keep; gs = []
+        s.fx = keep; gs = []; tag = ['hero'] * len(hero) + ['effect'] * len(a)
         for q in s.ghosts:
             q[4] -= 1
             if q[4] > 0: gs.append(q)
@@ -74,10 +85,9 @@ class Fight:
             p[3] += 1; y = p[2] - 12 * min(p[3], 24) // 24; a_ = points(p[0]); tx += cut_up(a_, int(p[1]) - a_.shape[1] // 2, y, 1)
             if p[4]: tx += cut_up(times(p[4]), int(p[1]) - a_.shape[1] // 2 + a_.shape[1], y, 1)
         s.pops = [p for p in s.pops if p[3] < 30]
-        layer = [(x - c, y + sh, px, q, f) for x, y, px, q, f in hero + a + b + small + tx + gh]; s.scr.lost = 0; out = s.scr.show(np.roll(im[:144, c:c + 160], sh, 0), np.roll(s.solid[:144, c:c + 160], sh, 0), layer, pal)
-        hf = np.zeros(400, int)
-        for q in hero + a + b: hf[q[1] + 100:q[1] + 116] += 1
-        s.frames.append(out); s.log.append((s.scr.line, int(hf[:212].max()), s.scr.lost, s.scr.oam, s.anim)); return s
+        tag += ['creature'] * len(b) + ['spark'] * len(small) + ['number'] * len(tx) + ['ghost'] * len(gh)
+        layer = [(x - c, y + sh, px, q, f) for x, y, px, q, f in hero + a + b + small + tx + gh]; s.gone, s.need = missing(layer, tag); s.scr.lost = 0; out = s.scr.show(np.roll(im[:144, c:c + 160], sh, 0), np.roll(s.solid[:144, c:c + 160], sh, 0), layer, pal)
+        s.frames.append(out); s.log.append((s.anim, s.gone, s.need, len([q for q in layer if -8 < q[0] < 160 and -16 < q[1] < 144]))); return s
     def run(s, n, dx=0): [s.tick(dx) for _ in range(n)]; return s
     def bug(s, k, x, f=-1, y=0): w = dict(k=k, x=float(x), y=float(y), f=f, s='calm', t=0, white=0, go=None); s.bugs.append(w); return w
 def to(w, st, go=None): w['s'], w['t'], w['go'] = st, 0, go
@@ -86,13 +96,14 @@ def finisher(s, w, kind='', first=5):
     big = kind == 'big'; d = 1 if w['x'] > s.x else -1; s.go('coil', d < 0)
     for _ in range(first): s.tick()
     ox = s.x; s.ghosts.append(['coil', int(ox), int(s.y), d < 0, 14]); s.x = w['x'] + 24 * d; s.go('through', d < 0); H = 16 if big else 9; s.freeze = H; s.shake = H; w['white'] = H + 2
-    s.add('through_big' if big else 'through', s.x, s.y, d < 0, hold=H); s.add('star_big' if big else 'star', w['x'], s.y - 14)
+    s.add('through_big' if big else 'through', s.x, s.y, d < 0, hold=0 if big else 1)
     for _ in range(H): s.tick()
-    s.go('no_look', d < 0); s.shake = 6; y = s.y - 21; s.shot(WN['MUZZLE'], s.x - 24 * d, y, d > 0)
-    if big: s.add('burst', w['x'], s.y - 20); s.add('ring_big', w['x'], s.y - 18, late=4); s.add('puff_big', w['x'] - 14, s.y - 26, vy=-.4, late=22); s.add('puff_big', w['x'] + 12, s.y - 16, vy=-.3, late=26)
-    else: s.add('ring', w['x'], s.y - 14, late=6); s.add('puff', w['x'] - d * 4, s.y - 16, vx=-d * .6, vy=-.3, late=18)
-    s.sparks(w['x'] - d * 8, s.y - 10, -d, 4); s.ground('shock', w['x'], (3, 3, 3)); s.ground('crack_big' if big else 'crack', w['x']); to(w, 'burst')
-    for i in range(3): s.add('ember', w['x'] + 9 * i - 9, s.y - 26 + 5 * i, vx=-d * .3, vy=-.5, g=.06, late=8 + 4 * i)
+    s.go('no_look', d < 0); s.shake = 6; tx = w['x']
+    s.ground('shock', tx, (3, 3, 3)); s.ground('crack_big' if big else 'crack', tx); to(w, 'burst'); s.pop(100, tx, int(s.y) - 58, 3)
+    if big: s.add('burst', tx, s.y - 20); s.add('ring_big', tx, s.y - 18, late=20); s.add('puff_big', tx - 14, s.y - 26, vy=-.4, late=34); s.add('puff_big', tx + 12, s.y - 16, vy=-.3, late=40)
+    else: s.add('star', tx, s.y - 14); s.add('ring', tx, s.y - 14, late=12); s.add('puff', tx - d * 4, s.y - 14, vx=-d * .3, vy=-.2, late=24)
+    s.sparks(tx - d * 8, s.y - 10, -d, 2)
+    for i in range(2): s.add('ember', tx - d * (6 + 9 * i), s.y - 30 + 6 * i, vx=-d * .3, vy=-.4, g=.05, late=14 + 5 * i)
     return d
 G = lambda *r: ' '.join(r)
 def main():
@@ -113,7 +124,7 @@ def main():
         for i in range(n):
             s.tick(-.4)
             if i == k:
-                s.freeze = 2 if push else 4; h['white'] = 3 if push else 5; h['x'] -= push; hx, hy = h['x'] - 3, 102; s.add('star_small', hx, hy) if push else s.add('star', hx - 5, hy, late=3); s.sparks(hx - 4, hy, -1, 2)
+                s.freeze = 2 if push else 4; h['white'] = 3 if push else 5; h['x'] -= push; hx, hy = h['x'] - 3, 102; s.add('star_small', hx, hy, late=LS) if push else s.add('star', hx - 5, hy - 6, late=LC); s.sparks(hx - 4, hy, -1, 1, late=LS if push else LC)
                 if not push: up = lambda w: (w.__setitem__('y', min(0, -46 + .13 * (w['t'] - 19) ** 2)), w.__setitem__('x', w['x'] - .25)); to(h, 'flung', up); s.shake = 3
                 else: to(h, 'broken')
     # two shots under it and it bursts in the air
@@ -122,19 +133,20 @@ def main():
         if i in (1, 8): s.shot(WN['SPARK'] , s.x - 2, 76, vy=-5, n=2, h=4, life=5)
         s.tick()
         if i == 6: h['white'] = 3
-    s.freeze = 5; h['white'] = 0; hx, hy = h['x'], 112 + h['y'] - 8; to(h, 'burst'); s.add('star', hx, hy); s.add('ring_small', hx, hy, late=3); s.sparks(hx, hy, -1, 4); s.sparks(hx, hy, 1, 2); s.add('puff_small', hx - 4, hy, vy=-.3, late=6); s.pop(20, hx, int(hy) - 14, 2); s.shake = 4; s.run(8); s.go('idle', True); s.run(10)
+    s.freeze = 5; h['white'] = 0; hx, hy = h['x'], 112 + h['y'] - 8; to(h, 'burst'); s.add('star', hx, hy); s.add('ring_small', hx, hy, late=9); s.sparks(hx, hy, -1, 1); s.sparks(hx, hy, 1, 1); s.add('puff_small', hx - 4, hy, vy=-.3, late=22); s.pop(20, hx, int(hy) - 32, 2); s.shake = 4; s.run(8); s.go('idle', True); s.run(10)
     # the charger warns, charges, and he turns it aside
     s.left = False; c['go'] = None; to(c, 'rear'); s.go('idle', False); s.run(40); to(c, 'rush', lambda w: w.__setitem__('x', w['x'] - 3.2)); s.go('idle')
     while c['x'] - s.x > 44: s.tick()
     s.go('slash_b', False)
     while c['x'] - s.x > 30: s.tick()
-    s.freeze = 6; c['white'] = 6; s.add('star', c['x'] - 6, 96); s.add('ring_small', c['x'] - 6, 96, late=6); s.sparks(c['x'], 96, 1, 3); s.shake = 4; to(c, 'broken', lambda w: w.__setitem__('x', w['x'] + max(0, 1.6 - w['t'] * .12))); s.ground('scorch', c['x'] - 12, (3, 6, 24)); s.run(20); s.go('idle'); s.run(6); s.go('run')
+    s.freeze = 6; c['white'] = 6; s.add('star', c['x'] - 6, 82, late=LP); s.add('ring_small', c['x'] - 6, 82, late=LP + 6); s.sparks(c['x'], 82, 1, 2, late=LP); s.shake = 4; to(c, 'broken', lambda w: w.__setitem__('x', w['x'] + max(0, 1.6 - w['t'] * .12))); s.ground('scorch', c['x'] - 12, (3, 6, 24)); s.run(20); s.go('idle'); s.run(6); s.go('run')
     while c['x'] - s.x > 34: s.tick(1.75)
-    a = len(s.frames); finisher(s, c); s.run(10); s.go('settle'); s.run(3); s.pop(100, c['x'], 74, 3); s.run(5); b = len(s.frames); s.size = 3; s.go('cuff'); s.run(56); s.go('idle'); s.run(50)
+    a = len(s.frames); finisher(s, c); s.run(10); s.go('settle'); s.run(8); b = len(s.frames); s.size = 3; s.go('cuff'); s.run(56); s.go('idle'); s.run(50)
     return s, a, b
 if __name__ == '__main__':
-    s, a, b = main(); print('frames', len(s.frames), 'finisher', a, 'to', b, '=', b - a); L = s.log
-    print('most a line', max(q[0] for q in L), 'hero and effect', max(q[1] for q in L), [(i, q) for i, q in enumerate(L) if q[1] > 7][:6], 'frames that lost lines', sum(q[2] > 0 for q in L), [(i, q) for i, q in enumerate(L) if q[2]][:12], 'most sprites', max(q[3] for q in L))
+    s, a, b = main(); print('frames', len(s.frames), 'finisher', a, 'to', b, '=', b - a); L = s.log; core = {'hero', 'effect', 'creature'}
+    bad = [(i, q) for i, q in enumerate(L) if core & set(q[1])]; print('frames where hero, effect or creature lose a row:', len(bad), *bad[:60], sep='\n  ')
+    print('frames where only sparks, numbers or ghosts lose a row:', sum(bool(q[1]) for q in L) - len(bad), '| most a line for hero, effect and creature', max(q[2] for q in L), '| most sprites', max(q[3] for q in L))
     save([Image.fromarray(s.frames[int(i * 1.2)]) for i in range(int(len(s.frames) / 1.2))], '../fight.gif', 3)
     st = [*range(a, b, 2)][:20]; o = Image.new('RGB', (5 * 162, 4 * 146), (60, 60, 60)); [o.paste(Image.fromarray(s.frames[k]), (i % 5 * 162, i // 5 * 146)) for i, k in enumerate(st)]; o.save('../finisher_1x.png'); o.resize((o.width * 2, o.height * 2), 0).save('../finisher.png')
     st = [*range(0, a, max(1, a // 25))][:25]; o = Image.new('RGB', (5 * 162, 5 * 146), (60, 60, 60)); [o.paste(Image.fromarray(s.frames[k]), (i % 5 * 162, i // 5 * 146)) for i, k in enumerate(st)]; o.resize((o.width * 2, o.height * 2), 0).save('/tmp/fight.png')
