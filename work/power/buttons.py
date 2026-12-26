@@ -286,12 +286,18 @@ def quiet():
         assert not g.m(0xff40)&32
     g.put(0,WEAPON,68,80,1)
     g.q.append((0xdd02,1))
-    seen=0
-    for _ in range(100):
+    # The first approach adds START TO COMPARE after the name has gone.
+    # Both words fill the nine slots. Count the two transfers separately.
+    seen=hint=0
+    for _ in range(140):
         g.step()
         line=tiles()
         if line:
-            seen+=1
+            if g.r('pw_badge')==128+21:
+                hint+=1
+            else:
+                assert not hint
+                seen+=1
             # NEW TWIN NEEDLES takes all nine pop slots. Even with the
             # layout prompt up, the LCD must be able to show the whole name.
             eq(line,list(range(0,18,2)))
@@ -299,7 +305,7 @@ def quiet():
             y=next(rows[i] for i in range(40) if rows[i] and
                    g.m(0xfe03+i*4)&8 and g.m(0xfe02+i*4)<18)
             assert all(sum(top<=scan<top+16 for top in rows)<=10 for scan in range(y,y+16))
-    assert 0<seen<=60 and not g.r('power_pop'),seen
+    assert 0<seen<=60 and 0<hint<=60 and not g.r('power_pop'),(seen,hint)
     g.p.stop(False)
     g=game(inv=0)
     press(g,'a 13 a 13 a')
