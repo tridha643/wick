@@ -54,7 +54,7 @@ class Doll:
             for i, c in enumerate(r):
                 if c != '.': s.a[y + j + T, x + i + L] = int(c)
 
-    def shine(s, m, depth=1, n=99, dx=0):
+    def shine(s, m, depth=1, n=99):
         """Light from above on a part's upper edge, `n` pixels of it from the left."""
         k = 0
         for x in range(W):
@@ -75,6 +75,7 @@ class Doll:
         return s
 
     def frame(s, *more):
+        s.a[T:] = 0                                                          # nothing under the floor
         ys, xs = np.nonzero(s.a)
         f = Frame((s.pal, s.a[ys.min():ys.max() + 1, xs.min():xs.max() + 1], xs.min() - L, ys.min() - T))
         for d in more: f.layers += d.frame().layers
@@ -85,38 +86,37 @@ def typed(pal, x, y, text):
     """A drawing typed out without its outline, top left corner at (x, y)."""
     d = Doll(pal)
     d.rows(x, y, text)
-    d.a[d.a == 9] = 0
     return d.ink()
 
 
 def pair(d, *more):
     """The left half of something that flies apart, and its mirror image: 8 wide, so it's one sprite twice."""
-    f = d.ink().frame()
+    d.ink(); d.a[:, :L - 12] = 0; d.a[:, L - 4:] = 0
+    f = d.frame()
     pal, a, x, y = f.layers[0]
-    assert a.shape == (a.shape[0], 8) and a.shape[0] <= 16, a.shape
+    assert a.shape[1] == 8 and a.shape[0] <= 16, a.shape
     f.add(pal, a[:, ::-1], -x - 8, y)
     for m in more: f.layers += m.layers
     return f
 
 
-def drops(pal=SOFT, y=0):
+def drops():
     """What's left at last: two drops a side."""
-    d = Doll(pal)
-    d.ell(-10, -9 + y, 1.2, 1.2, 3); d.ell(-6.5, -13 + y, 1.6, 1.6, 2); d.ell(-7, -4 + y, 1.1, 1.1, 3)
+    d = Doll(SOFT)
+    d.ell(-11, -9, 1.2, 1.2, 3); d.ell(-6.5, -13, 1.6, 1.6, 2); d.ell(-7, -4, 1.1, 1.1, 3)
     return pair(d)
 
 
 # ---- the crawler: a fat grub, all rolls and one big head. A swell runs along it from tail to head ----
 
-def grub(d, tail, mid, head, feet, eye=True, x=0):
+def grub(d, tail, mid, head, feet):
     """Each roll is (x, y, rx, ry)."""
-    for i, f in enumerate((-5, -2, 1, 4)): d.poly([(f + x, -3), (f + 2 + x, -3), (f + 2 + x, -1 - (i % 2 == feet)), (f + x, -1 - (i % 2 == feet))])
+    for i, f in enumerate((-5, -2, 1, 4)): d.poly([(f, -3), (f + 2, -3), (f + 2, -1 - (i % 2 == feet)), (f, -1 - (i % 2 == feet))])
     for i, r in enumerate((tail, mid, head)):
         m = d.ell(*r, over=True)
         d.shine(m, 2, 99 if i == 2 else 4)
-    if eye:
-        ex, ey = round(head[0]) + 1, round(head[1]) - 1
-        d.dot(1, *[(ex + i, ey + j) for i in (0, 1) for j in (0, 1, 2)]); d.dot(3, (ex, ey))
+    ex, ey = round(head[0]) + 1, round(head[1]) - 1
+    d.dot(1, *[(ex + i, ey + j) for i in (0, 1) for j in (0, 1, 2)]); d.dot(3, (ex, ey))
 
 
 def crawler_walk(k):
@@ -137,8 +137,8 @@ def crawler_flat():
 
 def crawler_split():
     d = Doll(SOFT)
-    d.shine(d.ell(-8, -8, 3, 3.4), 2)
-    d.dot(3, (-10, -2), (-9, -2), (-5, -14)); d.dot(2, (-10, -3))
+    d.shine(d.ell(-8, -8, 3.4, 4.4), 2)
+    d.dot(3, (-10, -2), (-9, -2), (-6, -14))
     return pair(d)
 
 
@@ -176,6 +176,13 @@ def fluff(d, y):
     for x, f in ((-2, -1), (1, 1)): d.line([(x, -12 + y), (x + f, -13 + y), (x + 3 * f, -13 + y), (x + 4 * f, -12 + y)], 3)
 
 
+def moth_warn(k):
+    """It spits too: the same glow as the eye's, over its head."""
+    f = moth_fly(k + 1)
+    f.layers += ember(k).layers
+    return f
+
+
 def moth_flat():
     d = Doll(SOFT)
     for f in (-1, 1): d.shine(d.poly([(f * u, v) for u, v in ((1, -6), (6, -7), (11, -5), (10, -1.6), (5, -1), (1, -1.4))]), 1); d.line([(f * 7 - (f > 0), -5), (f * 6 - (f > 0), -3)], 1)
@@ -186,7 +193,7 @@ def moth_flat():
 
 def moth_split():
     d = Doll(SOFT)
-    d.shine(d.poly([(-11, -12), (-9, -15), (-6, -14.6), (-5, -11), (-6.4, -6), (-9, -7)]), 2)
+    d.shine(d.poly([(-11.6, -13), (-9, -15), (-6, -14.6), (-5, -11), (-6.4, -6), (-9, -7), (-11.4, -10)]), 2)
     puff = Doll(SOFT)
     puff.shine(puff.ell(0, -6, 2.6, 2.4), 2)
     return pair(d, puff.ink().frame())
@@ -194,27 +201,29 @@ def moth_split():
 
 def moth():
     return dict(fly=(True, [(moth_fly(k), 4) for k in range(4)]),
+                warn=(False, [(moth_warn(k), 8) for k in range(3)]),
                 death=(False, [(moth_flat(), 4), (moth_split(), 4), (drops(), 4)]))
 
 
 # ---- the urchin: spikes that roll as it paces, and grow as they come over the top ----
 
-def spikes(d, cy, turn, up=12, side=7.6, down=5.6, n=9, wide=1.9):
+def spikes(d, cy, turn, up=13, side=8, down=5.6, n=10, wide=1.6):
     for i in sorted(range(n), key=lambda i: -np.cos(np.radians(i * 360 / n + turn))):
         a = np.radians(i * 360 / n + turn)
         u, v = np.sin(a), -np.cos(a)
-        r = up + (side - up) * min(1, abs(np.degrees(np.arctan2(u, -v))) / 80) if v < 0 else side + (down - side) * v
+        r = up + (side - up) * min(1, abs(np.degrees(np.arctan2(u, -v))) / 80) ** 1.7 if v < 0 else side + (down - side) * v
         tip = (u * r, cy + v * r)
         d.poly([(-v * wide, cy + u * wide), tip, (v * wide, cy - u * wide)], 2, True)
-        if v < .3: d.line([(u * (r - 3) - .5, cy + v * (r - 3) - .5), (tip[0] - u - .5, tip[1] - v - .5)], 3)
+        if v < .3: d.line([(u * (r - 4) - .5, cy + v * (r - 4) - .5), (tip[0] - u - .5, tip[1] - v - .5)], 3)
 
 
 def urchin_walk(k):
     d = Doll(DANGER)
-    spikes(d, -7, k * 10)
-    m = d.ell(0, -6.6, 4, 3.8, 2, True)
-    d.rows(-2, -8, "31.13 331133")
-    return d.ink().frame()
+    spikes(d, -6, k * 9)
+    d.ell(0, -5.4, 4, 3.6, 2, True)
+    d.rows(-2, -7, "31.13 331133")
+    d.ink(); d.a[:, :L - 8] = 0; d.a[:, L + 8:] = 0                          # never wider than its two sprites
+    return d.frame()
 
 
 def urchin_death(k):
@@ -224,8 +233,8 @@ def urchin_death(k):
             d.poly([(f * 1, -9), (f * 5, -12), (f * 3, -5)], 3, True); d.poly([(f * 2, -7), (f * 7, -6.4), (f * 3, -3)], 3, True); d.poly([(f * 2, -4), (f * 7, -1), (f * 2, -1.4)], 3, True)
         d.ell(0, -4.6, 4, 3.6, 2, True); d.line([(-2, -5), (-1, -5)], 1); d.line([(1, -5), (2, -5)], 1)
         return d.ink().frame()
-    if k == 1: d.poly([(-11, -15), (-5, -11.6), (-7.4, -9.4)], 3); d.poly([(-11, -5), (-5, -7), (-5, -4)], 3); d.poly([(-9.6, -.9), (-5, -3.4), (-5, -1)], 3)
-    else: d.line([(-11, -16), (-10, -15)], 3); d.line([(-11, -6), (-10, -6)], 3); d.dot(3, (-6, -11), (-6, -2))
+    if k == 1: d.rows(-11, -15, "33.... 3333.. .33333 ...33. ...... ...... 333... 333333 333... ...... ...33. .33333 3333..")
+    else: d.line([(-11, -15), (-10, -14)], 3); d.line([(-11, -6), (-10, -6)], 3); d.dot(3, (-5, -8)); d.dot(3, (-6, -3))
     return pair(d)
 
 
@@ -242,24 +251,25 @@ def turned(d, rot, px, py):
 
 
 def helmet(d, dy=0, rot=0, half=0, x=0):
-    """The dome with its brim. `half` keeps only its left (-1) or right (1) half."""
+    """A tin hat: a broad flat dome on a wide brim. `half` keeps only its left (-1) or right (1) half."""
     X, Y = turned(d, rot, x, -7 + dy)
     X = X - x; Y = Y - dy
     keep = (X * half > -.01) if half else True
-    dome = (((X / 6.4) ** 2 + ((Y + 6) / 8.6) ** 2 < 1) & (Y < -6)) & keep
+    round_ = lambda x, y, rx, ry: np.abs((X - x) / rx) ** 2.6 + np.abs((Y - y) / ry) ** 2.6 < 1
+    dome = round_(0, -6, 6.4, 7.6) & (Y < -6) & keep
     brim = (np.abs(X) < 7) & (Y > -7) & (Y < -5) & keep
     d.put(dome, 2, True); d.put(brim, 2, True)
-    d.put(dome & (((X + .6) / 5) ** 2 + ((Y + 6.4) / 7.4) ** 2 > 1) & (X < 3) & (Y < -8), 3)
-    d.put(dome & (X > -3.6) & (X < -2) & (Y < -8.4) & (Y > -11.6), 3)
+    d.put(dome & ~round_(.7, -5, 5.9, 7.4) & (X < 4), 3)                      # the lit rim, then one glint
+    d.put(dome & (X > -3.6) & (X < -2) & (Y < -8.4) & (Y > -10.6), 3)
     d.put(brim & (Y < -6), 3)
     d.put(dome & (Y > -8), 1)
 
 
-def shell_pose(dy=0, rot=0, step=0, eyes=1, low=0):
+def shell_pose(dy=0, rot=0, step=0, eyes=True, low=0):
     d = Doll(STEEL)
     for i, f in enumerate((-5, -1, 3)): up = (i + step) % 2; d.poly([(f, -3), (f + 3, -3), (f + 3, -1 - up), (f, -1 - up)])
     d.poly([(-6, -6), (6, -6), (6, -3), (4.6, -2), (-4.6, -2), (-6, -3)], 1)
-    if eyes: d.dot(3, *[(x, y + dy) for x in (1, 4) for y in ((-4, -3) if eyes == 1 else (-4, -3))])
+    if eyes: d.dot(3, *[(x, y + dy) for x in (1, 4) for y in (-4, -3)])
     helmet(d, dy + low, rot)
     return d
 
@@ -269,39 +279,104 @@ def shell_death(k):
         d = Doll(STEEL)
         d.shine(d.ell(0, -2.4, 6.6, 2.2), 1)
         helmet(d, 2, -10, -1, -.6); helmet(d, 2, 10, 1, .6)
-        d.line([(0, -13), (-1, -11), (0, -9), (-1, -7), (0, -5)], 1)
+        d.line([(-1, -11), (0, -9), (-1, -7), (0, -5)], 1)
         return d.ink().frame()
     d = Doll(STEEL)
-    if k == 1:
-        helmet(d, -1, -38, -1, -5.4)
-        return d.ink().frame()
-    return d.ink().frame()
+    if k == 1: helmet(d, -3, -24, -1, -4.6)
+    else: d.poly([(-11, -5), (-9, -6), (-5, -2), (-6, -1), (-10, -2)], 2); d.line([(-10, -5), (-7, -3)], 3); d.dot(3, (-6, -11), (-10, -14))
+    return pair(d)
 
 
 def shell():
     return dict(walk=(True, [(shell_pose((0, -1, 0, -1)[k], (0, 4, 0, -4)[k], k // 2).ink().frame(), 6) for k in range(4)]),
-                chip=(False, [(shell_pose(1, 0, 0, 0, 1).ink().frame(), 3), (shell_pose(-1, -6, 1).ink().frame(), 3)]),
-                death=(False, [(shell_death(k), 4) for k in range(2)]))
+                chip=(False, [(shell_pose(1, 0, 0, False, 1).ink().frame(), 3), (shell_pose(-1, -6, 1).ink().frame(), 3)]),
+                death=(False, [(shell_death(k), 4) for k in range(3)]))
 
 
-# ---- the eye: it hangs under a smooth heavy lid. Before it spits, it looks up ----
+# ---- the eye: one big eye in a soft round head. Before it spits, it swells and looks up, and an ember grows on its crown ----
 
-def eye_pose(k=0, look=(3, 0), lid=0, rx=7, ry=6.4, cy=-8.6, sway=0, pupil=(1.6, 2)):
-    """`lid` is how far down it hangs (pixels, 0 half shut), `sway` moves the threads."""
+HEAD = """
+....333333....
+..3333333333..
+.333222222233.
+33222111112222
+32211333331122
+22133333333312
+22133333333312
+22133333333312
+22133333333312
+.2211333331122
+.222211111222.
+..2222222222..
+""".split()
+SHUT = """
+...33333333...
+.333333333333.
+33322222222233
+33222222222222
+22111111111122
+22211111111222
+.222222222222.
+..2222222222..
+""".split()
+
+
+def eye_pose(sway=0, tall=0, look=(7, 5), lid=0):
+    """`tall` adds or takes rows of the eye, `look` is the pupil's corner, `lid` the rows the lid has come down."""
     d = Doll(SOFT)
-    for x, n in ((-4, 3), (0, 4), (3, 3)):
-        w = (0, 1, 0, -1)[(k + x) % 4]
-        d.line([(x, -3), (x, -3 + n // 2), (x + w, -3 + n - 1 - (n == 4))], 2)
-    ball = d.ell(0, cy, rx, ry, 3)
-    d.ell(look[0], cy + 1 + look[1], *pupil, 1); 
-    top = ball & (d.Y < cy + lid)
-    d.put(top, 2, False); d.shine(top, 3)
-    d.a[d.shift(top, 1) & ball & ~top] = 1
+    rows = SHUT if look is None else HEAD[:6] + [HEAD[6]] * (2 + tall) + HEAD[8:]
+    top = -2 - len(rows)
+    for i, x in enumerate((-4, -1, 2)):
+        w = (0, 1, 0, -1)[(sway + i) % 4]
+        d.line([(x, -4), (x, -3), (x + w, -2)], 2); d.line([(x + 1, -4), (x + 1, -3)], 2)
+    top += tall > 0                                                          # swollen, it sinks on its threads: never over 16 high
+    d.rows(-7, top - 1, ' '.join(rows))
+    if look:
+        white = np.zeros((H, W), bool); white[T + top + 3:T + top + len(rows) - 3, L - 5:L + 5] = True; white &= (d.a == 3) & (d.X > -4)
+        x, y = look
+        for j, r in enumerate(('.11.', '1311', '1111', '.11.')):
+            for i, c in enumerate(r):
+                v, u = T + top - 1 + y + j, L - 7 + x + i
+                if c != '.' and white[v, u]: d.a[v, u] = int(c)
+        if lid:
+            n = white.any(1).nonzero()[0][0]
+            d.a[n - 1:n + lid - 1][white[n - 1:n + lid - 1] | (d.a[n - 1:n + lid - 1] == 1)] = 2
+            d.a[n + lid - 1][white[n + lid - 1]] = 1
     return d
 
 
+def ember(k):
+    """The glow over its crown, always 16 high with a spark at the top, so it never shares a line with the head."""
+    d = Doll(DANGER)
+    r = (1.6, 2.4, 3)[k]
+    d.ell(0, -17.6 - r * .8, r, r, 2)
+    if k: d.poly([(-r, -18.6 - r * .8), (-.6 + k % 2, -20 - r * 2.4), (r, -18.6 - r * .8)], 2)
+    d.ell(0, -17.4 - r * .7, r * .62, r * .62, 3)
+    d.ink(); d.a[T - 16:] = 0
+    d.dot(3, *[((0, -32), (-2, -26)), ((-1, -32), (1, -28)), ((1, -32), (-2, -29))][k])
+    return d.frame()
+
+
+def eye_warn(k):
+    f = eye_pose(k, (0, 1, 1)[k], ((6, 4), (5, 3), (5, 3))[k]).ink().frame()
+    f.layers += ember(k).layers
+    return f
+
+
+def eye_death(k):
+    d = Doll(SOFT)
+    if k == 0:
+        d.shine(d.ell(0, -3, 6.8, 2.6), 1); d.line([(-3, -4), (0, -3), (4, -4)], 1)
+        return d.ink().frame()
+    d.shine(d.poly([(-11, -8), (-9.6, -12), (-5, -14), (-5, -9), (-7, -6), (-10, -5)]), 2); d.dot(3, (-6, -2), (-7, -2))
+    return pair(d)
+
+
 def eye():
-    return dict(float=(True, [(eye_pose(k).ink().frame(), 8) for k in range(4)]))
+    return dict(float=(True, [(eye_pose(0).ink().frame(), 8), (eye_pose(1, 0, lid=1).ink().frame(), 8), (eye_pose(2, -1, (7, 4)).ink().frame(), 8), (eye_pose(3, -1, (7, 4), 1).ink().frame(), 8)]),
+                warn=(False, [(eye_warn(k), 8) for k in range(3)]),
+                spit=(False, [(eye_pose(1, look=None).ink().frame(), 4), (eye_pose(3, 0, (7, 5), 2).ink().frame(), 6)]),
+                death=(False, [(eye_death(0), 4), (eye_death(1), 4), (drops(), 4)]))
 
 
 def creatures():

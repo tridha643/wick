@@ -4,8 +4,9 @@
     python tapes.py check [ROM]     plays every tape on the old ROM and on ROM, and compares the game after every frame
 
 Compared: every variable the game's rules read or write (positions, speeds, timers, health, clip, score, chain, gifts,
-room, camera, queue, random seed), all monster and shot slots, the whole well, the saved best score, and the clock the
-random numbers are mixed with. Left out: scratch space of the drawing code, the sparks, and the bar's text.
+room, camera, queue, random seed), all monster and shot slots, the whole well and the saved best score. The seed is mixed with
+the console's clock at every throw, so a rule that ran a moment earlier or later shows up there. Left out: scratch space of
+the drawing code, the sparks, and the bar's text.
 A frame counts as dropped when the game's own frame counter doesn't move between two pictures.
 """
 import hashlib, pickle, sys, time, zlib
@@ -15,7 +16,6 @@ from bot import *
 TAPES = HERE / 'tapes'
 SCRATCH = {'hud', 'oam_i', 's_x', 's_y', 's_tile', 's_attr', 'spark_half', 'tint', 'm_i', 'm_kind', 'm_x', 'm_y',
            'm_dir', 'm_hp', 'm_timer', 'm_a', 'm_b'}
-DIV = 0xFF04
 
 
 def variables():
@@ -49,7 +49,21 @@ def state(g, where):
     raw = []
     for a, n in where:
         raw += g.m[a:a + n]
+    # The room's address counts from where the rooms start, which may move. The two old sounds' addresses are left out.
+    for at, base in g.pointers:
+        v = (raw[at] | raw[at + 1] << 8) - base if base else 0
+        raw[at], raw[at + 1] = v & 255, v >> 8 & 255
     return raw
+
+
+def pointers(g):
+    """Where in `state` the addresses are, and what each is counted from, if anything."""
+    out, at = [], 0
+    for name, size in VARS:
+        if name in ('room_ptr', 'pulse', 'noise'):
+            out.append((at + size - 2, g.sym['room_data'] if name == 'room_ptr' else 0))
+        at += size
+    return out
 
 
 def load(path):
@@ -118,6 +132,7 @@ def play(rom, path):
     keys, pokes = load(path)
     g = Game(rom)
     where = spans(g)
+    g.pointers = pointers(g)
     finish_hook(g)
     out = []
     drops = deaths = deepest = 0
@@ -126,7 +141,7 @@ def play(rom, path):
         was = g['frame']
         g.step(k, pokes.get(i, ()))
         drops += g['frame'] == was
-        row = state(g, where) + [g.m[DIV]]
+        row = state(g, where)
         if i % 16 == 0 or i == len(keys) - 1:
             row += g.m[0xD000:0xD400] + g.m[0, 0xA000:0xA006]
         out.append(bytes(row))
@@ -152,7 +167,7 @@ def explain(i, x, y):
         return f'frame {i}: sizes differ'
     at = 0
     diff = []
-    for name, size in VARS + [('monsters', 96), ('clock', 1), ('map', 1024), ('save', 6)]:
+    for name, size in VARS + [('monsters', 96), ('map', 1024), ('save', 6)]:
         if x[at:at + size] != y[at:at + size]:
             diff.append(f'{name} {list(x[at:at + size])[:8]} -> {list(y[at:at + size])[:8]}')
         at += size

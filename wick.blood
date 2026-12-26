@@ -6,40 +6,47 @@
 /// each kill is worth ten points for every link in the chain, so diving through monsters pays.
 ///
 /// The world is a loop 256 pixels tall, so every height is one byte and wraps by itself.
-/// Tiles live at 0xD000 and their colours at 0xD400, laid out exactly like video memory.
+/// Tiles live at 0xD000, laid out exactly like video memory.
+///
+/// This file is the rules, and nothing you see or hear: that is `wick_show.blood`. The random numbers are mixed with the console's
+/// clock, so every rule must take exactly as long as it always has, or the game deals out other rooms. That is why some old code
+/// is still here that no longer shows anything: see `emit_clocks`, `QUIET` and `pause`. `work/wickfall/tapes.py` proves it.
+///
+/// `program(true)` is the same game with more in it: eight rooms, two creatures, two gifts and a last depth (see "more" below).
+/// `program(false)` has none of it. Nothing about either changes the other.
 namespace pepper.wick
 
 const SOLID: u8 = 32
-const FALLING: u8 = 1
-const DEAD: u8 = 2
+pub const FALLING: u8 = 1
+pub const DEAD: u8 = 2
 const PLAYER_LINE: u8 = 36
-const SHOT_SLOTS: u64 = 10
+pub const SHOT_SLOTS: u64 = 10
 const SPARK_SLOTS: u64 = 8
-const MONSTER_SLOTS: u8 = 12
+pub const MONSTER_SLOTS: u8 = 12
 const ROOMS_PER_DEPTH: u8 = 7
-const CAMP_ROOM: u8 = 32
+pub const CAMP_ROOM: u8 = 32
 const START_ROOM: u8 = 33
 const CHAIN_HEAL: u8 = 6
 const FIRST_AMMO: u8 = 8
-const MOST_AMMO: u8 = 12
-const FIRST_HEARTS: u8 = 4
-const MOST_HEARTS: u8 = 5
+pub const MOST_AMMO: u8 = 12
+pub const FIRST_HEARTS: u8 = 4
+pub const MOST_HEARTS: u8 = 5
 
 const KEY_RIGHT: u8 = 0x01
 const KEY_LEFT: u8 = 0x02
 const KEY_A: u8 = 0x10
 const KEY_B: u8 = 0x20
 
-const CRAWLER: u8 = 1
-const MOTH: u8 = 2
-const URCHIN: u8 = 3
-const POOF: u8 = 4
+pub const CRAWLER: u8 = 1
+pub const MOTH: u8 = 2
+pub const URCHIN: u8 = 3
+pub const POOF: u8 = 4
 /// From the second depth: a crawler under a shell. Three shots, or one stomp.
-const SHELL: u8 = 5
+pub const SHELL: u8 = 5
 /// From the third depth: a floating eye that spits embers up at the candle.
-const EYE: u8 = 6
+pub const EYE: u8 = 6
 /// The shot kind for an eye's ember. It only hurts the candle.
-const EMBER_SHOT: u8 = 6
+pub const EMBER_SHOT: u8 = 6
 
 const GIFT_CLIP: u8 = 1
 const GIFT_TRIPLE: u64 = 2
@@ -47,35 +54,25 @@ const GIFT_PIERCE: u64 = 3
 const GIFT_RELOAD: u64 = 4
 const GIFT_BLAST: u64 = 5
 
-/// First sprite tiles, in the order `pepper.wick_art.sprites` packs them.
-const HERO_RUN: u8 = 4
-const HERO_FALL: u8 = 12
-const HERO_RISE: u8 = 16
-const CRAWLER_TILE: u8 = 20
-const MOTH_TILE: u8 = 28
-const URCHIN_TILE: u8 = 36
-const POOF_TILE: u8 = 44
-const GIFT_TILE: u8 = 48
-const SHOT_TILE: u8 = 72
-const SIDE_SHOT_TILE: u8 = 74
-const SPARK_TILE: u8 = 76
-const DIGIT_TILE: u8 = 80
-const SHELL_TILE: u8 = 100
-const EYE_TILE: u8 = 108
-const EMBER_TILE: u8 = 116
+// ---- more: only in `program(true)`, and only from the second depth on ----
 
-priv fn rgb(r: u64, g: u64, b: u64) -> u64 { r | g << 5 | b << 10 }
+/// From the third depth, half the shells are anvils. Shots bounce off, a stomp breaks them: the urchin turned round.
+pub const ANVIL: u8 = 7
+/// Now and then a crawler is golden. It never rests, and it is worth ten kills.
+pub const GOLD: u8 = 8
+const GOLD_PAY: u8 = 10
+/// The next hit costs nothing.
+pub const GIFT_SHIELD: u64 = 6
+/// Every broken crate gives a shot back.
+const GIFT_CRATES: u64 = 7
+/// The last look of the well: the tenth depth's, and one more below it.
+pub fn last_depth(more: bool) -> u8 { if more { 10 } else { 9 } }
+priv fn gift_kinds(more: bool) -> u8 { if more { 8 } else { 6 } }
 
-priv fn palettes(colours: [u64]) -> Vec<u8> {
-    let out: Vec<u8> = []
-    for c in colours {
-        out.push((c & 0xFF).to_u8())
-        out.push((c >> 8).to_u8())
-    }
-    out
-}
+/// Added to a sound register's number it is a byte of high memory. The first sound code still runs, silently, for its timing.
+const QUIET: u8 = 0x80
 
-priv fn declare_memory(mut p: pepper.sm83.Asm) {
+priv fn declare_memory(mut p: pepper.sm83.Asm, more: bool) {
     p.place("zero", 0)
     p.place("monsters", 0xC400)
     p.place("queue", 0xC500)
@@ -91,11 +88,24 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.array("hud", 20)
     p.vars("camp camp_y near")
     p.array("gift", 3)
-    p.array("own", 6)
+    p.array("own", gift_kinds(more).to_u64())
     p.vars("want taken pay")
     p.vars("m_i m_kind m_x m_y m_dir m_hp m_timer m_a m_b new_kind new_x new_hp")
     p.vars("oam_i s_x s_y s_tile s_attr spark_half b_x b_y b_kind b_life")
     for i in 0..SHOT_SLOTS { p.array("b$i", 4) }
+    pepper.wick_show.declare(mut p)
+    pepper.wick_sound.declare(mut p)
+}
+
+/// Takes exactly this many of the processor's steps. Overwrites A and BC.
+priv fn pause(mut p: pepper.sm83.Asm, steps: u64) {
+    let turns = (steps - 2) / 8
+    p.op([0x01, (turns & 0xFF).to_u8(), (turns >> 8).to_u8()])
+    let again = p.fresh()
+    p.label(again)
+    p.op([0x0B, 0x78, 0xB1])
+    p.jump_if(.NZ, again)
+    for _ in 0..(steps - 2) % 8 { p.op([0]) }
 }
 
 // ---- memory and video ----
@@ -105,6 +115,13 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.label("memcpy")
     p.op([0x2A, 0x12, 0x13, 0x0B, 0x78, 0xB1])
     p.jump_if(.NZ, "memcpy")
+    p.ret()
+
+    // Copies C blocks of 16 bytes from HL to DE, 86 steps each.
+    p.label("copy_blocks")
+    for i in 0..16u64 { p.op([0x2A, 0x12, if i < 15 { 0x1C } else { 0x13 }]) }
+    p.op([0x0D])
+    p.jump_if(.NZ, "copy_blocks")
     p.ret()
 
     // Zeroes BC bytes from HL.
@@ -133,17 +150,17 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.store("q_read")
     // B = which quarter of the map, C = offset in it.
     p.op([0x7E, 0x07, 0x07, 0xE6, 3, 0x47, 0x7E, 0xE6, 0x30, 0x87, 0x87, 0x4F])
-    p.op([0x16, 0xD0])
+    p.op([0x16, 0xC8])
     p.call("send_row")
     p.io(0x4F, 1)
-    p.op([0x16, 0xD4])
+    p.op([0x16, 0xCC])
     p.call("send_row")
     p.io(0x4F, 0)
     p.dec("q_left")
     p.jump_if(.NZ, "draw_rows_loop")
     p.ret()
 
-    // The console's block copier moves 64 bytes from page D|B to video page 0x98|B.
+    // The console's block copier moves 64 bytes of the picture (wick_show.blood) from page D|B to video page 0x98|B.
     p.label("send_row")
     p.op([0x78, 0xB2, 0xE0, 0x51, 0x79, 0xE0, 0x52])
     p.op([0x78, 0xF6, 0x98, 0xE0, 0x53, 0x79, 0xE0, 0x54])
@@ -156,8 +173,8 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.load("biome")
     p.and(3)
     p.op([0xCB, 0x37, 0x87, 0x87])
-    p.hl("well_palettes")
-    // The palettes are page aligned, 64 bytes each.
+    // Four sets of 64 bytes in one page of memory. wick_show.blood fills them.
+    p.hl("sh_tint")
     p.op([0x6F])
     p.io(0x68, 0x80)
     p.op([0x06, 64])
@@ -176,7 +193,7 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
 
 // ---- the well ----
 
-priv fn emit_map(mut p: pepper.sm83.Asm) {
+priv fn emit_map(mut p: pepper.sm83.Asm, more: bool) {
     // A = tile under (qx, qy), HL = its address.
     p.label("probe")
     p.load("qy")
@@ -203,6 +220,15 @@ priv fn emit_map(mut p: pepper.sm83.Asm) {
     // Breaks the crate under (qx, qy).
     p.label("break_crate")
     p.call("clear_block")
+    if more {
+        p.load_at("own", GIFT_CRATES)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("ammo")
+            p.cp_var("ammo_max")
+            p.when(.C) { p => p.inc("ammo") }
+        }
+    }
     p.call("sfx_crack")
     p.jump("burst")
 
@@ -218,7 +244,14 @@ priv fn emit_map(mut p: pepper.sm83.Asm) {
         p.inc("room_n")
         p.label("pick_room")
         p.call("random")
-        p.and(31)
+        if more {
+            // 48 rooms: numbers 32 and 33 are the camp and the title, so the last 16 come after them.
+            p.and(63)
+            p.cp(48)
+            p.jump_if(.NC, "pick_room")
+            p.cp(32)
+            p.when(.NC) { p => p.add(2) }
+        } else { p.and(31) }
         p.store("room_id")
         p.load("biome")
         p.test_a()
@@ -263,8 +296,8 @@ priv fn emit_map(mut p: pepper.sm83.Asm) {
     p.op([0x0E, 20])
     p.label("gen_tile")
     p.op([0x1A, 0x13, 0x77, 0xE5])
-    // The colour table is page aligned, so the tile number is its low byte.
-    p.hl("attributes")
+    // Used to look up its colours. Only the time it takes still matters.
+    p.hl("sh_tint")
     p.op([0x6F, 0x7E, 0xE1, 0xCB, 0xD4, 0x77, 0xCB, 0x94, 0x2C, 0x0D])
     p.jump_if(.NZ, "gen_tile")
     p.op([0x7D, 0xC6, 12, 0x6F, 0x05])
@@ -325,6 +358,30 @@ priv fn emit_map(mut p: pepper.sm83.Asm) {
             p.when(.NC) { p => p.set("new_kind", EYE) }
         }
     }
+    if more {
+        p.load("biome")
+        p.cp(2)
+        p.when(.NC) { p =>
+            p.load("new_kind")
+            p.cp(SHELL)
+            p.when(.Z) { p =>
+                p.call("random")
+                p.and(1)
+                p.when(.NZ) { p => p.set("new_kind", ANVIL) }
+            }
+        }
+        p.load("biome")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("new_kind")
+            p.cp(CRAWLER)
+            p.when(.Z) { p =>
+                p.call("random")
+                p.and(15)
+                p.when(.Z) { p => p.set("new_kind", GOLD) }
+            }
+        }
+    }
     // Hit points: crawler 1, moth 2, urchin 3, shell 3, eye 2.
     p.assign("new_hp", "new_kind")
     p.load("new_kind")
@@ -333,6 +390,11 @@ priv fn emit_map(mut p: pepper.sm83.Asm) {
     p.load("new_kind")
     p.cp(EYE)
     p.when(.Z) { p => p.set("new_hp", 2) }
+    if more {
+        p.load("new_kind")
+        p.cp(GOLD)
+        p.when(.Z) { p => p.set("new_hp", 1) }
+    }
     p.op([0x21, 0x00, 0xC4, 0x06, MONSTER_SLOTS])
     p.label("add_monster_loop")
     p.op([0x7E, 0xB7])
@@ -384,6 +446,7 @@ priv fn probe_monster(mut p: pepper.sm83.Asm, dy: u8) {
 
 // ---- sound ----
 
+/// The first version's sounds. Nobody hears them any more (`QUIET`), but how long they take is part of the game's clock.
 /// Pulse steps are (frames, duty, envelope, Hz), noise steps (frames, envelope, NR43).
 priv fn effect(mut p: pepper.sm83.Asm, name: str, priority: u8, pulse: [(u8, u8, u8, u64)], noise: [(u8, u8, u8)]) {
     p.label("sfx_$name")
@@ -434,8 +497,8 @@ priv fn emit_sound(mut p: pepper.sm83.Asm) {
         p.jump_if(.NZ, "play_$name")
         p.op([0x2B, 0x77])
         // Trigger at zero volume with the DAC still on to avoid a pop.
-        p.io(envelope, 0x08)
-        p.io(envelope + 2, 0x80)
+        p.io(QUIET + envelope, 0x08)
+        p.io(QUIET + envelope + 2, 0x80)
         p.ret()
 
         // A = priority, DE = script. Play the attack immediately.
@@ -449,8 +512,8 @@ priv fn emit_sound(mut p: pepper.sm83.Asm) {
         // Copy the step to NR11–14 or NR42–43. Noise always triggers with NR44 = 0x80.
         let first = if name == "pulse" { 0x11u8 } else { 0x21 }
         let last = if name == "pulse" { 0x14u8 } else { 0x22 }
-        for reg in first..last + 1 { p.op([0x1A, 0x13, 0xE0, reg]) }
-        if name == "noise" { p.io(0x23, 0x80) }
+        for reg in first..last + 1 { p.op([0x1A, 0x13, 0xE0, QUIET + reg]) }
+        if name == "noise" { p.io(QUIET + 0x23, 0x80) }
         p.op([0x73, 0x23, 0x72])
         p.ret()
     }
@@ -505,23 +568,23 @@ priv fn emit_sound(mut p: pepper.sm83.Asm) {
     p.op([0x6B, 0x2C, 0x7E, 0xB7])
     p.when(.NZ) { p =>
         p.op([0x57, 0x2D])
-        p.io(0x16, 0x40)
-        p.io(0x17, 0x53)
-        p.op([0x7E, 0xE0, 0x18, 0x7A, 0xE0, 0x19, 0x2C])
+        p.io(QUIET + 0x16, 0x40)
+        p.io(QUIET + 0x17, 0x53)
+        p.op([0x7E, 0xE0, QUIET + 0x18, 0x7A, 0xE0, QUIET + 0x19, 0x2C])
     }
     p.op([0x2C, 0x2C, 0x7E, 0xB7])
     p.when_else(.NZ, { p =>
-        p.op([0x57, 0x2D, 0xAF, 0xE0, 0x1A])
-        p.io(0x1A, 0x80)
-        p.io(0x1C, 0x40)
-        p.op([0x7E, 0xE0, 0x1D, 0x7A, 0xE0, 0x1E])
-    }, { p => p.op([0xE0, 0x1A]) })
+        p.op([0x57, 0x2D, 0xAF, 0xE0, QUIET + 0x1A])
+        p.io(QUIET + 0x1A, 0x80)
+        p.io(QUIET + 0x1C, 0x40)
+        p.op([0x7E, 0xE0, QUIET + 0x1D, 0x7A, 0xE0, QUIET + 0x1E])
+    }, { p => p.op([0xE0, QUIET + 0x1A]) })
     p.ret()
 }
 
 // ---- the candle ----
 
-priv fn emit_player(mut p: pepper.sm83.Asm) {
+priv fn emit_player(mut p: pepper.sm83.Asm, more: bool) {
     p.label("step_right")
     probe_player(mut p, 12, 4)
     p.jump_if(.NC, "bonk")
@@ -758,6 +821,20 @@ priv fn emit_player(mut p: pepper.sm83.Asm) {
     p.load("inv")
     p.test_a()
     p.ret_if(.NZ)
+    if more {
+        // The shield takes it: he is thrown up all the same, and then it is gone.
+        p.load_at("own", GIFT_SHIELD)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.a(0)
+            p.store_at("own", GIFT_SHIELD)
+            p.set("inv", 60)
+            p.set("stop", 4)
+            p.set("shake", 8)
+            p.set("vy", 0xD8)
+            p.ret()
+        }
+    }
     p.set("inv", 90)
     p.set("stop", 10)
     p.set("shake", 16)
@@ -918,39 +995,11 @@ priv fn emit_shots(mut p: pepper.sm83.Asm) {
     p.op([0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x0D])
     p.jump_if(.NZ, "burst_loop")
     p.ret()
-
-    p.label("draw_sparks")
-    p.set("s_tile", SPARK_TILE)
-    p.set("s_attr", 4)
-    for i in 0..SPARK_SLOTS {
-        let at = i * 5
-        p.load_at("sparks", at + 4)
-        p.test_a()
-        p.when(.NZ) { p =>
-            p.op([0x3D])
-            p.store_at("sparks", at + 4)
-            for axis in 0..2u64 {
-                p.load_at("sparks", at + 2 + axis)
-                p.op([0x47])
-                p.load_at("sparks", at + axis)
-                p.op([0x80])
-                p.store_at("sparks", at + axis)
-                if axis == 0 {
-                    p.store("s_x")
-                } else {
-                    p.sub_var("cam")
-                    p.store("s_y")
-                }
-            }
-            p.call("sprite")
-        }
-    }
-    p.ret()
 }
 
 // ---- monsters ----
 
-priv fn emit_monsters(mut p: pepper.sm83.Asm) {
+priv fn emit_monsters(mut p: pepper.sm83.Asm, more: bool) {
     p.label("monsters_update")
     p.set("m_i", 0)
     p.label("monster_loop")
@@ -1007,6 +1056,12 @@ priv fn emit_monsters(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z, "eye")
 
     // Crawlers, shells and urchins pace back and forth, every frame from the third depth.
+    let paces = p.fresh()
+    if more {
+        p.load("m_kind")
+        p.cp(GOLD)
+        p.jump_if(.Z, paces)
+    }
     p.load("biome")
     p.cp(2)
     p.when(.C) { p =>
@@ -1014,6 +1069,7 @@ priv fn emit_monsters(mut p: pepper.sm83.Asm) {
         p.and(1)
         p.jump_if(.Z, "monster_hits")
     }
+    p.label(paces)
     probe_monster(mut p, 8)
     p.jump_if(.NC, "monster_turn")
     // Only urchins walk off ledges.
@@ -1113,6 +1169,14 @@ priv fn emit_monsters(mut p: pepper.sm83.Asm) {
         p.load_at("own", GIFT_PIERCE)
         p.test_a()
         p.when(.Z) { p => p.store(b) }
+        if more {
+            p.load("m_kind")
+            p.cp(ANVIL)
+            p.when(.Z) { p =>
+                p.set("m_b", 8)
+                p.jump(miss)
+            }
+        }
         p.dec("m_hp")
         p.jump_if(.Z, "kill")
         p.set("m_b", 8)
@@ -1167,6 +1231,13 @@ priv fn emit_monsters(mut p: pepper.sm83.Asm) {
     }
 
     p.label("kill")
+    if more {
+        p.a(0)
+        p.store("pay")
+        p.load("m_kind")
+        p.cp(GOLD)
+        p.when(.Z) { p => p.set("pay", GOLD_PAY) }
+    }
     p.set("m_kind", POOF)
     p.set("m_timer", 0)
     p.set("stop", 3)
@@ -1188,7 +1259,11 @@ priv fn emit_monsters(mut p: pepper.sm83.Asm) {
     p.load("chain")
     p.cp(9)
     p.when(.C) { p => p.inc("chain") }
-    p.assign("pay", "chain")
+    if more {
+        p.load("chain")
+        p.add_var("pay")
+        p.store("pay")
+    } else { p.assign("pay", "chain") }
     p.label("pay_loop")
     p.call("add_tens")
     p.dec("pay")
@@ -1204,9 +1279,9 @@ priv fn emit_monsters(mut p: pepper.sm83.Asm) {
 
 // ---- camps ----
 
-const GIFT_SPOTS: [u8; 3] = [24, 72, 120]
+pub const GIFT_SPOTS: [u8; 3] = [24, 72, 120]
 
-priv fn emit_camp(mut p: pepper.sm83.Asm) {
+priv fn emit_camp(mut p: pepper.sm83.Asm, more: bool) {
     // Something for survival on the left, two gun changes you don't own beside it.
     p.label("roll_gifts")
     p.call("random")
@@ -1215,7 +1290,11 @@ priv fn emit_camp(mut p: pepper.sm83.Asm) {
     p.set("taken", 0)
     for slot in 1..3u64 {
         p.call("random")
-        p.and(3)
+        if more {
+            p.and(7)
+            p.cp(6)
+            p.when(.NC) { p => p.sub(6) }
+        } else { p.and(3) }
         p.add(2)
         p.store("want")
         p.call("find_gift")
@@ -1226,7 +1305,7 @@ priv fn emit_camp(mut p: pepper.sm83.Asm) {
 
     // A = an unowned gun change, starting the search at `want`, or a heal when none is left.
     p.label("find_gift")
-    p.op([0x06, 4])
+    p.op([0x06, gift_kinds(more) - 2])
     p.label("find_gift_loop")
     p.load("want")
     p.cp_var("taken")
@@ -1241,7 +1320,7 @@ priv fn emit_camp(mut p: pepper.sm83.Asm) {
     }
     p.load("want")
     p.op([0x3C])
-    p.cp(6)
+    p.cp(gift_kinds(more))
     p.when(.Z) { p => p.a(2) }
     p.store("want")
     p.op([0x05])
@@ -1316,7 +1395,7 @@ priv fn emit_camp(mut p: pepper.sm83.Asm) {
         }
     }
     p.load("biome")
-    p.cp(9)
+    p.cp(last_depth(more))
     p.when(.C) { p => p.inc("biome") }
     p.set("tint_ready", 1)
     p.set("shake", 24)
@@ -1324,222 +1403,9 @@ priv fn emit_camp(mut p: pepper.sm83.Asm) {
     p.jump("sfx_gift")
 }
 
-// ---- drawing sprites ----
+// ---- camera and score ----
 
-priv fn emit_sprites(mut p: pepper.sm83.Asm) {
-    // One 8x16 sprite at screen position (s_x, s_y), skipped when off screen.
-    p.label("sprite")
-    p.load("s_y")
-    p.sub(140)
-    p.cp(100)
-    p.ret_if(.C)
-    p.load("oam_i")
-    p.cp(160)
-    p.ret_if(.Z)
-    p.op([0x5F, 0x16, 0xC0])
-    p.load("s_y")
-    p.add(16)
-    p.op([0x12, 0x1C])
-    p.load("s_x")
-    p.add(8)
-    p.op([0x12, 0x1C])
-    p.load("s_tile")
-    p.op([0x12, 0x1C])
-    p.load("s_attr")
-    p.op([0x12, 0x1C, 0x7B])
-    p.store("oam_i")
-    p.ret()
-
-    // A 16x16 sprite, mirrored when the attribute asks for it.
-    p.label("sprite16")
-    p.load("s_attr")
-    p.and(0x20)
-    p.when_else(.Z, { p =>
-        p.call("sprite")
-        p.inc("s_tile")
-        p.inc("s_tile")
-    }, { p =>
-        p.inc("s_tile")
-        p.inc("s_tile")
-        p.call("sprite")
-        p.dec("s_tile")
-        p.dec("s_tile")
-    })
-    p.load("s_x")
-    p.add(8)
-    p.store("s_x")
-    p.jump("sprite")
-
-    p.label("draw_sprites")
-    p.set("oam_i", 0)
-    p.load("state")
-    p.cp(DEAD)
-    p.when(.NZ) { p => p.call("draw_hero") }
-    for i in 0..SHOT_SLOTS {
-        let b = "b$i"
-        p.load(b)
-        p.test_a()
-        p.when(.NZ) { p =>
-            p.cp(EMBER_SHOT)
-            p.when_else(.Z, { p =>
-                p.set("s_tile", EMBER_TILE)
-                p.set("s_attr", 3)
-            }, { p =>
-                p.cp(4)
-                p.a(SHOT_TILE)
-                p.when(.NC) { p => p.a(SIDE_SHOT_TILE) }
-                p.store("s_tile")
-                p.set("s_attr", 4)
-            })
-            p.load_at(b, 1)
-            p.store("s_x")
-            p.load_at(b, 2)
-            p.sub_var("cam")
-            p.store("s_y")
-            p.call("sprite")
-        }
-    }
-
-    p.set("m_i", 0)
-    p.label("draw_monster_loop")
-    p.load("m_i")
-    p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
-    p.when(.NZ) { p =>
-        p.de("m_kind")
-        p.op([0x01, 8, 0])
-        p.call("memcpy")
-        p.call("draw_monster")
-    }
-    p.load("m_i")
-    p.add(8)
-    p.store("m_i")
-    p.cp(MONSTER_SLOTS * 8)
-    p.jump_if(.NZ, "draw_monster_loop")
-
-    p.load("camp")
-    p.test_a()
-    p.when(.NZ) { p =>
-        for i in 0..3u8 {
-            p.set("s_x", GIFT_SPOTS[i.to_u64()])
-            // Gifts bob, and the one in reach glows.
-            p.load("frame")
-            p.op([0xCB, 0x37, 0xE6, 1, 0x47])
-            p.load("camp_y")
-            p.sub_var("cam")
-            p.op([0x90, 0x3D, 0x3D])
-            p.store("s_y")
-            p.load_at("gift", i.to_u64())
-            p.op([0x87, 0x87])
-            p.add(GIFT_TILE)
-            p.store("s_tile")
-            p.load("near")
-            p.cp(i + 1)
-            p.a(5)
-            p.when(.Z) { p => p.a(4) }
-            p.store("s_attr")
-            p.call("sprite16")
-        }
-    }
-    p.call("draw_sparks")
-
-    // Hide the hardware sprites nobody used.
-    p.load("oam_i")
-    p.op([0x6F, 0x26, 0xC0])
-    p.label("hide_loop")
-    p.op([0x7D, 0xFE, 160])
-    p.ret_if(.NC)
-    p.op([0x36, 0, 0x2C])
-    p.jump("hide_loop")
-
-    p.label("draw_hero")
-    p.load("inv")
-    p.and(4)
-    p.ret_if(.NZ)
-    p.assign("s_x", "px")
-    p.load("py")
-    p.sub_var("cam")
-    p.store("s_y")
-    p.load("ground")
-    p.test_a()
-    p.when_else(.Z, { p =>
-        p.load("vy")
-        p.op([0xCB, 0x7F])
-        p.when_else(.Z, { p => p.a(HERO_FALL) }, { p => p.a(HERO_RISE) })
-    }, { p =>
-        p.load("speed")
-        p.test_a()
-        p.when(.NZ) { p =>
-            p.load("anim")
-            p.and(4)
-            p.add(HERO_RUN)
-        }
-    })
-    p.store("s_tile")
-    // The flame goes blue when the clip is empty.
-    p.load("ammo")
-    p.test_a()
-    p.a(0)
-    p.when(.Z) { p => p.a(1) }
-    p.op([0x47])
-    p.load("dir")
-    p.test_a()
-    p.when(.NZ) { p => p.a(0x20) }
-    p.op([0xB0])
-    p.store("s_attr")
-    p.call("sprite16")
-    // The chain counter rides beside the flame.
-    p.load("chain")
-    p.cp(2)
-    p.ret_if(.C)
-    p.op([0x87])
-    p.add(DIGIT_TILE)
-    p.store("s_tile")
-    p.load("px")
-    p.add(16)
-    p.store("s_x")
-    p.load("s_y")
-    p.sub(4)
-    p.store("s_y")
-    p.set("s_attr", 6)
-    p.jump("sprite")
-
-    p.label("draw_monster")
-    p.assign("s_x", "m_x")
-    p.load("m_y")
-    p.sub_var("cam")
-    p.store("s_y")
-    p.load("frame")
-    p.and(8)
-    p.op([0xCB, 0x3F, 0x47])
-    p.load("m_kind")
-    p.cp(POOF)
-    p.when(.Z) { p =>
-        p.set("s_tile", POOF_TILE)
-        p.set("s_attr", 4)
-        p.jump("sprite16")
-    }
-    for kind in [(CRAWLER, CRAWLER_TILE, 2u8), (MOTH, MOTH_TILE, 2), (URCHIN, URCHIN_TILE, 3), (SHELL, SHELL_TILE, 7), (EYE, EYE_TILE, 6)] {
-        p.cp(kind.0)
-        p.when(.Z) { p =>
-            p.a(kind.1)
-            p.op([0x80])
-            p.store("s_tile")
-            p.set("s_attr", kind.2)
-            p.jump("draw_flash")
-        }
-    }
-    p.ret()
-    // A monster that was just hit flashes.
-    p.label("draw_flash")
-    p.load("m_b")
-    p.and(2)
-    p.when(.NZ) { p => p.set("s_attr", 4) }
-    p.jump("sprite16")
-}
-
-// ---- camera and status bar ----
-
-priv fn emit_status(mut p: pepper.sm83.Asm) {
+priv fn emit_camera(mut p: pepper.sm83.Asm) {
     // The view only ever goes down. Each new 16 pixels is a metre and a fresh row below.
     p.label("camera")
     p.load("started")
@@ -1589,92 +1455,203 @@ priv fn emit_status(mut p: pepper.sm83.Asm) {
     p.hl("score")
     p.op([0x3E, 9, 0x22, 0x22, 0x22, 0x77])
     p.ret()
+}
 
-    p.label("put_digits")
-    p.op([0x06, 4])
-    p.label("put_digits_loop")
-    p.op([0x1A, 0x13])
-    p.add(pepper.wick_art.FONT_BASE)
-    p.op([0x22, 0x05])
-    p.jump_if(.NZ, "put_digits_loop")
-    p.ret()
+// ---- clocks ----
 
-    p.label("status")
+/// What a new game used to draw before the screen came on: the bar, the candle and the first creatures. The first random numbers
+/// depend on how long that took, and it takes longer the more creatures there are. So it is still done, and then wiped.
+priv fn emit_clocks(mut p: pepper.sm83.Asm) {
+    p.label("old_bar")
     p.load("state")
     p.cp(DEAD)
-    p.when(.Z) { p =>
-        p.hl("over_text")
-        p.de("hud")
-        p.op([0x01, 20, 0])
-        p.call("memcpy")
-        p.addr(0x21, "hud", 6)
-        p.de("score")
-        p.call("put_digits")
-        p.addr(0x21, "hud", 16)
-        p.de("best")
-        p.jump("put_digits")
-    }
-    // Beside a gift, the bar says what it does.
+    p.when(.Z) { p => p.ret() }
     p.load("near")
     p.test_a()
-    p.when(.NZ) { p =>
-        p.op([0x3D])
-        p.hl("gift")
-        p.op([0x85, 0x6F, 0x7E, 0x87, 0x87, 0x47, 0x87, 0x87, 0x80, 0x4F, 0x06, 0])
-        p.hl("gift_text")
-        p.op([0x09])
-        p.de("hud")
-        p.op([0x01, 20, 0])
-        p.jump("memcpy")
-    }
+    p.when(.NZ) { p => p.ret() }
     p.hl("hud")
     for i in 0..MOST_HEARTS {
         p.load("hearts")
         p.cp(i + 1)
-        p.a(pepper.wick_art.HEART)
-        p.when(.C) { p => p.a(if i < FIRST_HEARTS { pepper.wick_art.NO_HEART } else { pepper.wick_art.BAR }) }
+        p.a(0)
+        p.when(.C) { p => p.a(0) }
         p.op([0x22])
     }
-    p.a(pepper.wick_art.BAR)
+    p.a(0)
     p.op([0x22])
     for i in 0..MOST_AMMO / 2 {
         let done = p.fresh()
         p.load("ammo_max")
         p.cp(i * 2 + 2)
-        p.a(pepper.wick_art.BAR)
+        p.a(0)
         p.jump_if(.C, done)
         p.load("ammo")
         p.sub(i * 2)
         p.when(.C) { p => p.a(0) }
         p.cp(2)
         p.when(.NC) { p => p.a(2) }
-        p.add(pepper.wick_art.SHOTS)
+        p.add(0)
         p.label(done)
         p.op([0x22])
     }
-    p.a(pepper.wick_art.BAR)
+    p.a(0)
     p.op([0x22, 0x22, 0x22])
     p.op([0x22])
     p.de("score")
-    p.jump("put_digits")
+    p.op([0x06, 4])
+    p.label("old_digits")
+    p.op([0x1A, 0x13])
+    p.add(0)
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "old_digits")
+    p.ret()
+
+    // One 8x16 sprite at screen position (s_x, s_y), skipped when off screen.
+    p.label("old_sprite")
+    p.load("s_y")
+    p.sub(140)
+    p.cp(100)
+    p.ret_if(.C)
+    p.load("oam_i")
+    p.cp(160)
+    p.ret_if(.Z)
+    p.op([0x5F, 0x16, 0xC0])
+    p.load("s_y")
+    p.add(16)
+    p.op([0x12, 0x1C])
+    p.load("s_x")
+    p.add(8)
+    p.op([0x12, 0x1C])
+    p.load("s_tile")
+    p.op([0x12, 0x1C])
+    p.load("s_attr")
+    p.op([0x12, 0x1C, 0x7B])
+    p.store("oam_i")
+    p.ret()
+
+    p.label("old_sprite16")
+    p.load("s_attr")
+    p.and(0x20)
+    p.when_else(.Z, { p =>
+        p.call("old_sprite")
+        p.inc("s_tile")
+        p.inc("s_tile")
+    }, { p => p.ret() })
+    p.load("s_x")
+    p.add(8)
+    p.store("s_x")
+    p.jump("old_sprite")
+
+    p.label("old_sprites")
+    p.set("oam_i", 0)
+    p.load("state")
+    p.cp(DEAD)
+    p.when(.NZ) { p => p.call("old_hero") }
+    for i in 0..SHOT_SLOTS {
+        p.load("b$i")
+        p.test_a()
+        p.when(.NZ) { p => p.ret() }
+    }
+    p.set("m_i", 0)
+    p.label("old_monsters")
+    p.load("m_i")
+    p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.de("m_kind")
+        p.op([0x01, 8, 0])
+        p.call("memcpy")
+        p.call("old_monster")
+    }
+    p.load("m_i")
+    p.add(8)
+    p.store("m_i")
+    p.cp(MONSTER_SLOTS * 8)
+    p.jump_if(.NZ, "old_monsters")
+    p.load("camp")
+    p.test_a()
+    p.when(.NZ) { p => p.ret() }
+    p.call("old_sparks")
+    p.load("oam_i")
+    p.op([0x6F, 0x26, 0xC0])
+    p.label("old_rest")
+    p.op([0x7D, 0xFE, 160])
+    p.ret_if(.NC)
+    p.op([0x36, 0, 0x2C])
+    p.jump("old_rest")
+
+    p.label("old_sparks")
+    p.set("s_tile", 0)
+    p.set("s_attr", 0)
+    for i in 0..SPARK_SLOTS {
+        p.load_at("sparks", i * 5 + 4)
+        p.test_a()
+        p.when(.NZ) { p => p.ret() }
+    }
+    p.ret()
+
+    p.label("old_hero")
+    p.load("inv")
+    p.and(4)
+    p.ret_if(.NZ)
+    p.assign("s_x", "px")
+    p.load("py")
+    p.sub_var("cam")
+    p.store("s_y")
+    p.load("ground")
+    p.test_a()
+    p.when_else(.Z, { p => p.ret() }, { p =>
+        p.load("speed")
+        p.test_a()
+        p.when(.NZ) { p => p.ret() }
+    })
+    p.store("s_tile")
+    p.load("ammo")
+    p.test_a()
+    p.a(0)
+    p.when(.Z) { p => p.ret() }
+    p.op([0x47])
+    p.load("dir")
+    p.test_a()
+    p.when(.NZ) { p => p.ret() }
+    p.op([0xB0])
+    p.store("s_attr")
+    p.call("old_sprite16")
+    p.load("chain")
+    p.cp(2)
+    p.ret_if(.C)
+
+    p.label("old_monster")
+    p.assign("s_x", "m_x")
+    p.load("m_y")
+    p.sub_var("cam")
+    p.store("s_y")
+    p.load("frame")
+    p.and(8)
+    p.op([0xCB, 0x3F, 0x47])
+    p.load("m_kind")
+    p.cp(POOF)
+    p.when(.Z) { p => p.ret() }
+    for kind in [CRAWLER, MOTH, URCHIN] {
+        p.cp(kind)
+        p.when(.Z) { p =>
+            p.a(0)
+            p.op([0x80])
+            p.store("s_tile")
+            p.set("s_attr", 0)
+            p.jump("old_flash")
+        }
+    }
+    p.ret()
+    p.label("old_flash")
+    p.load("m_b")
+    p.and(2)
+    p.when(.NZ) { p => p.ret() }
+    p.jump("old_sprite16")
 }
 
 // ---- starting over ----
 
-/// Writes text to video memory with the screen off.
-priv fn text(mut p: pepper.sm83.Asm, row: u64, col: u64, words: str) {
-    p.io(0x4F, 1)
-    for i in 0..words.len() { poke(mut p, row, col + i, 6) }
-    p.io(0x4F, 0)
-    for i in 0..words.len() { poke(mut p, row, col + i, pepper.wick_art.glyph(words.byte(i))) }
-}
-
-priv fn poke(mut p: pepper.sm83.Asm, row: u64, col: u64, value: u8) {
-    let at = 0x9800 + row * 32 + col
-    p.op([0x3E, value, 0xEA, (at & 0xFF).to_u8(), (at >> 8).to_u8()])
-}
-
-priv fn emit_start(mut p: pepper.sm83.Asm) {
+priv fn emit_start(mut p: pepper.sm83.Asm, more: bool) {
     // The title is a place: the candle already stands in it, and shooting the floor starts the game.
     p.label("new_game")
     p.call("lcd_off")
@@ -1683,7 +1660,7 @@ priv fn emit_start(mut p: pepper.sm83.Asm) {
         p.store(name)
     }
     for i in 0..4u64 { p.store_at("score", i) }
-    for i in 0..6u64 { p.store_at("own", i) }
+    for i in 0..gift_kinds(more).to_u64() { p.store_at("own", i) }
     for i in 0..SHOT_SLOTS { p.store("b$i") }
     p.op([0x21, 0x00, 0xC4, 0x01, 128, 0])
     p.call("memzero")
@@ -1710,27 +1687,16 @@ priv fn emit_start(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ, "first_rows")
     p.call("send_tint")
 
-    let title = "WICKFALL"
-    p.io(0x4F, 1)
-    for i in 0..32u64 { poke(mut p, 2 + i / 16, 2 + i % 16, 5) }
-    p.io(0x4F, 0)
-    for i in 0..32u64 {
-        let first = pepper.wick_art.logo_tile(title.byte(i % 16 / 2))
-        poke(mut p, 2 + i / 16, 2 + i % 16, first + (i / 16 * 2 + i % 2).to_u8())
-    }
-    text(mut p, 5, 5, "BEST")
-    for i in 0..4u64 {
-        p.io(0x4F, 1)
-        poke(mut p, 5, 10 + i, 6)
-        p.io(0x4F, 0)
-        p.load_at("best", i)
-        p.add(pepper.wick_art.FONT_BASE)
-        p.op([0xEA, 0xAA + i.to_u8(), 0x98])
-    }
-    text(mut p, 13, 7, "A JUMP")
-    text(mut p, 14, 3, "A IN AIR SHOOT")
-    p.call("status")
-    p.call("draw_sprites")
+    p.call("old_bar")
+    p.call("old_sprites")
+    // The next picture starts dark and empty. `wick_show.blood` takes it from there. With the pause this takes the 820 steps that
+    // writing the title used to.
+    p.op([0x21, 0x00, 0xC0, 0x06, 40, 0xAF])
+    p.label("wipe_sprites")
+    p.op([0x22, 0x2C, 0x2C, 0x2C, 0x05])
+    p.jump_if(.NZ, "wipe_sprites")
+    p.set("sh_fresh", 1)
+    pause(mut p, 820 - 405 - 6)
     p.hl("hud")
     p.op([0x11, 0x00, 0x9C, 0x01, 20, 0])
     p.call("memcpy")
@@ -1790,12 +1756,19 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.call("memzero")
     p.op([0x21, 0x00, 0x80, 0x01, 0x00, 0x20])
     p.call("memzero")
-    for sheet in [("sprite_data", 0x80u8, pepper.wick_art.sprites().len()), ("tile_data", 0x90, pepper.wick_art.tiles().len()), ("logo_data", 0x88, pepper.wick_art.logo().len())] {
-        p.hl(sheet.0)
-        p.op([0x11, 0x00, sheet.1])
-        p.addr(0x01, "zero", sheet.2)
-        p.call("memcpy")
+    // Pictures that never change, and the first depth. With the pause this takes the 58294 steps the first version's pictures did.
+    let blocks: u64 = 0
+    for sheet in [(pepper.wick_show.SHEET_BANK, 0x40u8, 0u8, 0x80u8, 128u8), (pepper.wick_show.SHEET_BANK, 0x48, 1, 0x80, 128), (pepper.wick_show.SHEET_BANK, 0x50, 0, 0x8A, 96), (pepper.wick_show.SHEET_BANK, 0x58, 1, 0x88, 128), (pepper.wick_show.PLACE_BANK, 0x40, 0, 0x90, 128)] {
+        p.op([0x3E, sheet.0, 0xEA, 0x00, 0x20])
+        p.io(0x4F, sheet.2)
+        p.op([0x21, 0x00, sheet.1, 0x11, 0x00, sheet.3, 0x0E, sheet.4])
+        p.call("copy_blocks")
+        blocks += sheet.4.to_u64()
     }
+    p.op([0x3E, 1, 0xEA, 0x00, 0x20])
+    p.io(0x4F, 0)
+    p.set("sh_have0", 1)
+    pause(mut p, 58294 - 17 - 5 * 28 - blocks * 86)
     p.hl("dma_code")
     p.op([0x11, 0x80, 0xFF, 0x01, 10, 0])
     p.call("memcpy")
@@ -1807,7 +1780,7 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ, "obj_palette_loop")
     // The bar's colours. 0x80 lets it cover sprites.
     p.io(0x4F, 1)
-    p.op([0x21, 0x00, 0x9C, 0x06, 32, 0x3E, 0x87])
+    p.op([0x21, 0x00, 0x9C, 0x06, 32, 0x3E, 0x8F])
     p.label("bar_colour")
     p.op([0x22, 0x05])
     p.jump_if(.NZ, "bar_colour")
@@ -1866,6 +1839,7 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.NZ) { p =>
         p.dec("stop")
+        p.call("show_held")
         p.jump("main_loop")
     }
     p.load("state")
@@ -1886,8 +1860,7 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
         }
         p.a(0)
         p.store("press")
-        p.call("status")
-        p.call("draw_sprites")
+        p.call("show")
         p.jump("main_loop")
     }
     p.call("player")
@@ -1897,87 +1870,37 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.call("camp_update")
     p.a(0)
     p.store("press")
-    p.call("status")
-    p.call("draw_sprites")
+    p.call("show")
     p.jump("main_loop")
 }
 
-/// One depth's colours: backdrop, dim masonry, rock and lit rim, then the camp gate's glow.
-priv fn well(back: u64, dim: u64, rock: u64, rim: u64) -> Vec<u8> {
-    let white = rgb(31, 30, 26)
-    let bar = rgb(2, 1, 4)
-    palettes([
-        back, dim, rock, rim,
-        back, rgb(9, 4, 3), rgb(17, 9, 4), rgb(27, 17, 8),
-        back, rgb(9, 6, 2), rgb(28, 17, 3), rgb(31, 28, 12),
-        back, dim, rock, rgb(31, 22, 8),
-        back, dim, rock, rim,
-        back, back, rgb(31, 14, 3), rgb(31, 26, 9),
-        back, back, rgb(31, 14, 3), white,
-        bar, bar, rgb(31, 12, 5), white,
-    ])
-}
-
-priv fn emit_data(mut p: pepper.sm83.Asm) {
-    let ink = rgb(5, 2, 6)
-    let wax = rgb(31, 29, 23)
+priv fn emit_data(mut p: pepper.sm83.Asm, more: bool) {
     p.data("dma_code", [0x3E, 0xC0, 0xE0, 0x46, 0x3E, 0x28, 0x3D, 0x20, 0xFD, 0xC9])
-    // Candle, candle with a dead flame, soft monsters, spiked monsters, fire, gifts, chain digits and
-    // eyes, shells.
-    p.data("obj_palettes", palettes([
-        0, ink, wax, rgb(31, 17, 2),
-        0, ink, rgb(22, 23, 26), rgb(8, 14, 29),
-        0, ink, rgb(14, 27, 29), wax,
-        0, wax, rgb(30, 4, 8), wax,
-        0, rgb(31, 12, 2), rgb(31, 17, 2), rgb(31, 30, 16),
-        0, ink, rgb(31, 12, 5), rgb(26, 22, 18),
-        0, ink, rgb(31, 27, 10), rgb(30, 4, 8),
-        0, ink, rgb(9, 18, 14), rgb(20, 27, 24),
-    ]))
+    p.data("obj_palettes", pepper.wick_data.sprite_colours())
     // Pixel steps per frame and lifetime for each of a burst's sparks.
     p.data("spark_table", [0xFE, 0xFE, 12, 2, 0xFE, 14, 0xFF, 0xFD, 16, 1, 0xFF, 10])
-    p.data("sprite_data", pepper.wick_art.sprites())
-    p.data("tile_data", pepper.wick_art.tiles())
-    p.data("logo_data", pepper.wick_art.logo())
-    p.label("over_text")
-    bar_text(mut p, "SCORE      BEST")
-    p.label("gift_text")
-    for words in ["B TAKE HEAL 2 HEARTS", "B TAKE 2 MORE SHOTS", "B TAKE TRIPLE SHOT", "B TAKE PIERCING SHOT", "B TAKE KILLS RELOAD", "B TAKE STOMP BLAST"] {
-        bar_text(mut p, words)
-    }
     p.align_page()
-    p.label("attributes")
-    for tile in 0..256u64 {
-        p.op([if tile >= 16 && tile < 20 { 3u8 } else if tile >= 32 && tile < 36 { 1 } else if tile >= 36 && tile < 40 { 2 } else { 0 }])
-    }
     p.data("song", pepper.sound.well_song())
-    p.data("well_palettes", well(rgb(4, 3, 10), rgb(7, 6, 15), rgb(1, 1, 3), rgb(17, 13, 27)))
-    p.op(well(rgb(1, 6, 9), rgb(2, 9, 12), rgb(0, 1, 3), rgb(7, 24, 21)))
-    p.op(well(rgb(9, 3, 4), rgb(13, 5, 5), rgb(2, 0, 1), rgb(29, 13, 8)))
-    p.op(well(rgb(6, 7, 7), rgb(9, 10, 10), rgb(1, 1, 2), rgb(27, 27, 21)))
-    p.data("room_data", pepper.wick_level.rooms())
+    p.data("room_data", pepper.wick_level.rooms(more))
 }
 
-/// Twenty tiles of status bar text.
-priv fn bar_text(mut p: pepper.sm83.Asm, words: str) {
-    for i in 0..20u64 { p.op([pepper.wick_art.glyph(if i < words.len() { words.byte(i) } else { ' ' })]) }
-}
-
-pub fn program() -> pepper.sm83.Asm {
+pub fn program(more: bool) -> pepper.sm83.Asm {
     let p = pepper.sm83.Asm.new()
-    declare_memory(mut p)
+    declare_memory(mut p, more)
     emit_main(mut p)
-    emit_start(mut p)
-    emit_player(mut p)
+    emit_start(mut p, more)
+    emit_player(mut p, more)
     emit_shots(mut p)
-    emit_monsters(mut p)
-    emit_camp(mut p)
-    emit_status(mut p)
-    emit_sprites(mut p)
-    emit_map(mut p)
+    emit_monsters(mut p, more)
+    emit_camp(mut p, more)
+    emit_camera(mut p)
+    emit_clocks(mut p)
+    emit_map(mut p, more)
     emit_sound(mut p)
     emit_video(mut p)
-    emit_data(mut p)
+    pepper.wick_show.home(mut p)
+    emit_data(mut p, more)
+    pepper.wick_show.banks(mut p, more)
     // MBC5 with battery memory, like the Chromatic cartridges, for the best score.
     p.rom.items.set(0x147, 0x1B)
     p.rom.items.set(0x149, 0x02)
@@ -1985,7 +1908,8 @@ pub fn program() -> pepper.sm83.Asm {
 }
 
 test "it fits in the cartridge" {
-    let p = program()
-    assert p.rom.len() <= pepper.sm83.ROM_SIZE
-    assert p.finish("WICKFALL")?.len() == pepper.sm83.ROM_SIZE
+    for more in [false, true] {
+        let p = program(more)
+        assert p.finish("WICKFALL")?.len() == 0x40000
+    }
 }

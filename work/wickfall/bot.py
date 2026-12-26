@@ -119,7 +119,7 @@ class Bot:
         under = [rows[r][want] for r in range(1, 5)]
         first = next((c for c in under if c != '.'), '.')
         feet_crate = first == '=' and abs(px - goal) <= 5
-        near = [b for b in below if b[1] < 14 and 14 < b[0] < 70]
+        near = [b for b in below if b[1] < 14 and 14 < b[0] < 70 and b[2] != 7]          # shots bounce off an anvil
         spiky = [b for b in near if b[2] == 3]
         shoot = False
         if ground:

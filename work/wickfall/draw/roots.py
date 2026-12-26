@@ -5,13 +5,13 @@ prop palettes (wall, black shape, soft shade), so a prop can overlap the wall's 
 from kit import *
 
 
-def dim(pal, k=.58): return [tuple(int(v * k) for v in c) for c in pal]
+def dim(pal, k=.58): return [tuple(round(v * k) for v in c) for c in pal]
 
 
-def palettes(wall, black, soft, pale, accent, rock, bar=None):
+def palettes(wall, black, soft, pale, accent, rock):
     """The eight palettes of a place. `accent` is colour 3 of a prop: its lit edge or its glow."""
     w, p = [wall, black, soft, pale], [wall, black, soft, accent]
-    return [w, dim(w), rock, None, p, dim(p), [wall, (12, 6, 4), (31, 18, 5), (31, 29, 18)], [(1, 1, 3), (16, 4, 5), (31, 15, 6), (31, 30, 25)]]
+    return [w, dim(w), rock, None, p, dim(p), [wall, (12, 6, 4), (31, 18, 5), (31, 29, 18)], [(1, 1, 3), (13, 6, 4), (31, 15, 6), (31, 30, 25)]]
 
 
 def rockset(draw):
@@ -29,27 +29,24 @@ def rockset(draw):
 def strip(p): return [p.a[i * 8 % p.h:i * 8 % p.h + 8] for i in range(8)]
 
 
-def used(p, plain, extra=None):
-    """PROP where a picture differs from the plain wall."""
-    d = (p.a != plain.a).reshape(16, 8, 16, 8).any((1, 3))
+def used(p, plain):
+    """PROP where a picture has new pixels of colour 3. All else looks the same in the wall's palette."""
+    big = lambda m: m.reshape(16, 8, 16, 8).any((1, 3))
+    d = big((p.a == 3) & (plain.a != 3))
+    p.a[d.repeat(8, 0).repeat(8, 1) & (p.a == 3) & (plain.a == 3)] = 2      # the wall's own light would turn into the prop's
     return np.where(d, PROP, WALL)
 
 
-def flipv(p, top, h):
-    """Make the lower half of h rows, from top, the upper half upside down."""
-    p.a[top + h // 2:top + h] = p.a[top:top + h // 2][::-1]; return p
-
-
-def fit(place, limit=122, say=False):
-    """Make near twins among the background tiles the same, cheapest first, until the place fits."""
+def fit(place, limit=122):
+    """Make near twins among the background tiles the same, cheapest first, until the place fits. The plain wall is never touched."""
     flips = lambda t: (t, t[:, ::-1], t[::-1], t[::-1, ::-1])
     key = lambda t: min(f.tobytes() for f in flips(t))
     lum = np.array([[sum(c) for c in place['pal'][q]] for q in (WALL, PROP)], float)
-    back, spent = place['back'], 0
-    fixed = {key(t) for t in list(place['rock']) + list(place['side']) + list(place['deep'])}
+    back = place['back']
     cells = [(n, y, x) for n in range(3) for y in range(16) for x in range(16)]
     cut = lambda n, y, x: back[n][y * 8:y * 8 + 8, x * 8:x * 8 + 8]
-    while (n := count(place)) > limit:
+    fixed = {key(cut(*c)) for c in cells if c[0] == 0}
+    while count(place) > limit:
         homes = {}
         for c in cells: homes.setdefault(key(cut(*c)), []).append(c)
         keys = [k for k in homes]
@@ -69,8 +66,6 @@ def fit(place, limit=122, say=False):
         _, i, j = best
         for c in homes[keys[i]]:
             t = cut(*c); g = min(flips(pics[j]), key=lambda q: np.abs(lum[1][q] - lum[1][t]).sum()); cut(*c)[:] = g
-        spent += best[0]
-        if say: print(n, best[0], homes[keys[i]][0])
     return place
 
 
@@ -93,19 +88,13 @@ def wall():
 
 def great(p):
     """One root as thick as a tower crosses the shaft from the left wall to the right one. Turned upside down it is the same."""
-    line = [(-30, 12), (4, 15), (36, 28), (56, 48), (64, 64), (72, 80), (92, 100), (124, 113), (158, 116)]
+    line = [(-30, 15), (4, 18), (36, 29), (56, 48), (64, 64), (72, 80), (92, 99), (124, 110), (158, 113)]
     m = p.stroke(line, 15)
-    fine = p.stroke([(44, 22), (68, 21), (92, 34), (104, 56)], 2.4, .7)
+    fine = p.stroke([(44, 22), (68, 21), (90, 32), (101, 50), (96, 62), (89, 57)], 2.6, .8)
     p.put(fine & (p.Y < 64), 1); p.put(m, 1)
-    for d, a, b in ((-6, 10, 60), (6, 18, 56)):
+    for d, a, b in ((-7, 6, 64), (1, 20, 64), (8, 24, 64)):
         p.put(p.stroke([(x + d * .7, y - d * .7) for x, y in line], .75) & (p.X > a) & (p.X < b), 2)
     p.a[64:] = p.a[:64][::-1, ::-1]
-
-
-def pod(p, x, y, top):
-    p.put(p.rect(x - 1, top, 2, y - top + 2), 1)
-    b = p.ell(x, y + 9, 7.6, 9.4) | p.poly([(x - 4, y + 15), (x + 4, y + 15), (x, y + 23)])
-    p.put(b, 1); p.put(p.ell(x, y + 9, 4.8, 6.2), 3); p.put(p.ell(x, y + 7.4, 5, 5.4), 2)
 
 
 def husks(p):
@@ -125,14 +114,14 @@ def husks(p):
 def place():
     plain = wall()
     a, b = wall(), wall()
-    great(a); pod(a, 104, 54, 50)
+    great(a)
     husks(b)
     pics = [plain, a, b]
-    return fit(dict(name='root shaft', back=[p.a for p in pics], backpal=[used(p, plain) for p in pics], rock=rocks(), side=sides(), deep=deeps(), pal=PAL))
+    return fit(dict(name='root shaft', back=[p.a for p in pics], backpal=[used(p, plain) for p in pics], rock=rocks(), side=sides(), deep=deeps(), pal=PAL), 124)
 
 
-PAL = palettes((3, 7, 5), (1, 3, 3), (2, 5, 4), (5, 9, 6), (6, 12, 7), [(0, 1, 1), (3, 6, 4), (9, 14, 6), (21, 28, 13)])
-PAL_DEEP = palettes((10, 8, 2), (3, 3, 1), (7, 6, 2), (13, 10, 3), (18, 14, 4), [(1, 1, 0), (6, 5, 1), (15, 13, 3), (30, 29, 14)])
+PAL = palettes((3, 7, 5), (1, 3, 3), (2, 5, 4), (5, 9, 6), (6, 12, 7), [(0, 1, 1), (3, 6, 4), (9, 14, 6), (17, 25, 11)])
+PAL_DEEP = palettes((8, 7, 2), (2, 2, 1), (6, 5, 2), (11, 9, 3), (15, 12, 4), [(1, 1, 0), (6, 5, 1), (14, 12, 3), (26, 23, 9)])
 
 
 def deep_place(): return dict(place(), name='root shaft, lit gold', pal=PAL_DEEP)
