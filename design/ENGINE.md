@@ -68,17 +68,26 @@ Traps:
 
 | Bank | Holds | Free |
 |---|---|---|
-| 0 | shared routines | 8 KB, engine only |
-| 26 | the hero's tables and drawing | 5 KB |
-| 27 | what he holds: weapon tables, `arm_pose`, `draw_held` | 8 KB |
-| 28 | his moves, swings and shots | 11 KB |
-| 31 | who hits whom | 3 KB |
-| 32 | crawler, fly, smoke, lamps, toys | 15 KB |
-| 33 | **all of `knight_beasts.blood`** | 11 KB |
-| 34-37 | the husk and **`knight_bosses.blood`** | 6 to 16 KB each |
-| 39, 40 | **`knight_bosses_late.blood`** | 5 KB, 1 KB |
+| 0 | shared routines | 1,991 bytes, engine only |
+| 64 | `hero_lists`, the hero's sprite lists | 9,300 bytes |
+| 65 | `hero_frames`, animation steps and drawing | 4,979 bytes |
+| 66 | what he holds, `arm_pose`, `draw_held` | 5,233 bytes |
+| 67 | his moves, swings and shots | 5,532 bytes |
+| 70 | who hits whom | 625 bytes |
+| 71 | crawler, fly, smoke, lamps, toys | 13 KB |
+| 72 | **all of `knight_beasts.blood`** | 11 KB |
+| 73–76 | the husk and **`knight_bosses.blood`** | |
+| 78, 79 | **`knight_bosses_late.blood`** | |
 
-Numbers move as the game grows; labels don't care.
+Numbers move as the game grows. See the `_end` labels in the symbol file.
+
+### Adding a pose
+
+There are 244 poses and room for at least 150 more like them. In `work/art/draw`, add blade poses to `blade_art.py` and run `python blade_moves.py --write` for all the finished blades together. It updates `blade_fit.json` and writes the new rows for all six outfits into the root files.
+
+For other poses, edit `fighter.py`, run `fit.py` to update `hero_fit.json`, then run `export_hero.py`. Merge the changed poses and animations from `work/art/knight_hero.blood` and `work/art/knight_outfits.blood` into the root files. Keep the root files’ extra animations.
+
+Each step holds a two-byte pose number (low first, as in `anim_shown`) and a one-byte duration. Its 16-byte row points into `hero_lists`. Each outfit has six banks of tiles, with each pose at the same address across outfits. Keep the lists, rows and tiles within their banks. The build names the part that overflows.
 
 ## 3. Routines anyone may call
 All in bank 0. Treat A, B, C, D, E, H, L as lost unless a row says otherwise. "Its" means the creature in `m_`.
