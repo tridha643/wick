@@ -297,7 +297,7 @@ def needle_pit_can_be_crossed_by_pogo():
     print('   frames',f,'reached',best,'masks',g.r('masks')); assert best>=224; eq(g.r('masks'),4)
 @proof
 def video_memory_only_in_vblank():
-    g=G(boot=1); seen=[0,0,0,0]; kind=[0]; bad=[]; at=[0]; blocks=[0]; most=[0]
+    g=G(boot=1); seen=[0,0,0,0]; kind=[0]; bad=[]; at=[0]; blocks=[0]; most=[0]; smoke=[0]
     def start(_):
         m=g.p.memory
         if not m[0xFF40]&128: at[0]=None; return
@@ -307,10 +307,11 @@ def video_memory_only_in_vblank():
         area=v('send_map') or v('send_tiles'); sent=sum(m[SYM['sends']+i*5+4]+1 for i in range(v('send_n'))); most[0]=max(most[0],sent); blocks[0]=(2 if v('split') else 4 if v('page_up') else 0)+(0 if area else sent+sum(m[SYM['pictures']+i*6+2] for i in range(5))+v('bgq_n'))+(v('send_rows')*4 if v('send_rows') and not v('palette_dirty') and not area else 0)+(32 if v('send_page') else 0 if v('palette_dirty') else 64 if v('send_map') or v('send_tiles') else 0)
         if v('pw_dirty'): blocks[0]+=2*v('pw_wide')  # two tiles per power sprite
         kind[0]=[n for n in ('split','pw_dirty','send_map','send_tiles','palette_dirty','send_page','bgq_n','send_rows','send_n','worn_bg') if v(n)]
+        smoke[0]=v('smoke_due')
         if at[0]<144: bad.append(('start',at[0]))
     def end(_):
         if at[0] is None: return
-        m=g.p.memory; ly=m[0xFF44]; seen[3]+=1
+        m=g.p.memory; ly=m[0xFF44]; seen[3]+=1; blocks[0]+=9*(smoke[0]>m[SYM['smoke_due']])
         late=(ly or 154)+1+blocks[0]*32/456
         if late>seen[0]: seen[0]=late; seen[2]=(ly,blocks[0],m[SYM['room']],kind[0]); seen[1]=max(seen[1],blocks[0])
         if late>153: bad.append(('late',late,blocks[0]))
@@ -331,6 +332,8 @@ def video_memory_only_in_vblank():
     g.goto(YARD+6,60,144)
     for f in range(200):
         g.w('masks',4); g.w('inv',200); g.hold(*[('b','right'),('b',),('a','left'),('down','a')][f//9%4]); g.step(1)
+    chase(CHASES[0],g=g)
+    for f in range(400): g.w('masks',4); g.w('px',min(g.r('px'),150)); g.hold(*[('b','right'),('right',),('a','right'),('b',)][f//9%4]); g.step(1)
     g.hold(); g.goto(LAMP_ROOM,60,80); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.step(1); g.put(5,CRAWLER,g.r('px'),g.r('py'),30,1); g.step(500)
     print('   copies checked',seen[3],'most blocks in a frame',seen[1],'latest finish: line %.1f of 144-153, copy time included'%seen[0],seen[2],'most for creatures',most[0]); eq(bad[:5],[],'outside')
 @proof
@@ -1350,6 +1353,73 @@ def pushing_at_a_wall_he_stands_still():
     eq(len(seen),1); still=seen.pop(); x=g.r('px'); g.hold('left')
     while g.r("px")==x: g.step(1)
     assert g.r('anim_now')!=still
+CHASES=("gallery of plinths","two guillotines","falling steps","the hurdles")
+def chase(name,flip=0,g=None,**k):
+    "in by the door on the left, or on the right when the room is turned round"
+    pool=open(os.path.join(os.environ['WORK'],'knight_pool.blood')).read(); rooms=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"',pool,re.M)
+    g=g or G(boot=150); g.goto(rooms.index(name),flip=flip,side=flip,kind=CHASE,area=5,exits=(1,1,255,255),**k); return g
+def smoked(g):
+    "columns of the picture that aren't the room's own"
+    m=g.p.memory; return [x for x in range(32) if any(m[b,0x9800+y*32+x]!=m[1,(0xD000,0xD400)[b]+y*32+x] for y in range(26) for b in (0,1))]
+def in_from(g): return g.r('room_right')-g.r('px') if g.r('room_flip') else g.r('px')
+def still(g,x=120):
+    "nobody but one creature far off that does nothing, so the room isn't won"
+    g.clear(); g.put(0,CRAWLER,240-x if g.r('room_flip') else x,8,40); g.w('masks',4); g.w('inv',0); g.step(1)
+@proof
+def the_smoke_waits_at_the_door_then_bites_once():
+    "all four chase rooms, both ways round. A flame and a push onward, and it falls back"
+    for name in CHASES:
+        for flip in (0,1):
+            g=chase(name,flip); still(g); edge=[31-x if flip else x for x in smoked(g)]; eq(sorted(edge),[0,1,2],f'{name} {flip}: seen at the door'); eq(g.r('masks'),4)
+            n=0
+            while g.r('masks')==4 and n<90: eq(g.r('smoke_x') in (12,14),True); g.step(1); n+=1
+            assert n<90,name; eq((g.r('masks'),g.r('push_dir')),(3,flip),name); at=in_from(g); g.step(60); eq(g.r('masks'),3,'and only one'); assert in_from(g)>at,(name,flip)
+            g.w('inv',0); g.w('px',200 if flip else 40); g.w('smoke_wait',0); g.w('smoke_x',38); g.step(12); eq(g.r('masks'),2); g.step(14); assert g.r('smoke_x')<=14,'sent back'
+@proof
+def a_kill_sends_the_smoke_back():
+    g=chase(CHASES[1]); still(g); g.put(1,CRAWLER,122,96,1); g.w('px',100); g.w('py',96); g.w('smoke_wait',0); g.w('smoke_x',70); g.w('dir',0); g.step(1); x=g.r('smoke_x'); g.press('b',n=2); g.step(18)
+    print('   from',x,'to',g.r('smoke_x')); assert x-50<=g.r('smoke_x')<=x-40; eq(g.r('masks'),4)
+@proof
+def the_smoke_draws_off_and_leaves_the_room_as_it_was():
+    for name in CHASES:
+        for flip in (0,1):
+            # as far as it goes
+            g=chase(name,flip); still(g); g.w('px',10 if flip else 230); most=0; n=0
+            while g.r('smoke') and n<900: g.w('inv',9); g.w('px',10 if flip else 230); g.w('py',90); g.step(1); n+=1; most=max(most,g.r('smoke_x'))
+            g.step(3); eq((g.r('smoke'),smoked(g)),(0,[]),name); assert most<=g.r('room_right')-38 and 400<n<620,(most,n)
+            assert g.r('run_state',g.r('run_node'))&0x80
+            # and as soon as nobody is left
+            g=chase(name,flip); still(g); g.w('smoke_x',90); g.w('px',10 if flip else 230); g.w('smoke_wait',0); g.w('inv',99); g.step(9); assert smoked(g); g.clear(); g.step(60); eq((g.r('smoke'),smoked(g)),(0,[]),name+' won')
+@proof
+def the_smoke_comes_again_only_by_the_same_door():
+    g=G(); g.crossing(5); node=node_of(g,CHASE); g.walk(node); assert g.r('smoke')
+    side=g.r('smoke_side'); back=g.r('run_exits',side); on=next(s for s in range(4) if g.r('run_exits',s)<0x80 and s!=side)
+    g.step(90); g.walk(back,side); eq(g.r('smoke'),0,'not in the next room'); g.walk(node,side^1); assert g.r('smoke'),'he went back the way he came'
+    m=ram(g); h=G(ram=m,boot=200); eq((h.r('run_node'),h.r('smoke'),h.r('smoke_side')),(node,1,side),'after a restart it stands at the door'); n=h.r('masks'); h.step(200); eq((h.r('smoke'),h.r('masks')),(1,n),'and waits for him to begin')
+    g.walk(g.r('run_exits',on),on); eq(g.r('smoke'),0); g.walk(node,on^1); eq((g.r('smoke'),smoked(g)),(0,[]),'he got through')
+@proof
+def the_smoke_and_the_pages():
+    "a page over it takes the tiles it uses, and gives them back"
+    g=chase(CHASES[3]); still(g); g.w('px',220); g.w('inv',99); g.w('smoke_wait',0); g.w('smoke_x',60); g.step(12); m=g.p.memory
+    tiles=lambda: bytes(m[0,0x9000+93*16+i] for i in range(144)); rom=lambda: bytes(m[BANK['smoke_tiles'],SYM['smoke_tiles']+g.r('smoke_step')*144+i] for i in range(144)); eq(tiles(),rom())
+    for key in ('start','select'):
+        g.p.button(key,4); g.step(40); g.w('inv',99); x=g.r('smoke_x'); g.step(30); eq(g.r('smoke_x'),x,'it stands still behind the page'); g.p.button(key,4); g.step(30); eq(tiles(),rom(),key); assert smoked(g)
+@proof
+def the_smoke_can_end_a_run():
+    g=chase(CHASES[0]); still(g); g.w('masks',1); g.w('mercy',0) if 'mercy' in SYM else 0; g.step(100); eq((g.r('masks'),g.r('killer')),(0,0x40|6),'by the Snuffer')
+@proof
+def the_smoke_drops_no_frame():
+    "every chase room as it is, both ways round, with him fighting on at its edge"
+    most=0
+    for name in CHASES:
+        for flip in (0,1):
+            g=chase(name,flip); f='left' if flip else 'right'; g.step(30); l=g.logic; t=g.t; late=[]
+            for i in range(600):
+                g.w('masks',6); b=g.logic; g.hold(f,*(('b',) if i%24<3 else ()),*(('a',) if i%50>40 else ())); g.step(1)
+                if in_from(g)>150: g.w('px',150 if not flip else g.r('room_right')-150)
+                if g.logic==b: late.append((i,g.r('smoke_x')))
+            print('   ',name,flip,'late',len(late),late[:4]); most=max(most,len(late))
+    eq(most,0)
 def one(n):
     import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')

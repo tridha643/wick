@@ -522,6 +522,29 @@ const LATE: u8 = 149
 /// Tiles nobody else uses in the first tile bank, for backgrounds that need more than the second has left.
 const SPARE_TILES: u8 = 93
 const SPARE_HALF: u8 = 17
+/// The smoke in a chase room, `smoke`: at the door, on its way, or drawing off.
+const SMOKE_WAITS: u8 = 1
+const SMOKE_CREEPS: u8 = 2
+const SMOKE_LEAVES: u8 = 3
+/// How long it stands at the door before it comes, its pace in 256ths of a pixel, how far a kill or a bite sends it back, and
+/// how fast it goes.
+const SMOKE_BEAT: u8 = 75
+const SMOKE_PACE: u8 = 112
+const SMOKE_RECOIL: u8 = 48
+const SMOKE_FLEES: u8 = 4
+/// It never comes nearer than this to the far wall, where the way on is, and stands there a while.
+const SMOKE_SHORT: u8 = 56
+const SMOKE_STANDS: u8 = 60
+/// How far in it stands at the door.
+const SMOKE_DOOR: u8 = 12
+/// Rows of the map it covers: the highest chase room.
+const SMOKE_ROWS: u64 = 26
+/// The rock's colours.
+const SMOKE_LOOK: u8 = 0x02
+/// `smoke_col` when it's gone: every column is far in front of it.
+const NO_SMOKE: u8 = 0xF0
+/// The run remembers that a room is rid of it.
+const SMOKED: u8 = 0x80
 /// The most 16-byte blocks of creature and boss pictures sent between two frames, on top of the hero's.
 const MOST_BLOCKS: u8 = 24
 
@@ -648,6 +671,11 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
         p.vars("qx qy q_read q_write rows wide list_end oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first fx_next fx_x fx_y fx_kind count at_x at_y digit")
     for i in 0..FX_SLOTS { p.array("fx$i", 4) }
     p.vars("drain_page")
+    // `smoke_side` is the door it came by. `smoke_x` counts pixels from there. `smoke_due`: 1 new tiles to send, 2 columns too.
+    p.vars("smoke smoke_side smoke_x smoke_part smoke_wait smoke_back smoke_step smoke_col smoke_due smoke_at smoke_look")
+    p.array("smoke_src", 2)
+    // Three columns of the map, 32 bytes each: their tiles, then their colours. No boss is about.
+    p.place("smoke_map", 0xCC00)
 }
 
 /// A boss's own colours and its background: "wear", "unwear", "bg_place", "bg_show", "bg_stamp", "bg_wipe".
@@ -1265,6 +1293,10 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.NZ, "send_tiles_quarter")
 
+    p.load("smoke_due")
+    p.test_a()
+    p.jump_if(.NZ, "send_smoke")
+
     // Whole rows of the map at once: a boss's background changes between two frames.
     p.load("send_rows")
     p.test_a()
@@ -1298,6 +1330,38 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.io(0x4F, 1)
     p.op([0x16, 0x98])
     p.call("send_block")
+    p.io(0x4F, 0)
+    p.ret()
+
+    // The smoke's edge: its tiles, and with them the three columns they moved over. Seven lines.
+    p.label("send_smoke")
+    p.op([0x4F, 0xF0, 0x44])
+    p.cp(LATE - 2)
+    p.ret_if(.NC)
+    p.select_bank("smoke_tiles")
+    p.load("smoke_src")
+    p.op([0xE0, 0x52])
+    p.load_at("smoke_src", 1)
+    p.op([0xE0, 0x51])
+    let to = 0x1000 + SPARE_TILES.to_u64() * 16
+    p.io(0x53, (to >> 8).to_u8())
+    p.io(0x54, (to & 0xF0).to_u8())
+    p.io(0x55, pepper.knight_rooms.SMOKE_TILES.to_u8() - 1)
+    own_bank(mut p)
+    p.op([0xAF])
+    p.store("smoke_due")
+    p.op([0x0D])
+    p.ret_if(.Z)
+    p.op([0x01, 32, 0])
+    for page in 0..2u8 {
+        if page == 1 { p.io(0x4F, 1) }
+        for col in 0..3u8 {
+            p.op([0x11, (page * 3 + col) * 32, 0xCC])
+            p.load("smoke_at")
+            p.op([0xC6, col, 0x6F, 0x26, 0x98])
+            for _ in 0..SMOKE_ROWS { p.op([0x1A, 0x1C, 0x77, 0x09]) }
+        }
+    }
     p.io(0x4F, 0)
     p.ret()
 
@@ -2035,6 +2099,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.op([0xF5])
     p.and(0x7F)
     p.store("leave")
+    p.call("smoke_behind")
     p.call("height_above")
     p.call("fade_out")
     p.call("bank_beads")
@@ -2077,6 +2142,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.label("arrive")
     // Dust stays in the room it was kicked up in.
     zero(mut p, "kick_left")
+    p.call("smoke_begin")
     p.load("run_arrive")
     p.cp(4)
     p.jump_if(.NC, "arrive_awake")
@@ -5779,6 +5845,9 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.store("near_d")
     }
     p.label("actor_loop")
+    p.load("smoke")
+    p.test_a()
+    p.when(.NZ) { p => p.call("in_the_dark"); p.jump_if(.C, "actor_next") }
     p.load("m_i")
     p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
     p.when(.NZ) { p =>
@@ -5803,11 +5872,32 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.hl("m_kind")
         for _ in 0..16u64 { p.op([0x2A, 0x12, 0x1C]) }
     }
+    p.label("actor_next")
     p.load("m_i")
     p.add(16)
     p.store("m_i")
     p.cp(ACTOR_SLOTS * 16)
     p.jump_if(.NZ, "actor_loop")
+    p.ret()
+
+    // `.C` when the smoke has gone over this one. It stands still in there, unseen, until the smoke draws off.
+    p.label("in_the_dark")
+    p.load("smoke_side")
+    p.op([0x47])
+    p.load("m_i")
+    p.op([0x6F, 0x26, 0xC4, 0x2C, 0x4E, 0x78, 0xB7])
+    p.when(.NZ) { p =>
+        p.load("room_right")
+        p.op([0x91, 0x4F])
+    }
+    p.load("smoke_x")
+    p.sub(16)
+    p.op([0x3F])
+    p.ret_if(.NC)
+    p.op([0xB9, 0x3F])
+    p.ret_if(.NC)
+    more(mut p, M_X + 3)
+    p.op([0x36, 0xFF, 0x37])
     p.ret()
 
     p.label("actor")
@@ -6661,6 +6751,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
 
     // C = 1 tough, 4 the last, 8 a boss.
     p.label("tell_kill")
+    p.set("smoke_back", SMOKE_RECOIL)
     p.load("blow")
     p.op([0x47])
     for shot in [BLOW_SHOT, BLOW_BACK] {
@@ -7481,6 +7572,252 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
+// ---- the smoke in a chase room ----
+
+/// It comes in by the door behind him and creeps after him. A kill sends it back and so does touching him, which costs a
+/// mask. It draws off for good once nobody is left, he's through, or it has come as far as it goes.
+priv fn emit_smoke(mut p: pepper.sm83.Asm) {
+    // He's in the doorway `run_arrive`.
+    p.label("smoke_begin")
+    zero(mut p, "smoke")
+    p.load("run_kind")
+    p.cp(pepper.knight_run.CHASE)
+    p.ret_if(.NZ)
+    p.load("room_clear")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.a(SMOKED)
+    p.call("flag_at")
+    p.op([0xA6])
+    p.ret_if(.NZ)
+    p.load("run_arrive")
+    p.cp(2)
+    p.ret_if(.NC)
+    p.store("smoke_side")
+    p.set("smoke_wait", SMOKE_BEAT)
+    zero(mut p, "smoke_part smoke_back")
+    p.set("smoke_x", SMOKE_DOOR)
+    p.set("smoke_step", SMOKE_DOOR / 2 & 7)
+    p.set("smoke_col", SMOKE_DOOR / 8)
+    p.set("smoke", SMOKE_WAITS)
+    p.op([0xAF])
+    p.jump("smoke_lay")
+
+    // He leaves by side `leave` - 1. Once he's past it, the room is rid of it.
+    p.label("smoke_behind")
+    p.load("smoke")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("smoke_side")
+    p.op([0x3C, 0x47])
+    p.load("leave")
+    p.op([0xB8])
+    p.ret_if(.Z)
+    p.label("smoke_over")
+    p.a(SMOKED)
+    p.call("flag_at")
+    p.op([0xB6, 0x77])
+    zero(mut p, "smoke")
+    p.ret()
+
+    // Once a frame in play, while there is any.
+    p.label("smoke_tick")
+    p.load("begun")
+    p.test_a()
+    p.ret_if(.Z)
+    // What it did last is still on its way to the screen.
+    p.load("smoke_due")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("smoke_back")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.sub(SMOKE_FLEES)
+        p.store("smoke_back")
+        p.load("smoke_x")
+        p.sub(SMOKE_FLEES)
+        p.cp(SMOKE_DOOR)
+        p.when(.C) { p => zero(mut p, "smoke_back"); p.a(SMOKE_DOOR) }
+        p.store("smoke_x")
+        p.jump("smoke_show")
+    }
+    p.load("smoke_wait")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x47])
+        p.dec("smoke_wait")
+        p.op([0x78])
+        p.cp(SMOKE_BEAT)
+        p.when(.Z) { p =>
+            p.a(sound_id("smoke_near"))
+            p.jump("say_world")
+        }
+        // It churns where it stands.
+        p.and(15)
+        p.ret_if(.NZ)
+        p.load("smoke_x")
+        p.xor(2)
+        p.store("smoke_x")
+        p.jump("smoke_show")
+    }
+    p.load("smoke")
+    p.cp(SMOKE_LEAVES)
+    p.when(.Z) { p =>
+        p.load("smoke_x")
+        p.sub(SMOKE_FLEES)
+        p.when(.C) { p =>
+            // The door is clear again.
+            p.call("smoke_over")
+            p.set("smoke_col", NO_SMOKE)
+            p.op([0xAF])
+            p.jump("smoke_lay")
+        }
+        p.store("smoke_x")
+        p.jump("smoke_show")
+    }
+    p.set("smoke", SMOKE_CREEPS)
+    // Has it reached him? A roll or the moment after a blow keeps him safe, and then it waits for him.
+    p.load("smoke_side")
+    p.test_a()
+    p.load("px")
+    p.when(.NZ) { p =>
+        p.op([0x47])
+        p.load("room_right")
+        p.op([0x90])
+    }
+    p.hl("smoke_x")
+    p.op([0xBE])
+    p.when(.C) { p =>
+        p.load("inv")
+        p.op([0x47])
+        p.load("roll_time")
+        p.op([0xB0])
+        p.ret_if(.NZ)
+        // The dark is the Snuffer's, the last of the bosses. It pushes him on from behind.
+        p.set("smoke_back", SMOKE_RECOIL)
+        p.set("smoke_wait", SMOKE_STANDS)
+        p.set("push", HURT_PUSH)
+        p.set("vy", HURT_HOP)
+        p.assign("push_dir", "smoke_side")
+        p.set("killer", KILLED_BY_BOSS | all_bosses().len().to_u8())
+        call_far(mut p, "lose_mask")
+        p.ret()
+    }
+    p.load("smoke_part")
+    p.add(SMOKE_PACE)
+    p.store("smoke_part")
+    p.when(.C) { p => p.inc("smoke_x") }
+    p.load("room_right")
+    p.sub(SMOKE_SHORT - 16)
+    p.op([0x47])
+    p.load("smoke_x")
+    p.op([0xB8])
+    p.when(.NC) { p =>
+        p.set("smoke", SMOKE_LEAVES)
+        p.set("smoke_wait", SMOKE_STANDS)
+    }
+
+    // Its edge has eight steps of two pixels, and moves on by a tile every fourth.
+    p.label("smoke_show")
+    p.load("smoke_x")
+    p.op([0xCB, 0x3F, 0xE6, 7, 0x47])
+    p.load("smoke_step")
+    p.op([0xB8])
+    p.ret_if(.Z)
+    p.op([0x78])
+    p.store("smoke_step")
+    p.load("smoke_x")
+    p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0x47])
+    p.load("smoke_col")
+    p.op([0xB8])
+    p.when(.Z) { p =>
+        p.set("smoke_due", 1)
+        p.jump("smoke_source")
+    }
+    // From the lower of the two columns on, three change.
+    p.op([0x4F, 0x78])
+    p.store("smoke_col")
+    p.op([0xB9])
+    p.when(.NC) { p => p.op([0x79]) }
+
+    // Lays out three columns from A on, counted from its door, as they look with the edge in `smoke_col`.
+    p.label("smoke_lay")
+    p.op([0x47])
+    // It goes over everything, except that he has to be seen coming in.
+    p.load("smoke")
+    p.cp(SMOKE_WAITS)
+    p.a(SMOKE_LOOK)
+    p.when(.NZ) { p => p.a(SMOKE_LOOK | 0x80) }
+    p.store("smoke_look")
+    p.load("smoke_side")
+    p.test_a()
+    p.op([0x78])
+    p.when(.NZ) { p => p.op([0x3E, 29, 0x90]) }
+    p.store("smoke_at")
+    for col in 0..3u8 {
+        p.load("smoke_at")
+        p.op([0xC6, col, 0x6F, 0x47])
+        p.load("smoke_side")
+        p.test_a()
+        p.op([0x78])
+        p.when(.NZ) { p => p.op([0x3E, 31, 0x90]) }
+        // B = how far in front of the dark it is.
+        p.op([0x47])
+        p.load("smoke_col")
+        p.op([0x4F, 0x78, 0x91, 0x47, 0x1E, col * 32])
+        p.call("smoke_column")
+    }
+    p.set("smoke_due", 2)
+
+    // Where the tiles for `smoke_step` are.
+    p.label("smoke_source")
+    p.load("smoke_step")
+    p.op([0x4F, 0x87, 0x87, 0x87, 0x81, 0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29])
+    p.addr(0x11, "smoke_tiles", 0)
+    p.op([0x19, 0x7D])
+    p.store("smoke_src")
+    p.op([0x7C])
+    p.store_at("smoke_src", 1)
+    p.ret()
+
+    // Column L of the map into the copy at E. First the room's own, then the smoke over it.
+    p.label("smoke_column")
+    p.op([0x16, 0xCC, 0xC5, 0xD5, 0x01, 32, 0])
+    for page in [0xD0u8, 0xD4] {
+        p.op([0x26, page, 0xE5])
+        for _ in 0..SMOKE_ROWS { p.op([0x7E, 0x12, 0x1C, 0x09]) }
+        p.op([0xE1])
+        if page == 0xD0 { p.op([0x7B, 0xC6, 96 - SMOKE_ROWS.to_u8(), 0x5F]) }
+    }
+    p.op([0xE1, 0xC1, 0x78])
+    p.cp(0x80)
+    p.jump_if(.NC, "smoke_dark")
+    p.cp(2)
+    p.ret_if(.NC)
+    // Its ragged edge leaves rock alone until the dark is there. Rock has the tiles from 128 up.
+    p.op([0xC6, SPARE_TILES, 0x4F])
+    p.load("smoke_look")
+    p.op([0x5F])
+    p.load("smoke_side")
+    p.op([0x0F, 0x0F, 0x0F, 0xB3, 0x5F, 0x06, 0])
+    p.label("smoke_edge")
+    p.op([0xCB, 0x7E])
+    p.when(.Z) { p =>
+        p.op([0x78, 0xE6, 3, 0x87, 0x81, 0x77, 0x7D, 0xC6, 96, 0x6F, 0x73, 0xD6, 96, 0x6F])
+    }
+    p.op([0x2C, 0x04, 0x78])
+    p.cp(SMOKE_ROWS.to_u8())
+    p.jump_if(.NZ, "smoke_edge")
+    p.ret()
+    p.label("smoke_dark")
+    p.op([0x3E, SPARE_TILES + pepper.knight_rooms.SMOKE_TILES.to_u8() - 1])
+    for _ in 0..SMOKE_ROWS { p.op([0x22]) }
+    p.op([0x7D, 0xC6, 96 - SMOKE_ROWS.to_u8(), 0x6F])
+    p.load("smoke_look")
+    for _ in 0..SMOKE_ROWS { p.op([0x22]) }
+    p.ret()
+}
+
 /// A row for each boss: health, its routines between the bytes that go with them, and its bank.
 priv fn emit_boss_table(mut p: pepper.sm83.Asm) {
     p.label("boss_table")
@@ -7758,6 +8095,9 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     // Nobody is left. The run remembers that and may pay for it, and what the room gives comes out.
     p.label("fight_won")
     zero(mut p, "had_life")
+    p.load("smoke")
+    p.test_a()
+    p.when(.NZ) { p => zero(mut p, "smoke_wait"); p.set("smoke", SMOKE_LEAVES) }
     p.load("run_kind")
     p.cp(pepper.knight_run.SHRINE)
     p.when(.Z) { p => p.call("open_doors") }
@@ -10260,6 +10600,9 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.call("run_tick") }
     p.call("power_tick")
     p.call("song_tick")
+    p.load("smoke")
+    p.test_a()
+    p.when(.NZ) { p => p.call("smoke_tick") }
     p.jump("main_loop")
 }
 
@@ -10457,6 +10800,7 @@ pub fn program() -> pepper.sm83.Asm {
     emit_scenes(mut p)
     emit_rooms(mut p)
     emit_waves(mut p)
+    emit_smoke(mut p)
     emit_status(mut p)
     emit_pause(mut p)
     emit_tables(mut p)
@@ -10554,6 +10898,8 @@ pub fn program() -> pepper.sm83.Asm {
     p.data("common_tiles", pepper.knight_art.common_tiles())
     p.data("hud_data", pepper.knight_art.hud_tiles())
     p.data("arc_data", pepper.knight_art.arcs())
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.data("smoke_tiles", pepper.knight_rooms.smoke())
 
     // The hero: pictures, then tables and everything that moves him.
     let wb = next_bank(mut p)
@@ -10666,4 +11012,17 @@ test "it builds, and the parts that must stay visible fit in bank 0" {
 test "every creature row is distinct" {
     let all = creatures()
     for i in 0..all.len() { assert kind_of(all[i].name) == i.to_u8() }
+}
+
+test "every chase room suits the smoke" {
+    for r in pepper.knight_pool.pool() {
+        if r.kind != pepper.knight_run.CHASE { continue }
+        // It covers this much of the map, and only comes from the side.
+        assert r.room.width() == 16 && r.room.height() * 2 <= SMOKE_ROWS
+        assert r.enter == pepper.knight_pool.LEFT && r.leave == pepper.knight_pool.RIGHT
+        // It keeps its bit where these keep theirs.
+        for c in creatures() { assert !c.remembered || r.room.cell_of(c.letter) == 0 }
+        // Nothing in there may change the map, because it puts the room's first picture back.
+        assert r.room.cell_of('%') == 0 && r.room.cell_of('i') == 0
+    }
 }
