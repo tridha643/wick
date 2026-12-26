@@ -63,9 +63,9 @@ def a_small_landing_dips():
             g.w('vy',0); g.step(6); floor=g.r('py'); log=play(g,[('right','a')]*hold+[R if run or q<30-hold else N for q in range(60)])
             i=next((i for i in range(hold,len(log)) if log[i][2]),None)
             if i is None or log[i][3]>=floor: continue
-            fell=max(l[1] for l in log[i-2:i]); s=runs(log[i:i+4]); seen|=set(s); want=('dip','skip') if fell<0 or 6<=fell<23 else ('land','skim','slam') if fell>=26 else None
+            fell=max(l[1] for l in log[i-2:i]); s=runs(log[i:i+4]); seen|=set(s); want=('dip','skip','pull_up') if fell<0 or 6<=fell<23 else ('land','skim','slam') if fell>=26 else None
             assert not want or set(s)&set(want),(run,hold,fell,s)
-    print('   on the ledge',sorted(seen)); assert 'skip' in seen,seen
+    print('   on the ledge',sorted(seen)); assert 'pull_up' in seen,seen
 def a_wall_does_not_shake_the_landing():
     g=G(boot=150); g.goto(96,40,176,exits=(255,255,0,0)); g.clear(); g.w('waves',0); g.w('ambush',0)
     for y in range(1,12):

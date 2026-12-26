@@ -81,10 +81,10 @@ const WALL_GRACE: u8 = 6
 const WALL_REACH: u8 = 3
 /// A kick goes two pixels a frame for this long, whatever is held.
 const KICK_FRAMES: u8 = 8
-/// Stand-ins for "grip", "kick_off" and "pull_up": change these three names once `pepper.knight_hero` has them.
-const GRIP_LOOK: str = "cling"
-const KICK_LOOK: str = "flip"
-const PULL_LOOK: str = "skip"
+/// The catch on a wall, the kick off it, and the climb onto a ledge.
+const GRIP_LOOK: str = "grip"
+const KICK_LOOK: str = "kick_off"
+const PULL_LOOK: str = "pull_up"
 /// The roll: three pixels a frame, then two. Nothing alive can hurt it.
 const ROLL_FRAMES: u8 = 24
 const ROLL_FAST: u8 = 12
@@ -4920,31 +4920,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("grip")
     p.cp(SLIDE_GAIN)
     p.when(.C) { p => p.inc("grip") }
-    // Fast enough to raise dust, from his hand and his foot in turn.
-    p.cp(SLIDE_GAIN / 2)
-    p.ret_if(.C)
-    p.load("frame")
-    p.op([0x47, 0xE6, 7])
-    p.ret_if(.NZ)
-    p.op([0x0E, 6, 0xCB, 0x58])
-    p.when(.NZ) { p => p.op([0x0E, 0xF0]) }
-    // Only the end of a puff, when it's a few loose specks.
-    p.call("wall_puff")
-    p.op([0x2B, 0x2B, 0x2B, 0x2B, 0x36, 7])
     p.ret()
-
-    // A puff on the wall, C below his corner.
-    p.label("wall_puff")
-    p.load("wall_dir")
-    p.test_a()
-    p.load("px")
-    p.when_else(.Z, { p => p.add(6) }, { p => p.sub(6) })
-    p.store("fx_x")
-    p.load("py")
-    p.op([0x81])
-    p.store("fx_y")
-    p.set("fx_kind", 3)
-    p.jump("add_fx")
 
     // `.C` when he holds towards rock at most E pixels off, at his chest and his feet, and isn't rising faster than a
     // pixel a frame. `wall_dir` is its side. Slick rock, gates and doors are no hold.
@@ -5164,8 +5140,6 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.xor(1)
     p.store("dir")
     p.store("face")
-    p.op([0x0E, 2])
-    p.call("wall_puff")
     p.op([0x0E, MOVE_JUMP])
     p.call("power_move")
     p.jump("say_jump")
@@ -8504,8 +8478,14 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.dec("kick_left")
     p.ret_if(.NZ)
     p.load("kick_flags")
-    p.and(1)
+    p.and(5)
     p.ret_if(.Z)
+    p.and(1)
+    p.when(.Z) { p =>
+        // What he scrapes off a wall goes round.
+        p.a(pepper.knight_hero.kick_id("scrape"))
+        p.jump("kick_show")
+    }
     // A dash's ghosts stand where he has been. Cut short or stopped by a wall, he leaves no more of them.
     p.load("kick_row")
     p.sub(pepper.knight_hero.kick_id("bolt"))
@@ -8535,6 +8515,10 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     // Animation A starts: what does it kick up? Off the ground anything may, on it a dash and its end, and a landing on the frame he lands.
     p.label("kick_off")
     p.op([0x5F, 0x16, 0])
+    // What goes round ends with the move it came from.
+    p.load("kick_flags")
+    p.and(4)
+    p.when(.NZ) { p => zero(mut p, "kick_left") }
     p.hl("hero_kick_of")
     p.op([0x19, 0x4E, 0x0C])
     p.ret_if(.Z)
