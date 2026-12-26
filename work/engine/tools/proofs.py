@@ -23,13 +23,13 @@ def first_slash_on_press_frame():
     # exact: count logic frames from the press being read to the swing
     for d in range(6):
         g=arena(); g.step(d); log=[]
-        def h(_): log.append((g.p.memory[SYM['press']]&0x20,g.p.memory[SYM['cut']]))
-        g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x20,g.p.memory[SYM['cut']])),None)
-        g.hold('b'); g.step(4); first=[c for k,c in log if k][0]; eq(first,1,'swing on the frame B is read')
+        def h(_): log.append((g.p.memory[SYM['press']]&0x10,g.p.memory[SYM['cut']]))
+        g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x10,g.p.memory[SYM['cut']])),None)
+        g.hold('b'); g.step(4); first=[c for k,c in log if k][0]; eq(first,1,'swing on the frame A is read')
 @proof
 def roll_starts_on_press_and_cancels_slash():
     g=arena(); log=[]
-    g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x10,g.p.memory[SYM['roll_time']],g.p.memory[SYM['cut']])),None)
+    g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x20,g.p.memory[SYM['roll_time']],g.p.memory[SYM['cut']])),None)
     g.press('b',n=2); g.step(1); n=g.r('cut_next'); g.hold('down','a','right'); g.step(3)
     eq([ (r,c) for k,r,c in log if k][0],(24-1,0),'rolling, slash gone'); eq(g.r('cut_next'),n,'chain place kept')
 @proof
@@ -267,8 +267,8 @@ def great_lamp_lights_the_area():
     h=G(ram=ram(g),boot=200); eq((h.r('room'),h.r('lit'),h.p.memory[0xC7AD],len(h.find(FIRE))),(GREAT_HALL,1,0,1),'after a restart')
 @proof
 def walls_break():
-    g=G(boot=150); g.w('px',50); g.w('dir',1); g.step(2); g.press('left',n=2); g.press('b',n=3); g.step(20); eq((g.p.memory[0xC752],g.p.memory[0xC742]),(0,0),'slash breaks both cells')
-    g=G(boot=150); g.clear(); g.w('px',60); g.step(2); g.hold('down','a','left'); g.step(3); g.hold(); g.step(40); print('   rolled to',g.r('px')); eq(g.p.memory[0xC752],0); assert g.r('px')<34; eq(g.r('ground'),1)
+    g=G(boot=150); g.w('px',50); g.w('dir',1); g.step(2); g.press('left',n=2); g.press('b',n=3); g.step(20); eq((g.p.memory[0xC762],g.p.memory[0xC752]),(0,0),'slash breaks both cells')
+    g=G(boot=150); g.clear(); g.w('px',60); g.step(2); g.hold('down','a','left'); g.step(3); g.hold(); g.step(40); print('   rolled to',g.r('px')); eq(g.p.memory[0xC762],0); assert g.r('px')<34; eq(g.r('ground'),1)
 @proof
 def roll_fits_one_cell_gap_and_never_sticks():
     g=arena(x=60); 
@@ -623,7 +623,7 @@ def rewards_stand_where_the_room_says():
 def down_and_b_waits_only_when_it_could_heal():
     def go(masks,glow,hold):
         g=arena(); g.w('masks',masks); g.w('glow',glow); g.step(2); log=[]
-        g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x20,g.p.memory[SYM['cut']],g.p.memory[SYM['kindle']])),None)
+        g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x10,g.p.memory[SYM['cut']],g.p.memory[SYM['kindle']])),None)
         g.hold('down','b'); g.step(hold); g.hold(); g.step(12); i=next(i for i,l in enumerate(log) if l[0]); return log[i:]
     l=go(3,9,3); eq([x[1] for x in l[:4]],[0,0,0,1],'a tap cuts on the frame it ends'); eq(max(x[2] for x in l),0)
     l=go(3,9,40); eq(max(x[1] for x in l),0,'a hold never cuts'); print('   heal starts on frame',next(i for i,x in enumerate(l) if x[2])+1)
@@ -961,7 +961,7 @@ def late_and_early_presses_count():
             g.step(1)
             if at is None and not g.r('ground'): return f
             if at is not None and f==at+1: return speed_up(g)<-50,g.r('winged')
-    e=edge(); got=[edge(e+n-2) for n in range(1,12)]; print('   late',got); eq(got[:7],[(True,0)]*7,'seven frames late'); eq(got[8:],[(False,1)]*3,'later than that')
+    e=edge(); got=[edge(e+n-2) for n in range(1,12)]; print('   late',got); eq(got[:7],[(True,0)]*7,'seven frames late'); eq(got[8:],[(True,1)]*3,'later than that')
     # falling with floor close below it waits and is a whole jump. Higher up it's the one in the air
     def fall(px,vy,used=0,wait=0):
         "his height when the game sees the press, whether a whole jump came of it, and how many in the air it cost"
@@ -970,7 +970,7 @@ def late_and_early_presses_count():
         return 176-y,low<-50,g.r('winged')
     for vy in (0,16,40):
         near=[r for r in (fall(px,vy) for px in range(4,14)) if 0<r[0]<=8]; assert len(near)>3; print('   near the floor at speed',vy,near); eq([r[1:] for r in near],[(True,0)]*len(near),f'near the floor at speed {vy}')
-        eq(fall(30,vy)[1:],(False,1),f'far from it at speed {vy}')
+        eq(fall(30,vy)[1:],(True,1),f'far from it at speed {vy}')
     # with none left in the air, a press is kept until the floor comes, but not for long
     got=[fall(40,40,1,w) for w in range(14)]; print('   early (height, whole jump, spent)',got); eq({r[1] for r in got if 0<r[0]<=17},{True}); eq({r[1] for r in got if r[0]>28},{False})
 @proof

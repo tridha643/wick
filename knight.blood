@@ -2066,7 +2066,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         p.set("resting", 1)
     }, { p =>
         p.set("px", 64)
-        p.set("py", 80)
+        p.set("py", 96)
     })
     p.ret()
 
@@ -3983,25 +3983,25 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.NZ, "decode_two")
 
-    // Layout 1: A jumps, B slashes, and B still held when the slash is over shoots.
+    // Layout 1: B jumps, A slashes, and A still held when the slash is over shoots.
     p.load("press")
-    p.and(KEY_A)
+    p.and(KEY_B)
     p.when(.NZ) { p =>
         p.load("keys")
         p.and(KEY_DOWN)
         p.when_else(.NZ, { p => p.call("down_move") }, { p => p.call("want_jump") })
     }
     p.load("press")
-    p.and(KEY_B)
+    p.and(KEY_A)
     p.when(.NZ) { p => p.call("want_slash") }
     p.load("keys")
-    p.and(KEY_A)
+    p.and(KEY_B)
     p.store("hold_jump")
     p.load("press")
     p.and(KEY_UP)
     p.store("take")
     p.load("keys")
-    p.and(KEY_B)
+    p.and(KEY_A)
     p.call("hold_slash")
     p.load("b_use")
     p.cp(B_GUN)
@@ -4757,7 +4757,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
                 p.ret()
             }
         })
-        // One more jump in the air, and another with the wings.
+        // One more jump in the air, as strong as the first, and another with the wings.
         p.op([0x06, 1])
         p.load("abilities")
         p.and(CAN_WINGS)
@@ -4766,7 +4766,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.op([0xB8])
         p.ret_if(.NC)
         p.inc("winged")
-        p.set("vy", POGO)
+        p.set("vy", JUMP)
         zero(mut p, "jump_wait bounce vfrac dash_time")
         p.op([0x0E, MOVE_JUMP])
         p.call("power_move")
@@ -8784,11 +8784,11 @@ priv fn pause_page(layout: u64) -> [str; 16] {
             " LAYOUT 1 OF 2",
             " JUMP AND ATTACK",
             "",
-            " JUMP             A",
-            " SLASH            B",
-            " SHOOT    HOLDING B",
-            " ROLL        DOWN A",
-            " HEAL   HOLD DOWN B",
+            " JUMP             B",
+            " SLASH            A",
+            " SHOOT    HOLDING A",
+            " ROLL        DOWN B",
+            " HEAL   HOLD DOWN A",
             " AIM     UP OR DOWN",
             " TAKE            UP",
             "",
