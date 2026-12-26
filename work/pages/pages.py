@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 from collections import Counter
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -97,7 +97,7 @@ def alignment(g, n, name):
                 if bounds(y,x,x+1):
                     assert line(g,y)[x] in '<>', (name,'margin',x,y)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
-        edge = 6 if n==CABINET else 5 if n in (BOOK,CONTROLS) else 1
+        edge = 6 if n in (CABINET,ARMS,BOOK) else 1
         centered(0,edge,20-edge,2)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS):
         count = 5 if read(g,'run_met')&1 else 4
@@ -128,11 +128,13 @@ def alignment(g, n, name):
             gap(img,96,112)
         gap(img,112,128)
     if n==CONTROLS:
+        gap(img,24,36)
+        gap(img,36,48)
         spaces = []
-        for r in range(3,16,2):
+        for r in range(6,17,2):
             edges(r,1,10)
             edges(r,11,19)
-            if r!=15:
+            if r!=16:
                 spaces.append(gap(img,r*8,(r+2)*8,8,56))
         assert len(set(spaces))==1, spaces
     if n==ARMS:
@@ -160,11 +162,12 @@ def alignment(g, n, name):
         gap(img,88,104)
         gap(img,104,120)
     if n==MIRROR:
-        assert not bounds(13) and bounds(14)[0]<=10
+        assert not bounds(13) and line(g,11)[1:5]=='BACK'
+        centered(14)
         gap(img,96,112)
         if bounds(16):
             gap(img,112,128)
-            assert bounds(16)[0]<=10
+            centered(16)
     if n==CABINET:
         assert bounds(1,14,19)[1]>=148
         assert bounds(3,1,19,9)==(8,151)
@@ -179,7 +182,11 @@ def alignment(g, n, name):
         for x in range(1,18,4):
             if bounds(10,x,x+2):
                 centered(10,x,x+2)
-    if n==BOOK:
+    if n==BOOK and read(g,'pg_choice')>=8:
+        for r in range(3,14,2):
+            edges(r)
+            gap(img,8*r,8*r+16)
+    elif n==BOOK:
         for r in (3,8,13):
             if not line(g,r).strip():
                 continue
@@ -269,7 +276,7 @@ def instrument(g):
             if label == 'pg_light':
                 blocks = 64 if page(g)==MIRROR else 4
             if label == 'pg_reflect':
-                blocks = 80
+                blocks = 64+12+2*(1+2+6)
             if not read(g,'pg_film'):
                 turns.append((now-start)/140448)
             if m[0xff44] != 144:
@@ -517,7 +524,7 @@ def repeat(g, expected, keys, n=50):
 def rooms():
     g = game(1)
     g.step(3)
-    for n,keys in enumerate([[],['right'],['right','right'],['left','left'],['left']]):
+    for n,keys in enumerate([[],['right'],['right']*5,['left','left'],['left']]):
         repeat(g,n,['start']+keys)
     weapon(g)
     repeat(g,CARD,['start'])
@@ -546,7 +553,7 @@ def fight():
         g.w('inv',255)
         g.step(3)
         assert g.r('boss_phase') == 2 and g.r('split')
-        ordinary(g,['start']+['right']*4,CONTROLS,'start' if i%2 else 'b')
+        ordinary(g,['start']+['right']*7,CONTROLS,'start' if i%2 else 'b')
         assert g.closed == i+2 and not g.errors, g.errors[:3]
     finish(g)
     g = game(1)
@@ -664,7 +671,8 @@ def maps():
         tap(g,'start')
         shot(g,MAP,'Crossing' if count==2 else None)
         assert read(g,'pg_max')==count-1
-        assert line(g,16)[10:19]=='BANK 0060' and line(g,14)[15:19]=='0000'
+        art_match(g,'map_crossing.png',(0,104,160,144))
+        assert line(g,16)[9:19]=='BANK _0060' and line(g,14)[15:19]=='0000'
         assert not line(g,5)[3*count:].strip()
         tap(g,'b')
         finish(g)
@@ -681,11 +689,13 @@ def maps():
         tap(g,'start')
         shot(g,MAP,'Full map' if area==4 else None)
         alignment(g,MAP,f'Area {area}')
-        assert line(g,14)[8:10]=='x7' and line(g,16)[9]=='9'
+        if area==4:
+            art_match(g,'map_full.png',(0,104,160,144))
+        assert line(g,14)[8:10]=='x7' and line(g,16)[8]=='9'
         assert line(g,16)[13:19]=='003100'
         m = g.p.memory
         assert m[1,0x9c00+5*32+3]==4  # both rooms visited
-        assert m[0xfe04:0xfe0c]==[138,62,196,1,138,70,198,1]
+        assert m[0xfe04:0xfe0c]==[138,56,196,1,138,64,198,1]
         frames = []
         for _ in range(32):
             frames.append(m[0xfe02])
@@ -740,14 +750,132 @@ def stall():
     finish(g)
 
 
+def revised(g, ref, art):
+    """Lay the revised labels and key silhouettes over the original drawings."""
+    bg, cream, gold = (0,8,16), (240,224,184), (248,232,160)
+    grey, blue = (136,136,152), (96,152,176)
+    up = [16,56,124,254,56,56,56,0]
+    down = up[::-1]
+    side = [8,12,254,254,254,12,8,0]
+
+    def mark(x,y,rows,color=cream):
+        for j,bits in enumerate(rows):
+            for i in range(8):
+                art.putpixel((x+i,y+j),color if bits & (128>>i) else bg)
+
+    def write(x,y,label,color=cream):
+        for i,c in enumerate(label):
+            a = SYM['ui_base']+ALPHABET.index(c)*16
+            font = g.p.memory[BANK['ui_base'],a:a+16]
+            mark(x+8*i,y,font[1::2],color)
+
+    if ref.startswith(('controls','combos','weapons')):
+        # The drawings predate the five live tabs.
+        art.paste(bg,(40,16,120,24))
+        for i,x in enumerate(range(48,113,16)):
+            color = gold if i==page(g) else (200,144,48)
+            for j,w in enumerate((1,2,2,1)):
+                art.paste(color,(x-w,17+j,x+w,18+j))
+    if ref.startswith('controls'):
+        classic = ref=='controls_2.png'
+        original = art.copy()
+        art.paste(bg,(120,8,152,16))
+        art.paste(bg,(0,24,160,144))
+        art.paste(original.crop((0,24,160,32)),(0,36))
+        art.paste(original.crop((0,40,160,128)),(0,48))
+        write(8,24,'CLASSIC' if classic else 'STANDARD',gold)
+        art.paste(original.crop((120,8,128,16)),(88,24))
+        write(104,24,'SWITCH')
+        for x,y in ((64,64),(128,64),(64,80),(136,112)):
+            mark(x,y,down)
+        for x,y in ((64,96),(72,96),(64,112)):
+            mark(x,y,side)
+        for x,y in ([(72,36),(64,48),(72,48),(72,128)] if classic else [(144,80)]):
+            mark(x,y,up)
+    elif ref.startswith('weapons'):
+        art.paste(art.crop((48,0,104,16)),(52,0))
+        art.paste(bg,(48,0,52,16))
+        write(8,8,'BLADE')
+        write(128,8,'GUN',grey)
+        for y in range(32,96,2):
+            art.putpixel((51,y),(24,40,72))
+    elif ref.startswith('combos'):
+        mark(8,8,up)
+        mark(16,8,down)
+        leaf = read(g,'pg_choice')+1
+        write(112,8,f'{leaf:2}/10')
+        if leaf<9:
+            return
+        art.paste(bg,(0,24,160,144))
+        if leaf==9:
+            write(8,24,'CHAIN')
+            write(96,24,'BEST')
+            write(136,24,'x1',gold)
+            pairs = [('WARM','x2'),('LIT','x4'),('BURNING','x6'),('BLAZING','x8'),('WICKED','x9')]
+            write(8,120,'2 KILLS OR A COMBO',blue)
+        else:
+            write(8,24,'STYLE KILLS')
+            write(136,24,'x2',gold)
+            pairs = [('FLUNG','THROWN FOE'),('BELL','BELL STUN'),('WALL','WALL STUN'),
+                     ('CLASH','FINISHER'),('BACK','RETURN SHOT')]
+            write(8,120,'DOUBLE THE POINTS',blue)
+        for i,(name,meaning) in enumerate(pairs):
+            write(8,40+16*i,name,gold)
+            write(152-8*len(meaning),40+16*i,meaning)
+    elif ref=='compare.png':
+        art.paste(bg,(72,16,88,24))
+        mark(76,16,up)
+    elif ref.startswith('mirror'):
+        with Image.open(ROOT/'work/art/menus/new/controls.png') as keys:
+            keys = keys.convert('RGB').point(lambda t:t&248)
+        b = keys.crop((72,24,80,32))
+        b.putdata([{(24,48,112):(48,64,104),(80,160,240):(112,144,184),
+                    (224,248,248):cream}.get(c,c) for c in b.getdata()])
+        art.paste(b,(20,72))
+        write(8,88,'BACK')
+        art.paste(bg,(0,112,160,144))
+        if ref=='mirror.png':
+            art.paste(keys.crop((144,24,152,32)),(132,72))
+            write(120,88,'WEAR')
+            write(40,112,'BLACK SUIT')
+        else:
+            write(52,112,'BEESWAX',grey)
+            write(32,128,'BANK 500 WAX')
+    elif ref.startswith('map'):
+        original = art.copy()
+        write(16,112,'6/6')
+        art.paste(bg,(96,112,112,120))
+        art.paste(original.crop((96,112,104,120)),(112,112))
+        write(120,112,'0000',gold)
+        if ref=='map_crossing.png':
+            write(16,128,'0')
+            write(72,128,'BANK',grey)
+            write(120,128,'0060',gold)
+            art.paste(bg,(104,128,112,136))
+            art.paste(original.crop((96,128,104,136)),(112,128))
+        else:
+            mark(56,112,[14,17,21,42,84,168,136,112])
+            write(16,128,'9')
+            art.paste(bg,(48,120,80,136))
+            # Keep the original compressed flare above the bottom margin.
+            art.paste(original.crop((54,124,70,128)),(48,124))
+            art.paste(original.crop((54,129,70,135)),(48,128))
+            write(64,128,'9')
+            write(104,128,'003100',gold)
+
+
 def art_match(g, ref, box=(0,24,160,144), omit=()):
     """Match RGB555 artwork. Specify any dynamic fields separately."""
     with Image.open(ROOT/'work/art/menus/new'/ref) as art:
         expected = art.convert('RGB').point(lambda t:t&248)
+    revised(g,ref,expected)
+    if ref.startswith(('controls','weapons','combos')):
+        box = (0,0,160,144)
     actual = g.p.screen.image.convert('RGB')
     for rect in omit:
         expected.paste(actual.crop(rect),rect)
-    assert actual.crop(box).tobytes()==expected.crop(box).tobytes(), ref
+    bad = ImageChops.difference(actual.crop(box),expected.crop(box)).getbbox()
+    assert not bad, (ref,bad)
 
 
 def shelf(g):
@@ -825,8 +953,8 @@ def oil_rack():
         g.w('run_oils',v,i)
     g.step(3)
     tap(g,'start')
-    turn(g,'right')
-    turn(g,'right')
+    for _ in range(5):
+        turn(g,'right')
     turn(g,'down')
     art_match(g,'oils.png')
     shelf(g)
@@ -835,8 +963,8 @@ def oil_rack():
     for i in range(3):
         g.w('run_oils',255,i)
     tap(g,'start')
-    turn(g,'right')
-    turn(g,'right')
+    for _ in range(5):
+        turn(g,'right')
     shot(g,OILS,'Empty oil slot')
     assert line(g,12).strip()=='EMPTY SLOT' and not line(g,14).strip()
     tap(g,'b',14)
@@ -1018,7 +1146,26 @@ def menus():
         assert line(g,14).strip() and line(g,16).strip(), i
         alignment(g,ARMS,f'Weapon {i}')
         turn(g,'down')
-    assert not read(g,'pg_choice')
+    for row in range(4):
+        for col in range(4):
+            assert read(g,'pg_choice')==row+4*col
+            assert line(g,1)[1:6]=='BLADE' and line(g,1)[16:19]=='GUN'
+            assert [g.p.memory[1,0x9c20+x] for x in (1,16)]==([1,3] if col<2 else [3,2])
+            if col<3:
+                turn(g,'right')
+        for col in (2,1,0):
+            turn(g,'left')
+            assert read(g,'pg_choice')==row+4*col
+        if row<3:
+            turn(g,'down')
+    turn(g,'left')
+    shot(g,MAP)
+    for _ in range(5):
+        turn(g,'right')
+    shot(g,OILS)
+    for col in (3,2,1,0):
+        turn(g,'left')
+        assert page(g)==ARMS and read(g,'pg_choice')==col*4
     turn(g,'up')
     assert read(g,'pg_choice')==15
     turn(g,'right')
@@ -1029,7 +1176,7 @@ def menus():
     entries = []
     for i in range(8):
         assert read(g,'pg_choice') == i
-        assert f"{i+1}/8" in line(g,1)
+        assert f"{i+1}/10" in line(g,1)
         alignment(g,BOOK,f'Leaf {i+1}')
         shot(g,BOOK,'Book' if i==0 else None)
         for row in (3,8,13):
@@ -1039,10 +1186,18 @@ def menus():
 
         turn(g,'down')
     assert len(set(entries))==23, entries
+    for i,name in enumerate(('Chain','Style kills'),9):
+        assert f'{i}/10' in line(g,1)
+        shot(g,BOOK,name)
+        art_match(g,'combos.png')
+        turn(g,'down')
+    assert read(g,'pg_choice')==0
     turn(g,'right')
     shot(g,CONTROLS,'Controls 1')
     def controls(layout):
-        assert line(g,1)[16:19]==f"{layout+1}/2"
+        assert read(g,'layout')==layout
+        assert line(g,3)[1:9].strip()==('STANDARD','CLASSIC')[layout]
+        assert line(g,3)[13:19]=='SWITCH'
         art_match(g,('controls.png','controls_2.png')[layout])
     for key in ('up','down'):
         turn(g,key)
@@ -1107,12 +1262,13 @@ def hints():
     assert read(g,'pg_choice')==1
     tap(g,'a',60)
     tap(g,'start')
-    tap(g,'right')
-    tap(g,'right')
+    for _ in range(5):
+        turn(g,'right')
     shot(g,BOOK)
-    for key in ('right','right','right','right'):
-        turn(g,key)
+    for _ in range(7):
+        turn(g,'right')
         alignment(g,page(g),'Four tabs')
+    shot(g,BOOK)
     tap(g,'b')
     signs = [
         [(3,3,'B JUMP','UP JUMP'),(3,5,'B B HIGHER','UP UP HIGHER'),(11,10,'A SLASH')],
@@ -1473,10 +1629,9 @@ def take():
         tap(g,'start')
         shot(g,CARD,('Compare blades','Compare embers')[layout])
         before = g.p.screen.image.convert('RGB')
-        with Image.open(ROOT/'work/art/menus/new'/('compare.png','compare_2.png')[layout]) as art:
-            box = (0,8,160,128)  # side arrows above and the actual rolled power below
-            assert before.crop(box).tobytes()==art.convert('RGB').point(lambda t:t&248).crop(box).tobytes()
-        for _ in range(6):
+        # The rolled power and the side arrows are dynamic.
+        art_match(g,('compare.png','compare_2.png')[layout],(0,8,160,128))
+        for _ in range(9):
             turn(g,'right')
         assert page(g)==CARD and before.tobytes()==g.p.screen.image.convert('RGB').tobytes()
         if layout:
