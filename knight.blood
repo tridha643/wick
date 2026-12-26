@@ -617,6 +617,8 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
 
     p.vars("bank_now bank_next")
     p.vars("keys press frame stop shake seed resting saved lost asleep")
+    // What else was held as A and B were last pressed. They only mean something while `press` has the button.
+    p.vars("a_with b_with")
     p.vars("shade_bg shade_obj shade_to shade_wait palette_page palette_dirty tiles_area tile_set send_map send_tiles send_row send_rows")
     p.vars("room room_bank")
     p.array("room_at", 2)
@@ -1580,6 +1582,13 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.load("press")
     p.op([0xB1])
     p.store("press")
+    // And so is what was held with each.
+    for button in [(KEY_A, "a_with"), (KEY_B, "b_with")] {
+        p.op([0x79])
+        p.and(button.0)
+        p.op([0x78])
+        p.when(.NZ) { p => p.store(button.1) }
+    }
     p.op([0x78])
     p.store("keys")
     p.inc("frame")
@@ -4554,7 +4563,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("press")
     p.and(KEY_B)
     p.when(.NZ) { p =>
-        p.load("keys")
+        p.call("b_keys")
         p.and(KEY_DOWN)
         p.when_else(.NZ, { p => p.call("down_move") }, { p => p.call("want_jump") })
     }
@@ -4612,13 +4621,13 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.and(KEY_B)
     p.when(.NZ) { p =>
         p.set("gun_ok", 1)
-        p.load("keys")
+        p.call("b_keys")
         p.and(KEY_DOWN)
         p.when(.NZ) { p =>
             // In the air this only matters for the dash. Otherwise it aims down.
             p.load("ground")
             p.op([0x47])
-            p.load("keys")
+            p.load("b_with")
             p.and(KEY_LEFT | KEY_RIGHT)
             p.when(.NZ) { p =>
                 p.load("abilities")
@@ -4681,6 +4690,24 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.set("braking", TAP_WINDOW)
     p.ret()
 
+    // A = what counts as held with a button that was just pressed: what was, whatever he has let go of since a freeze. An Up or
+    // Down that came after the button counts if both are still down.
+    for button in [("a", KEY_A), ("b", KEY_B)] {
+        p.label("${button.0}_keys")
+        p.load("${button.0}_with")
+        p.and(KEY_UP | KEY_DOWN)
+        p.load("${button.0}_with")
+        p.ret_if(.NZ)
+        p.op([0x47])
+        p.load("keys")
+        p.and(button.1)
+        p.op([0x78])
+        p.ret_if(.Z)
+        p.load("keys")
+        p.op([0xB0])
+        p.ret()
+    }
+
     p.label("want_jump")
     p.set("jump_wait", JUMP_BUFFER)
     p.ret()
@@ -4690,7 +4717,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("ground")
     p.test_a()
     p.when(.Z) { p =>
-        p.load("keys")
+        p.load("b_with")
         p.and(KEY_LEFT | KEY_RIGHT)
         p.when(.NZ) { p =>
             p.load("dashed")
@@ -4699,7 +4726,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
                 p.load("abilities")
                 p.and(CAN_DASH)
                 p.when(.NZ) { p =>
-                    p.load("keys")
+                    p.load("b_with")
                     p.and(KEY_LEFT | KEY_RIGHT)
                     p.store("tap_side")
                     p.set("dash_wait", JUMP_BUFFER)
@@ -4726,7 +4753,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.label("want_slash")
     p.set("cut_wait", CUT_BUFFER)
     zero(mut p, "b_hold")
-    p.load("keys")
+    p.call("a_keys")
     p.and(KEY_UP | KEY_DOWN)
     p.when(.NZ) { p =>
         p.and(KEY_UP)
@@ -5223,8 +5250,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     }
 
     p.label("running")
-    p.load("keys")
-    p.and(KEY_RIGHT | KEY_LEFT)
+    p.call("sides")
     p.when_else(.Z, { p =>
         // A leap carries him on for a while with his thumb off the pad.
         p.op([0x06, RUN_BRAKE])
@@ -5396,6 +5422,22 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.op([0x78])
     p.ret()
 
+    // The side he holds, or the one he held as he pressed a button in a freeze that ended just now. NZ when there is one.
+    p.label("sides")
+    p.load("keys")
+    p.and(KEY_LEFT | KEY_RIGHT)
+    p.ret_if(.NZ)
+    for button in [(KEY_A, "a_with"), (KEY_B, "b_with")] {
+        p.load("press")
+        p.and(button.0)
+        p.when(.NZ) { p =>
+            p.load(button.1)
+            p.and(KEY_LEFT | KEY_RIGHT)
+            p.ret_if(.NZ)
+        }
+    }
+    p.ret()
+
     // Anyone can dash on the ground, and back the way he came without a rest. In the air it takes the ability, and there's one
     // until he lands.
     p.label("start_dash")
@@ -5463,8 +5505,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.add(ROLL_FRAMES)
         p.store("chain_wait")
     }
-    p.load("keys")
-    p.and(KEY_LEFT | KEY_RIGHT)
+    p.call("sides")
     p.when(.NZ) { p =>
         p.and(KEY_LEFT)
         p.when(.NZ) { p => p.a(1) }

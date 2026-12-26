@@ -1650,6 +1650,60 @@ def the_lantern_is_the_way_over_its_pit():
             g.hold(*keys); g.step(1)
             if far()>=196 and g.r('ground'): break
         assert jump and far()>=192 and g.r('masks')==flames,(flip,start,cut,jump,far(),g.info())
+@proof
+def a_press_in_a_freeze_keeps_its_direction():
+    "Each case is tapped inside a freeze or slow frames and let go before he can act"
+    def new(two,ground=1,**k):
+        g=arena(room=LAST,x=96,y=176); g.w('layout',two); g.w('inv',250); g.w('abilities',1)
+        if not ground: g.w('py',96); g.w('vy',0); g.w('coyote',0)
+        for n,v in k.items(): g.w(n,v)
+        g.step(1); return g
+    def tap(g,*taps,how='stop',after=()):
+        g.w(how,12)
+        if how=='slow': g.w('slow_by',3)
+        g.step(1)
+        for keys in taps: g.hold(*keys); g.step(1); g.hold(*after); g.step(1)
+        n=0
+        while g.r(how) and n<40: g.step(1); n+=1
+        g.step(2)
+    for two in (0,1):
+        jump,slash,down=('up','a','b') if two else ('a','b','a')
+        for how in ('stop','slow'):
+            for side,d in ((None,0),('right',0),('left',1)):
+                keys=['down',down]+([side] if side else [])
+                g=new(two); tap(g,keys,how=how); assert g.r('roll_time'),(two,how,side,'rolls'); eq((g.r('dir'),g.r('vy')),(d,0),str(keys))
+            for aim,want in (('up',1),('down',2)):
+                if two and aim=='up': continue # Up is his jump there
+                g=new(two,0); tap(g,[aim,slash],how=how); eq((g.r('cut')>0,g.r('cut_aim')),(True,want),f'{how}, {aim} and slash, layout {two+1}')
+            g=new(two); tap(g,['left',slash],how=how); eq((g.r('cut')>0,g.r('cut_face')),(True,1),'slashes the way he pressed')
+        # The latest press of a button is the one that counts, and a plain press stays plain whatever is held after it.
+        if not two:
+            g=new(two); tap(g,['down',down],[jump]); eq(g.r('roll_time'),0); assert g.r('vy')&128
+            g=new(two); tap(g,[jump],['down',down]); assert g.r('roll_time')
+            g=new(two); tap(g,[jump],after=['down']); eq(g.r('roll_time'),0); assert g.r('vy')&128
+        # Once only: nothing more comes of it, and the next plain press is plain.
+        g=new(two); tap(g,['down',down]); g.step(60); eq((g.r('roll_time'),g.r('vy'),g.r('cut')),(0,0,0)); x=g.r('px'); g.step(20); eq(g.r('px'),x); g.press(slash,n=2); eq((g.r('cut')>0,g.r('cut_aim'),g.r('cut_face')),(True,0,g.r('dir')))
+        if not two: g.step(40); g.press(jump,n=2); eq(g.r('roll_time'),0); assert g.r('vy')&128
+        # What he still holds decides how high and whether he shoots.
+        rise=[]
+        for held in ((),(jump,)):
+            g=new(two); tap(g,[jump],after=held); top=176
+            for _ in range(40): top=min(top,g.r('py')); g.step(1)
+            rise.append(176-top)
+        assert rise[0]<rise[1]-6,rise
+        g=new(two,glow=9); tap(g,['b']); g.step(30); eq(g.r('embers'),0,'a tap in a freeze never shoots')
+        # The pause page, a death and a door swallow it.
+        g=new(two); tap(g,['down',down,'start']); g.step(8); eq(g.p.memory[SYM['page_up']],1); g.hold(); g.press('start',n=2); g.step(40); eq((g.p.memory[SYM['page_up']],g.r('roll_time'),g.r('vy'),g.r('cut'),g.r('jump_wait'),g.r('roll_want')),(0,)*6)
+        for event in ('lost','burned','leave'):
+            g=arena(room=PIT,x=16,y=112); g.w('layout',two)
+            if event=='leave': g.door(PIT)
+            else: g.w(event,1)
+            g.step(2)
+            for _ in range(2): g.hold('down','left',down,slash); g.step(2); g.hold(); g.step(1)
+            log=[]; g.p.hook_register(BANK['camera'],SYM['camera'],lambda _: log.append([g.p.memory[SYM[n]] for n in ('roll_time','cut','jump_wait','roll_want','cut_wait','winged')]),None)
+            g.step(150)
+            if g.p.memory[SYM['page_up']]: g.press('b' if two else 'a',n=2); g.step(120)
+            assert log,event; eq([r for r in log if any(r)],[],f'{event}, layout {two+1}')
 def one(n):
     import contextlib,signal
     # 25 seconds of its own work, as the machine may be busy. The clock on the wall is for one that hangs without working.

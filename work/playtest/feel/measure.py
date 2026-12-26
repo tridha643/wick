@@ -1,4 +1,7 @@
-"""Run after blood run. One PyBoy instance, synthetic fixtures as in the engine proofs."""
+"""Run after blood run. One PyBoy instance, synthetic fixtures as in the engine proofs.
+
+measure.py [part...] runs only those parts: movement combat enemies death, and one for each of the five fixes.
+ROM=path/without/extension measures another build, for a before and after."""
 
 import io
 import itertools
@@ -483,11 +486,39 @@ def death():
         g.p.hook_deregister(BANK[name], SYM[name])
 
 
+def freeze_presses():
+    """Fix 1. What a tap inside a freeze or slow frames turns into."""
+    for two in (0, 1):
+        jump, slash, down = ("up", "A", "B") if two else ("B", "A", "B")
+        for how in ("stop", "slow"):
+            out = {}
+            for keys in (f"down {down}", f"down left {down}", f"down {slash}", f"up {slash}", jump):
+                if two and keys == f"up {slash}":
+                    continue
+                air = slash in keys.split()
+                reset(layout=two, inv=250, abilities=1, slow_by=3, **{how: 12}, **({"py": 96, "coyote": 0} if air else {}))
+                g.step()
+                g.hold(*((k.lower() if two else {"A": "b", "B": "a"}.get(k, k)) for k in keys.split()))
+                g.step()
+                g.hold()
+                while r(how):
+                    g.step()
+                g.step(2)
+                if r("roll_time"):
+                    out[keys] = "roll " + ("left" if r("dir") else "right")
+                elif r("cut"):
+                    out[keys] = ("side", "up", "down")[r("cut_aim")] + " slash"
+                else:
+                    out[keys] = "jump" if r("vy") > 127 else "nothing"
+            print("layout", two + 1, how, out)
+
+
+PARTS = [movement, combat, enemies, death, freeze_presses]
+
 if __name__ == "__main__":
     try:
-        movement()
-        combat()
-        enemies()
-        death()
+        for part in PARTS:
+            if not sys.argv[1:] or part.__name__ in sys.argv[1:]:
+                part()
     finally:
         g.p.stop(save=False)
