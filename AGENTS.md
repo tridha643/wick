@@ -7,7 +7,7 @@
 - Every worker has their own git worktree and branch. Build and commit there. The lead merges into `main`; workers don't push.
 - Commit a game file only when `blood check`, `blood test`, `banks.py` and the ROM proofs pass. Commit unfinished work under `work/<part>/`.
 - `work/package.blood` keeps Blood in the repo root from reading the copies under `work/`. Don't delete it. To build something under `work/`, copy it out first.
-- Engine proofs: `blood run`, then in `work/engine/tools`: `WORK=<repo root> PY=~/.wick-py/bin/python ./py proofs.py` and `./py banks.py <repo root>`.
+- Engine proofs: `blood run`, then in `work/engine/tools`: `WORK="$(git rev-parse --show-toplevel)" PY=~/.wick-py/bin/python ./py proofs.py` and `./py banks.py "$(git rev-parse --show-toplevel)"`.
 - Eight cores are shared by all workers: at most 4 parallel emulators each.
 - `wickfall.gbc` and `pepper-pop.gbc` must keep building byte for byte: sha256 `1f2aa3829615f30b…` and `27615d001982d95a…`.
 - `bloodshot`, `vfxsmith` and other downloads were only references. They aren't in this repo and aren't needed.

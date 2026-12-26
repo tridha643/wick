@@ -1,4 +1,4 @@
-"""Films the wall moves on a real ROM. WORK=<repo root> python film.py OUT.npz
+"""Films the wall moves on a real ROM. WORK="$(git rev-parse --show-toplevel)" python film.py OUT.npz
 Each move is saved as its screens, one a frame, with `<move>_at`: where his feet are on the screen, and `<move>_is`: the animation."""
 import os,sys,re; sys.path.insert(0,os.environ['WORK']+'/work/engine/tools')
 import ledge; from klib import *

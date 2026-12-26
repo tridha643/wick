@@ -1,5 +1,6 @@
 """The sixteen weapons: icon, what the hand holds at every angle, slashes or shots, and the critical's own effects.
 Colours: 1 dark, 2 body, 3 light. Blades wear the STEEL palette (each may tint it), embers and hot arcs wear FIRE."""
+from tempfile import gettempdir
 from bugs import Bug, np, smooth
 from weapons import arc, streak, burst, shot, cone, FIRE, STEEL, HIT, CLASH, MUZZLE, Pic
 from fighter import sweep, ARCS as PIN_ARCS, GUNS
@@ -279,21 +280,21 @@ if __name__ == '__main__':
     for n in range(16):
         for j in range(2):
             c = Image.new('RGB', (20, 20), to8(BG[j])); a = icon(n); paint(c, a if j == 0 else (a > 0).astype(np.uint8), 2, 2, (TINTS[n] if n < 8 else FIRE) if j == 0 else [(0, 0, 0)] * 3); o.paste(c, (n % 8 * 20, (n // 8 * 2 + j) * 20))
-    o.resize((o.width * 7, o.height * 7), 0).save('/tmp/icons.png')
+    o.resize((o.width * 7, o.height * 7), 0).save(f'{gettempdir()}/icons.png')
     KEYS = [0, 27, 63, 90, 117, 225, 243, 297, 315]
     o = Image.new('RGB', (len(KEYS) * 34, 8 * 34), to8(BG[0]))
     for n in range(8):
         for i, an in enumerate(KEYS):
             for (x, y), c in held(n, an).items(): 
                 if 0 <= x + 17 < 34 and 0 <= y + 17 < 34: o.putpixel((i * 34 + 17 + x, n * 34 + 17 + y), to8(TINTS[n][c - 1]))
-    o.resize((o.width * 4, o.height * 4), 0).save('/tmp/held.png')
+    o.resize((o.width * 4, o.height * 4), 0).save(f'{gettempdir()}/held.png')
     o = Image.new('RGB', (15 * 62, 8 * 60), to8(BG[0]))
     for n in range(8):
         for m, q in enumerate(SETS[n]()):
             for i, (p, x, y) in enumerate(q): c = Image.new('RGB', (62, 60), to8(BG[0])); paint(c, p.a, 1, 1, FIRE if n in HOT else TINTS[n]); o.paste(c, ((m * 3 + i) * 62, n * 60))
-    o.resize((o.width * 2, o.height * 2), 0).save('/tmp/arcs.png')
+    o.resize((o.width * 2, o.height * 2), 0).save(f'{gettempdir()}/arcs.png')
     allp = [(p, FIRE) for v in SHOTS.values() for p in v] + [(p, STEEL) for v in EFFECTS.values() for p in v]
     o = Image.new('RGB', (12 * 34, -(-len(allp) // 12) * 34 + 34), to8(BG[0]))
     for i, (p, pl) in enumerate(allp): paint(o, p.a, i % 12 * 34 + 1, i // 12 * 34 + 1, pl)
     for n in range(8): paint(o, gun(n, 'right')[0], n * 34 + 4, o.height - 30, STEEL); paint(o, gun(n, 'up')[0], n * 34 + 20, o.height - 30, STEEL)
-    o.resize((o.width * 4, o.height * 4), 0).save('/tmp/shots.png')
+    o.resize((o.width * 4, o.height * 4), 0).save(f'{gettempdir()}/shots.png')

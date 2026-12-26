@@ -1,5 +1,6 @@
 """Every creature at true speed, area by area, with the hero in frame: walk, wind-up, attack, tired, then he cuts it open and throws it into the next.
 Simulated at 60 steps a second and sampled at 50, the fastest a GIF can hold."""
+from tempfile import gettempdir
 import importlib, sys
 import show
 from show import *
@@ -151,5 +152,5 @@ if __name__ == '__main__':
         fr = scene(n); print(ENV[n], len(fr)); every += [fr[int(i * 1.2)] for i in range(int(len(fr) / 1.2))]
     s = every[::int(sys.argv[2]) if len(sys.argv) > 2 else 24]; c = 8; o = Image.new('RGB', (c * 162, -(-len(s) // c) * 130))
     for i, q in enumerate(s): o.paste(q, (i % c * 162, i // c * 130))
-    o.save('/tmp/film.png'); print(o.size)
+    o.save(f'{gettempdir()}/film.png'); print(o.size)
     if len(sys.argv) < 2: save(every, '../creatures.gif')

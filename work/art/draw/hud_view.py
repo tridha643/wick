@@ -1,3 +1,4 @@
+from tempfile import gettempdir
 from ui_hud import *
 import show_bugs
 from kit import room
@@ -20,9 +21,9 @@ if __name__ == '__main__':
     c = fight(0); q = Page(1); boss_bar(q, 0, .62); c.paste(q.image(pals=BP), (0, 0)); c.paste(bar(blade=6, ember=15, health=2, smoulder=0, most=9, glow=12, glow_most=15, lost=2, wax=1204, chain=9, burn=32, flare_on=0, left=8), (0, 128)); ims.append(c)
     d = fight(); k = card(2, 0, 3, 1, (3, 5, 4), (5, 3, 7)); d.paste(k.image(pals=BP).crop((0, 0, 160, 69)), (0, 0)); d.paste(bar(wax=32, chain=2, burn=9, flare_on=4, left=3), (0, 128)); ims.append(d)
     print('card tiles', uniq(k), 'with picture', uniq(k, True), 'hud', len(HUD), 'points', len(VALUES))
-    o = Image.new('RGB', (328, 296)); [o.paste(m, (i % 2 * 164, i // 2 * 148)) for i, m in enumerate(ims)]; o.save('/tmp/hud1.png'); o.resize((984 + 328, 888 + 296), 0).save('/tmp/hud.png')
+    o = Image.new('RGB', (328, 296)); [o.paste(m, (i % 2 * 164, i // 2 * 148)) for i, m in enumerate(ims)]; o.save(f'{gettempdir()}/hud1.png'); o.resize((984 + 328, 888 + 296), 0).save(f'{gettempdir()}/hud.png')
     z = Image.new('RGB', (160, 100), to8((3, 4, 7)))
     for n in range(5):
         for f in range(3): spr(z, 2 + f * 18, 2 + n * 18, flare(n, f), FLARE_PALS[n])
         for l in range(9): z.paste(Image.fromarray(np.array([[to8(BAR[v]) for v in r] for r in flare_bar(n, 8 - l)], np.uint8)), (60 + l * 10, 2 + n * 18))
-    z.resize((960, 600), 0).save('/tmp/flares.png')
+    z.resize((960, 600), 0).save(f'{gettempdir()}/flares.png')

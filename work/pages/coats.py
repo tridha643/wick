@@ -298,6 +298,33 @@ def unlocked(layout):
     p.finish(g)
 
 
+def crossing():
+    palettes = set()
+    for lit in (0,2,6,14,30):
+        g = p.game()
+        g.w('lit',lit)
+        g.w('run_nights',2)
+        g.w('run_outfits',9)
+        g.crossing()
+        g.step(4)
+        check_glass(g,True)
+        palettes.add(p.video(g)['colors'][:64])
+        glass(g)
+        p.tap(g,'a',28)
+        colours(g,3)
+        p.tap(g,'start')
+        p.shot(g,p.MAP)
+        assert 'NORMAL NIGHT' in p.line(g,10)
+        p.tap(g,'a')
+        assert 'COLDER NIGHT' in p.line(g,10)
+        p.tap(g,'b',12)
+        assert (g.r('run_night'),g.r('outfit'),g.r('run_opened'))==(1,3,9)
+        colours(g,3)
+        p.finish(g)
+    assert len(palettes)==5
+    print('all five Crossing palettes and Colder night after changing coats')
+
+
 def notices():
     g = p.game(2)
     g.walk(node(g,BOSS))
@@ -347,6 +374,7 @@ def mirror():
         locked(layout)
         unlocked(layout)
         print('layout',layout+1,'six choices, five locks, A, B, Start, both starting offers')
+    crossing()
     notices()
     names = ['BELL RINGER','Locked','New','Crossing','Seen','Death',
              'BLACK SUIT','PLAIN WAX','BEESWAX','MOTH CLOAK','BURNT OUT','Dawn']

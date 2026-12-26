@@ -96,14 +96,8 @@ The new dark tick averages 1,080 on intervening frames and 2,093 on row frames. 
 - **One real failure outside the music.** Two of 25 pickup requests at frames 578 and 584 lose outright to the priority-7 WICKED phrase. I checked the script pointer. In five-frame windows around the 23 that started, the effects-only signal sits below music 17 times broadband, three times in the 980–2,400 Hz ping band. Median difference in that band is +6.62 dB. Those are separate control runs, not isolated stems from the mix. Before turning all pickups up, shorten the WICKED pulse tail or let the first blocked pickup answer on release. Keep warnings first. I left that behavior unchanged to test the requested effects.
 - **Unknowns.** I cannot judge the groove, whether the hook sticks, how tiring the hats get after repeated loops, speaker bass response or whether a player identifies two simultaneous warnings. The 20-second fight uses the sound ROM and scripted events, not a recorded playthrough. A good listening test is to ask someone to tap through a kill, sing the first bar back and call out the two threats without showing them the score.
 
-## Reproduce
+## Reproducing the measurements
 
-Run from this folder on this Mac. The local **py** launcher points at the supplied PyBoy/NumPy environment. Blood is the installed v0.0.23. No installation is needed.
+Use the restore instructions in `work/music/HANDOFF.md` with Blood 0.0.23 and the PyBoy/NumPy environment. The original reproduction script and checksum file belonged to an earlier scratch build.
 
-```sh
-./reproduce.sh
-shasum -c check.sha1
-(cd game && export PATH="$HOME/.blood/bin:$PATH" && blood check && blood run && blood test)
-```
-
-The first command rebuilds the original and new sound ROMs, decodes the supplied transcriptions, stress-tests channel ownership and writes the three WAVs, **audit.txt**, **stress.log** and **measurements.txt**. The rerender matched all three checksums. The optional last command rebuilds the separate complete game copy, which passed all 61 tests. The sound harness alone passed five. The private game and harness use identical music and effects source. The baseline has the unmodified supplied scores and effect players. All eleven other decoded songs match.
+The original run rebuilt both sound ROMs, decoded the supplied transcriptions, stress-tested channel ownership and wrote three WAVs, **audit.txt**, **stress.log** and **measurements.txt**. All three checksums matched. The separate complete game passed all 61 tests and the sound harness passed five. Both used identical music and effects source. The baseline used the unmodified supplied scores and effect players. All eleven other decoded songs matched.

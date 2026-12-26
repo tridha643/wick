@@ -1,5 +1,6 @@
 """The look test: one unbroken run of moves in a Crossing room, simulated at 60 steps a second. A GIF can't hold 60, so it samples at 50.
 Also draws the key-pose sheet."""
+from tempfile import gettempdir, mkdtemp
 import sys
 from fighter import *
 import crossing, beasts
@@ -162,7 +163,9 @@ def gif():
     for im in ims:
         p = Image.fromarray(np.searchsorted(ks, key(np.array(im))).astype(np.uint8).repeat(4, 0).repeat(4, 1), 'P'); p.putpalette(pal); out.append(p)
     out[0].save(f'{OUT}/hero_look.gif', save_all=True, append_images=out[1:], duration=20, loop=0, optimize=False)
-    for n, k in enumerate(range(0, len(ims), 7)): ims[k].save(f'/tmp/g/{n:03}.png')
+    frames = mkdtemp(prefix='wick-frames-')
+    print('Frames in', frames)
+    for n, k in enumerate(range(0, len(ims), 7)): ims[k].save(f'{frames}/{n:03}.png')
     return ims
 
 
@@ -212,7 +215,6 @@ def poses():
 
 
 if __name__ == '__main__':
-    import os; os.makedirs('/tmp/g', exist_ok=True); [os.remove('/tmp/g/' + q) for q in os.listdir('/tmp/g')]
     print(budget()); poses()
     import json
     json.dump({n: dict(head=[int(v) for v in g.head[0]], neck=list(map(int, g.neck)), hand=list(map(int, g.hand)), palm=list(map(int, g.palm))) for n, g in F.items()}, open(f'{OUT}/hero_anchors.json', 'w'), indent=0)
@@ -223,4 +225,4 @@ if __name__ == '__main__':
     s = half[::5]; c = 8
     o = Image.new('RGB', (c * 162, -(-len(s) // c) * 130))
     for i, q in enumerate(s): o.paste(q, (i % c * 162, i // c * 130))
-    o.resize((o.width * 3 // 2, o.height * 3 // 2), 0).save('/tmp/film.png'); print(o.size, len(s))
+    o.resize((o.width * 3 // 2, o.height * 3 // 2), 0).save(f'{gettempdir()}/film.png'); print(o.size, len(s))
