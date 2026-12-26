@@ -37,6 +37,14 @@
 ///   ui_words_of      32 bytes: name in tile numbers (13), what it does (18), the name's length. Weapons 0-15, oils 16-24, tempers 25-32, upgrades 33-40.
 ///   ui_flare_names   12 bytes: 11 letters and the length.
 ///   ui_palettes      64 bytes, the eight palettes of a page: 0 slate, 1 steel and plain words, 2 fire, 3 grey, 4 gold, 5 green, 6 violet, 7 blue.
+/// The new menu pages (work/art/menus/NOTES.md says where each goes):
+///   ui_rooms         4 tiles for each room kind, in ui_nodes order: a walled box with its picture. Been there: gold (4) and ui_rooms' plain one unless it's a
+///                    shop or a rest. Not yet: slate (0). Where he is: fire (2), plain, with ui_candle over it.
+///   ui_closets       2 tiles, 2x1: chest below its host, chest above, trial below, trial above, then an empty one below and above.
+///   ui_pipes         1 tile wide: straight on (2), the fork (6), the bend at the end of the upper floor (7). Flip across to join again and for the bend.
+///   ui_signs_small   1 tile each: glow, points, bank.       ui_candle   one sprite, two frames of 16, the cursor's palette: you are here.
+///   ui_rack          6 tiles, 2x3, a weapon half a tile lower: Pin, Match spear, Fishhook, Bell hammer, Spark, Gob, Wax mines, Drain jet, then an empty one.
+///   ui_board         6x8 tiles: the slab, its middle left for a picture of ui_big.                   ui_lit      one sprite, the cursor's palette: in his hand.
 /// Combos:
 ///   ui_stamp_names   the tiles of 15 combo names, 5 chain words and 8 signatures, all in palette 7, row by row. For the combo book and pages, not for play.
 ///   ui_stamp_rows    4 bytes each: offset into ui_stamp_names (2), tiles across, tiles down (2, or 4 for a signature). WARM is 15, WICKED 19, Pin 20.
