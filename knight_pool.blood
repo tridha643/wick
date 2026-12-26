@@ -1634,7 +1634,7 @@ priv fn shared() -> Vec<PoolRoom> {
 
 /// Background props: room, piece, its top left corner in tiles, and how many times it repeats downward. Rock is
 /// drawn over them. In a mirrored room a piece `w` wide moves to `room width - x - w` and is drawn flipped.
-pub const PROPS: [(str, str, u8, u8, u8); 446] = [
+pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("mouth of the well", "husk", 4, 10, 1), ("mouth of the well", "root", 13, 10, 1),
     ("mouth of the well", "bulb", 25, 2, 1),
     ("under the stair", "husk", 2, 12, 1), ("under the stair", "root", 11, 2, 1),
@@ -1830,18 +1830,18 @@ pub const PROPS: [(str, str, u8, u8, u8); 446] = [
     ("what he kept", "bars", 11, 10, 6), ("what he kept", "slit", 14, 2, 1), ("what he kept", "bars", 14, 4, 6),
     ("what he kept", "slit", 17, 2, 1), ("what he kept", "bars", 17, 4, 6), ("what he kept", "spent", 20, 9, 1),
     ("what he kept", "stub", 20, 12, 1),
-    ("burnt candles", "keyhole", 10, 3, 1), ("burnt candles", "candelabra", 4, 13, 1),
+    ("burnt candles", "candelabra", 4, 13, 1),
     ("burnt candles", "chain", 25, 4, 3),
-    ("the sealed door", "keyhole", 12, 8, 1), ("the sealed door", "candelabra", 21, 12, 1),
+    ("the sealed door", "candelabra", 21, 12, 1),
     ("the sealed door", "chain", 4, 6, 3),
-    ("far end", "keyhole", 8, 3, 1), ("far end", "candelabra", 8, 15, 1), ("far end", "chain", 2, 2, 2),
-    ("the landing", "keyhole", 8, 4, 1), ("the landing", "candelabra", 13, 14, 1),
+    ("far end", "candelabra", 8, 15, 1), ("far end", "chain", 2, 2, 2),
+    ("the landing", "candelabra", 13, 14, 1),
     ("the landing", "chain", 25, 18, 2),
-    ("the long sill", "keyhole", 15, 4, 1), ("the long sill", "chain", 3, 4, 2),
+    ("the long sill", "chain", 3, 4, 2),
     ("the chandler", "candelabra", 16, 8, 1), ("the chandler", "chain", 11, 2, 3),
-    ("the stockroom", "keyhole", 9, 2, 1), ("the stockroom", "candelabra", 12, 12, 1),
+    ("the stockroom", "candelabra", 12, 12, 1),
     ("the stockroom", "chain", 4, 4, 3),
-    ("the loft", "keyhole", 14, 4, 1), ("the loft", "chain", 2, 4, 2),
+    ("the loft", "chain", 2, 4, 2),
 ]
 
 /// Rooms with something in them that only an ability reaches: room, ability. The solver proves both halves.
