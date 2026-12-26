@@ -585,9 +585,9 @@ def taps(g,side,gap=4,keep=True,then=()):
 def two_taps_dash_from_the_start():
     for layout in (0,1):
         for side,sign in (('right',1),('left',-1)):
-            g=arena(x=80); g.w('layout',layout); g.w('abilities',0); g.step(2); taps(g,side,keep=False); assert g.r('dash_time'),(layout,side); x=g.r('px'); t=g.r('dash_time'); n=0
-            while g.r('dash_time'): g.step(1); n+=1
-            far=(g.r('px')-x)*sign; eq(n,t); assert 3*t<far<4*t,far; eq(g.r('face'),side=='left')
+            g=arena(x=80); g.w('layout',layout); g.w('abilities',0); g.step(2); taps(g,side,keep=False); assert g.r('dash_time'),(layout,side); t=g.r('dash_time'); n=0; went=[]
+            while g.r('dash_time'): x=g.r('px'); g.step(1); n+=1; went.append((g.r('px')-x)*sign)
+            eq(n,t); eq(went,[6,6,5,4,4,3,3,3,2,2,2,2][12-t:],'a burst that eases into the run'); eq(g.r('face'),side=='left')
     # slow taps, one tap, and one each way are only steps
     for name,keys in dict(slow=[('right',3),('',14),('right',6)],one=[('right',12)],both=[('right',3),('',3),('left',6)]).items():
         g=arena(x=80); g.w('abilities',0)
