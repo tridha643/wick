@@ -1,33 +1,114 @@
---- a/knight.blood	2026-12-26 10:38:12
-+++ b/knight.blood	2026-12-26 10:42:20
+--- a/knight.blood
++++ b/knight.blood
 @@ -245,10 +245,10 @@
  pub fn creatures() -> Vec<Creature> {
      let all = [
          Creature { letter: ' ', name: "nothing" },
 -        Creature { letter: 'c', name: "crawler", hits: 4, wax: 2, think: "think_crawler", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
-+        Creature { letter: 'c', name: "crawler", hits: 4, wax: 2, think: "think_creeper", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
-         Creature { letter: 'f', name: "fly", hits: 2, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
+-        Creature { letter: 'f', name: "fly", hits: 2, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
 -        Creature { letter: 'C', name: "brute", hits: 14, wax: 6, think: "think_crawler", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
 -        Creature { letter: 'F', name: "needle fly", hits: 8, wax: 4, think: "think_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
-+        Creature { letter: 'C', name: "brute", hits: 14, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
-+        Creature { letter: 'F', name: "needle fly", hits: 8, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
++        Creature { letter: 'c', name: "crawler", hits: 6, wax: 2, think: "think_creeper", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
++        Creature { letter: 'f', name: "fly", hits: 4, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
++        Creature { letter: 'C', name: "brute", hits: 20, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
++        Creature { letter: 'F', name: "needle fly", hits: 14, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
      ]
      for c in pepper.knight_beasts.creatures() { all.push(c.clone()) }
      for c in [
-@@ -3508,10 +3508,13 @@
+@@ -2940,12 +2940,12 @@
+     p.op([0xCB, 0x3F, 0x3C])
+     p.store("steps")
+     p.label("actor_fall_loop")
+-    p.load("m_y")
+-    p.cp_var("room_bottom")
+-    p.when(.Z) { p =>
+-        zero(mut p, "m_kind")
+-        p.ret()
+-    }
++    // Only the hero can take a floor exit. Keep knocked creatures on the lip.
++    p.load("room_bottom")
++    p.sub(16)
++    p.cp_var("m_y")
++    p.jump_if(.Z, "actor_lands")
++    p.when(.C) { p => p.store("m_y"); p.jump("actor_lands") }
+     p.load("m_x")
+     p.add(8)
+     p.store("qx")
+@@ -3403,12 +3403,9 @@
+         p.ret()
+     }
+     p.load("m_y")
+-    p.cp_var("room_bottom")
+-    p.when(.NC) { p =>
+-        zero(mut p, "m_kind")
+-        p.ret()
+-    }
+     p.add(16)
++    p.cp_var("room_bottom")
++    p.jump_if(.NC, "arc_lands")
+     p.store("qy")
+     p.call("probe")
+     p.cp(pepper.knight_rooms.SOLID)
+@@ -3515,10 +3512,13 @@
      p.and(1)
      p.ret_if(.NZ)
      // Each keeps its own distance, so a swarm spreads out instead of stacking.
-+    p.load("px")
-+    p.sub(32)
-+    p.when(.C) { p => p.a(0) }
-+    p.op([0x47])
-     p.load("m_i")
+-    p.load("m_i")
 -    p.op([0xCB, 0x3F])
 -    p.add_var("px")
--    p.sub(32)
++    p.load("px")
+     p.sub(32)
++    p.when(.C) { p => p.a(0) }
++    p.op([0x47])
++    p.load("m_i")
 +    p.op([0xCB, 0x3F, 0x80])
 +    p.when(.C) { p => p.a(0xFF) }
      p.cp_var("m_x")
      p.when(.NZ) { p =>
          p.op([0x3E, 0, 0x8F])
+@@ -5496,7 +5496,10 @@
+             p.when(.C) { p =>
+                 p.op([0xE1, 0xE5, 0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
+                 p.cp(FLUNG)
+-                p.jump_if(.NZ, "body_hits")
++                p.jump_if(.C, "body_hits")
++                // A bursting body has paid already. The special pose is still a target.
++                p.cp(SPECIAL)
++                p.jump_if(.Z, "body_hits")
+             }
+         }
+     }
+@@ -7066,8 +7069,10 @@
+     p.cp(kind_of("smoke") - 1)
+     p.when(.C) { p =>
+         p.op([0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
+-        p.cp(FLUNG)
+-        p.when(.C) { p => p.op([0x0C]) }
++        // A lunger underwater, a hanging dropper or a rolling acolyte still counts.
++        p.sub(FLUNG)
++        p.cp(2)
++        p.when(.NC) { p => p.op([0x0C]) }
+         p.op([0x7D, 0xD6, F_STATE, 0x6F])
+     }
+     p.op([0x7D, 0xC6, 16, 0x6F, 0x05])
+@@ -7803,18 +7808,17 @@
+     call_far(mut p, "hero_draw")
+     p.call("draw_cut")
+     p.call("draw_shots")
+-    // Everything after the candle takes turns at going first, since a line holds ten sprites.
++    // Creatures and throws take turns ahead of hit flashes, even during hit stop.
+     p.load("frame")
+     p.and(1)
+     p.when_else(.Z, { p =>
+-        p.call("draw_fx")
+         p.call("draw_extras")
+         p.call("draw_actors")
+     }, { p =>
+         p.call("draw_actors")
+         p.call("draw_extras")
+-        p.call("draw_fx")
+     })
++    p.call("draw_fx")
+     p.call("draw_beads")
+     p.call("draw_sparks")
+     p.call("power_draw")

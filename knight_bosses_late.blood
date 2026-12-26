@@ -1,146 +1,2437 @@
-/// The last bosses: the Moth, the Snuffer and the ending. ENGINE.md says what a boss may call and what each routine is given.
-///
-/// The shade is a worked example, not a boss of the game. It only stands in the Hall's test yard and shows how a boss from
-/// `pepper.knight_boss_art` gets on the screen: its colours, a cloak in the background, and a cap streamed in as it changes.
+/// The last bosses: the great moth, the Snuffer, and the ending. ENGINE.md says what a boss may call and what each routine is
+/// given; `pepper.knight_rig` plays the art's poses and moves.
 namespace pepper.knight_bosses_late
 
-const WHO: u8 = pepper.knight_boss_art.SNUFFER
+const MOTH: u64 = 3
+const SNUFFER: u64 = 4
+const FLOOR: i64 = 160
+
+// ---- how much everything is worth ----
+// The engine turns a boss's `hits` into quarters itself. The blows these files deal out by themselves are counted in HIT, a plain
+// hit of one.
+const HIT: u8 = 4
+/// One and a half minutes of an ordinary weapon at the openings.
+const MOTH_HITS: u64 = 125
+/// Two minutes.
+const SNUFFER_HITS: u64 = 260
 
 pub fn bosses() -> Vec<pepper.knight.Boss> {
     [
         pepper.knight.Boss {
-            name: "shade", area: 5, hits: 40, start: "shade_start", think: "shade_think", draw: "shade_draw", hit: "shade_hit",
-            art: WHO, crowd: 2,
+            name: "great moth", area: 4, hits: MOTH_HITS, start: "moth_start", think: "moth_think", draw: "moth_draw", hit: "moth_hit",
+            over: "moth_over", tiles: pepper.knight_rig.rig_tiles(moth_rig()), art: MOTH.to_u8(),
+        },
+        pepper.knight.Boss {
+            name: "Snuffer", area: 5, hits: SNUFFER_HITS, start: "snuf_start", think: "snuf_think", draw: "snuf_draw", hit: "snuf_hit",
+            over: "snuf_over", song: pepper.knight_music.FINAL, tiles: pepper.knight_rig.rig_tiles(snuffer_rig()), art: SNUFFER.to_u8(), crowd: 0,
         },
     ]
 }
 
-pub fn emit(mut p: pepper.sm83.Asm) { shade(mut p) }
+pub fn emit(mut p: pepper.sm83.Asm) {
+    memory(mut p)
+    moth(mut p)
+    snuffer(mut p)
+}
 
-// Its bytes of `boss_ram`: whether the cloak has a place, frames left, step, the cap that's up and its sprites, the cap it
-// wants. Then what `fetch` brings: a picture's row, and where its sprites go.
-const PLACED: u64 = 0
-const LEFT: u64 = 1
-const STEP: u64 = 2
-const CAP: u64 = 3
-const SPRITES: u64 = 4
-const WANTED: u64 = 5
-const ROW: u64 = 16
-const SPOTS: u64 = 32
-
-priv fn shade(mut p: pepper.sm83.Asm) {
-    p.label("shade_start")
-    p.a(1)
-    p.store_at("boss_ram", LEFT)
-    p.a(255)
-    p.store_at("boss_ram", CAP)
-    p.label("shade_hit")
-    p.ret()
-
-    p.label("shade_think")
-    // One soft part in the middle of the cloak, which stands a little left of (boss_x, boss_y).
-    p.a(pepper.knight.PART_SOFT)
-    p.store("parts")
-    p.load("boss_x")
-    p.sub(56)
-    p.store_at("parts", 1)
-    p.load("boss_y")
-    p.sub(48)
-    p.store_at("parts", 2)
-    p.a(48)
-    p.store_at("parts", 3)
-    p.a(64)
-    p.store_at("parts", 4)
-
-    // The cloak: 12 by 10 tiles, standing on the floor. Ask until it has its place.
-    p.load("boss_ram")
-    p.test_a()
-    p.when(.Z) { p =>
-        p.load("boss_x")
-        p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0xD6, 10, 0x47])
-        p.load("boss_y")
-        p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0xD6, 8, 0x4F])
-        p.a(pepper.knight_boss_art.background_id(WHO, "calm"))
-        p.call("bg_place")
-        p.ret_if(.NC)
-        p.a(1)
-        p.store_at("boss_ram", PLACED)
+/// Both fights' own bytes, in `boss_ram`: nought when a fight starts.
+priv fn memory(mut p: pepper.sm83.Asm) {
+    let at: u64 = 0xDE00
+    for name in "wait beat plan kind last repeats goal side twice burn_ok push_wait stage dark fade fade_wait row light_x light_y light_part light_dir down".split(" ") {
+        p.place("late_$name", at)
+        at += 1
     }
-    p.load_at("boss_ram", LEFT)
-    p.op([0x3D])
-    p.store_at("boss_ram", LEFT)
-    p.ret_if(.NZ)
-    p.a(8)
-    p.store_at("boss_ram", LEFT)
-    p.load_at("boss_ram", STEP)
-    p.op([0x3C, 0xE6, 7])
-    p.store_at("boss_ram", STEP)
-    p.op([0x87, 0x5F, 0x16, 0])
-    p.hl("shade_steps")
-    p.op([0x19, 0x2A, 0x56])
-    p.store_at("boss_ram", WANTED)
-    p.op([0x7A])
-    p.jump("bg_show")
-    // A cap and a cloak for each step.
-    p.label("shade_steps")
-    for s in [("cap", "rise_1"), ("cap", "rise_2"), ("tilt", "calm"), ("tilt", "wide"), ("lean", "calm"), ("lean", "cower"), ("side", "calm"), ("cap", "wide")] {
-        p.op([pepper.knight_boss_art.picture_id(WHO, s.0), pepper.knight_boss_art.background_id(WHO, s.1)])
-    }
+    p.place("late_spare", 0xDE20)
+}
 
-    p.label("shade_draw")
-    p.load_at("boss_ram", WANTED)
-    p.op([0x47])
-    p.load_at("boss_ram", CAP)
-    p.op([0xB8])
-    p.when(.NZ) { p =>
-        // Its row: 12 bytes for each picture.
-        p.op([0x68, 0x26, 0, 0x29, 0x29, 0x54, 0x5D, 0x29, 0x19])
-        p.de("boss_pictures_$WHO")
-        p.op([0x19])
-        p.addr(0x11, "boss_ram", ROW)
-        p.op([0x0E, 12])
-        p.bank_of("boss_pictures_$WHO")
-        p.call("fetch")
-        // Its tiles, two for each sprite, to the boss's own tile 0. Until they fit, the old cap stays.
-        p.load_at("boss_ram", ROW + 3)
-        p.op([0x87, 0x47])
-        p.load_at("boss_ram", ROW + 1)
-        p.op([0x6F])
-        p.load_at("boss_ram", ROW + 2)
-        p.op([0x67, 0x1E, 0])
-        p.load_at("boss_ram", ROW)
-        p.call("boss_send")
-        p.when(.C) { p =>
-            p.load_at("boss_ram", WANTED)
-            p.store_at("boss_ram", CAP)
-            p.load_at("boss_ram", ROW + 3)
-            p.store_at("boss_ram", SPRITES)
-            p.load_at("boss_ram", ROW + 5)
-            p.op([0x6F])
-            p.load_at("boss_ram", ROW + 6)
-            p.op([0x67])
-            p.addr(0x11, "boss_ram", SPOTS)
-            p.op([0x0E, 16])
-            p.bank_of("boss_pictures_$WHO")
-            p.call("fetch")
+priv fn cue(boss: u64, name: str) -> u8 { pepper.knight_boss_art.cue_id(boss.to_u8(), name) }
+
+/// The art's own move, for `table`. Whatever hurts in it can be clashed, and `always` can be struck in every step.
+priv fn fair_move(boss: u64, name: str, always: u8) -> Vec<pepper.knight_rig.Step> {
+    let out = pepper.knight_rig.art_move(boss.to_u8(), name)
+    for i in 0..out.len() {
+        let s = out[i].clone()
+        s.clash = s.hurts
+        s.soft = s.soft | always
+        out.items.set(i, s)
+    }
+    out
+}
+
+/// `rig_face` = the way to the hero, whose middle is left in B.
+priv fn face_him(mut p: pepper.sm83.Asm) {
+    p.load("rig_x_2")
+    p.op([0x4F])
+    p.load("px")
+    p.op([0xC6, 8, 0x47, 0xB9, 0x3E, 0, 0x8F])
+    p.store("rig_face")
+}
+
+
+// ---- the great moth ----
+//
+// A round is two dives, dust or wind between them, and a third dive that ends on the floor, folded and worn out: that's the
+// opening. Dust hangs, and a shot lights it: fire runs from mote to mote, and burns the moth if it's still near its own
+// trail. A slash stops a dive and brings it down early. At half health its wings put the room out: from then on there's
+// only the ground around the candle, and two eyes.
+
+// `boss_state`.
+const HOVERS: u8 = 0
+const ACTS: u8 = 1
+
+// What it's about to do, in `late_plan`'s tables.
+const DIVE: u8 = 0
+const EITHER: u8 = 1
+const DUST: u8 = 2
+const GUST: u8 = 3
+const LAND: u8 = 4
+
+/// Orders of a round: two dives and the third that lands, with dust or wind among them. The last three are for the dark.
+const ROUNDS: [[u8; 6]; 6] = [
+    [DIVE, EITHER, DIVE, LAND, 0, 0], [EITHER, DIVE, DIVE, LAND, 0, 0], [DIVE, DIVE, EITHER, LAND, 0, 0],
+    [DIVE, EITHER, DIVE, LAND, 0, 0], [EITHER, DIVE, EITHER, LAND, 0, 0], [EITHER, DIVE, DIVE, LAND, 0, 0],
+]
+
+/// What one burning mote does to it.
+const BURN: u8 = 6 * HIT
+const DUST_DOES: u8 = pepper.knight.THROW_GHOST | pepper.knight.THROW_HARD | pepper.knight.THROW_FLICKERS
+/// Its body can be struck in any pose, in flight too.
+const BODY: u8 = 1
+
+/// Where the pictures that aren't in any pose are, among its own tiles. The second of each pair follows the first.
+const EYES_TILE: u8 = 26
+const DUST_TILE: u8 = 40
+const GUST_TILE: u8 = 44
+const BURN_TILE: u8 = 52
+priv fn moth_tile(n: u8) -> u8 { pepper.knight_rig.tile(moth_rig().crowd, n) }
+
+/// Before the wind it draws its wings in and swells. The art rears for this, as it does before a dive, and the two must not look alike.
+const DRAWS_IN: u64 = 35
+priv fn moth_poses() -> Vec<Vec<i64>> {
+    [
+        [0, -4, 15, 0, 0, 3, 8, 0, 0, 3, 8, 1, 0, -8, 9, 0, 0, -8, 9, 1],
+        [0, -7, 15, 0, 1, 3, 8, 0, -1, 3, 8, 1, 0, -8, 9, 0, 0, -8, 9, 1],
+    ]
+}
+/// Frames a dive is held back, over the art's 24: the sound and the first frame of each move share a frame, so 24 was really 23.
+const REAR_MORE: u8 = 4
+
+/// The art's move, as fair as `fair_move` makes it, and with a wind-up long enough and all its own.
+priv fn moth_move(name: str) -> Vec<pepper.knight_rig.Step> {
+    let steps = fair_move(MOTH, name, if name == "death" { 0 } else { BODY })
+    if name == "dive" || name == "land" {
+        let s = steps[0].clone()
+        s.frames = s.frames + REAR_MORE
+        steps.items.set(0, s)
+    }
+    if name == "gust" {
+        for i in 0..2u64 {
+            let s = steps[i].clone()
+            s.pose = DRAWS_IN + i
+            steps.items.set(i, s)
         }
     }
-    p.load_at("boss_ram", SPRITES)
+    steps
+}
+
+priv fn moth_rig() -> pepper.knight_rig.Rig {
+    pepper.knight_rig.Rig {
+        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32], more: moth_poses(),
+        stay: [("eyes", EYES_TILE), ("dust_1", DUST_TILE), ("dust_2", DUST_TILE + 2), ("gust_1", GUST_TILE), ("gust_2", GUST_TILE + 4), ("burn_2", BURN_TILE), ("burn_3", BURN_TILE + 4)],
+    }
+}
+
+priv fn moth(mut p: pepper.sm83.Asm) {
+    let r = moth_rig()
+    pepper.knight_rig.next_bank(mut p)
+    pepper.knight_rig.rig_tables(mut p, r)
+    for name in ["hover", "dive", "dust", "gust", "land", "death"] { pepper.knight_rig.move_table(mut p, r, name, moth_move(name)) }
+    // It has been met before, most times: a shorter way in than the artist's.
+    let all = fair_move(MOTH, "enter", BODY)
+    let enter: Vec<pepper.knight_rig.Step> = []
+    for i in 0..all.len() { if i < 9 || i > 20 { enter.push(all[i].clone()) } }
+    pepper.knight_rig.move_table(mut p, r, "enter", enter)
+    // Knocked out of the air: it reels, drops, and lies there as if it had landed.
+    let land = fair_move(MOTH, "land", BODY)
+    let knocked = fair_move(MOTH, "hurt", BODY)
+    for i in 3..9u64 { knocked.push(land[i].clone()) }
+    for i in 12..land.len() { knocked.push(land[i].clone()) }
+    pepper.knight_rig.move_table(mut p, r, "knocked", knocked)
+    // Half its health gone: great beats of its wings blow the room out.
+    let gust = moth_move("gust")
+    let out: Vec<pepper.knight_rig.Step> = []
+    for i in 0..14u64 { out.push(gust[i].clone()) }
+    pepper.knight_rig.move_table(mut p, r, "blows", out)
+    pepper.knight_rig.rig_code(mut p, r)
+
+    p.label("moth_start")
+    p.load("boss_x")
+    p.op([0xC6, 8, 0x47, 0x0E, (FLOOR - 78).to_u8()])
+    p.call("moth_begin")
+    p.set("rig_min", 30)
+    p.set("rig_max", 226)
+    face_him(mut p)
+    p.set("boss_state", ACTS)
+    // The first round begins at its first beat.
+    p.set("late_beat", 0xFF)
+    pepper.knight_rig.play(mut p, moth_rig(), "enter")
+    p.jump("moth_cues")
+
+    p.label("moth_think")
+    p.call("moth_motes")
+    p.load("boss_phase")
+    p.cp(2)
+    p.ret_if(.NZ)
+    p.call("moth_wind")
+    // Half health: whatever it was doing, it puts the room out.
+    p.load("boss_low")
+    p.op([0x47])
+    p.load("late_stage")
+    p.op([0xB8])
+    p.when_else(.NZ, { p =>
+        p.op([0x78])
+        p.store("late_stage")
+        p.set("late_fade", 1)
+        p.set("late_fade_wait", 30)
+        p.set("boss_state", ACTS)
+        p.set("late_kind", GUST)
+        p.set("late_beat", 0xFF)
+        p.set("late_twice", 0)
+        pepper.knight_rig.play(mut p, moth_rig(), "blows")
+        pepper.knight_rig.say(mut p, "blackout")
+    }, { p =>
+        p.call("moth_dark")
+        p.load("boss_state")
+        p.test_a()
+        p.when(.Z) { p => p.call("moth_glide") }
+        p.call("moth_rig")
+        p.load("rig_done")
+        p.test_a()
+        p.when(.NZ) { p => p.call("moth_ended") }
+    })
+    p.call("moth_cues")
+    // Where its weapon falls: between the thorns.
+    p.set("boss_y", (FLOOR - 16).to_u8())
+    p.load("rig_x_2")
+    p.sub(8)
+    p.cp(88)
+    p.when(.C) { p => p.a(88) }
+    p.cp(152)
+    p.when(.NC) { p => p.a(152) }
+    p.store("boss_x")
+    p.jump("moth_parts")
+
+    p.label("moth_ended")
+    p.load("boss_state")
+    p.test_a()
+    p.when(.Z) { p =>
+        pepper.knight_rig.play(mut p, moth_rig(), "hover")
+        p.ret()
+    }
+    // In the dark a dive comes straight back.
+    p.load("late_twice")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0xAF])
+        p.store("late_twice")
+        face_him(mut p)
+        pepper.knight_rig.play(mut p, moth_rig(), "dive")
+        pepper.knight_rig.say(mut p, "moth_dive")
+        p.ret()
+    }
+
+    moth_plans(mut p)
+    moth_moves(mut p)
+    moth_looks(mut p)
+}
+
+/// What it does next, and flying to where that starts.
+priv fn moth_plans(mut p: pepper.sm83.Asm) {
+    // The next beat of the round, or a new round. No round is played twice running.
+    p.label("moth_next")
+    p.load("late_beat")
+    p.op([0x3C])
+    p.store("late_beat")
+    p.op([0x47, 0xB7])
+    p.jump_if(.Z, "moth_new_round")
+    p.load("late_kind")
+    p.cp(LAND)
+    p.when(.Z) { p =>
+        p.label("moth_new_round")
+        p.op([0xAF])
+        p.store("late_beat")
+        p.label("moth_other_round")
+        p.call("random")
+        p.and(3)
+        p.jump_if(.Z, "moth_other_round")
+        p.op([0x3D, 0x47])
+        p.load("boss_low")
+        p.test_a()
+        p.when(.NZ) { p => p.op([0x04, 0x04, 0x04]) }
+        p.load("late_plan")
+        p.op([0xB8])
+        p.jump_if(.Z, "moth_other_round")
+        p.op([0x78])
+        p.store("late_plan")
+    }
+    p.load("late_plan")
+    p.op([0x87, 0x4F, 0x87, 0x81, 0x4F])
+    p.load("late_beat")
+    p.op([0x81, 0x5F, 0x16, 0])
+    p.hl("moth_rounds")
+    p.op([0x19, 0x7E])
+    p.cp(EITHER)
+    p.when(.Z) { p =>
+        // Dust or wind, but never the same three times running.
+        p.call("random")
+        p.and(1)
+        p.op([0xC6, DUST, 0x47])
+        p.load("late_last")
+        p.op([0xB8])
+        p.when_else(.Z, { p =>
+            p.load("late_repeats")
+            p.op([0x3C])
+            p.store("late_repeats")
+            p.cp(2)
+            p.when(.NC) { p =>
+                p.op([0x78, 0xEE, 1, 0x47, 0xAF])
+                p.store("late_repeats")
+            }
+        }, { p => p.op([0xAF]); p.store("late_repeats") })
+        p.op([0x78])
+        p.store("late_last")
+    }
+    p.store("late_kind")
+    p.set("boss_state", HOVERS)
+    p.load("boss_low")
+    p.test_a()
+    p.a(26)
+    p.when(.NZ) { p => p.a(12) }
+    p.store("late_wait")
+    p.op([0xAF])
+    p.store("late_twice")
+    pepper.knight_rig.play(mut p, moth_rig(), "hover")
+    p.ret()
+
+    p.label("moth_rounds")
+    for round in ROUNDS { p.op(round) }
+
+    // Flies to where its next attack starts, and starts it once it's there and in sight.
+    p.label("moth_glide")
+    p.load("px")
+    p.op([0xC6, 8, 0x47])
+    // Always from the middle's side of him: rolling at it never ends in the thorns, and its wind blows towards them.
+    p.cp(128)
+    p.op([0x3E, 0, 0x3F, 0x8F, 0xEE, 1])
+    p.store("late_side")
+    p.load("late_kind")
+    p.cp(LAND)
+    p.when(.Z) { p =>
+        // It comes down between the thorns.
+        p.op([0x78])
+        p.cp(104)
+        p.when(.C) { p => p.a(104) }
+        p.cp(153)
+        p.when(.NC) { p => p.a(152) }
+        p.op([0x47])
+    }
+    p.load("late_kind")
+    p.op([0x5F, 0x16, 0])
+    p.hl("moth_reach")
+    p.op([0x19, 0x4E])
+    // C = the goal: that far to its side of him, or to the other side when there's no room.
+    p.load("late_side")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.op([0x78, 0x91])
+        p.when(.C) { p => p.a(0) }
+        p.cp(34)
+        p.when(.C) { p => p.set("late_side", 1) }
+    }
+    p.load("late_side")
+    p.test_a()
+    p.when_else(.Z, { p => p.op([0x78, 0x91]) }, { p =>
+        p.op([0x78, 0x81])
+        p.when(.C) { p => p.a(0xFF) }
+        p.cp(224)
+        p.when(.NC) { p =>
+            p.op([0xAF])
+            p.store("late_side")
+            p.op([0x78, 0x91])
+        }
+    })
+    p.op([0x4F])
+    // But where he can see it: 16 to 144 pixels into the view.
+    p.load("cam_x")
+    p.op([0xC6, 16, 0xB9])
+    p.when(.NC) { p => p.op([0x4F]) }
+    p.op([0xC6, 128])
+    p.when(.C) { p => p.a(0xFF) }
+    p.op([0xB9])
+    p.when(.C) { p => p.op([0x4F]) }
+    p.op([0x79])
+    // Its speed leans towards a sixteenth of the way there, so it sets off and pulls up softly. A = pixels to go.
+    p.hl("rig_x_2")
+    p.op([0x96, 0x4F, 0x1F, 0xA9, 0x07, 0x79])
+    p.when(.C) { p =>
+        p.op([0xB7, 0xCB, 0x7F, 0x3E, 0x7F])
+        p.when(.Z) { p => p.a(0x81) }
+    }
+    p.store("late_goal")
+    p.op([0xCB, 0x7F])
+    p.when_else(.Z, { p =>
+        p.cp(34)
+        p.when(.NC) { p => p.a(34) }
+    }, { p =>
+        p.cp(0xDE)
+        p.when(.C) { p => p.a(0xDE) }
+    })
+    p.op([0x6F, 0x07, 0x9F, 0x67, 0x29, 0x29, 0x29, 0x29])
+    // HL = the speed it wants; the one it has is in `late_spare`, and closes an eighth of the gap.
+    p.load("late_spare")
+    p.op([0x4F])
+    p.load_at("late_spare", 1)
+    p.op([0x47, 0x7D, 0x91, 0x5F, 0x7C, 0x98])
+    for _ in 0..3u64 { p.op([0xCB, 0x2F, 0xCB, 0x1B]) }
+    p.op([0x57, 0x7B, 0x81])
+    p.store("late_spare")
+    p.op([0x4F, 0x7A, 0x88])
+    p.store_at("late_spare", 1)
+    p.op([0x47])
+    p.hl("rig_x")
+    p.op([0x7E, 0x81, 0x22, 0x7E, 0x88, 0x77])
+    p.tick_down("late_wait")
+    p.load("late_wait")
+    p.test_a()
+    p.ret_if(.NZ)
+    // Near enough, and he can see it.
+    p.load("late_goal")
+    p.add(14)
+    p.cp(29)
+    p.ret_if(.NC)
+    p.load("rig_x_2")
+    p.sub_var("cam_x")
+    p.sub(12)
+    p.cp(137)
+    p.ret_if(.NC)
+
+    // The attack: its pose and its sound on one frame.
+    p.set("boss_state", ACTS)
+    p.op([0xAF])
+    p.store("late_spare")
+    p.store_at("late_spare", 1)
+    face_him(mut p)
+    p.load("late_kind")
+    p.cp(DUST)
+    p.when(.Z) { p =>
+        pepper.knight_rig.play(mut p, moth_rig(), "dust")
+        pepper.knight_rig.say(mut p, "dust")
+        p.ret()
+    }
+    p.cp(GUST)
+    p.when(.Z) { p =>
+        pepper.knight_rig.play(mut p, moth_rig(), "gust")
+        pepper.knight_rig.say(mut p, "wings_push")
+        p.ret()
+    }
+    p.cp(LAND)
+    p.when(.Z) { p =>
+        p.set("late_down", 1)
+        pepper.knight_rig.play(mut p, moth_rig(), "land")
+        pepper.knight_rig.say(mut p, "moth_dive")
+        p.ret()
+    }
+    p.assign("late_twice", "boss_low")
+    pepper.knight_rig.play(mut p, moth_rig(), "dive")
+    pepper.knight_rig.say(mut p, "moth_dive")
+    p.ret()
+    // How far from him each of them starts.
+    p.data("moth_reach", [50, 0, 42, 56, 33])
+}
+
+/// What its moves do to the room, and what a blow does to it.
+priv fn moth_moves(mut p: pepper.sm83.Asm) {
+    p.label("moth_cues")
+    p.load("rig_cue")
     p.test_a()
     p.ret_if(.Z)
-    // A sprite each: y and x from the part's place, and its two tiles.
-    p.addr(0x21, "boss_ram", SPOTS)
-    p.op([0x47, 0x16, 0])
-    p.label("shade_sprite")
-    p.op([0xC5, 0xD5])
-    p.load("boss_y")
-    p.op([0x86, 0x23, 0xD6, 30, 0x4F])
-    p.load("boss_x")
-    p.op([0x86, 0x23, 0xD6, 32, 0x47, 0xE5])
-    p.call("own_tile")
-    p.op([0x1E, pepper.knight.GRAND])
-    p.call("boss_back")
-    p.op([0xE1, 0xD1, 0xC1, 0x14, 0x14, 0x05])
-    p.jump_if(.NZ, "shade_sprite")
+    pepper.knight_rig.on(mut p, cue(MOTH, "dust")) { p =>
+        // One mote from under each wing.
+        for side in [(0xEEu8, 0xFFu8), (10, 1)] {
+            p.load("rig_x_2")
+            p.op([0xC6, side.0, 0x47])
+            p.load("rig_y_2")
+            p.op([0xC6, 18, 0x4F, 0x16, side.1, 0x1E, 7, 0x3E, pepper.knight.DUST])
+            p.call("throw")
+            p.when(.Z) { p => p.op([0x7D, 0xC6, 7, 0x6F, 0x36, DUST_DOES, 0x2C, 0x36, moth_tile(DUST_TILE), 0x2C, 0x36, pepper.knight.DANGER]) }
+        }
+        p.ret()
+    }
+    pepper.knight_rig.on(mut p, cue(MOTH, "gust")) { p =>
+        p.set("late_push_wait", 24)
+        // A streak of air each beat, high and low in turn: life, x and y.
+        p.addr(0x21, "late_spare", 2)
+        p.op([0x36, 32, 0x2C])
+        p.load("rig_x_2")
+        p.op([0x47])
+        p.load("px")
+        p.op([0xC6, 8, 0xB8, 0x3E, 16])
+        p.when(.C) { p => p.a(0xE0) }
+        p.op([0x80, 0x22])
+        p.load("rig_left")
+        p.op([0xE6, 6, 0x87, 0x87, 0xC6, (FLOOR - 44).to_u8(), 0x77])
+        p.ret()
+    }
+    pepper.knight_rig.on(mut p, cue(MOTH, "thud")) { p =>
+        p.set("shake", 10)
+        pepper.knight_rig.say(mut p, "slam")
+        p.load("rig_x_2")
+        p.op([0xD6, 20])
+        p.store("fx_x")
+        p.set("fx_y", (FLOOR - 14).to_u8())
+        p.set("fx_kind", 3)
+        p.call("add_fx")
+        p.load("rig_x_2")
+        p.op([0xC6, 6])
+        p.store("fx_x")
+        p.jump("add_fx")
+    }
+    pepper.knight_rig.on(mut p, cue(MOTH, "ash")) { p =>
+        p.load("rig_x_2")
+        p.store("qx")
+        p.load("rig_y_2")
+        p.op([0xD6, 12])
+        p.store("qy")
+        p.call("burst")
+        p.call("burst")
+        pepper.knight_rig.say(mut p, "burn")
+        p.ret()
+    }
+    pepper.knight_rig.on(mut p, cue(MOTH, "light")) { p => p.call("moth_lit") }
     p.ret()
+
+    // Wind: it pushes him away from the moth, two frames in three, or three in four in the dark. A roll goes through it.
+    p.label("moth_wind")
+    p.hl("late_push_wait")
+    p.op([0x7E, 0xB7, 0xC8, 0x35])
+    p.load("roll_time")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("late_push_wait")
+    p.and(3)
+    p.ret_if(.Z)
+    p.load("boss_low")
+    p.op([0x47])
+    p.load("late_push_wait")
+    p.and(1)
+    p.op([0xB0])
+    p.ret_if(.Z)
+    face_him(mut p)
+    p.load("rig_face")
+    p.test_a()
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p, "step_right")
+        p.ret()
+    }
+    pepper.knight.call_far(mut p, "step_left")
+    p.ret()
+
+    // Shots light dust, dust lights dust, and fire near the moth burns it. Half of the motes each frame.
+    p.label("moth_motes")
+    p.load("throws_n")
+    p.test_a()
+    p.ret_if(.Z)
+    // The even motes on even frames: 0x80, 0xA0, 0xC0, 0xE0, or those plus 16.
+    p.load("frame")
+    p.op([0xE6, 1, 0xCB, 0x37, 0xF6, 0x80, 0x6F, 0x26, 0xDA])
+    p.label("moth_motes_loop")
+    p.op([0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xE5, 0x57, 0x2C, 0x46, 0x2C, 0x2C, 0x4E, 0x7D, 0xC6, 5, 0x6F, 0x7E, 0xE1])
+        p.cp(moth_tile(DUST_TILE))
+        p.when(.Z) { p => p.op([0xE5]); p.call("mote_meets_shots"); p.op([0xE1]) }
+        p.cp(moth_tile(BURN_TILE))
+        p.when(.Z) { p => p.op([0xE5]); p.call("mote_burns"); p.op([0xE1]) }
+        p.load("boss_phase")
+        p.cp(2)
+        p.ret_if(.NZ)
+    }
+    p.op([0x7D, 0xC6, 32, 0x6F])
+    p.jump_if(.NC, "moth_motes_loop")
+    p.ret()
+
+    // HL = a mote's bytes, (B, C) = its corner. Leaves A something that isn't a burning tile.
+    p.label("mote_meets_shots")
+    p.load("shots_n")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x11, 0x80, 0xC6])
+    p.label("mote_shot_loop")
+    p.op([0x1A, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xD5, 0x1C, 0x1A, 0x90, 0xC6, 12])
+        p.cp(25)
+        p.when(.C) { p =>
+            p.op([0x1C, 0x1A, 0x91, 0xC6, 13])
+            p.cp(28)
+            p.when(.C) { p =>
+                p.op([0xD1, 0xAF, 0x12])
+                p.call("light_mote")
+                p.op([0xAF])
+                p.ret()
+            }
+        }
+        p.op([0xD1])
+    }
+    p.op([0x7B, 0xC6, 8, 0x5F])
+    p.cp(0x80 + 48)
+    p.jump_if(.NZ, "mote_shot_loop")
+    p.op([0xAF])
+    p.ret()
+
+    // The mote at HL catches. Keeps B and C.
+    p.label("light_mote")
+    p.op([0x36, 16, 0x2C, 0x7E, 0xD6, 4, 0x77, 0x7D, 0xC6, 4, 0x6F, 0xAF, 0x22, 0x22])
+    p.op([0x2C, 0x36, moth_tile(BURN_TILE), 0x2C, 0x36, pepper.knight.DANGER | pepper.knight.PAIR, 0xC5])
+    pepper.knight_rig.say(mut p, "burn")
+    p.op([0xC1])
+    p.ret()
+
+    // D = the frames it still burns. Once, early on, it lights its neighbours and burns the moth.
+    p.label("mote_burns")
+    p.op([0x7A, 0xE6, 0xFE])
+    p.cp(12)
+    p.ret_if(.NZ)
+    p.op([0x21, 0x80, 0xDA])
+    p.label("mote_spreads")
+    p.op([0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xE5, 0x7D, 0xC6, 8, 0x6F, 0x7E, 0xE1])
+        p.cp(moth_tile(DUST_TILE))
+        p.when(.Z) { p =>
+            p.op([0xE5, 0x2C, 0x7E, 0x90, 0xC6, 32, 0xFE, 65])
+            p.when(.C) { p =>
+                p.op([0x2C, 0x2C, 0x7E, 0x91, 0xC6, 32, 0xFE, 65])
+                p.when(.C) { p =>
+                    p.op([0xE1, 0xE5])
+                    p.call("light_mote")
+                }
+            }
+            p.op([0xE1])
+        }
+    }
+    p.op([0x7D, 0xC6, 16, 0x6F])
+    p.jump_if(.NZ, "mote_spreads")
+    p.op([0x78])
+    p.store("fx_x")
+    p.hl("rig_x_2")
+    p.op([0x96, 0xC6, 44, 0xFE, 73, 0xD0, 0x79])
+    p.store("fx_y")
+    p.hl("rig_y_2")
+    p.op([0x96, 0xC6, 48, 0xFE, 105, 0xD0])
+    p.op([0xAF])
+    p.store("part_i")
+    p.set("late_burn_ok", 1)
+    p.op([0x01, 0, BURN, 0x1E, 1])
+    pepper.knight.call_far(mut p, "tell_boss")
+    p.op([0xAF])
+    p.store("late_burn_ok")
+    p.ret()
+
+    // In flight a blow half counts. Knocked down, or by its own burning dust, it counts whole.
+    p.label("moth_hit")
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        // A slash met its dive: down it comes.
+        p.set("boss_state", ACTS)
+        p.op([0xAF])
+        p.store("late_twice")
+        p.store("late_down")
+        pepper.knight_rig.play(mut p, moth_rig(), "knocked")
+        pepper.knight_rig.say(mut p, "stagger")
+        p.hl("parts")
+        p.op([0xAF, 0x06, 40])
+        p.label("moth_unhurts")
+        p.op([0x22, 0x05])
+        p.jump_if(.NZ, "moth_unhurts")
+        p.ret()
+    }
+    p.load("late_burn_ok")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("rig_flags")
+    p.and(pepper.knight_rig.OPEN)
+    p.when(.NZ) { p =>
+        // Worn out by its own dive, it takes double.
+        p.load("late_down")
+        p.test_a()
+        p.ret_if(.Z)
+        p.op([0xCB, 0x20])
+        p.ret()
+    }
+    p.op([0x04, 0xCB, 0x38])
+    p.ret()
+}
+
+/// How it looks, and its end.
+priv fn moth_looks(mut p: pepper.sm83.Asm) {
+    p.label("moth_over")
+    p.op([0xAF])
+    p.store("late_push_wait")
+    pepper.knight_rig.play(mut p, moth_rig(), "death")
+    p.jump("moth_cues")
+
+    p.label("moth_draw")
+    p.load("boss_phase")
+    p.cp(3)
+    p.when(.Z) { p =>
+        // `think` stops at the last blow. It burns for as long as its last move takes, and `boss_wait` is held where no
+        // puff is due until it's over.
+        p.call("moth_light")
+        p.call("moth_rig")
+        p.call("moth_cues")
+        p.load("rig_done")
+        p.test_a()
+        p.a(2)
+        p.when(.NZ) { p => p.a(1) }
+        p.store("boss_wait")
+        p.jump("moth_draw_all")
+    }
+    p.call("moth_draw_gust")
+    p.load("late_dark")
+    p.test_a()
+    p.jump_if(.Z, "moth_draw_all")
+    // Out of the candle's light there are only its eyes. They redden before it strikes.
+    p.load("px")
+    p.op([0xC6, 8])
+    p.sub_var("rig_x_2")
+    p.op([0xC6, 46, 0xFE, 93])
+    p.jump_if(.NC, "moth_only_eyes")
+    p.load("py")
+    p.sub_var("rig_y_2")
+    p.op([0xC6, 50, 0xFE, 101])
+    p.jump_if(.C, "moth_draw_all")
+    p.label("moth_only_eyes")
+    p.load("rig_x_2")
+    p.op([0xD6, 8, 0x47])
+    p.load("rig_y_2")
+    p.op([0xD6, 9, 0x4F, 0x16, moth_tile(EYES_TILE), 0x1E, pepper.knight.GRAND | pepper.knight.PAIR])
+    p.load("boss_state")
+    p.cp(ACTS)
+    p.when(.Z) { p => p.op([0x1E, pepper.knight.DANGER | pepper.knight.PAIR]) }
+    p.jump("boss_back")
+
+    p.label("moth_draw_gust")
+    p.addr(0x21, "late_spare", 2)
+    p.op([0x7E, 0xB7, 0xC8, 0x35, 0x2C])
+    p.load("rig_x_2")
+    p.op([0xBE, 0x7E, 0x1E, pepper.knight.PALE | pepper.knight.PAIR])
+    p.when_else(.C, { p => p.op([0xC6, 3]) }, { p => p.op([0xD6, 3, 0xCB, 0xEB]) })
+    p.op([0x22, 0x47, 0x4E])
+    p.load("frame")
+    p.op([0xE6, 4, 0xC6, moth_tile(GUST_TILE), 0x57])
+    p.jump("add_back")
+
+    dark(mut p)
+}
+
+// ---- the dark ----
+//
+// Every square of the room points at one of eight palettes. In the dark, palette 0 is black, 1 is dim and 4 is thorns that
+// only glint. The light is a round patch of squares in brighter ones: 2 rock, 3 wall, 5 thorns. A dark square of wall keeps
+// bit 4, which the console ignores, so it knows what to be when the light comes by. Only the patch's edge changes as the
+// candle moves, a square at a time.
+
+/// How far the light reaches, in tiles, squared: full, then dim.
+const LIT_FAR: i64 = 22
+const DIM_FAR: i64 = 46
+const ROWS: u8 = 24
+
+/// Colour C of palette PAL, of an area's own in the dark.
+priv fn dim_colour(own: Vec<u8>, pal: u64, c: u64) -> u64 { own[192 + pal * 8 + c * 2].to_u64() | own[193 + pal * 8 + c * 2].to_u64() << 8 }
+
+/// The room's colours in the dark, at a quarter, a half and all of their brightness: seven palettes each time.
+priv fn dark_colours() -> Vec<u8> {
+    let own = pepper.knight_art.area_palettes(pepper.knight_scenery.area(4))
+    let out: Vec<u8> = []
+    for step in 0..3u64 {
+        for pal in 0..7u64 {
+            for c in 0..4u64 {
+                let v = match pal {
+                    0 => 0,
+                    1 => dim_colour(own, 0, c) >> 1 & 0x3DEF,
+                    2 => dim_colour(own, 2, c),
+                    3 => dim_colour(own, 0, c),
+                    4 => if c == 0 { 0 } else { dim_colour(own, 4, c) >> 1 & 0x3DEF },
+                    5 => dim_colour(own, 4, c),
+                    _ => dim_colour(own, 1, c),
+                }
+                for _ in step..2u64 { v = v >> 1 & 0x3DEF }
+                out.push((v & 255).to_u8())
+                out.push((v >> 8).to_u8())
+            }
+        }
+    }
+    out
+}
+
+/// How bright a tile is that far from the candle's.
+priv fn light_at(dx: i64, dy: i64) -> i64 {
+    let far = dx * dx + dy * dy
+    if far <= LIT_FAR { 2 } else if far <= DIM_FAR { 1 } else { 0 }
+}
+
+/// The tiles that change when the candle has gone one tile right, left, down or up: the ones above it, then the rest. Then
+/// all that aren't dark, for when the light first comes on. Three lists each: to be dark, dim and lit. An entry is how far
+/// from the candle's own tile, high byte first, and 0x80 ends a list.
+priv fn light_lists(mut p: pepper.sm83.Asm) {
+    for way in 0..5u64 {
+        let (gx, gy) = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1), (0, 0)][way]
+        for half in 0..2u64 {
+            p.label("light_list_${way * 2 + half}")
+            for want in 0..3i64 {
+                for dy in -8..9i64 {
+                    for dx in -8..9i64 {
+                        let was = if way == 4 { 0 } else { light_at(dx + gx, dy + gy) }
+                        if (dy >= 0) == (half == 1) && light_at(dx, dy) == want && was != want {
+                            let to = (dy * 32 + dx + 65536) % 65536
+                            p.op([(to / 256).to_u8(), (to % 256).to_u8()])
+                        }
+                    }
+                }
+                p.op([0x80])
+            }
+        }
+    }
+    p.label("light_lists")
+    for k in 0..10u64 { pepper.knight_boss_art.word(mut p, "light_list_$k") }
+}
+
+priv fn dark(mut p: pepper.sm83.Asm) {
+    p.data("dark_colours", dark_colours())
+    // A square of the lit room as one of the dark: walls and lamps keep bit 4, thorns glint, the rest is rock. Never over a page's end.
+    if p.rom.len() % 256 > 248 { p.align_page() }
+    p.data("dark_squares", [0x10, 0, 0, 0, 4, 0x10, 0x10, 0])
+    light_lists(mut p)
+
+    // Counts `late_fade_wait` down through the steps of putting the room out.
+    p.label("moth_dark")
+    p.load("late_fade")
+    p.test_a()
+    p.jump_if(.Z, "moth_light")
+    p.hl("late_fade_wait")
+    p.op([0x35, 0xC0, 0x36, 3])
+    p.hl("late_fade")
+    p.op([0x34])
+    for step in 2..12u8 {
+        p.cp(step - 1)
+        p.jump_if(.Z, "moth_fade_$step")
+    }
+    p.ret()
+
+    // The room's own colours to where a boss's go, then darker and darker.
+    p.label("moth_fade_2")
+    p.load("palette_page")
+    p.hl("area_palettes")
+    p.op([0x84, 0x67, 0x7D, 0xC6, 192, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+    p.de("worn")
+    p.op([0x0E, 56])
+    p.bank_of("area_palettes")
+    p.call("fetch")
+    p.set("worn_bg", 0x7F)
+    p.label("moth_fade_3")
+    p.label("moth_fade_4")
+    p.hl("worn")
+    p.op([0x06, 28])
+    p.label("moth_halve")
+    p.op([0x2C, 0x56, 0x2D, 0x5E, 0xCB, 0x3A, 0xCB, 0x1B, 0x7B, 0xE6, 0xEF, 0x22, 0x7A, 0xE6, 0x3D, 0x22, 0x05])
+    p.jump_if(.NZ, "moth_halve")
+    p.set("palette_dirty", 1)
+    p.ret()
+    p.label("moth_fade_5")
+    p.hl("worn")
+    p.op([0x06, 56, 0xAF])
+    p.label("moth_blacken")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "moth_blacken")
+    p.set("palette_dirty", 1)
+    p.set("late_fade_wait", 1)
+    p.set("late_row", 0)
+    p.ret()
+
+    // Black. Four rows a frame become squares of a dark room.
+    p.label("moth_fade_6")
+    p.load("late_row")
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29, 0x7C, 0xF6, 0xD4, 0x67, 0x0E, 128])
+    p.de("dark_squares")
+    p.label("moth_darken")
+    p.op([0x7E, 0xE6, 7, 0xC6, (place_of(mut p, "dark_squares") & 255).to_u8(), 0x5F, 0x1A, 0x47, 0x7E, 0xE6, 0xE8, 0xB0, 0x22, 0x0D])
+    p.jump_if(.NZ, "moth_darken")
+    p.set("late_fade_wait", 1)
+    p.load("late_row")
+    p.add(4)
+    p.store("late_row")
+    p.cp(ROWS)
+    p.when(.C) { p =>
+        p.set("late_fade", 5)
+        p.ret()
+    }
+    p.set("send_map", 2)
+    p.call("moth_flame_at")
+    p.op([0x78])
+    p.store("late_light_x")
+    p.op([0x79])
+    p.store("late_light_y")
+    p.ret()
+    // The candle's own light, upper half and lower.
+    p.label("moth_fade_7")
+    p.a(8)
+    p.jump("light_upper")
+    p.label("moth_fade_8")
+    p.set("late_dark", 1)
+    p.a(9)
+    p.jump("light_lower")
+    // And its flame recovers.
+    for step in 9..12u8 {
+        p.label("moth_fade_$step")
+        p.addr(0x21, "dark_colours", (step.to_u64() - 9) * 56)
+        p.de("worn")
+        p.op([0x01, 56, 0])
+        p.call("memcpy")
+        p.set("palette_dirty", 1)
+        p.set("late_fade_wait", 5)
+        if step == 11 { p.set("late_fade", 0) }
+        p.jump("moth_light")
+    }
+
+    // Lit again, all at once: the room as it was, unpacked anew under a white screen.
+    p.label("moth_lit")
+    p.load("worn_bg")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0xAF])
+    p.store("worn_bg")
+    p.store("late_dark")
+    p.store("late_fade")
+    p.store("send_rows")
+    p.set("white", 6)
+    p.set("palette_dirty", 1)
+    pepper.knight.call_far(mut p, "unpack_room")
+    p.load("room_flip")
+    p.test_a()
+    p.when(.NZ) { p => pepper.knight.call_far(mut p, "turn_room") }
+    pepper.knight.call_far(mut p, "set_doors")
+    p.set("send_map", 2)
+    p.ret()
+
+    // B, C = the candle's tile.
+    p.label("moth_flame_at")
+    p.load("px")
+    p.op([0xC6, 8, 0x0F, 0x0F, 0x0F, 0xE6, 31, 0x47])
+    p.load("py")
+    p.op([0xC6, 4, 0x0F, 0x0F, 0x0F, 0xE6, 31, 0x4F])
+    p.ret()
+
+    // The light follows the candle a tile at a time, its upper half on one frame and its lower on the next.
+    p.label("moth_light")
+    p.load("late_dark")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("send_rows")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("late_light_part")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0xAF])
+        p.store("late_light_part")
+        p.load("late_light_dir")
+        p.op([0x87, 0x3C])
+        p.jump("light_lower")
+    }
+    p.call("moth_flame_at")
+    for axis in [("late_light_x", 0x78u8, 0u8), ("late_light_y", 0x79, 2)] {
+        p.hl(axis.0)
+        p.op([axis.1, 0xBE])
+        p.when(.NZ) { p =>
+            // Carry: it's to the left, or above.
+            p.when_else(.C, { p => p.op([0x35, 0x3E, axis.2 + 1]) }, { p => p.op([0x34, 0x3E, axis.2]) })
+            p.store("late_light_dir")
+            p.op([0xF5])
+            p.set("late_light_part", 1)
+            p.op([0xF1, 0x87])
+            p.jump("light_upper")
+        }
+    }
+    p.ret()
+
+    // List A, and the rows it's in: seven above the candle's.
+    p.label("light_upper")
+    p.call("light_tiles")
+    p.load("late_light_y")
+    p.op([0x47, 0xD6, 7])
+    p.when(.C) { p => p.a(0) }
+    p.store("send_row")
+    p.op([0x4F, 0x78, 0x91])
+    p.store("send_rows")
+    p.ret()
+    // Or its own and seven below.
+    p.label("light_lower")
+    p.call("light_tiles")
+    p.load("late_light_y")
+    p.store("send_row")
+    p.op([0x47, 0x3E, ROWS, 0x90])
+    p.cp(8)
+    p.when(.NC) { p => p.a(8) }
+    p.store("send_rows")
+    p.ret()
+    p.label("light_tiles")
+    p.op([0x87, 0x5F, 0x16, 0])
+    p.hl("light_lists")
+    p.op([0x19, 0x5E, 0x23, 0x56])
+    // BC = the candle's own tile.
+    p.load("late_light_y")
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29])
+    p.load("late_light_x")
+    p.op([0xB5, 0x4F, 0x7C, 0xF6, 0xD4, 0x47])
+    for want in 0..3u8 {
+        let next = p.fresh()
+        let end = p.fresh()
+        p.label(next)
+        p.op([0x1A, 0x13, 0xFE, 0x80])
+        p.jump_if(.Z, end)
+        p.op([0x67, 0x1A, 0x13, 0x81, 0x6F, 0x7C, 0x88, 0x67])
+        // Above the room.
+        p.cp(0xD4)
+        p.jump_if(.C, next)
+        p.op([0x7E])
+        if want == 0 { p.op([0xE6, 0xFC]) }
+        if want == 1 { p.op([0xE6, 0xFC, 0xF6, 1]) }
+        if want == 2 {
+            p.op([0xE6, 0xFC, 0xCB, 0x57])
+            p.when_else(.NZ, { p => p.op([0xF6, 1]) }, { p =>
+                p.op([0xF6, 2, 0xCB, 0x67])
+                p.when(.NZ) { p => p.op([0xF6, 3]) }
+            })
+        }
+        p.op([0x77])
+        p.jump(next)
+        p.label(end)
+    }
+    p.ret()
+}
+
+/// The address of something already emitted.
+priv fn place_of(mut p: pepper.sm83.Asm, name: str) -> u64 {
+    let at = p.labels.get_cloned(name) ?? 0
+    assert at != 0
+    at
+}
+
+// ---- the Snuffer ----
+//
+// He stands in one of three places, attacks three times, sinks into the floor and comes up somewhere else. His cloak only
+// rings. The cap slams down where the candle stood and lies there: hit it, or climb and hit his bare head for double. His hands
+// clap shut on the candle and stick. The third is an echo of the blade in the candle's own hand: a slash sends it back.
+//
+// Half health: he pinches out the room's two lamps, one at a time. Hitting the hand that reaches saves the lamp. A half of the
+// room without its lamp is dark and drains glow, and a finisher there lights it again. His attacks come in twos.
+//
+// Last tenth: nothing hurts any more. See `finale`.
+
+// `boss_state`.
+const SINKS: u8 = 2
+const AWAY: u8 = 3
+
+const SLAM: u8 = 0
+const CLAP: u8 = 1
+const ECHO: u8 = 2
+/// How many attacks from one place.
+const TURNS: u8 = 3
+
+// `snuf_end`: how far along the last part is.
+const ASKED: u8 = 1
+const COMES: u8 = 2
+const BLIND: u8 = 3
+
+const MIDDLE: u8 = 128
+const SPARK_TILE: u8 = 50
+/// Where the cloak's part goes: after the rig's own.
+const CLOAK: u64 = 6
+const CLOAK_RINGS: u8 = 0x10
+
+// Cues of our own, after the art's: the second of two.
+const SLAMS_AGAIN: u8 = 20
+const CLAPS_AGAIN: u8 = 21
+const ECHOES_AGAIN: u8 = 22
+
+/// The lamp's hand goes to `rig_spot`; the spread hands stay inside the room from every place he stands.
+const POSES_OF_ART: u64 = 43
+priv fn snuffer_poses() -> Vec<Vec<i64>> {
+    [
+        [0, -2, 9, 0, 0, -2, 0, 0, 0, 0, 1, 0, 0, 6, 17, 1, 0, 6, 17, 0, 0, 0, 255, 0],         // wide: no further out than a hand at rest, so the view never loses the far one
+        [0, -2, 9, 0, 0, -2, 0, 0, 0, 0, 1, 0, -2, 26, 17, 1, 2, 26, 17, 0, 0, 0, 255, 0],       // wide_2
+        [0, 0, 8, 0, -1, -1, 2, 0, 0, 0, 3, 0, 0, -4, 16, 3, 0, 10, 14, 0, 0, 0, 255, 0],      // reach
+        [0, 0, 8, 0, -1, -1, 2, 0, 0, 0, 3, 0, 0, 8, 18, 3, 0, 10, 14, 0, 0, 0, 255, 0],       // pinch
+        [0, 0, 8, 0, -1, 1, 2, 0, 0, 0, 3, 0, 0, 12, 18, 3, 0, 10, 14, 0, 0, 0, 255, 0],       // pinched
+    ]
+}
+const WIDE: u64 = 43
+const WIDE_2: u64 = 44
+const REACHES: u64 = 45
+const PINCHES: u64 = 46
+const PINCHED: u64 = 47
+
+priv fn snuffer_rig() -> pepper.knight_rig.Rig {
+    pepper.knight_rig.Rig {
+        boss: SNUFFER, name: "snuffer", floor: FLOOR.to_u8(), acts: 31, crowd: 0, walls: 5, more: snuffer_poses(),
+        at: [56, 0, 12, 66, 78, 48], spare: [24, 36],
+        stay: [("spark_1", SPARK_TILE), ("spark_2", SPARK_TILE + 2), ("spark_3", SPARK_TILE + 4)],
+        // His head goes before everything on every frame: with both hands and the cap out he is more than the 24 sprites a boss gets.
+        ahead: [0, 0, 0],
+    }
+}
+
+priv fn snuffer_memory(mut p: pepper.sm83.Asm) {
+    let at: u64 = 0xDE00
+    for name in "first beat kind last again goal lamps shown ready row under side dim great wait drain echo end reach scan spark at lit placed tenth tenth_2".split(" ") {
+        p.place("snuf_$name", at)
+        at += 1
+    }
+    // The palette each of the room's tiles belongs in.
+    p.place("snuf_table", 0xDE20)
+}
+
+priv fn some(steps: [pepper.knight_rig.Step], from: u64, to: u64) -> Vec<pepper.knight_rig.Step> {
+    let out: Vec<pepper.knight_rig.Step> = []
+    for i in from..to { out.push(steps[i].clone()) }
+    out
+}
+
+priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
+    let r = snuffer_rig()
+    let same = ["enter", "leave", "come", "snuff_you", "blind", "death"]
+    for name in same { pepper.knight_rig.move_table(mut p, r, name, fair_move(SNUFFER, name, 0)) }
+
+    // The cap: 52 frames over his head, then down. It lies there for 72.
+    let slam = fair_move(SNUFFER, "slam", 0)
+    for i in 7..13u64 {
+        let s = slam[i].clone()
+        s.frames = 12
+        slam.items.set(i, s)
+    }
+    pepper.knight_rig.move_table(mut p, r, "slam", slam)
+    pepper.knight_rig.move_table(mut p, r, "downed", some(slam, 7, slam.len()))
+    let slams = some(slam, 0, 7)
+    slams.push(pepper.knight_rig.Step { pose: slam[1].pose, frames: 10, flags: pepper.knight_rig.AIM, cue: SLAMS_AGAIN, wall: slam[1].wall })
+    slams.push(pepper.knight_rig.Step { pose: slam[2].pose, frames: 9, flags: pepper.knight_rig.AIM, wall: slam[1].wall })
+    slams.push(pepper.knight_rig.Step { pose: slam[1].pose, frames: 9, wall: slam[1].wall })
+    for i in 6..slam.len() { slams.push(slam[i].clone()) }
+    pepper.knight_rig.move_table(mut p, r, "slams", slams)
+
+    // The hands.
+    let clap = fair_move(SNUFFER, "clap", 0)
+    for i in 0..2u64 {
+        let s = clap[i].clone()
+        s.pose = WIDE + i
+        clap.items.set(i, s)
+    }
+    pepper.knight_rig.move_table(mut p, r, "clap", clap)
+    pepper.knight_rig.move_table(mut p, r, "stuck", some(clap, 4, clap.len()))
+    let claps = some(clap, 0, 3)
+    claps.push(pepper.knight_rig.Step { pose: clap[3].pose, frames: 6, flags: pepper.knight_rig.SHAKE, cue: clap[3].cue, wall: clap[3].wall })
+    claps.push(pepper.knight_rig.Step { pose: WIDE_2, frames: 14, cue: CLAPS_AGAIN, wall: clap[0].wall })
+    claps.push(pepper.knight_rig.Step { pose: WIDE_2, frames: 14, flags: pepper.knight_rig.AIM, wall: clap[0].wall })
+    for i in 2..clap.len() { claps.push(clap[i].clone()) }
+    pepper.knight_rig.move_table(mut p, r, "claps", claps)
+
+    // The echo.
+    let echo = fair_move(SNUFFER, "echo", 0)
+    pepper.knight_rig.move_table(mut p, r, "echo", echo)
+    let echoes = some(echo, 0, 3)
+    echoes.push(pepper.knight_rig.Step { pose: echo[1].pose, frames: 26, cue: ECHOES_AGAIN, wall: echo[1].wall })
+    for i in 2..4u64 { echoes.push(echo[i].clone()) }
+    pepper.knight_rig.move_table(mut p, r, "echoes", echoes)
+
+    // A lamp. The hand can be struck until it has the flame.
+    let pinch = fair_move(SNUFFER, "snuff_lamp", 0)
+    let frames: [u8; 4] = [30, 14, 18, 10]
+    for i in 0..4u64 {
+        let s = pinch[i].clone()
+        s.frames = frames[i]
+        if i < 3 { s.pose = REACHES + i }
+        if i < 2 { s.soft = 8 }
+        pinch.items.set(i, s)
+    }
+    pepper.knight_rig.move_table(mut p, r, "pinch", pinch)
+    pepper.knight_rig.move_table(mut p, r, "flinch", [
+        pepper.knight_rig.Step { pose: clap[5].pose, frames: 8, wall: 2 }, pepper.knight_rig.Step { pose: 5, frames: 24, wall: 2 },
+    ])
+    // Between two attacks.
+    pepper.knight_rig.move_table(mut p, r, "waits", [pepper.knight_rig.Step { pose: 5, frames: 16, wall: 2, low: 10 }, pepper.knight_rig.Step { pose: 6, frames: 16, wall: 2, low: 8 }])
+}
+
+priv fn snuffer(mut p: pepper.sm83.Asm) {
+    snuffer_memory(mut p)
+    let r = snuffer_rig()
+    pepper.knight_rig.next_bank(mut p)
+    pepper.knight_rig.rig_tables(mut p, r)
+    snuffer_moves(mut p)
+    pepper.knight_rig.rig_code(mut p, r)
+
+    p.label("snuf_start")
+    p.op([0x06, MIDDLE, 0x0E, FLOOR.to_u8()])
+    p.call("snuffer_begin")
+    p.set("rig_min", 8)
+    p.set("rig_max", 248)
+    p.set("snuf_first", 1)
+    p.set("snuf_goal", MIDDLE)
+    p.set("snuf_lamps", 3)
+    p.set("snuf_row", 0xFF)
+    p.set("snuf_last", 0xFF)
+    // Three thirty-seconds of all he has, however the engine counts it. He never has less until the lights have answered.
+    p.load("boss_most")
+    p.op([0x6F])
+    p.load_at("boss_most", 1)
+    p.op([0x67])
+    for _ in 0..4u64 { p.op([0xCB, 0x3C, 0xCB, 0x1D]) }
+    p.op([0x54, 0x5D, 0xCB, 0x3A, 0xCB, 0x1B, 0x19, 0x7D])
+    p.store("snuf_tenth")
+    p.op([0x7C])
+    p.store("snuf_tenth_2")
+    p.load("room_flip")
+    p.test_a()
+    p.a(11)
+    p.when(.NZ) { p => p.a(13) }
+    p.store("snuf_great")
+    // Nobody rests at his lamps while he's here: it would fill the candle's health. Their flames are drawn by `snuf_draw`.
+    p.hl("actors")
+    p.op([0x06, 12, 0x11, 16, 0])
+    p.label("snuf_no_rest")
+    p.op([0x7E, 0xFE, pepper.knight.kind_of("lamp")])
+    p.when(.Z) { p => p.op([0x36, 0]) }
+    p.op([0x19, 0x05])
+    p.jump_if(.NZ, "snuf_no_rest")
+    // The echo's cold blue. Nothing plain lives in this room.
+    p.op([0x3E, 3, 0x0E, 8 | pepper.knight.PALE])
+    p.call("wear")
+    p.set("boss_state", AWAY)
+    p.ret()
+
+    p.label("snuf_think")
+    p.load("boss_phase")
+    p.cp(2)
+    p.ret_if(.NZ)
+    p.call("snuf_dusk")
+    p.call("snuf_drains")
+    p.tick_down("snuf_echo")
+    p.call("snuf_spare")
+    p.op([0x7C, 0xB5])
+    p.when(.Z) { p => p.call("snuf_holds") }
+    p.load("snuf_end")
+    p.cp(ASKED)
+    p.when(.Z) { p => p.call("snuf_last_part") }
+    p.op([0xAF])
+    p.store("rig_cue")
+    p.load("boss_state")
+    p.cp(AWAY)
+    p.when_else(.Z, { p => p.call("snuf_arrives") }, { p =>
+        p.call("snuffer_rig")
+        p.load("rig_done")
+        p.test_a()
+        p.when(.NZ) { p => p.call("snuf_next") }
+    })
+    p.call("snuf_cues")
+    p.load("rig_x_2")
+    p.sub(8)
+    p.store("boss_x")
+    p.set("boss_y", (FLOOR - 40).to_u8())
+    p.call("snuffer_parts")
+    // The cloak.
+    p.load("boss_state")
+    p.test_a()
+    p.when(.Z) { p => p.jump("snuf_cloak") }
+    p.op([0xAF])
+    p.store_at("parts", CLOAK * 8)
+    p.ret()
+    p.label("snuf_cloak")
+    p.addr(0x21, "parts", CLOAK * 8)
+    // It rings under a blade, and only shots get into it.
+    p.load("hit_on")
+    p.test_a()
+    p.a(CLOAK_RINGS | pepper.knight.PART_SOFT)
+    p.when(.NZ) { p => p.a(CLOAK_RINGS) }
+    p.op([0x47])
+    p.load("snuf_end")
+    p.cp(BLIND)
+    p.when(.Z) { p => p.op([0x06, CLOAK_RINGS | pepper.knight.PART_SOFT]) }
+    p.op([0x70, 0x2C])
+    p.load("rig_x_2")
+    p.op([0xD6, 14, 0x22, 0x36, (FLOOR - 60).to_u8(), 0x2C, 0x36, 28, 0x2C, 0x36, 60])
+    // While the last part goes on there's nothing to touch.
+    p.load("snuf_end")
+    p.op([0x3D])
+    p.cp(COMES)
+    p.ret_if(.NC)
+    p.label("snuf_untouchable")
+    p.hl("parts")
+    p.op([0xAF, 0x06, 56])
+    p.label("snuf_no_parts")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "snuf_no_parts")
+    p.ret()
+
+    snuffer_plans(mut p)
+    snuffer_cues(mut p)
+    snuffer_hit(mut p)
+    snuffer_looks(mut p)
+    dusk(mut p)
+    finale(mut p)
+    ending(mut p)
+}
+
+priv fn snuffer_plans(mut p: pepper.sm83.Asm) {
+    // Under the floor. He comes up at `snuf_goal` once the room is ready and the last cloak is gone.
+    p.label("snuf_arrives")
+    p.load("snuf_ready")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("snuf_row")
+    p.op([0x3C])
+    p.ret_if(.NZ)
+    p.load("snuf_goal")
+    p.store("rig_x_2")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 31, 0xD6, 6, 0x47, 0x0E, 10])
+    p.a(pepper.knight_boss_art.background_id(SNUFFER.to_u8(), "calm"))
+    p.call("bg_place")
+    p.ret_if(.NC)
+    p.set("snuf_placed", 1)
+    p.op([0xAF])
+    p.store("boss_state")
+    face_him(mut p)
+    p.load("snuf_first")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0xAF])
+        p.store("snuf_first")
+        pepper.knight_rig.play(mut p, snuffer_rig(), "enter")
+        p.ret()
+    }
+    pepper.knight_rig.play(mut p, snuffer_rig(), "come")
+    p.ret()
+
+    // A move has ended.
+    p.label("snuf_next")
+    p.load("boss_state")
+    p.cp(SINKS)
+    p.when(.Z) { p =>
+        p.set("boss_state", AWAY)
+        p.ret()
+    }
+    p.load("snuf_end")
+    p.cp(BLIND)
+    p.when(.Z) { p =>
+        pepper.knight_rig.play(mut p, snuffer_rig(), "blind")
+        p.ret()
+    }
+    p.test_a()
+    p.jump_if(.NZ, "snuf_snuffs_you")
+    // A breath between attacks.
+    p.load("snuf_kind")
+    p.cp(0xFF)
+    p.when(.NZ) { p =>
+        p.set("snuf_kind", 0xFF)
+        pepper.knight_rig.play(mut p, snuffer_rig(), "waits")
+        p.ret()
+    }
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("snuf_wait")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("snuf_lamps")
+            p.test_a()
+            p.jump_if(.NZ, "snuf_reaches")
+        }
+    }
+    p.load("snuf_beat")
+    p.op([0x3C])
+    p.store("snuf_beat")
+    p.cp(TURNS + 1)
+    p.jump_if(.C, "snuf_picks")
+    p.op([0xAF])
+    p.store("snuf_beat")
+    p.tick_down("snuf_wait")
+    // Down here, and up in one of the other two places.
+    p.call("random")
+    p.and(1)
+    p.a(48)
+    p.when(.NZ) { p => p.a(96) }
+    p.add_var("rig_x_2")
+    p.when_else(.C, { p => p.sub(144) }, { p =>
+        p.cp(177)
+        p.when(.NC) { p => p.sub(144) }
+    })
+    p.label("snuf_sinks_to")
+    p.store("snuf_goal")
+    p.set("boss_state", SINKS)
+    pepper.knight_rig.play(mut p, snuffer_rig(), "leave")
+    p.jump("say_smoke_back")
+
+    // Which attack: never the same three times running, and never two echoes, so something of his always gets stuck.
+    p.label("snuf_picks")
+    p.call("random")
+    p.and(3)
+    p.cp(3)
+    p.jump_if(.Z, "snuf_picks")
+    p.op([0x47])
+    p.load("snuf_last")
+    p.op([0xB8])
+    p.when_else(.Z, { p =>
+        p.op([0x78])
+        p.cp(ECHO)
+        p.jump_if(.Z, "snuf_picks")
+        p.load("snuf_again")
+        p.test_a()
+        p.jump_if(.NZ, "snuf_picks")
+        p.set("snuf_again", 1)
+    }, { p =>
+        p.op([0xAF])
+        p.store("snuf_again")
+    })
+    p.op([0x78])
+    p.store("snuf_last")
+    p.store("snuf_kind")
+    p.op([0xC5])
+    face_him(mut p)
+    p.op([0xC1, 0x78])
+    for k in [(SLAM, "slam", "slams", "cap_slam"), (CLAP, "clap", "claps", "clap"), (ECHO, "echo", "echoes", "mimic")] {
+        let next = p.fresh()
+        p.cp(k.0)
+        p.jump_if(.NZ, next)
+        p.load("boss_low")
+        p.test_a()
+        p.when_else(.Z, { p => pepper.knight_rig.play(mut p, snuffer_rig(), k.1) }, { p => pepper.knight_rig.play(mut p, snuffer_rig(), k.2) })
+        pepper.knight_rig.say(mut p, k.3)
+        p.ret()
+        p.label(next)
+    }
+    p.ret()
+
+    // For a lamp: the one the candle stands by, if it's lit. His hand goes there.
+    p.label("snuf_reaches")
+    p.call("snuf_his_side")
+    p.load("snuf_lamps")
+    p.op([0xA0])
+    p.when(.Z) { p => p.op([0x78, 0xEE, 3, 0x47]) }
+    p.op([0x78])
+    p.store("snuf_reach")
+    p.store("snuf_kind")
+    p.call("snuf_lamp_at")
+    p.store("rig_spot")
+    p.op([0x47])
+    p.load("rig_x_2")
+    p.op([0x4F, 0x78, 0xB9, 0x3E, 1])
+    p.when(.C) { p => p.a(0) }
+    p.store("rig_face")
+    pepper.knight_rig.play(mut p, snuffer_rig(), "pinch")
+    pepper.knight_rig.say(mut p, "snuff")
+    p.ret()
+
+    // B = the bit of the lamp whose half of the room the candle is in.
+    p.label("snuf_his_side")
+    p.load("px")
+    p.op([0xC6, 8, 0x07, 0xE6, 1, 0x3C, 0x47])
+    p.ret()
+    // A = where the lamp with bit A stands. Overwrites nothing else.
+    p.label("snuf_lamp_at")
+    p.op([0xFE, 2, 0x3E, 56])
+    p.when(.Z) { p => p.a(184) }
+    p.op([0xF5])
+    p.load("room_flip")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0xF1, 0xC6, 16]); p.ret() }
+    p.op([0xF1])
+    p.ret()
+
+    // A dark half costs the candle a glow now and then.
+    p.label("snuf_drains")
+    p.load("boss_low")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("snuf_end")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.call("snuf_his_side")
+    p.load("snuf_lamps")
+    p.op([0xA0])
+    p.ret_if(.NZ)
+    p.inc("snuf_drain")
+    p.load("snuf_drain")
+    p.and(63)
+    p.ret_if(.NZ)
+    p.tick_down("glow")
+    p.ret()
+}
+
+priv fn snuffer_cues(mut p: pepper.sm83.Asm) {
+    p.label("snuf_cues")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    pepper.knight_rig.on(mut p, cue(SNUFFER, "smoke")) { p =>
+        p.set("fx_y", (FLOOR - 16).to_u8())
+        p.set("fx_kind", 3)
+        p.load("rig_x_2")
+        p.op([0xD6, 28])
+        p.store("fx_x")
+        p.call("add_fx")
+        p.load("rig_x_2")
+        p.op([0xC6, 12])
+        p.store("fx_x")
+        p.jump("add_fx")
+    }
+    for name in ["clang", "snuff"] {
+        pepper.knight_rig.on(mut p, cue(SNUFFER, name)) { p =>
+            p.set("shake", 10)
+            pepper.knight_rig.say(mut p, "slam")
+            p.load_at("rig_parts", 9)
+            p.op([0xD6, 24])
+            p.store("fx_x")
+            p.set("fx_y", (FLOOR - 14).to_u8())
+            p.set("fx_kind", 3)
+            p.call("add_fx")
+            p.load_at("rig_parts", 9)
+            p.op([0xC6, 8])
+            p.store("fx_x")
+            p.jump("add_fx")
+        }
+    }
+    pepper.knight_rig.on(mut p, cue(SNUFFER, "clap")) { p =>
+        pepper.knight_rig.say(mut p, "slam")
+        p.load("rig_spot")
+        p.sub(8)
+        p.store("fx_x")
+        p.set("fx_y", (FLOOR - 24).to_u8())
+        p.set("fx_kind", 2)
+        p.jump("add_fx")
+    }
+    pepper.knight_rig.on(mut p, cue(SNUFFER, "echo")) { p => p.jump("snuf_echoes") }
+    pepper.knight_rig.on(mut p, cue(SNUFFER, "lamp_out")) { p =>
+        p.load("snuf_reach")
+        p.op([0x2F, 0x47])
+        p.load("snuf_lamps")
+        p.op([0xA0])
+        p.store("snuf_lamps")
+        p.op([0xAF])
+        p.store("snuf_reach")
+        p.set("snuf_wait", 1)
+        p.load("rig_spot")
+        p.sub(8)
+        p.store("fx_x")
+        p.set("fx_y", (FLOOR - 40).to_u8())
+        p.set("fx_kind", 3)
+        p.call("add_fx")
+        p.jump("say_smoke_back")
+    }
+    pepper.knight_rig.on(mut p, SLAMS_AGAIN) { p => pepper.knight_rig.say(mut p, "cap_slam") }
+    pepper.knight_rig.on(mut p, CLAPS_AGAIN) { p => pepper.knight_rig.say(mut p, "clap") }
+    pepper.knight_rig.on(mut p, ECHOES_AGAIN) { p => pepper.knight_rig.say(mut p, "mimic") }
+    pepper.knight_rig.on(mut p, cue(SNUFFER, "blackout")) { p => p.jump("snuf_blackout") }
+    pepper.knight_rig.on(mut p, cue(SNUFFER, "cry")) { p => p.jump("say_smoke_back") }
+    pepper.knight_rig.on(mut p, cue(SNUFFER, "lit")) { p =>
+        p.set("white", 4)
+        p.set("palette_dirty", 1)
+        p.jump("say_relight")
+    }
+    p.ret()
+
+    // The first picture of the slash of whatever blade the candle holds, along the floor at his height.
+    p.label("snuf_echoes")
+    p.set("snuf_echo", 100)
+    p.load_at("rig_parts", 33)
+    p.op([0xD6, 8, 0x47, 0x0E, (FLOOR - 21).to_u8()])
+    p.load("px")
+    p.op([0xB8, 0x16, ECHO_SPEED])
+    p.when(.C) { p => p.op([0x16, (256 - ECHO_SPEED.to_u64()).to_u8()]) }
+    p.op([0x1E, 0, 0x3E, pepper.knight.BOLT])
+    p.call("throw")
+    p.ret_if(.NZ)
+    p.op([0x7D, 0xC6, 7, 0x6F, 0x36, 0, 0x2C])
+    p.load("w_arc")
+    p.op([0x22, 0x36, 8 | pepper.knight.PALE | pepper.knight.PAIR])
+    p.ret()
+}
+
+/// Sixteenths of a pixel a frame. Faster than a roll over its whole length, so rolling away from one that starts on top of you
+/// lets it pass: at 40 it kept pace, and hit whoever rolled the wrong way.
+const ECHO_SPEED: u8 = 62
+/// What an echo does to him when it's sent back.
+const SENT_BACK: u8 = 10 * HIT
+
+priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
+    p.label("snuf_hit")
+    p.load("snuf_end")
+    p.cp(BLIND)
+    p.when(.Z) { p =>
+        // Any blow at all: whatever is left of him goes with it.
+        p.set("boss_hp", 1)
+        p.op([0xAF])
+        p.store_at("boss_hp", 1)
+        p.op([0x06, 255])
+        p.ret()
+    }
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        // A slash met the cap or a hand: it stays where it is.
+        p.load("part_hit")
+        p.cp(3)
+        p.when_else(.C, { p => pepper.knight_rig.play(mut p, snuffer_rig(), "downed") }, { p => pepper.knight_rig.play(mut p, snuffer_rig(), "stuck") })
+        pepper.knight_rig.say(mut p, "stagger")
+        p.jump("snuf_untouchable")
+    }
+    p.load("part_hit")
+    p.cp(CLOAK.to_u8())
+    p.when(.Z) { p =>
+        p.op([0x7B, 0xB7, 0x06, 0])
+        p.ret_if(.Z)
+        p.op([0x06, HIT])
+        p.load("snuf_echo")
+        p.test_a()
+        p.jump_if(.Z, "snuf_not_dead")
+        p.op([0xAF])
+        p.store("snuf_echo")
+        pepper.knight_rig.say(mut p, "stagger")
+        p.op([0x06, SENT_BACK])
+        p.jump("snuf_not_dead")
+    }
+    p.test_a()
+    p.when(.Z) { p => p.op([0xCB, 0x20]) }
+    p.load("snuf_reach")
+    p.test_a()
+    p.when(.NZ) { p =>
+        // The hand draws back, and the lamp burns on.
+        p.op([0xAF])
+        p.store("snuf_reach")
+        p.set("snuf_wait", 1)
+        pepper.knight_rig.play(mut p, snuffer_rig(), "flinch")
+        p.op([0xC5])
+        pepper.knight_rig.say(mut p, "stagger")
+        p.op([0xC1])
+    }
+    // The last of a chain, or a critical: the lamp behind the candle catches again.
+    p.op([0x7B, 0xB7])
+    p.jump_if(.NZ, "snuf_not_dead")
+    p.load("heavy")
+    p.op([0x57, 0x79, 0xE6, 1, 0xB2])
+    p.when(.NZ) { p =>
+        p.op([0xC5])
+        p.call("snuf_his_side")
+        p.load("snuf_lamps")
+        p.op([0x4F, 0xA0])
+        p.when(.Z) { p =>
+            p.op([0x79, 0xB0])
+            p.store("snuf_lamps")
+            p.set("snuf_wait", 2)
+            p.op([0x78])
+            p.call("snuf_lamp_at")
+            p.sub(8)
+            p.store("qx")
+            p.set("qy", (FLOOR - 36).to_u8())
+            p.call("burst")
+            p.call("gain_glow")
+            p.call("gain_glow")
+            p.call("say_relight")
+        }
+        p.op([0xC1])
+    }
+    // B, but never past the last tenth.
+    p.label("snuf_not_dead")
+    p.call("snuf_spare")
+    p.op([0x7C, 0xB7, 0xC0, 0x78, 0xBD, 0xD8])
+    p.op([0x45, 0x7D, 0xB7])
+    p.when(.Z) { p => p.op([0x04]) }
+    p.set("snuf_end", ASKED)
+    p.ret()
+    // HL = what he has above his last tenth, or nought. Keeps BC.
+    p.label("snuf_spare")
+    p.hl("snuf_tenth")
+    p.load("boss_hp")
+    p.op([0x96, 0x5F, 0x2C])
+    p.load_at("boss_hp", 1)
+    p.op([0x9E, 0x57, 0x62, 0x6B, 0xD0, 0x21, 0, 0, 0xC9])
+
+    // The same limit again, for damage that changed after `snuf_hit` had its say: he's put back at his last tenth, and the
+    // finale begins. Does nothing once it has.
+    p.label("snuf_holds")
+    p.load("snuf_end")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("snuf_end", ASKED)
+    p.assign("boss_hp", "snuf_tenth")
+    p.load("snuf_tenth_2")
+    p.store_at("boss_hp", 1)
+    pepper.knight.call_far(mut p, "draw_bar")
+    p.ret()
+}
+
+priv fn snuffer_looks(mut p: pepper.sm83.Asm) {
+    p.label("snuf_over")
+    p.load("snuf_end")
+    p.cp(BLIND)
+    p.when(.NZ) { p =>
+        // He can't fall before the lights have answered, whatever the blow was worth: up again, and on with the fight.
+        p.set("boss_phase", 2)
+        p.op([0xAF])
+        for name in ["snuf_end", "stop", "slow", "finishing"] { p.store(name) }
+        p.call("snuf_holds")
+        p.a(pepper.knight_music.FINAL)
+        p.jump("music_start")
+    }
+    pepper.knight_rig.play(mut p, snuffer_rig(), "death")
+    p.jump("snuf_cues")
+
+    p.label("snuf_draw")
+    p.load("boss_phase")
+    p.cp(3)
+    p.when(.Z) { p =>
+        p.call("snuffer_rig")
+        p.call("snuf_cues")
+        // No puffs: he burns down by himself, and then it's morning.
+        p.set("boss_wait", 2)
+        p.load("rig_done")
+        p.test_a()
+        p.jump_if(.NZ, "snuf_ending")
+    }
+    p.load("boss_state")
+    p.cp(AWAY)
+    p.when(.NZ) { p => p.call("snuffer_draw_all") }
+    // The lamps' flames.
+    p.load("snuf_ready")
+    p.test_a()
+    p.ret_if(.Z)
+    for bit in 1..3u8 {
+        p.load("snuf_lamps")
+        p.and(bit)
+        p.when(.NZ) { p =>
+            p.a(bit)
+            p.call("snuf_lamp_at")
+            p.op([0xD6, 3, 0x47, 0x0E, (FLOOR - 33).to_u8()])
+            p.load("frame")
+            p.op([0xE6, 8, 0x0F, 0x0F])
+            if bit == 2 { p.xor(2) }
+            p.add(pepper.knight_rig.tile(0, SPARK_TILE + 2))
+            p.op([0x57, 0x1E, 3])
+            p.call("add_back")
+        }
+    }
+    p.ret()
+}
+
+// ---- his lamps ----
+//
+// Each lamp keeps half of the room. A half without its lamp wears palette 1, worn nearly black. The room's own palettes are
+// put in order first, while he's still away: 1 is free for the dark, 5 is the lamps' own glow and 3 the Great Lamp, unlit.
+// `snuf_table` remembers which palette each tile belongs in. A half changes a row a frame, from the top down.
+
+const TABLE_TILES: u8 = 76
+
+priv fn dusk(mut p: pepper.sm83.Asm) {
+    let own = pepper.knight_art.area_palettes(pepper.knight_scenery.area(5))
+    p.label("snuf_colours")
+    // The dark, the Great Lamp as it is unlit, and the lamps' glow.
+    for c in [pepper.knight_boss_art.rgb(1, 1, 2), 0, pepper.knight_boss_art.rgb(3, 3, 4), pepper.knight_boss_art.rgb(9, 9, 11)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
+    for i in 0..8u64 { p.op([own[192 + 40 + i]]) }
+    for i in 0..2u64 { p.op([own[192 + 40 + i]]) }
+    for c in [pepper.knight_boss_art.rgb(14, 9, 3), 0, pepper.knight_boss_art.rgb(31, 25, 13)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
+
+    // One frame's share.
+    p.label("snuf_dusk")
+    p.load("snuf_scan")
+    p.cp(8)
+    p.jump_if(.C, "snuf_scans")
+    p.load("snuf_row")
+    p.op([0x3C])
+    p.jump_if(.NZ, "snuf_turns")
+    p.load("snuf_lamps")
+    p.op([0x4F])
+    p.hl("snuf_shown")
+    p.op([0xAE])
+    p.when(.Z) { p =>
+        // All as it should be. The first time, the lamps catch.
+        p.load("snuf_ready")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.set("snuf_ready", 1)
+        p.hl("snuf_colours")
+        for pal in [1u64, 3, 5] {
+            p.addr(0x11, "worn", pal * 8)
+            p.op([0x06, 8])
+            p.label("snuf_wear_$pal")
+            p.op([0x2A, 0x12, 0x1C, 0x05])
+            p.jump_if(.NZ, "snuf_wear_$pal")
+        }
+        p.hl("worn_bg")
+        p.op([0x7E, 0xF6, 0x2A, 0x77])
+        p.set("palette_dirty", 1)
+        p.jump("say_relight")
+    }
+    // Which half is wrong, and which way.
+    p.op([0x06, 1, 0x0F])
+    p.when(.NC) { p => p.op([0x04]) }
+    p.op([0x7E, 0xA8, 0x77])
+    p.op([0x78, 0x3D, 0x87, 0x87, 0x87, 0x87])
+    p.store("snuf_side")
+    p.op([0x79, 0xA0, 0x3E, 0])
+    p.when(.Z) { p => p.op([0x3C]) }
+    p.store("snuf_dim")
+    p.op([0xAF])
+    p.store("snuf_row")
+    p.store("snuf_under")
+    p.ret()
+
+    // What palette each tile has, three rows a frame.
+    p.label("snuf_scans")
+    p.op([0x47, 0x3C])
+    p.store("snuf_scan")
+    p.op([0x78, 0x87, 0x80, 0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29, 0x7C, 0xF6, 0xD0, 0x67, 0x06, 96, 0x16, 0xDE])
+    p.label("snuf_scan_cell")
+    p.op([0x7E, 0xD6, 0x80])
+    p.cp(TABLE_TILES)
+    p.when(.C) { p =>
+        p.op([0xC6, 0x20, 0x5F, 0xCB, 0xD4, 0x7E, 0xCB, 0x94, 0xE6, 7])
+        p.cp(5)
+        p.when(.NZ) { p => p.and(2) }
+        p.op([0x12])
+    }
+    p.op([0x23, 0x05])
+    p.jump_if(.NZ, "snuf_scan_cell")
+    p.ret()
+
+    // First the room kept behind the cloak, a row a frame, then the room itself.
+    p.label("snuf_turns")
+    p.load("bg_busy")
+    p.op([0x47])
+    p.load("send_rows")
+    p.op([0xB0])
+    p.ret_if(.NZ)
+    p.load("snuf_placed")
+    p.test_a()
+    p.jump_if(.Z, "snuf_rows")
+    p.load("snuf_under")
+    p.cp(120)
+    p.jump_if(.NC, "snuf_rows")
+    p.op([0x87, 0x6F, 0x26, 0xCC])
+    p.load("bg_x")
+    p.op([0x5F, 0x06, 12])
+    p.label("snuf_under_cell")
+    p.op([0x56, 0x2C])
+    p.load("snuf_side")
+    p.op([0xAB, 0xE6, 16])
+    p.when(.Z) { p =>
+        p.op([0x7E])
+        p.call("snuf_square")
+        p.op([0x77])
+    }
+    p.op([0x2C, 0x1C, 0x05])
+    p.jump_if(.NZ, "snuf_under_cell")
+    p.load("snuf_under")
+    p.add(12)
+    p.store("snuf_under")
+    p.ret()
+
+    // One row, or three while he's still away.
+    p.label("snuf_rows")
+    p.load("snuf_ready")
+    p.test_a()
+    p.a(1)
+    p.when(.Z) { p => p.a(3) }
+    p.op([0x4F])
+    p.store("send_rows")
+    p.load("snuf_row")
+    p.store("send_row")
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29, 0x7C, 0xF6, 0xD4, 0x67])
+    p.label("snuf_row_next")
+    p.load("snuf_side")
+    p.op([0x5F, 0xB5, 0x6F, 0x06, 16])
+    p.label("snuf_cell")
+    p.op([0xCB, 0x94, 0x56, 0xCB, 0xD4, 0x7E])
+    p.call("snuf_square")
+    p.op([0x22, 0x1C, 0x05])
+    p.jump_if(.NZ, "snuf_cell")
+    // The next row's start.
+    p.op([0x2B, 0x7D, 0xE6, 0xE0, 0xC6, 32, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+    p.op([0xE5])
+    p.inc("snuf_row")
+    p.op([0xE1])
+    p.op([0x0D])
+    p.jump_if(.NZ, "snuf_row_next")
+    p.load("snuf_row")
+    p.cp(24)
+    p.ret_if(.C)
+    p.set("snuf_row", 0xFF)
+    p.ret()
+
+    // A = the look of a square with tile D in column E, as this pass wants it. Overwrites D.
+    p.label("snuf_square")
+    p.op([0xC5, 0x47, 0xE6, 5])
+    p.cp(4)
+    p.when(.Z) { p =>
+        // The cloak's own.
+        p.op([0x78, 0xC1])
+        p.ret()
+    }
+    p.op([0x7A, 0xD6, 0x80])
+    p.cp(TABLE_TILES)
+    p.when(.NC) { p => p.op([0x78, 0xC1]); p.ret() }
+    p.op([0xC6, 0x20, 0x4F])
+    p.load("snuf_dim")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x78, 0xE6, 0xF8, 0xF6, 1, 0xC1])
+        p.ret()
+    }
+    p.op([0xE5, 0x69, 0x26, 0xDE, 0x4E, 0xE1, 0x79])
+    p.cp(5)
+    p.when(.Z) { p =>
+        p.load("snuf_great")
+        p.op([0x57, 0x7B, 0x92])
+        p.cp(8)
+        p.when(.C) { p => p.op([0x0E, 3]) }
+    }
+    p.op([0x78, 0xE6, 0xF8, 0xB1, 0xC1])
+    p.ret()
+}
+
+// ---- the last tenth ----
+//
+// Nothing hurts any more. He comes to the middle, and the cap comes down over the candle. The screen goes black but for one
+// spark. Then the four Great Lamps lit on the way here answer, one after another, each in its own area's colours, and each
+// sends the spark some of its fire. The room comes back burning, the candle is full, and he stands with his face in his hands
+// until something hits him. Nobody has to do anything but strike, however long that takes.
+
+/// Where the spark is on the screen, the candle's own flame, and where each light's flame is.
+const SPARK_AT: (i64, i64) = (76, 86)
+const LIGHTS: [(i64, i64); 4] = [(36, 30), (116, 30), (36, 94), (116, 94)]
+/// The background palette each light wears, and the sprites' for what it sends.
+const LIGHT_PALETTES: [u8; 4] = [4, 1, 2, 3]
+const MOTE_PALETTES: [u8; 4] = [1, 2, 4, 5]
+const FLIGHT: u64 = 36
+
+/// The Great Lamp's palette in the lit room, while it's the only one that isn't: its glow is wall, its flame too.
+priv fn unlit() -> Vec<u8> {
+    let own = pepper.knight_art.area_palettes(pepper.knight_scenery.area(5))
+    let at: u64 = 256 + 192 + 40
+    [own[at], own[at + 1], own[at], own[at + 1], own[at + 4], own[at + 5], own[at + 6], own[at + 7]]
+}
+
+priv fn finale(mut p: pepper.sm83.Asm) {
+    let who = SNUFFER.to_u8()
+    p.label("snuf_last_part")
+    p.set("snuf_end", COMES)
+    p.set("snuf_lamps", 0)
+    p.op([0xAF])
+    p.store("snuf_reach")
+    p.hl("throws")
+    p.op([0x01, 128, 0])
+    p.call("memzero")
+    p.load("boss_state")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("rig_x_2")
+    p.cp(MIDDLE)
+    p.when(.NZ) { p =>
+        p.a(MIDDLE)
+        p.jump("snuf_sinks_to")
+    }
+    p.label("snuf_snuffs_you")
+    face_him(mut p)
+    pepper.knight_rig.play(mut p, snuffer_rig(), "snuff_you")
+    pepper.knight_rig.say(mut p, "blackout")
+    p.ret()
+
+    // One frame of the black.
+    p.label("snuf_black_frame")
+    p.call("bg_work")
+    p.set("inv", 2)
+    // The spark: a pixel or two that nearly goes, and more with each light that has answered.
+    p.op([0x21, 0, 0xC0, 0x36, (SPARK_AT.1 + 16).to_u8(), 0x2C, 0x36, (SPARK_AT.0 + 8).to_u8(), 0x2C])
+    p.load("frame")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 1, 0x47])
+    p.load("snuf_spark")
+    p.op([0x80])
+    p.cp(3)
+    p.when(.NC) { p => p.a(2) }
+    p.op([0x87])
+    p.add(pepper.knight_rig.tile(0, SPARK_TILE))
+    p.op([0x22, 0x36, 3])
+    p.load("snuf_spark")
+    p.cp(4)
+    p.jump_if(.C, "wait_frame")
+    // All four have answered: it's more than a spark.
+    p.hl("snuf_star")
+    p.op([0x11, 16, 0xC0, 0x01, 8, 0])
+    p.call("memcpy")
+    p.load("frame")
+    p.op([0xE6, 4, 0x47, 0x0F, 0xE6, 2, 0x80, 0x47])
+    p.jump_if(.Z, "wait_frame")
+    let ring = pepper.knight_art.sprite("ring")
+    p.op([0x21, 18, 0xC0, 0x36, ring, 0x21, 22, 0xC0, 0x36, ring + 2])
+    p.jump("wait_frame")
+    let star = pepper.knight_art.sprite("star")
+    p.data("snuf_star", [(SPARK_AT.1 + 12).to_u8(), (SPARK_AT.0 + 4).to_u8(), star, 3, (SPARK_AT.1 + 12).to_u8(), (SPARK_AT.0 + 12).to_u8(), star + 2, 3])
+    // A of them.
+    p.label("snuf_black")
+    p.store("snuf_at")
+    p.label("snuf_black_on")
+    p.call("snuf_black_frame")
+    p.dec("snuf_at")
+    p.jump_if(.NZ, "snuf_black_on")
+    p.ret()
+    // Until the background has changed and gone to the screen.
+    p.label("snuf_black_settle")
+    p.call("snuf_black_frame")
+    p.load("bg_busy")
+    p.op([0x47])
+    p.load("send_rows")
+    p.op([0xB0, 0x47])
+    p.load("send_map")
+    p.op([0xB0])
+    p.jump_if(.NZ, "snuf_black_settle")
+    p.ret()
+
+    p.label("snuf_blackout")
+    p.call("music_stop")
+    p.op([0xAF])
+    for name in ["split", "shake", "stop", "white", "slow", "vy", "vfrac", "speed", "push", "leave", "cut", "cut_wait", "cut_next", "hit_on", "jump_wait", "stagger", "roll_time", "roll_want", "dash_time", "hang", "bounce", "streak", "snuf_spark", "snuf_lit"] { p.store(name) }
+    p.hl("shots")
+    p.op([0x01, 48, 0])
+    p.call("memzero")
+    // Every sprite goes, and every palette is black.
+    p.op([0x21, 0, 0xC0, 0x01, 160, 0])
+    p.call("memzero")
+    p.set("oam_was", 160)
+    for pal in 0..7u8 {
+        p.op([0x3E, 255, 0x0E, pal])
+        p.call("wear")
+    }
+    p.call("snuf_black_frame")
+    // The candle stands in the middle, so the view's corner is on a tile's.
+    p.set("px", 120)
+    p.set("py", (FLOOR - 16).to_u8())
+    p.set("ground", 1)
+    pepper.knight.call_far(mut p, "snap_camera")
+    p.load("cam_x")
+    p.and(0xF8)
+    p.store("cam_x")
+    p.a(pepper.knight.BG_NONE)
+    p.call("bg_show")
+    p.call("snuf_black_settle")
+    p.call("bg_wipe")
+    p.call("snuf_black_settle")
+    p.a(70)
+    p.call("snuf_black")
+
+    // All four are there, unseen: the picture itself, and three copies.
+    p.call("snuf_corner")
+    p.a(pepper.knight_boss_art.background_id(who, "answer"))
+    p.call("bg_place")
+    p.a(pepper.knight_boss_art.background_id(who, "answer"))
+    p.call("bg_show")
+    p.call("snuf_black_settle")
+    for k in 1..4u8 {
+        p.call("snuf_corner")
+        p.op([0x78, 0xC6, (k & 1) * 10, 0x47, 0x79, 0xC6, (k >> 1) * 8, 0x4F, 0x1E, LIGHT_PALETTES[k.to_u64()]])
+        p.call("bg_stamp")
+    }
+    p.call("snuf_black_settle")
+
+    // One light at a time: its flame, then its glow, then the lamp itself, and something of it flies to the spark.
+    for k in 0..4u64 {
+        p.call("say_great_lamp")
+        for step in 0..3u64 {
+            p.op([0x3E, 6 + k.to_u8(), 0x0E, LIGHT_PALETTES[k]])
+            p.call("wear")
+            if step < 2 {
+                p.op([0xAF])
+                for i in 2..(6 - step * 2) { p.store_at("worn", LIGHT_PALETTES[k].to_u64() * 8 + i) }
+            }
+            p.a(6)
+            p.call("snuf_black")
+        }
+        p.op([0x3E, 6 + k.to_u8(), 0x0E, 8 | MOTE_PALETTES[k]])
+        p.call("wear")
+        p.set("snuf_lit", k.to_u8())
+        p.op([0xAF])
+        p.store("snuf_at")
+        p.label("snuf_flies_$k")
+        // Its place on the way, and two behind it.
+        for tail in 0..3u64 {
+            let miss = p.fresh()
+            p.load("snuf_at")
+            if tail > 0 { p.sub(tail.to_u8() * 3) }
+            p.jump_if(.C, miss)
+            p.op([0x87, 0x5F, 0x16, 0])
+            p.addr(0x21, "snuf_paths", k * FLIGHT * 2)
+            p.op([0x19])
+            p.op([0x11, (4 + tail * 4).to_u8(), 0xC0, 0x2A, 0x12, 0x1C, 0x2A, 0x12, 0x1C, 0x3E, pepper.knight_rig.tile(0, SPARK_TILE + (2 - tail.to_u8()) * 2), 0x12, 0x1C, 0x3E, MOTE_PALETTES[k], 0x12])
+            p.label(miss)
+        }
+        p.call("snuf_black_frame")
+        p.inc("snuf_at")
+        p.load("snuf_at")
+        p.cp(FLIGHT.to_u8())
+        p.jump_if(.NZ, "snuf_flies_$k")
+        p.op([0x21, 4, 0xC0, 0x01, 12, 0])
+        p.call("memzero")
+        p.inc("snuf_spark")
+        p.a(if k == 3 { 44 } else { 10 })
+        p.call("snuf_black")
+    }
+
+    // White, and under it the room as it will be from now on: lit. `white` can't do this: while it lasts the palettes go
+    // out every frame and no map ever does. So every palette wears white until the last of the room has gone to the screen.
+    p.op([0x21, 0, 0xC0, 0x01, 24, 0])
+    p.call("memzero")
+    p.hl("worn")
+    p.op([0x06, 128, 0x3E, 0xFF])
+    p.label("snuf_all_white")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "snuf_all_white")
+    p.store("worn_bg")
+    p.store("worn_obj")
+    p.set("palette_dirty", 1)
+    p.call("wait_frame")
+    p.op([0xAF])
+    for name in ["bg_wiped", "bg_busy", "send_rows"] { p.store(name) }
+    p.set("bg_on", pepper.knight.BG_NONE)
+    p.set("bg_next", pepper.knight.BG_NONE)
+    p.set("palette_page", 16)
+    pepper.knight.call_far(mut p, "unpack_room")
+    p.load("room_flip")
+    p.test_a()
+    p.when(.NZ) { p => pepper.knight.call_far(mut p, "turn_room") }
+    pepper.knight.call_far(mut p, "set_doors")
+    // Everything burns but the Great Lamp: it has palette 3 to itself, and that's still unlit.
+    p.op([0xAF])
+    p.store("snuf_dim")
+    p.hl("map_colours")
+    p.label("snuf_burns")
+    p.op([0x7D, 0xE6, 31, 0x5F, 0xCB, 0x94, 0x56, 0xCB, 0xD4, 0x7E])
+    p.call("snuf_square")
+    p.op([0x22, 0x7C, 0xFE, 0xD7])
+    p.jump_if(.NZ, "snuf_burns")
+    p.op([0x06, MIDDLE / 8 - 6, 0x0E, 10])
+    p.a(pepper.knight_boss_art.background_id(who, "calm"))
+    p.call("bg_place")
+    p.set("send_map", 2)
+    p.set("rig_x_2", MIDDLE)
+    p.op([0xAF])
+    p.store("boss_state")
+    p.set("snuf_lamps", 3)
+    p.set("snuf_shown", 3)
+    p.set("snuf_row", 0xFF)
+    p.set("snuf_end", BLIND)
+    p.assign("glow", "run_glow_max")
+    p.set("split", 1)
+    p.set("press", 0)
+    p.set("dir", 0)
+    p.set("face", 0)
+    pepper.knight.call_far(mut p, "draw_bar")
+    p.a(pepper.knight_music.LAMP)
+    p.call("music_start")
+    p.call("say_full")
+    pepper.knight_rig.play(mut p, snuffer_rig(), "blind")
+    p.label("snuf_whitens")
+    p.call("bg_work")
+    p.call("wait_frame")
+    p.load("bg_busy")
+    p.op([0x47])
+    p.load("send_rows")
+    p.op([0xB0, 0x47])
+    p.load("send_map")
+    p.op([0xB0])
+    p.jump_if(.NZ, "snuf_whitens")
+    // It's all there. Its colours come with the next frame, and with everyone in it.
+    p.op([0xAF])
+    p.store("worn_bg")
+    p.store("worn_obj")
+    for c in [(0u8, 8 | pepper.knight.GRAND), (2, 8 | pepper.knight.COLD), (4, 4), (5, 6)] {
+        p.op([0x3E, c.0, 0x0E, c.1])
+        p.call("wear")
+    }
+    p.hl("snuf_unlit")
+    p.addr(0x11, "worn", 24)
+    p.op([0x01, 8, 0])
+    p.call("memcpy")
+    p.hl("worn_bg")
+    p.op([0xCB, 0xDE])
+    p.set("press", 0)
+    p.ret()
+
+    p.data("snuf_unlit", unlit())
+
+    // B, C = the tile in the view's corner, a row down so the lights are in its middle.
+    p.label("snuf_corner")
+    p.load("cam_x")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 31, 0x47])
+    p.load("cam_y")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 31, 0x3C, 0x4F])
+    p.ret()
+
+    // From each light to the spark, y and x as the console wants them: slowly at first, and round a bend.
+    p.label("snuf_paths")
+    for from in LIGHTS {
+        for t in 0..FLIGHT.to_i64() {
+            let end = FLIGHT.to_i64() - 1
+            let gone = t * t
+            let bend = t * (end - t) / 40 * (if from.0 < 80 { -1 } else { 1 })
+            let x = from.0 + (SPARK_AT.0 - from.0) * gone / (end * end) + bend
+            let y = from.1 + (SPARK_AT.1 - from.1) * gone / (end * end) - t * (end - t) / 24
+            p.op([(y + 16).to_u8(), (x + 8).to_u8()])
+        }
+    }
+}
+
+// ---- the ending ----
+//
+// He burned, and what's left of his fire goes to the Great Lamp behind him, the last one that was dark. Morning comes in. Then
+// the run's totals, the names, and the next candle.
+//
+// Left for others: page PAGE_ENDING shows the totals once `page_open` goes to someone's own pages. `ui_dawn` and `ui_credits`,
+// 20x18 maps in the manner of `ui_pages`, are shown after the morning and after the totals as soon as they exist.
+
+/// Colours of the morning, for the wall's own four: first light, then the sun.
+const DAWN_STEPS: u64 = 16
+
+priv fn mixed(from: [u8], to: [u8], at: u64, part: u64, whole: u64) -> [u8; 2] {
+    let a = from[at].to_u64() | from[at + 1].to_u64() << 8
+    let b = to[at].to_u64() | to[at + 1].to_u64() << 8
+    let v: u64 = 0
+    for shift in [0u64, 5, 10] {
+        let x = a >> shift & 31
+        let y = b >> shift & 31
+        v = v | (x * (whole - part) + y * part) / whole << shift
+    }
+    [(v & 255).to_u8(), (v >> 8).to_u8()]
+}
+
+/// The lit room's palettes 0 to 3 and 5, step by step to the morning's. The Great Lamp, in 3, burns like the others now.
+priv fn dawn() -> Vec<u8> {
+    let all = pepper.knight_art.area_palettes(pepper.knight_scenery.area(5))
+    let lit: Vec<u8> = []
+    for pal in [0u64, 1, 2, 5, 5] { for i in 0..8u64 { lit.push(all[256 + 192 + pal * 8 + i]) } }
+    // What each kind of palette turns to: rose under the wall first, then gold.
+    let rose: Vec<u8> = []
+    let gold: Vec<u8> = []
+    for pal in 0..5u64 {
+        for c in 0..4u64 {
+            let was = lit[pal * 8 + c * 2].to_u64() | lit[pal * 8 + c * 2 + 1].to_u64() << 8
+            let r = was & 31
+            let g = was >> 5 & 31
+            let b = was >> 10 & 31
+            for warm in [(6u64, 0u64, 4u64), (11, 7, 1)] {
+                let most = 31u64
+                let v = (if r + warm.0 > most { most } else { r + warm.0 }) | (if g + warm.1 > most { most } else { g + warm.1 }) << 5 | (if b + warm.2 > most { most } else { b + warm.2 }) << 10
+                // Black stays black, and the glow stays gold.
+                let out = if r + g + b < 6 || pal > 2 && c == 1 { was } else { v }
+                if warm.2 == 4 { rose.push((out & 255).to_u8()); rose.push((out >> 8).to_u8()) } else { gold.push((out & 255).to_u8()); gold.push((out >> 8).to_u8()) }
+            }
+        }
+    }
+    let out: Vec<u8> = []
+    let half = DAWN_STEPS / 2
+    for step in 1..DAWN_STEPS + 1 {
+        for i in 0..20u64 {
+            let c = if step <= half { mixed(lit, rose, i * 2, step, half) } else { mixed(rose, gold, i * 2, step - half, half) }
+            out.push(c[0])
+            out.push(c[1])
+        }
+    }
+    out
+}
+
+const CREDITS: [str; 16] = [
+    "", "", "        WICK", "", "", "  EVERY LAMP BURNS", "", "", "   MADE IN BLOOD", "", "      FOR THE", "", "   GAME BOY COLOR", "", "     PRESS START", "",
+]
+
+priv fn ending(mut p: pepper.sm83.Asm) {
+    p.data("snuf_dawn", dawn())
+    p.label("snuf_credits")
+    for line in CREDITS { letters(mut p, line) }
+
+    // One frame of the room with nothing in it but the candle, and whatever is added first.
+    p.label("snuf_quiet_frame")
+    p.set("inv", 2)
+    p.tick_down("shake")
+    p.call("snuffer_draw_all")
+    pepper.knight.call_far(mut p, "draw_sprites")
+    p.call("wait_frame")
+    p.op([0xAF])
+    p.store("back_n")
+    p.store("front_n")
+    p.store("inv")
+    // The Great Lamp's flame, once it has one.
+    p.load("snuf_lit")
+    p.cp(9)
+    p.ret_if(.C)
+    p.label("snuf_great_flame")
+    p.call("snuf_great_at")
+    p.op([0xD6, 3, 0x47, 0x0E, (FLOOR - 66).to_u8()])
+    p.load("frame")
+    p.op([0xE6, 8, 0x0F, 0x0F])
+    p.add(pepper.knight_rig.tile(0, SPARK_TILE + 2))
+    p.op([0x57, 0x1E, 3])
+    p.jump("add_back")
+    // A = its middle.
+    p.label("snuf_great_at")
+    p.load("room_flip")
+    p.test_a()
+    p.a(120)
+    p.when(.NZ) { p => p.a(136) }
+    p.ret()
+    p.label("snuf_quiet")
+    p.store("snuf_at")
+    p.label("snuf_quiet_on")
+    p.call("snuf_quiet_frame")
+    p.dec("snuf_at")
+    p.jump_if(.NZ, "snuf_quiet_on")
+    p.ret()
+
+    p.label("snuf_ending")
+    p.op([0xAF])
+    for name in ["split", "speed", "cut", "roll_time", "push", "stop", "slow", "back_n", "front_n", "snuf_lit"] { p.store(name) }
+    p.a(40)
+    p.call("snuf_quiet")
+    // His last spark, from where he burned up to the lamp.
+    p.load("rig_x_2")
+    p.store("snuf_goal")
+    p.set("snuf_under", (FLOOR - 24).to_u8())
+    p.label("snuf_rises")
+    p.load("snuf_goal")
+    p.op([0xD6, 3, 0x47])
+    p.load("snuf_under")
+    p.op([0x4F, 0x16, pepper.knight_rig.tile(0, SPARK_TILE + 2), 0x1E, 3])
+    p.call("add_back")
+    p.call("snuf_quiet_frame")
+    p.load("frame")
+    p.and(3)
+    p.when(.Z) { p =>
+        p.call("snuf_great_at")
+        p.hl("snuf_goal")
+        p.op([0xBE])
+        p.when(.NZ) { p => p.when_else(.C, { p => p.op([0x35]) }, { p => p.op([0x34]) }) }
+    }
+    p.load("frame")
+    p.and(1)
+    p.jump_if(.Z, "snuf_rises")
+    p.dec("snuf_under")
+    p.load("snuf_under")
+    p.cp((FLOOR - 66).to_u8())
+    p.jump_if(.NZ, "snuf_rises")
+    p.set("snuf_lit", 9)
+    p.hl("worn_bg")
+    p.op([0xCB, 0x9E])
+    pepper.knight.call_far(mut p, "unpack_room")
+    p.load("room_flip")
+    p.test_a()
+    p.when(.NZ) { p => pepper.knight.call_far(mut p, "turn_room") }
+    pepper.knight.call_far(mut p, "set_doors")
+    p.set("send_map", 2)
+    p.set("white", 6)
+    p.set("shake", 30)
+    p.set("palette_dirty", 1)
+    // The run is won there and then, whatever happens to the power. `area` and `room` stay as they are for the pages.
+    pepper.knight.call_far(mut p, "bank_beads")
+    pepper.knight.call_far(mut p, "run_win")
+    p.call("say_great_lamp")
+    p.call("snuf_great_at")
+    p.store("qx")
+    p.set("qy", (FLOOR - 60).to_u8())
+    p.call("burst")
+    p.call("burst")
+    p.a(70)
+    p.call("snuf_quiet")
+
+    // Morning.
+    p.a(pepper.knight_music.TITLE)
+    p.call("music_start")
+    p.op([0xAF])
+    p.store("snuf_beat")
+    p.label("snuf_dawns")
+    p.load("snuf_beat")
+    // HL = 40 x the step into the table.
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x54, 0x5D, 0x29, 0x29, 0x19])
+    p.addr(0x11, "snuf_dawn", 0)
+    p.op([0x19])
+    p.de("worn")
+    p.op([0x06, 40])
+    p.label("snuf_dawn_copy")
+    p.op([0x2A, 0x12, 0x1C, 0x7B])
+    p.cp(32)
+    p.when(.Z) { p => p.op([0x1E, 40]) }
+    p.op([0x05])
+    p.jump_if(.NZ, "snuf_dawn_copy")
+    p.set("worn_bg", 0x2F)
+    p.set("palette_dirty", 1)
+    p.a(14)
+    p.call("snuf_quiet")
+    p.inc("snuf_beat")
+    p.load("snuf_beat")
+    p.cp(DAWN_STEPS.to_u8())
+    p.jump_if(.NZ, "snuf_dawns")
+    p.a(150)
+    p.call("snuf_quiet")
+
+    // The totals, on the pages of whoever draws them.
+    if pages_landed() {
+        p.op([0x0E, pepper.knight.PAGE_ENDING])
+        p.call("page_open")
+    }
+    // Everyone who made it.
+    p.hl("hud")
+    p.op([0x01, 52, 0])
+    p.call("memzero")
+    p.hl("snuf_credits")
+    p.de("page")
+    p.set("rows", 16)
+    p.set("wide", 20)
+    p.op([0x0E, 32])
+    p.call("copy_rows")
+    p.set("send_page", 1)
+    p.set("page_up", 1)
+    p.a(30)
+    p.call("pause")
+    p.label("snuf_reads")
+    p.op([0xAF])
+    p.store("press")
+    p.call("wait_frame")
+    p.load("press")
+    p.op([0xE6, 0x89 | 0x0F])
+    p.jump_if(.Z, "snuf_reads")
+
+    p.call("fade_out")
+    p.op([0xAF])
+    for name in ["page_up", "press", "worn_bg", "worn_obj", "snuf_end", "boss_phase", "smoulder"] { p.store(name) }
+    pepper.knight.call_far(mut p, "new_candle")
+    // The engine still thinks he's dying: leave it nothing to finish.
+    p.set("boss_wait", 2)
+    p.ret()
+}
+
+/// Twenty letters of a page.
+priv fn letters(mut p: pepper.sm83.Asm, text: str) {
+    for i in 0..20u64 {
+        let c: u8 = if i < text.len() { text.byte(i) } else { ' ' }
+        p.op([if c == ' ' { pepper.knight_art.HUD_BLANK } else { pepper.knight_art.glyph_index(c) + 1 }])
+    }
+}
+
+/// Whether `page_open` leads to pages that know what PAGE_ENDING is.
+priv fn pages_landed() -> bool {
+    for h in pepper.knight.HOOKS { if h.0 == "page_open" { return h.1 != "pause_menu" && h.1 != "" } }
+    false
 }

@@ -742,40 +742,7 @@ def colours_worn(g,port,slot):
     m=g.p.memory; out=[]
     for i in range(8): m[port]=slot*8+i; out.append(m[port+1])
     return out
-def boss_background(area,who,names,art,rows):
-    "it arrives whole, in its own colours, and the room comes back"
-    yard=YARD+1+area; g=G(boot=150); g.goto(yard,20,144); before=room_state(g); g.w('px',60); g.w('py',144); g.step(4); eq(g.r('boss_phase'),2)
-    colour=lambda row:[g.p.memory[BANK[f'boss_colours_{art}'],SYM[f'boss_colours_{art}']+row*8+i] for i in range(8)]
-    eq(colours_worn(g,0xFF6A,5)[2:],colour(0)[2:],'main colours'); eq(colours_worn(g,0xFF6A,4)[2:],colour(2)[2:],'second colours')
-    for slot,row in rows: eq(colours_worn(g,0xFF68,slot)[2:],colour(row)[2:],'background colours')
-    x,y=208//8-10,144//8-8; room=None; want={}
-    for n in names:
-        px=wall_px(who,n); want[n]=[tuple(v for r in px[cy*8:cy*8+8] for v in r[cx*8:cx*8+8]) for cy in range(10) for cx in range(12)]
-    room=screen_cells(g,x,y,12,10); g.w('inv',255); seen=[]; most=0; end=[]
-    g.p.hook_register(0,SYM['wait_frame'],lambda _: end.append((g.p.memory[0xFF44]-144)%154),None)
-    for f in range(220):
-        g.w('inv',255); g.step(1); now=screen_cells(g,x,y,12,10); hit=[n for n in names if all(p==w if any(w) else (p,c)==r for (p,c),w,r in zip(now,want[n],room))]
-        if now==room: hit.append('room')
-        assert hit,f'frame {f}: a mixture is on screen'
-        if not seen or seen[-1][0]!=hit[0]: seen.append((hit[0],f))
-    print('  ',[s[0] for s in seen],'changes at',[s[1] for s in seen],'busiest frame',max(end),'of 154'); assert len({s[0] for s in seen})>=4 and max(end)<140
-    g.w('boss_hp',2*Q); g.w('px',176); g.w('py',144); g.w('dir',0); g.w('face',0); g.step(1); g.press('b',n=3); g.step(8); eq(g.r('boss_phase'),3); 
-    for _ in range(420):
-        g.w('inv',255); g.step(1)
-        if g.r('boss_phase')==0: break
-    g.step(30); eq(screen_cells(g,x,y,12,10),room,'the room is back'); eq((g.r('worn_bg'),g.r('worn_obj')),(0,0)); page=BANK['sprite_palettes'],SYM['sprite_palettes']+(g.r('outfit')*6+area)*256+192
-    for slot in (4,5): eq(colours_worn(g,0xFF6A,slot)[2:],[g.p.memory[page[0],page[1]+slot*8+i] for i in range(2,8)],'the usual colours')
-@proof
-def a_boss_background_changes_all_at_once(): boss_background(5,'SNUFFER',['rise_1','rise_2','calm','wide','cower'],4,((4,4),(6,5)))
-@proof
-def a_boss_streams_its_pictures():
-    g=G(boot=150); g.goto(YARD+6,60,144); g.w('inv',255); seen=set(); m=g.p.memory; first=g.r('bx_first'); eq(first,16)
-    for f in range(160):
-        g.w('inv',255); g.step(1); cap=m[SYM['boss_ram']+3]
-        if cap==255 or m[SYM['send_n']]: continue
-        at=SYM['boss_pictures_4']+cap*12; b=BANK['boss_pictures_4']; bank,lo,hi,n=(m[b,at+i] for i in range(4)); src=lo|hi<<8
-        if all(m[0,0x8000+(first+i//16)*16+i%16]==m[bank,src+i] for i in range(n*32)): seen.add(cap)
-    assert len(seen)>=4,seen
+# A boss's background and its streamed pictures: `cloak_is_whole` and `pictures_are_whole` in work/bosses-late/t/bossproofs.py.
 @proof
 def a_boss_gets_dimmed_with_the_room():
     g=G(boot=150); g.door(YARD+6); steps=[]
@@ -908,14 +875,27 @@ def boss_rooms_play_only_their_bosss_song():
 @proof
 def bosses_wait_in_the_runs_own_rooms():
     import re
-    for area,name in ((1,'WORM'),(2,'BELL'),(3,'DRAIN')):
-        hits=int(re.search(name+r'_HITS: u64 = (\d+)',open(os.path.dirname(ROOT)+'/../knight_bosses.blood').read())[1])
+    rows=''.join(open(os.path.dirname(ROOT)+'/../'+f).read() for f in ('knight_bosses.blood','knight_bosses_late.blood'))
+    for area,name in enumerate(('WORM','BELL','DRAIN','MOTH','SNUFFER'),1):
+        hits=int(re.search(name+r'_HITS: u64 = (\d+)',rows)[1])
         g=G(boot=150); g.crossing(area); g.walk(node_of(g,BOSS)); eq(g.r('boss_phase'),1,name); assert g.r('room')<92
         g.hold('right' if g.r('px')<100 else 'left'); n=0
         while g.r('boss_phase')!=2 and n<90: g.w('inv',99); g.step(1); n+=1
         g.hold(); g.step(4); hp=g.r('boss_most')+g.r('boss_most',1)*256; eq(hp,hits*g.r('run_hits'),name+' health, scaled once'); l=g.logic
         for f in range(600): g.w('masks',5); g.w('inv',99); g.step(1)
         eq((g.r('boss_phase'),g.r('run_area')),(2,area)); slow=600-(g.logic-l); print('   ',name,'health',hp,'frames late',slow); assert slow<=6,slow
+@proof
+def the_last_blow_wins_the_run():
+    g=G(boot=150); g.crossing(5); g.walk(node_of(g,BOSS)); g.hold('right' if g.r('px')<100 else 'left'); n=0
+    while g.r('boss_phase')!=2 and n<90: g.w('inv',99); g.step(1); n+=1
+    # his last tenth, with the lights answered: the next blow ends it
+    g.hold(); g.step(200); log=music(g); g.w('wax',5,3); wins=g.r('run_wins'); g.w('snuf_end',3); g.w('boss_hp',1); g.w('boss_hp',0,1); g.w('boss_low',1); g.step(3); n=0
+    while g.r('boss_phase')==2 and n<60: g.w('px',g.r('rig_x_2')-14); g.w('dir',0); g.w('face',0); g.w('inv',99); g.press('b',n=3); g.step(12); n+=1
+    n=0
+    while g.r('run_wins')==wins and n<900: g.step(1); n+=1
+    eq((g.r('run_wins'),g.wax()),(wins+1,0),'won as the lamp catches, and the wax is in the bank'); h=G(ram=ram(g),boot=200); eq((h.r('run_wins'),h.r('run_area'),h.r('masks')),(wins+1,0,h.r('masks_max')),'whatever happens to the power')
+    while not g.p.memory[SYM['page_up']] and n<3000: g.step(1); n+=1
+    assert g.p.memory[SYM['page_up']],'no credits'; g.step(60); g.press('start',n=4); g.step(120); eq((g.r('run_area'),g.r('boss_phase'),g.r('masks'),g.r('room')),(0,0,g.r('masks_max'),h.r('room')),'the next candle'); eq([e for e in log if e!='stop'],[11,0,'lit'],'dawn, then the Crossing'); x=g.r('px'); g.hold('left'); g.step(30); assert g.r('px')<x-10
 @proof
 def the_first_run_sends_them_one_at_a_time():
     for novice in (1,0):

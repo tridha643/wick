@@ -29,14 +29,16 @@ def body(k='calm', half=0):
         m = b.poly([(-3, -18), (0, -20), (3, -18), (5, -6), (4, 3), (-4, 3), (-5, -6)], 2); b.shade(m, 1, 1, 2); [b.line([(-5, y), (0, y + 1), (4, y)], 1, on=m) for y in (-15, -11, -7)]
         m = b.ell(0, 3, 7, 5.6, 3); [b.line([(x, 1), (x * 1.2, 6)], 2, on=m) for x in (-5, -2, 2, 5)]; h = 10
     else:
-        L = 22 if k != 'fold' else 14; m = b.poly([(-5, 0), (5, 0), (5.4, 10), (3.4, L - 3), (0, L), (-3.4, L - 3), (-5.4, 10)], 2); b.shade(m, 1, 1, 2); [b.line([(-5, y), (0, y + 1.4), (5, y)], 1, on=m) for y in range(8, L, 4)]
+        L = 22; m = b.poly([(-5, 0), (5, 0), (5.4, 10), (3.4, L - 3), (0, L), (-3.4, L - 3), (-5.4, 10)], 2); b.shade(m, 1, 1, 2); [b.line([(-5, y), (0, y + 1.4), (5, y)], 1, on=m) for y in range(8, L, 4)]
         m = b.ell(0, 2, 7, 5.4, 3); [b.line([(x, 0), (x * 1.2, 6)], 2, on=m) for x in (-5, -2, 2, 5)]; h = -5 if k != 'fold' else 1
     for f in (-1, 1):
         t = dict(calm=(6.4, -10), scream=(7, -6), dive=(4, 10), fold=(7, -7), hurt=(6.6, 0), blow=(6.6, -11))[k]; q = [(f * 2, h - 3 if not dive else h + 3), (f * t[0] * .8, h + t[1] * .5), (f * t[0], h + t[1])]
         b.line(q, 3); [b.dot((q[0][0] + (q[2][0] - q[0][0]) * u + f, q[0][1] + (q[2][1] - q[0][1]) * u), c=3) for u in (.5, .8)]
-    m = b.ell(0, h, 5.6, 4.8, 2); b.shade(m, 1, 1, 1)
+    m = b.ell(0, h, 5.6, 4.8, 2 if k != 'fold' else 3); b.shade(m, 1, 1, 1)
+    if k == 'fold': b.line([(-3, h + 3.6), (3, h + 3.6)], 2, on=m)
     for f in (-1, 1):
-        if k in ('fold', 'hurt'): b.line([(f * 3 - 1.4, h - 1), (f * 3 + .6, h)], 1)
+        if k == 'fold': b.line([(f * 1.4 - .5, h - .6), (f * 2.6 - .5, h + .6), (f * 4 - .5, h - .4)], 1)                    # shut, and easy to see that they are
+        elif k == 'hurt': b.line([(f * 3 - 1.4, h - 1), (f * 3 + .6, h)], 1)
         else: b.ell(f * 3, h - .6, 2.4, 2.6 if k != 'blow' else 1.7, 3); b.dot((f * 2.4 - .5, h - .6), c=1)
     if k == 'scream': b.ell(0, h + 3.4, 2, 2.4, 1, False)
     if k == 'blow': b.ell(0, h + 3.4, 2.4, 1.4, 3)

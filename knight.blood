@@ -8965,8 +8965,6 @@ priv fn emit_pause(mut p: pepper.sm83.Asm) {
 
 const NO_SONG: u8 = 0xFF
 /// Snuffer's Hall.
-const LAST_AREA: u8 = 5
-
 priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     // Power on. Goes on with the saved run, at the doorway it was saved in, or starts a new game.
     p.label("boot")
@@ -9156,7 +9154,7 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     call_far(mut p, "draw_sprites")
     p.jump("fade_in")
 
-    // The Great Lamp catches, and the whole area warms for good.
+    // The Great Lamp catches, and the whole area warms for good. The Hall's catches in the Snuffer's own ending.
     p.label("light_area")
     zero(mut p, "lighting stop")
     p.call("music_stop")
@@ -9182,19 +9180,6 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     // The lit colours come just before the ones in between.
     p.dec("palette_page")
     p.set("palette_dirty", 1)
-    // The last lamp isn't kept. It ends the run, and there's another to win next time.
-    p.load("run_area")
-    p.cp(LAST_AREA)
-    p.when(.Z) { p =>
-        p.a(60)
-        p.call("linger")
-        p.call("bank_beads")
-        p.call("run_win")
-        p.op([0x0E, PAGE_ENDING])
-        p.call("page_open")
-        p.call("fade_out")
-        p.jump("new_candle")
-    }
     p.call("run_light")
     p.call("open_gates")
     p.call("set_doors")

@@ -59,6 +59,10 @@ pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
         p.op([q.w.to_u8(), q.h.to_u8()])
         i += 1
     }
+    p.label("toy_colours")
+    for c in colours() { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
+    p.label("toy_warmth")
+    for c in warmth() { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
     n + 1 - bank
 }
 
@@ -83,5 +87,8 @@ test "toys land where the engine looks" {
     let used = art(mut p, 1)
     assert (p.banks.get_cloned("toy_moves") ?? 0) == used && (p.banks.get_cloned("toy_pictures") ?? 0) == used
     for i in 0..pictures().len() { assert (p.labels.get_cloned("toy_tiles_$i") ?? 1) % 16 == 0 }
-    assert toy("bell") == 0 && picture("bell_1") == 0
+    assert toy("bell") == 0 && picture("bell_1") == 0 && picture("window_rootwell_dark") == 61
+    assert colours().len() == 6 * 4 && warmth().len() == 5 * 32
+    let last = p.labels.get_cloned("toy_warmth") ?? 0
+    assert last - (p.labels.get_cloned("toy_colours") ?? 0) == 48 && last + 320 <= 0x8000
 }

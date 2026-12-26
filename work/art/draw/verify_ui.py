@@ -113,4 +113,18 @@ for sh in (0, 1):
         for c_ in range(16): t, f = sm[sh * 32 + c_ * 2:][:2]; v = fr[t] if t < FRAME else q[t - FRAME]; v = v[:, ::-1] if f & 32 else v; v = v[::-1] if f & 64 else v; o[c_ // 4 * 8:c_ // 4 * 8 + 8, c_ % 4 * 8:c_ % 4 * 8 + 8] = v
         same(o, SG.sign(n, bool(sh)), n)
 for i, (n, l) in enumerate(SAY): a, b = word(i); assert a == bytes(ids(n)) and b == bytes(ids(l)), n
+def turned(t, f): t = t[:, ::-1] if f & 32 else t; return t[::-1] if f & 64 else t
+for i, (n, (a, p)) in enumerate(EM.E.items()):
+    b = blk('emblems', i, 8); t = px(rd(b[1] | b[2] << 8, b[3] * 16, b[0])); m = rd(b[4] | b[5] << 8, b[6] * b[7] * 2, b[0])
+    same(np.vstack([np.hstack([turned(t[m[(y * b[6] + x) * 2]], m[(y * b[6] + x) * 2 + 1]) for x in range(b[6])]) for y in range(b[7])]), a, n); assert blk('emblem_palettes', i, 8) == b''.join(map(rgb16, p))
+for i, n in enumerate(PX.PICTURES):
+    b = blk('pictures', i, 16); w = lambda k: b[k] | b[k + 1] << 8; own = px(rd(w(1), (b[3] or 256) * 16, b[0])); m = rd(w(4), 720, b[0]); c = rd(w(6), 96, b[0]); q = Page(); un = lambda k: tuple((c[k] | c[k + 1] << 8) >> 5 * z & 31 for z in range(3)); q.pals = [[un(p * 8 + z * 2) for z in range(4)] for p in range(8)]
+    for y in range(18):
+        for x in range(20): t, f = m[(y * 20 + x) * 2:][:2]; q.tiles(x, y, turned((own if f & 8 else base)[t], f), f & 7)
+    p, pg = PX.made(n); assert (np.array(q.image()) == np.array(pg.image())).all(), n; done += 1; cast = PX.PICTURES[n][1]
+    if cast:
+        from gb import Screen
+        k = b[13]; mv = rd(w(11), 2 + rd(w(11), 1, b[0])[0] * k * 4, b[0]); assert (mv[0], mv[1]) == PX.PICTURES[n][2:4]; sp = px(rd(w(8), b[10] * 32, b[0])); pal4 = [[un(64 + p * 8 + z * 2) for z in range(1, 4)] for p in range(4)]; g = np.zeros((144, 160, 3), np.uint8); no = np.zeros((144, 160), bool)
+        for f in range(mv[0]):
+            l = [mv[2 + (f * k + j) * 4:][:4] for j in range(k)]; got = Screen(160, 144).show(g, no, [(x - 8, y - 16, np.vstack(sp[t:t + 2]), a & 7, bool(a & 32)) for y, x, t, a in l if y], pal4); assert (got == Screen(160, 144).show(g, no, *cast(f))).all(), (n, f); done += 1
 print(done, 'pictures and pages match; banks', T['banks'][0], 'base tiles', len(BASE), 'frame', FRAME)

@@ -5,7 +5,7 @@ import re,random,collections,json
 part,parts=int(sys.argv[1]),int(sys.argv[2]); only=sys.argv[3:]; SECS=int(os.environ.get('SECS','60'))
 NAME={v:k for k,v in K.items()}; FIGHTS=set(range(1,K['smoke']))-{0}
 rooms=[l.rstrip('\n').split('\t') for l in open(S+'/wick-run/rom/build/grids.txt')]
-order=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"',open(S+'/wick-beasts/rom/knight_pool.blood').read(),re.M)
+order=[r[2] for r in rooms]
 LET='cfhxskwdepaqCFHXKPAR'
 def spots(g):
     "standing places the candle can get to from where it came in: two cells up in a jump, any way down"
@@ -24,7 +24,7 @@ def spots(g):
     return sorted((x*16,y*16) for x,y in out if 0<x<w-1)
 cost=collections.Counter(); report=[]
 def job(name,flip):
-    g=lab(1,60,80); R=random.Random(name+str(flip)); g.w('flip_next',flip); g.step(1); g.goto(12+order.index(name)); sp=spots(g)
+    g=lab(1,60,80); R=random.Random(name+str(flip)); g.w('flip_next',flip); g.step(1); g.goto(12+order.index(name)); assert g.r('room')==12+order.index(name) and g.r('run_flip')==flip; sp=spots(g)
     if os.environ.get('DBG'): print(name,flip,'room',g.r('room'),len(sp))
     born={}; since={}; worst={}; gone=[]; atk=collections.Counter(); lastxy={}; H={}; still={}; idle=[]
     hx,hy=g.r('px'),g.r('py'); n=0; wave=0; m=g.p.memory

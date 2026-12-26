@@ -4,16 +4,16 @@ Handoff snapshot from 2026-12-26. Where a note says `docs/` or `wick-knight/*.md
 
 | Part | Folder | State at the move | Next | Model |
 |---|---|---|---|---|
-| Engine, joining | `work/engine` | Step A done: full view, hooks, 69 proofs, new weapon order installed. B1 (the run, all 97 rooms) fully designed, no code yet | write B1 as designed, then join each part | Opus 5.6 |
-| Art | `work/art` | everything drawn and installed except effects | thin out crowded effects, install knight_fx, then emblems, title, Crossing pieces, full-screen pictures, five outfits | Opus 5.6 |
-| Creatures | `work/creatures` | run system finished. knight_beasts not installed: one answer test fails | three steps in its note | Astra |
+| Engine, joining | `work/engine` | new jump in, the run and all 97 rooms wired on its branch, boss rooms quiet | finish B1, the playtest bugs, then join each part | Opus 5.6 |
+| Art | `work/art` | finished and installed: effects, emblems, title, death, dawn, credits, mirror, Crossing. **Outfits await design approval** (`art/outfits.png`) | full outfit frame sets once approved | Opus 5.6 |
+| Creatures | `work/creatures` | finished: all 38 fights cleared, 25/25 answers. File, engine patch and lever patch go in together. Over its time budget in 14 of 182,933 calls (breaking walls and webs) | engine worker joins it; fights end in under 20 s, so try one more wave when balancing | Astra |
 | Worm, bell, drain, rig | `work/bosses-early` | finished, in the game, rechecked by the lead: 32 of 32 boss proofs | set `WHOLE` to 4 when damage moves to quarters, recheck times with real weapons | Opus 5.6 |
-| Moth, Snuffer, ending | `work/bosses-late` | all playable, not proven, not installed | page after the credits, fairness of the Snuffer, proofs | Opus 5.6 |
-| Pages | `work/pages` | working in a private build with the old menu art | move to the new art, purchase power-cut proof | Astra |
-| Power, points, combos | `work/power` | written, waiting for B1 | real-input proofs for every combo | Astra |
+| Moth, Snuffer, ending | `work/bosses-late` | finished, in the game, rechecked by the lead: 32 of 32 proofs. Snuffer is 2 lines over his time budget, no dropped frames | `HIT` to 4 when damage moves to quarters, page after the credits | Opus 5.6 |
+| Pages | `work/pages` | started again on the wired engine | new art, purchase power-cut proof | Astra |
+| Power, points, combos | `work/power` | started again on the wired engine | real-input proofs for every combo | Astra |
 | 16 weapons | `work/weapons` | finished and rechecked by the lead: all 16 suites, 69/69 engine proofs, nobody vanishes in crowds. File and engine patch go in together | engine worker joins it after B1, then reprofile | Astra |
 | Music | `work/music` | finished and approved: all 19 songs, Hall gap fixed and measured | joined together with the effects | Astra |
-| Rooms | `tools`, `knight_pool.blood` | 97 rooms proven for the old jump | double jump from the start: teach the solver, fix the wings locks | Astra |
+| Rooms | `tools`, `knight_pool.blood`, `work/rooms` | finished for the double jump: 97 rooms, 186 orientations, solved afresh by the lead | a seeded playthrough after joining | Astra |
 | Playtest | `work/playtest`, `emulator` | new | find bugs with sloppy, human input | Astra |
 | Sound effects | `work/effects` | 14 core sounds and a before/after fight, pending comparison | blind test with Neon, then all sounds once approved | Astra |
 

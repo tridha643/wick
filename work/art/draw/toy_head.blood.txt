@@ -21,6 +21,20 @@
 ///   crumble_AREA          a breakable cell coming apart, four frames in that area's stone. Then draw `back`.
 ///   smoke_wall            the edge of the dark, 16x32, to repeat down the room. Frames 1 to 4 creep 2 pixels each, so do 5 to 8: move the column on by
 ///                         one tile after the fourth. To hold it still use frames 1 and 5. Fill everything behind it with `smoke_dark`.
+///
+/// The Crossing's own pieces and its people come after the toys, in the same tables. Their tiles are counted in brackets.
+/// GLOW and ROCK pieces take the room's colours; only lit windows and seals need their own.
+///   window_AREA_dark, _lit   32x48 [12 to 22], for rootwell, belfry, cistern and mothwood. Dark ones are in PROP. Lit ones are in SLICK
+///                         (rootwell, cistern) or DANGER (belfry, mothwood), so one screen may show one of each pair lit.
+///   seal_door [25], seal_door_open [16]   48x64. Over it, for each lamp lit, `seal_AREA` [2], 16x16, at tiles (1, 2) (3, 2) (1, 4) (3, 4).
+///   shelf [6]             32x48. `stub_0` to `stub_7`, 8x16 [2], go on it at tiles (0 to 3, 1) and (0 to 3, 4). 0 is an empty place, 1 to 5 went out
+///                         in Rootwell, the Belfry, the Cistern, Mothwood and the Hall (shorter = further), 6 and 7 came home: swap them to flicker.
+///   mirror [23]           32x48, stands on the floor. A gleam crosses it every two seconds.
+///   forge [21]            40x40, stands on the floor, its anvil to the right.
+///   chandler [15], chandler_talks   32x40, stands on the floor. `stall` [4] is her awning, 48x16; its middle 16 may repeat.
+///   elder, elder_talks [11]; puddle, puddle_talks [7]   24x32, the two old candles. Mirror them to look the other way.
+/// `toy_colours`, 8 bytes each: palettes for the lit windows (rootwell, belfry, cistern, mothwood), then for the seals (4 goes in SLICK, 5 in DANGER).
+/// `toy_warmth`, 64 bytes each: all eight palettes of the Crossing for 0, 1, 2, 3 and 4 lamps. The first is its dark set and the last its lit one.
 namespace pepper.knight_toys
 
 struct Pic { palette: u8, front: bool, w: u64, h: u64, px: Vec<u8> }

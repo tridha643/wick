@@ -6,6 +6,15 @@ const MOTH: u64 = 3
 const SNUFFER: u64 = 4
 const FLOOR: i64 = 160
 
+// ---- how much everything is worth ----
+// The engine turns a boss's `hits` into quarters itself. The blows these files deal out by themselves are counted in HIT, a plain
+// hit of one.
+const HIT: u8 = 4
+/// One and a half minutes of an ordinary weapon at the openings.
+const MOTH_HITS: u64 = 125
+/// Two minutes.
+const SNUFFER_HITS: u64 = 260
+
 pub fn bosses() -> Vec<pepper.knight.Boss> {
     [
         pepper.knight.Boss {

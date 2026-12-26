@@ -35,6 +35,14 @@ def unhurt(g): ok(g.r('masks')==4,'hurt')
 def crawler():
     g=go('crawler',30,4); until(g,1); g.step(22); roll(g,'right'); until(g,3); chase(g); unhurt(g); return 'rolled through, struck while tired'
 @test
+def fly():
+    g=go('fly',40,12); until(g,1); g.step(23); roll(g,'right'); until(g,3); chase(g); unhurt(g)
+    return 'rolled through the dive, struck on landing'
+@test
+def lit_wisp():
+    g=go('lit_wisp',50,12); until(g,1); g.step(19); roll(g,'right'); until(g,3); chase(g); unhurt(g)
+    return 'rolled through, caught it after the rush'
+@test
 def hopper():
     g=go('hopper',45,4); until(g,2); g.step(8); roll(g,'right'); until(g,3); f=chase(g); unhurt(g); return f'rolled under, struck after {f}'
 @test
@@ -50,15 +58,27 @@ def tough_charger():
     roll(g,'right' if g.a(0,'x')>g.r('px') else 'left'); until(g,4); f=chase(g,limit=70); unhurt(g); return f'broke on the second wall, struck after {f}, left {hits(g)}, state {g.a(0,"state")}'
 @test
 def spitter():
-    g=go('spitter',60,4); until(g,2); T0=[SYM['throws']+i*8 for i in range(8)]; best=None
-    s=save(g)
-    for at in range(10,50,1):
-        load(g,s); g.step(at); slash(g,'right'); 
-        for f in range(70):
-            g.step(1)
-            if hits(g)<4 or dead(g): break
-        if hits(g)<4 and g.r('masks')==4: best=best or []; best.append(at)
-    ok(best,'never came back'); return f'shot slashed back into it at {len(best)} moments ({best[0]}-{best[-1]}), left {hits(g)}'
+    windows=[]
+    for side,key in ((1,'right'),(-1,'left')):
+        g=go('spitter',side*60,4); until(g,2); s=save(g); good=[]
+        g.step(60); ok(g.r('masks')<4,'lob missed a stationary target')
+        for at in range(40):
+            load(g,s); g.step(at); slash(g,key); g.step(45)
+            good.append((hits(g)<4 or dead(g)) and g.r('masks')==4)
+        size,first,last=spans(good,1)
+        ok(size>=12,key,size)
+        windows.append(f'{key} {size} frames ({first}-{last})')
+    return ', '.join(windows)
+@test
+def ground_spring():
+    for n,warn in (('dropper',18),('tough_dropper',26)):
+        g=go(n,26)
+        g.a(0,'state',0); g.a(0,'y',176); g.a(0,'rest',8)
+        g.q.append((0xDD0D,0))
+        until(g,1)
+        ok(g.a(0,'wait')==warn,n,state(g),g.a(0,'wait'))
+        ok(until(g,2)+1==warn,n,'early rush')
+    return '18 frames on the ground, 26 for tough'
 @test
 def shield_bearer():
     g=go('shield_bearer',22,6,90); g.step(2); slash(g,'right'); g.step(4); ok(hits(g)==6,'front took it'); g.step(10)
@@ -94,7 +114,12 @@ def dropper():
 @test
 def dropper_shot():
     g=go('dropper',4,4,90); until(g,7,safe=True); g.step(20); g.w('px',60); g.w('dir',0); g.w('face',0); g.a(0,'rest',90); g.a(0,'y',150); g.w('glow',9); g.w('embers',5); g.step(2); 
-    ok(state(g)[0]==7,state(g)); y=g.a(0,'y'); return f'hangs at {y}'
+    ok(state(g)[0]==7,state(g))
+    g.hold('a','b')
+    until(g,4,36)
+    ok(g.r('shots_n') and g.a(0,'open')==100,'no Spark cut',state(g))
+    unhurt(g)
+    return 'jumped and fired, cut down for 100 frames'
 @test
 def tough_dropper():
     g=go('tough_dropper',4,16); until(g,1); g.step(16); roll(g,'right'); until(g,3); f=chase(g); unhurt(g); until(g,7,300,safe=True); return f'struck after {f}, then climbs back up'
@@ -109,13 +134,17 @@ def gunner():
     g=go('gunner',50,40); until(g,1); g.step(30); g.hold('right','a'); g.step(20); g.hold('right'); until(g,3,80); h=hits(g); f=chase(g); unhurt(g); ok(h-hits(g)==4,'crit',h-hits(g)); return f'jumped the line, {h-hits(g)} a slash while it reloads'
 @test
 def gunner_slashed():
-    g=go('gunner',60,40); until(g,1); n=0; h=g.r('glow')
+    g=go('gunner',60,40); until(g,1)
+    returns=[]
+    g.p.hook_register(BANK['throw_back'],SYM['throw_back'],lambda _:returns.append(f),None)
     for f in range(110):
         near=[1 for a in SHOTS if g.p.memory[a] and abs(g.p.memory[a+1]-g.r('px'))<34]
         if near and f%6<3: g.hold('right','b')
         else: g.hold()
         g.step(1)
-    unhurt(g); return 'all three slashed, glow %d'%(g.r('glow')-h)
+    g.p.hook_deregister(BANK['throw_back'],SYM['throw_back'])
+    ok(len(returns)>=2 and hits(g)<40,'returned bolts',returns,hits(g))
+    unhurt(g); return f'{len(returns)} bolts returned, took {40-hits(g)}'
 @test
 def ringer():
     g=go('ringer',60,24); until(g,1); until(g,2); 
@@ -130,7 +159,9 @@ def brute():
 @test
 def needle_fly():
     g=go('needle_fly',40,20); until(g,1); g.step(20); roll(g,'right'); until(g,1,120); g.step(20); k='right' if g.a(0,'x')>g.r('px') else 'left'; roll(g,k); until(g,3); f=chase(g,limit=90); unhurt(g); return f'after the second dart, struck after {f}'
+failed=0
 for f in T:
     if WANT and f.__name__ not in WANT: continue
     try: print('ok  ',f.__name__,'-',f())
-    except AssertionError as x: print('FAIL',f.__name__,x)
+    except AssertionError as x: failed+=1; print('FAIL',f.__name__,x)
+if failed: sys.exit(1)

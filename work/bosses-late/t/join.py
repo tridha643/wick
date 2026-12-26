@@ -1,11 +1,7 @@
-import os
-D='/tmp/late/parts/'; r=lambda n: open(D+n+'.part').read()
-s=r('head')+'\n'+r('moth')+r('moth_looks')
-landed=os.path.exists('./knight_rig.blood')
-s=s.replace('//RIGMEMORY\n','    rig_memory(mut p)\n')
-if os.path.exists(D+'snuffer.part'):
-    s+='\n'+r('snuffer')+'\n'+r('snuffer_dusk')+'\n'+r('snuffer_end'); s=s.replace('//SNUFFER\n',open(D+'snuffer_row').read()).replace('//SNUFFER_EMIT\n','    snuffer(mut p)\n')
-else: s=s.replace('//SNUFFER\n','').replace('//SNUFFER_EMIT\n','')
-import re
+"""Joins parts/ into the repo copy work/bosses-late/knight_bosses_late.blood and $WORK/knight_bosses_late.blood."""
+import os,re
+D=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'); r=lambda n: open(f'{D}/parts/{n}').read()
+s=r('head.part')+'\n'+r('moth.part')+r('moth_looks.part')+'\n'+r('snuffer.part')+'\n'+r('snuffer_dusk.part')+'\n'+r('snuffer_end.part')
+s=s.replace('//SNUFFER\n',r('snuffer_row')).replace('//SNUFFER_EMIT\n','    snuffer(mut p)\n')
 s=re.sub(r'(?<![\w.])rig\.(?=[a-zA-Z])','pepper.knight_rig.',s)
-open('/tmp/late/knight_bosses_late.blood','w').write(s)
+for to in (D,os.environ['WORK']): open(to+'/knight_bosses_late.blood','w').write(s)

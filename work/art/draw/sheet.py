@@ -13,7 +13,7 @@ def man(c, f, x, y, bare=True):
     for name, a, px, py, w in reversed(E.frames[f][1]): paint(c, a, x + px, y + py, {'body': E.B, 'head': E.Hd}.get(name, E.Fi))
     fl = E.flame_at(f)
     if fl: a, dx, dy, _ = E.flames['calm', 0, 3]; paint(c, a, x + fl[0] + dx, y + fl[1] + dy, E.Fi)
-font = lambda n: ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial.ttf', n)
+font = lambda n: ImageFont.load_default(n)
 LW = 200; W = LW + 6 * CW * S; H = CH * S
 out = Image.new('RGB', (W, 16 * H + 60), to8(BG)); d = ImageDraw.Draw(out)
 for i, t in enumerate(['held', 'first cut / shot', 'second cut', 'heavy', 'up', 'down']): d.text((LW + i * CW * S + 8, 6), t, font=font(18), fill=(150, 175, 190))

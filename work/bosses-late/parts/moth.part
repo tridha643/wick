@@ -6,8 +6,6 @@
 // trail. A slash stops a dive and brings it down early. At half health its wings put the room out: from then on there's
 // only the ground around the candle, and two eyes.
 
-const MOTH_HITS: u64 = 125
-
 // `boss_state`.
 const HOVERS: u8 = 0
 const ACTS: u8 = 1
@@ -26,7 +24,7 @@ const ROUNDS: [[u8; 6]; 6] = [
 ]
 
 /// What one burning mote does to it.
-const BURN: u8 = 6
+const BURN: u8 = 6 * HIT
 const DUST_DOES: u8 = pepper.knight.THROW_GHOST | pepper.knight.THROW_HARD | pepper.knight.THROW_FLICKERS
 /// Its body can be struck in any pose, in flight too.
 const BODY: u8 = 1
@@ -38,9 +36,38 @@ const GUST_TILE: u8 = 44
 const BURN_TILE: u8 = 52
 priv fn moth_tile(n: u8) -> u8 { rig.tile(moth_rig().crowd, n) }
 
+/// Before the wind it draws its wings in and swells. The art rears for this, as it does before a dive, and the two must not look alike.
+const DRAWS_IN: u64 = 35
+priv fn moth_poses() -> Vec<Vec<i64>> {
+    [
+        [0, -4, 15, 0, 0, 3, 8, 0, 0, 3, 8, 1, 0, -8, 9, 0, 0, -8, 9, 1],
+        [0, -7, 15, 0, 1, 3, 8, 0, -1, 3, 8, 1, 0, -8, 9, 0, 0, -8, 9, 1],
+    ]
+}
+/// Frames a dive is held back, over the art's 24: the sound and the first frame of each move share a frame, so 24 was really 23.
+const REAR_MORE: u8 = 4
+
+/// The art's move, as fair as `fair_move` makes it, and with a wind-up long enough and all its own.
+priv fn moth_move(name: str) -> Vec<rig.Step> {
+    let steps = fair_move(MOTH, name, if name == "death" { 0 } else { BODY })
+    if name == "dive" || name == "land" {
+        let s = steps[0].clone()
+        s.frames = s.frames + REAR_MORE
+        steps.items.set(0, s)
+    }
+    if name == "gust" {
+        for i in 0..2u64 {
+            let s = steps[i].clone()
+            s.pose = DRAWS_IN + i
+            steps.items.set(i, s)
+        }
+    }
+    steps
+}
+
 priv fn moth_rig() -> rig.Rig {
     rig.Rig {
-        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32],
+        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32], more: moth_poses(),
         stay: [("eyes", EYES_TILE), ("dust_1", DUST_TILE), ("dust_2", DUST_TILE + 2), ("gust_1", GUST_TILE), ("gust_2", GUST_TILE + 4), ("burn_2", BURN_TILE), ("burn_3", BURN_TILE + 4)],
     }
 }
@@ -49,7 +76,7 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     let r = moth_rig()
     rig.next_bank(mut p)
     rig.rig_tables(mut p, r)
-    for name in ["hover", "dive", "dust", "gust", "land", "death"] { rig.move_table(mut p, r, name, fair_move(MOTH, name, if name == "death" { 0 } else { BODY })) }
+    for name in ["hover", "dive", "dust", "gust", "land", "death"] { rig.move_table(mut p, r, name, moth_move(name)) }
     // It has been met before, most times: a shorter way in than the artist's.
     let all = fair_move(MOTH, "enter", BODY)
     let enter: Vec<rig.Step> = []
@@ -62,7 +89,7 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     for i in 12..land.len() { knocked.push(land[i].clone()) }
     rig.move_table(mut p, r, "knocked", knocked)
     // Half its health gone: great beats of its wings blow the room out.
-    let gust = fair_move(MOTH, "gust", BODY)
+    let gust = moth_move("gust")
     let out: Vec<rig.Step> = []
     for i in 0..14u64 { out.push(gust[i].clone()) }
     rig.move_table(mut p, r, "blows", out)

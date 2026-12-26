@@ -17,7 +17,7 @@ enum { LOW = 4096, CLING = 8192, EXIT = CLING + 131072, NODES = EXIT + 4 };
 enum { DASH = 1, HOLD = 2, WINGS = 4 };
 enum { LEFT, RIGHT, UP, DOWN };
 
-static int W, H, can;
+static int W, H, can, quick;
 static u8 cell[16][16], mark[16][16];  // mark: 1 can be pogoed
 static int run_cap, jump_v, wing_v, dash_px, slow_cap;
 
@@ -62,24 +62,30 @@ static void edge(int to) {
     else if (now < cur_t[place[to]]) cur_t[place[to]] = now;
 }
 
-void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int careful) {
+void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int careful, int sparse) {
+    quick = sparse;
     W = w; H = h; can = abilities;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { cell[y][x] = cells[y * w + x]; mark[y][x] = marks[y * w + x]; }
     for (int i = 0; i < NODES; i++) if (done[i]) { free(out_[i]); free(took[i]); out_[i] = took[i] = 0; out_n[i] = 0; done[i] = 0; }
-    run_cap = careful ? 19 : 21; jump_v = careful ? -59 : -61; wing_v = careful ? -48 : -50; dash_px = careful ? 39 : 42; slow_cap = 9;
+    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -49 : -50; dash_px = careful ? 39 : 42; slow_cap = 9;
 }
 
 typedef struct { int px, py, fx, fy, speed, face, vy, low; } Body;
 // How a flight is steered: `d1` until frame t1, `d2` until t2, then hands off. The jump is held for `hold` frames.
 // At frame `special` it dashes (kind 1, towards `aim`) or beats its wings (kind 2).
-typedef struct { int d1, t1, d2, t2, hold, special, kind, aim, push; } Plan;
+typedef struct { int d1, t1, d2, t2, hold, special, kind, aim, push, again, dash; } Plan;
 
 static void fly(Body b, Plan p) {
-    int dashing = 0, wings_hold = 0;
+    int dashing = 0;
     for (int t = 0; t < 400; t++) {
         now = t * 16 + 16;
         int dir = t < p.t1 ? p.d1 : t < p.t2 ? p.d2 : 0, move;
-        if (p.kind && t == p.special) { if (p.kind == 1) { dashing = dash_px; } else { b.vy = wing_v; b.fy = 0; wings_hold = 1; } }
+        if ((p.kind == 1 && t == p.special) || (p.dash && t == p.dash)) dashing = dash_px;
+        if ((p.kind == 2 && t == p.special) || (p.again && t == p.again)) {
+            // A late press is saved for landing instead of spending an air jump.
+            if (b.vy >= 0) for (int j = 0; j <= 8; j++) if (feet(b.px, b.py + j)) return;
+            b.vy = wing_v; b.fy = 0;
+        }
         if (dashing) { move = dashing < 3 ? dashing : 3; dashing -= move; dir = p.aim; b.vy = 0; b.fy = 0; b.speed = run_cap; b.face = dir; }
         else if (p.push && t < 8) { move = 2; dir = p.push; b.face = dir; b.speed = run_cap; }
         else {
@@ -105,11 +111,13 @@ static void fly(Body b, Plan p) {
         }
         if (b.low && fits(b.px, b.py, 0)) b.low = 0;
         if (dashing) continue;
-        b.vy += (t < p.hold || wings_hold) ? 3 : 7;
+        int release = t >= p.hold || (p.kind == 2 && t + 1 == p.special) || t + 1 == p.again;
+        b.vy += b.vy < 0 && release ? 5 : 3;
         if (b.vy > 40) b.vy = 40;
-        if (touches(b.px, b.py, b.low, STICKY)) { if (b.vy < 0) b.vy = 0; b.speed = 0; p.kind = 0; }
-        b.fy += b.vy;
+        if (touches(b.px, b.py, b.low, STICKY)) { if (b.vy < 0) b.vy = 0; b.speed = 0; p.kind = p.again = p.dash = 0; }
+        b.fy += abs(b.vy);
         int fall = b.fy >> 4; b.fy &= 15;
+        if (b.vy < 0) fall = -fall;
         for (; fall > 0; fall--) {
             if (b.vy >= 0 && feet(b.px, b.py)) { edge((b.py >> 4 << 8 | b.px) + (fits(b.px, b.py, 0) ? 0 : LOW)); return; }
             if (b.py >= (H - 1) * 16) { edge(EXIT + DOWN); return; }
@@ -144,8 +152,8 @@ static void launch(Body b, int vy, int push, int tricks) {
     else steer(b, p);
     if (!tricks) return;
     p.hold = 999;
-    for (int kind = 1; kind <= 2; kind++) {
-        if (!(can & (kind == 1 ? DASH : WINGS))) continue;
+    for (int kind = 1; !quick && kind <= 2; kind++) {
+        if (kind == 1 && !(can & DASH)) continue;
         p.kind = kind;
         for (p.special = push ? 9 : 2; p.special <= 40; p.special += 4)
             for (int d1 = -1; d1 <= 1; d1++) for (int aim = -1; aim <= 1; aim++) {
@@ -155,6 +163,27 @@ static void launch(Body b, int vy, int push, int tricks) {
                 p.t2 = 999; fly(b, p);
                 if (kind == 2) for (int k = 4; k < 24; k += 6) { p.t1 = p.special + k; p.t2 = 999; fly(b, p); }
             }
+    }
+    // Chase distance under a low ceiling: press again just before falling
+    // past the lip, then dash on the way down to reset the fall speed.
+    if (can & DASH) for (int d = -1; d <= 1; d += 2) {
+        p.kind = 2; p.d1 = p.aim = d; p.t1 = 999;
+        for (p.special = 10; p.special <= 40; p.special += 2)
+            for (p.dash = p.special + 5; p.dash <= p.special + 28; p.dash += 2)
+                fly(b, p);
+    }
+    // Link the presses at the peaks, leaving a frame to release A before each.
+    p.kind = 2;
+    for (int count = 1; count <= 1 + !!(can & WINGS); count++) {
+        p.special = vy == jump_v ? 19 : 16;
+        p.again = count == 2 ? p.special + 16 : 0;
+        p.dash = 0;
+        steer(b, p);
+        if (can & DASH) for (int d = -1; d <= 1; d += 2) {
+            p.aim = d;
+            p.dash = p.special + count * 16;
+            steer(b, p);
+        }
     }
 }
 
@@ -191,8 +220,10 @@ static void expand(int n) {
             Body e = b; e.px += d; e.face = d; e.speed = run_cap;
             if (!low && side_blocked(b.px, b.py, d, 0)) e.low = 1;
             launch(e, 0, 0, !low);
+            if (!low && !e.low && !touches(e.px, e.py, 0, HAZARD))
+                launch(e, jump_v, 0, 1);  // first coyote frame, already at a run
         }
-        if (!low && b.px % 2 == 0) {
+        if (!low && b.px % (quick ? 16 : 2) == 0) {
             launch(b, jump_v, 0, 1);
             if (feet(b.px, b.py) == 1) { Body e = b; e.py++; launch(e, 0, 0, 1); }
         }
@@ -244,24 +275,38 @@ int arrive(int px, int py, int vy, int *nodes) {
     return cur_n;
 }
 int can_stand(int px, int py) { return fits(px, py, 0) && feet(px, py) && !touches(px, py, 0, HAZARD); }
+// A superset for trap checks: every safe standing or rolling position,
+// including disconnected islands. If this fails Python tries the actual flood.
+int footing(int *nodes) {
+    int n = 0;
+    for (int row = 0; row < H; row++) for (int px = 0; px <= (W - 1) * 16; px++) {
+        int py = row * 16, low = !fits(px, py, 0);
+        if (feet(px, py) && fits(px, py, 1) && !touches(px, py, low, HAZARD))
+            nodes[n++] = (row << 8 | px) + (low ? LOW : 0);
+    }
+    return n;
+}
 int steps_from(int n, int *nodes) { expand(n); memcpy(nodes, out_[n], sizeof(int) * out_n[n]); return out_n[n]; }
 
 // ---- the generous answer ----
-// A flight's state is (abilities spent, x in steps of 25/16 px, or of 5/16 px when `fine`, y in 1/16 px); only the best upward speed is kept.
+// A flight's state is (abilities spent, x in steps of 25/16 px, or of 5/16 px when `fine`, y in 1/16 px); keep the best speed separately on the way up and down.
+// Merging them can erase the descent onto a one-way ledge.
 enum { STEPS = 832, SKY = 4096 };
-static u8 best[4][STEPS][SKY];
+static u8 best[2][6][STEPS][SKY];
 typedef struct { short k, y; signed char vy; u8 used; } Air;
 static Air *ring; static unsigned head, tail; enum { RING = 1 << 22 };
 static int stride = 1;  // steps a frame: 1, or 5 when fine
 static int px_of(int k) { return stride == 5 ? k * 5 >> 4 : (k * 25 + 8) >> 4; }
 static int k_of(int px) { return stride == 5 ? (px * 16 + 4) / 5 : (px * 16 + 12) / 25; }
+// Dash probes revisit the same pixels hundreds of times.
+static u8 clear[STEPS][256];
 static void push(int used, int k, int y, int vy) {
     if (k < 0 || k >= STEPS || y < 0 || y >= SKY) return;
-    int px = px_of(k), py = y >> 4; if (px > (W - 1) * 16 || !fits(px, py, 0)) return;
-    if (at(px + 5, py + 13) == HAZARD || at(px + 10, py + 13) == HAZARD || at(px + 5, py) == HAZARD || at(px + 10, py) == HAZARD) return;
+    if (clear[k][y >> 4] != 2) return;
     u8 score = 100 - vy;
-    if (best[used][k][y] >= score) return;
-    best[used][k][y] = score;
+    if (best[vy < 0][used][k][y] >= score) return;
+    best[vy < 0][used][k][y] = score;
+    if (tail - head >= RING) abort();
     ring[tail++ & (RING - 1)] = (Air){ k, y, vy, used };
 }
 static u8 *gen_seen; static int gen_q[NODES], gen_a, gen_z;
@@ -281,13 +326,13 @@ static void ground(int n, int hop) {
         push(0, k, py * 16, hop); 
         if (feet(px, py) == 1) push(0, k, py * 16 + 16, 0);
         for (int d = -1; d <= 1; d += 2) if (!side_blocked(px, py, d, 0) && !feet(px + d, py))
-            for (int j = 0; j <= 6; j++) {
+            for (int j = 0; j <= 8; j++) {
                 int q = k + d * j * stride; if (q < 0 || q >= STEPS || !fits(px_of(q), py, 0)) break;
                 push(0, q, py * 16 + 3 * j * (j + 1) / 2, hop == -61 ? hop : 0);
             }
     }
     tick++; cur_n = 0; walk(n);
-    if (low || 1) for (int d = -1; d <= 1; d += 2) {
+    for (int d = -1; d <= 1; d += 2) {
         if (side_blocked(px, py, d, 1) || feet(px + d, py)) continue;
         Body b = { 0 }; b.px = px + d; b.py = py; b.face = d; b.speed = run_cap; b.low = !fits(px + d, py, 0);
         if (b.low) { Plan p = { 0 }; steer(b, p); }
@@ -296,6 +341,14 @@ static void ground(int n, int hop) {
 }
 void flood(const int *starts, int n, int drop_px, int drop_py, int drop_vy, u8 *seen, int fine) {
     stride = fine ? 5 : 1;
+    for (int k = 0; k < STEPS; k++) {
+        int x = px_of(k);
+        for (int y = 0; y < 256; y++) {
+            clear[k][y] = x > (W - 1) * 16 || !fits(x, y, 0) ? 0 :
+                at(x + 5, y + 13) == HAZARD || at(x + 10, y + 13) == HAZARD ||
+                at(x + 5, y) == HAZARD || at(x + 10, y) == HAZARD ? 1 : 2;
+        }
+    }
     if (!ring) ring = malloc(sizeof(Air) * RING);
     gen_seen = seen; gen_a = gen_z = 0;
     for (int hop = -64; hop <= -61; hop += 3) {
@@ -306,14 +359,27 @@ void flood(const int *starts, int n, int drop_px, int drop_py, int drop_vy, u8 *
         while (gen_a < gen_z || head != tail) {
             if (gen_a < gen_z) { int v = gen_q[gen_a++]; if (v < CLING) ground(v, hop); continue; }
             Air s = ring[head++ & (RING - 1)];
-            if (best[s.used][s.k][s.y] != (u8)(100 - s.vy)) continue;
+            if (best[s.vy < 0][s.used][s.k][s.y] != (u8)(100 - s.vy)) continue;
             int px = px_of(s.k), py = s.y >> 4;
             if (px <= 0) got(EXIT + LEFT);
             if (px >= (W - 1) * 16 - 1) got(EXIT + RIGHT);
             int vy = s.vy, used = s.used;
             if (vy >= 0 && pogo_below(px, py)) push(0, s.k, s.y, -50);
-            if ((can & WINGS) && !(used & 2)) push(used | 2, s.k, s.y, -50);
+            // Bit zero spends the dash. Each press spends two units, even without WINGS.
+            if (used / 2 < 1 + !!(can & WINGS)) push(used + 2, s.k, s.y, -50);
             for (int d = -1; d <= 1; d += 2) {
+                // A coarse step can stop one pixel short of the wall. Lift on
+                // either half of the arc, only onto solid, safe footing.
+                if ((py & 15) && (py & 15) <= 8) {
+                    int top = py & ~15;
+                    for (int i = 0; i <= (stride == 1); i++) {
+                        int x = px + d * i, wall = d > 0 ? x + 13 : x + 2;
+                        int on = x + d * 2;
+                        if (on >= 0 && on <= (W - 1) * 16 && solid(wall, top + 16)
+                            && fits(x, py, 0) && fits(on, top, 0) && feet(on, top) == 2)
+                            got((top >> 4 << 8) | on);
+                    }
+                }
                 if ((can & HOLD) && side_blocked(px, py, d, 0)) {
                     int x = d > 0 ? px + 13 : px + 2;
                     if (at(x, py + 5) == ROCK || at(x, py - 6) == ROCK || at(x, py + 15) == ROCK) push(0, s.k, s.y, -50);
@@ -323,14 +389,14 @@ void flood(const int *starts, int n, int drop_px, int drop_py, int drop_vy, u8 *
                     if (at(x, py + 5) == ROCK || at(x, py - 6) == ROCK) push(0, s.k, s.y, -50);
                 }
                 if ((can & DASH) && !(used & 1)) for (int j = 1; j <= 31 * stride; j++) {
-                    int q = s.k + d * j; if (q < 0 || q >= STEPS || px_of(q) > (W - 1) * 16 || !fits(px_of(q), py, 0)) break;
+                    int q = s.k + d * j; if (q < 0 || q >= STEPS || !clear[q][py]) break;
                     push(used | 1, q, s.y, 0);
                 }
             }
             for (int cut = 0; cut < (vy < 0 ? 2 : 1); cut++) for (int d = -1; d <= 1; d++) {
                 int k = s.k + d * stride; if (k < 0 || k >= STEPS) continue;
-                int x = px_of(k); if (x > (W - 1) * 16 || !fits(x, py, 0)) { if (d) continue; }
-                int v = vy + (cut ? 7 : 3); if (v > 40) v = 40;
+                int x = px_of(k); if (!clear[k][py]) continue;
+                int v = vy + (cut ? 5 : 3); if (v > 40) v = 40;
                 int y = s.y, left = v, stop = 0;
                 while (left > 0) {
                     int step = 16 - (y & 15); if (step > left) step = left;

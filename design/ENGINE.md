@@ -5,8 +5,8 @@ For whoever writes a creature, a boss, a weapon or a toy. You don't need to have
 | You write | In | Worked example in it |
 |---|---|---|
 | creatures | `knight_beasts.blood` | hopper: walks up, crouches, arcs over you |
-| worm, bell, drain | `knight_bosses.blood` | the husk: rears, slams, sends a wave each way. Only for the test yard; delete it once Rootwell's boss is in |
-| moth, Snuffer, ending | `knight_bosses_late.blood` | the shade: art colours, a cloak in the background, a cap streamed in as it changes. Only for the Hall's yard; delete it once the Snuffer is in |
+| worm, bell, drain | `knight_bosses.blood` | the husk: rears, slams, sends a wave each way. Only for the test yard, where the engine's proofs fight it |
+| moth, Snuffer, ending | `knight_bosses_late.blood` | both, finished. The Snuffer's ending also wins the run |
 
 `knight.blood`, `knight_rooms.blood` and `knight_art.blood` belong to the engine. Need something in them? Ask.
 
@@ -271,7 +271,7 @@ In `draw`, call `boss_back` or `boss_front` for each piece. Sprites are 8x16 and
 
 Creatures and bosses share 24 tiles a frame. A part of 8 tiles or fewer nearly always goes at once.
 
-- **Two pictures of one part must not mix.** Send to tiles that aren't showing, then draw from those. With one set of tiles, change what you draw on the frame that `boss_send` says `.C`, as the shade does.
+- **Two pictures of one part must not mix.** Send to tiles that aren't showing, then draw from those. With one set of tiles, change what you draw on the frame that `boss_send` says `.C`, as the Snuffer does.
 - Bodies made of several parts: send them all to the spare tiles first, over several frames, then swap together.
 
 ### Its colours
@@ -282,7 +282,7 @@ The engine puts the art's main colours in `GRAND` and its second in `COLD` when 
 | `wear` | A = row of the art's `colours`, or 255 for black; C = `8 \| pepper.knight.GRAND` and so on, or 0 to 7 for a background palette | that palette wears it from the next frame |
 | `unwear` | C, the same | the area's colours again |
 
-The Snuffer's echo: A = 3, C = `8 | 0`. `DANGER` is only for what's about to hurt. The hero's steel wears `COLD` too, so in a boss fight it takes the second colour.
+The Snuffer's echo: A = 3, C = `8 | 1`. `DANGER` is only for what's about to hurt. The hero's steel wears `COLD` too, so in a boss fight it takes the second colour.
 
 ### Backgrounds
 The drain's mouth and the Snuffer's cloak are too big for sprites. They're background, changed whole.

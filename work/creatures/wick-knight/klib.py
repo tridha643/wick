@@ -12,7 +12,7 @@ CRAWLER,FLY,BRUTE,NEEDLEFLY,SMOKE,WEAPON,LAMP,GREAT,FIRE,CACHE,LANTERN=(K[n] for
 F=dict(kind=0,x=1,y=2,dir=3,hits=4,timer=5,state=6,flash=7,knock=8,kdir=9,cut=10,flag=11,vy=12,wait=13,rest=14,open=15)
 class G:
     def __init__(s,ram=None,boot=120,rom=None):
-        s.p=PyBoy(rom or ROOT+'.gbc',window='null',cgb=True,sound_emulated=False,ram_file=io.BytesIO(ram) if ram else None)
+        s.p=PyBoy(rom or ROOT+'.gbc',window='null',cgb=True,sound_emulated=os.environ.get('WICK_AUDIO')=='1',ram_file=io.BytesIO(ram) if ram else None)
         s.p.set_emulation_speed(0); s.held=set(); s.t=0; s.shots=[]; s.q=[]; s.logic=0
         s.p.hook_register(0,SYM['after_vblank'],G.flush,s)
         s.p.tick(boot,True)
