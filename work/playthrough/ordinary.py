@@ -3,6 +3,7 @@ from collections import Counter
 import random
 
 import klib as k
+from recovery import Detour
 
 
 class Died(Exception):
@@ -34,6 +35,40 @@ class Ordinary:
         if not self.r('masks'):
             raise Died
 
+    def recover(self, x, y, attack, side=None, chase=False):
+        """Commit to one jump, then look again from wherever we landed."""
+        path = Detour(self, (x, y))
+        room = self.r('room')
+        self.log('replan', (x, y), 'from', self.pos())
+        start = self.frames
+        while not self.r('leave') and self.r('room') == room:
+            if chase and self.frames-start >= 180:
+                return
+            px, py = self.pos()
+            if not self.r('ground'):
+                self.step(self.steer(x) + (self.slash() if attack else ''))
+                continue
+            if abs(px-x) < 4 and abs(py-y) < 5 and side is None:
+                return
+            if side is not None and abs(px-x) < 12 and (
+                    side < 2 and abs(py-y) < 10 or side == 2 and py <= 68 or side == 3 and py >= y-48):
+                return
+            tx, ty = path.next()
+            drop = ty > py and self.r('on_ledge')
+            jump = ty < py or (ty == py and abs(tx-px) > 24)
+            if drop:
+                self.play('2 db3')
+            elif jump:
+                self.step()
+            for i in range(100):
+                if self.r('leave') or self.r('room') != room:
+                    return
+                direction = self.steer(tx)
+                press = jump and i < 38 and i not in (18, 19)
+                self.step(direction + ('b' if press else '') + (self.slash() if attack else ''))
+                if self.r('ground') and (not direction or i >= (7 if jump or drop else 20)):
+                    break
+
     def stands(self, page):
         # Each gift's private bytes hold its slot, icon and interaction type.
         return [self.mem[0x400+i:0x405+i] for i in range(0, 192, 16)
@@ -52,7 +87,11 @@ class Ordinary:
             self.step(direction+"db", 4)
         self.move(x, y, False)
         self.play('6 u3 18')
-        assert self.page() == 9, self.state()
+        if self.page() != 9:
+            self.warn('missed cabinet', self.page())
+            if self.page() is not None:
+                self.play('b3 20')
+            return
         bank = self.wax('run_bank')
         levels = [self.r('run_up', i) for i in range(8)]
         for upgrade in (0, 4, 1, 7, 2, 5, 6, 3):

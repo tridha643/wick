@@ -10,7 +10,7 @@ def enc(a):
             for r in a[y:y + 8, x:x + 8]: o += bytes((int(''.join(str(v & 1) for v in r), 2), int(''.join(str(v >> 1) for v in r), 2)))
     return bytes(o)
 def spr(a): return b''.join(enc(a[:, x:x + 8]) for x in range(0, a.shape[1], 8))      # 8x16 sprites, left to right
-ONE = np.ones((8, 8), np.uint8); solid = lambda a: np.where(a == 0, 1, a).astype(np.uint8)
+ONE = np.ones((8, 8), np.uint8); solid = MN.solid
 # ---- the tiles that are always there: letters, then the bar's pieces ----
 BASE = ['blank'] + list(CHARS) + list(HUD); BASE_ART = [ONE] + [small(c) for c in CHARS] + list(HUD.values()); ID = {n: i for i, n in enumerate(BASE)}; assert len(BASE) <= 128, len(BASE)
 B = {}      # label -> bytes, each kept in one bank
@@ -43,6 +43,7 @@ B['ui_glint'] = b''.join(spr(glint(f)) for f in range(3)); B['ui_marks'] = spr(b
 # ---- the menu pages ----
 for k, v in MN.MENU_ART.items(): B['ui_' + k] = b''.join(map(enc, v))
 for k, v in MN.MENU_SPRITES.items(): B['ui_' + k] = b''.join(map(spr, v))
+for k, v in MN.MENU_MAPS.items(): B['ui_' + k] = v
 # ---- combos ----
 STAMPS = [CB.stamp_of(t) for t in CB.COMMON + CB.CHAIN] + [CB.signature(i) for i in range(8)]; rows_, at_ = b'', 0
 B['ui_stamp_names'] = b''.join(enc(a) for a in STAMPS)

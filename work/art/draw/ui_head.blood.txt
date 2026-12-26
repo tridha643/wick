@@ -45,6 +45,16 @@
 ///   ui_signs_small   1 tile each: glow, points, bank.       ui_candle   one sprite, two frames of 16, the cursor's palette: you are here.
 ///   ui_rack          6 tiles, 2x3, a weapon half a tile lower: Pin, Match spear, Fishhook, Bell hammer, Spark, Gob, Wax mines, Drain jet, then an empty one.
 ///   ui_board         6x8 tiles: the slab, its middle left for a picture of ui_big.                   ui_lit      one sprite, the cursor's palette: in his hand.
+///   ui_keys          1 tile each: A (2), B (7), up, down, right (1), then "hold it" after a key (1), "against a wall" (0) and "on a thin shelf" (4) before one,
+///                    then START and SELECT in 3 tiles each. The brackets hold their palettes.
+///   ui_moves_low     6 tiles, 2x3: the pictures of ui_moves half a tile lower, in the same order, for the combo book.
+///   ui_small_board   6x6 tiles: the slab for two weapons side by side, a picture of ui_big inside it.
+///   ui_tempers_low   6 tiles, 2x3: ui_tempers half a tile lower.   ui_power   6 tiles: a bar of eight, 0 to 8 full. Flip across for the right side.
+///   ui_compare_words the arrow from what lies there to what he holds (4 tiles), then the up key (2), LEVEL (6), POWER (6)
+///                    and SELECT (4), each half a tile to the right, for x = 8, 9, 7, 7, 8.
+///   ui_plank         1 tile, the edge of the shop's shelf, repeated.
+///   ui_cupboard      the cabinet's frame, 18x9, each tile once; ui_cupboard_map says which, one byte a cell, row by row.
+///   ui_steps_low     2 tiles: ui_steps two lines lower, in the same order; one not bought is a full dark square.
 /// Combos:
 ///   ui_stamp_names   the tiles of 15 combo names, 5 chain words and 8 signatures, all in palette 7, row by row. For the combo book and pages, not for play.
 ///   ui_stamp_rows    4 bytes each: offset into ui_stamp_names (2), tiles across, tiles down (2, or 4 for a signature). WARM is 15, WICKED 19, Pin 20.
