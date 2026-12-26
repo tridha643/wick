@@ -64,6 +64,8 @@ pub fn yard() -> Vec<Room> {
         Room { name: "stand yard", area: 0, map_x: 1, map_y: 2, left: "", right: "", up: "", down: "", grid: "#########..#### #.............# #.............# #.............# #.............# #.............# #.............# #.............# ....b.........# ..*.....*...*.# #####..######## #####..########" },
     ]
     for area in 1..6u8 { all.push(boss_yard("boss yard $area", area)) }
+    // Last: where most proofs stand him, so that no real room has to stay as it is for them.
+    all.push(Room { name: "proving ground", area: 0, map_x: 2, map_y: 2, left: "", right: "", up: "", down: "", grid: "########## #........# #........# #........# .......... .....L.... ########## ##########" })
     all
 }
 

@@ -73,6 +73,18 @@ const DASH_FRAMES: u8 = 12
 /// The dash needs this long before the next one on the ground, and two taps this close together ask for it.
 const DASH_REST: u8 = 16
 const TAP_WINDOW: u8 = 14
+/// On a wall. Speeds in sixteenths: he starts to slide at `SLIDE` and gains 11 over `SLIDE_GAIN` frames.
+const SLIDE: u8 = 5
+const SLIDE_GAIN: u8 = 56
+/// Frames after letting go in which a jump still kicks off, and how far from the wall one already does.
+const WALL_GRACE: u8 = 6
+const WALL_REACH: u8 = 3
+/// A kick goes two pixels a frame for this long, whatever is held.
+const KICK_FRAMES: u8 = 8
+/// Stand-ins for "grip", "kick_off" and "pull_up": change these three names once `pepper.knight_hero` has them.
+const GRIP_LOOK: str = "cling"
+const KICK_LOOK: str = "flip"
+const PULL_LOOK: str = "skip"
 /// The roll: three pixels a frame, then two. Nothing alive can hurt it.
 const ROLL_FRAMES: u8 = 24
 const ROLL_FAST: u8 = 12
@@ -114,6 +126,7 @@ const AIM_DOWN: u8 = 2
 
 /// Bits of `abilities`.
 const CAN_DASH: u8 = 1
+const CAN_CLING: u8 = 2
 const CAN_WINGS: u8 = 4
 const CAN_BURN: u8 = 8
 
@@ -558,6 +571,8 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.array("pictures", pepper.knight_art.HERO_TILES.len() * PICTURE_BYTES)
     p.vars("page_up send_page")
     p.vars("jump_wait jump_down cut_wait cut_aim_wait dash_wait dash_time dash_rest dashed winged tap_side tap_wait")
+    // `grip` counts the frames he has slid down a wall, from 1, and `wall_dir` is its side. `pulled`: just lifted onto a ledge.
+    p.vars("grip wall_grace wall_dir kick_time pulled")
     p.vars("cut cut_id cut_aim cut_face cut_step cut_next heavy step_in haste chain_wait stop_used glow_used cut_spent hit_on hit_x hit_w hit_y hit_h body_x body_w body_y body_h")
     p.vars("push push_dir stagger inv masks glow b_hold b_use gun_ok want_gun want_heal gun_aim hold_jump take gun_wait embers kindle kills kill_wait pin_flash safe_x safe_y")
 
@@ -2979,7 +2994,7 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.set("stop", HURT_STOP)
     p.set("shake", 16)
     p.set("stagger", HURT_PUSH + 2)
-    zero(mut p, "kindle cut cut_wait cut_next hit_on dash_time roll_time bounce vfrac kills hang step_in haste streak")
+    zero(mut p, "kindle cut cut_wait cut_next hit_on dash_time roll_time kick_time bounce vfrac kills hang step_in haste streak")
     p.load("b_use")
     p.cp(B_HEAL)
     p.when(.Z) { p => p.set("b_use", B_SPENT) }
@@ -3977,6 +3992,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     // buttons are not.
     p.label("decode")
     zero(mut p, "want_gun want_heal hold_jump take gun_aim")
+    p.load("press")
+    p.test_a()
+    p.when(.NZ) { p => zero(mut p, "pulled") }
     // In both layouts, the same side twice in a row is the dash.
     p.load("press")
     p.and(KEY_LEFT | KEY_RIGHT)
@@ -4301,6 +4319,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.op([0x83])
     p.store("px")
     zero(mut p, "vy vfrac bounce")
+    p.set("pulled", 1)
     p.ret()
     p.label("no_lift")
     p.op([0x78])
@@ -4426,7 +4445,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.label("player")
     p.tick_down("arm_halo")
     p.tick_down("arm_blast")
-    for timer in ["inv", "jump_wait", "cut_wait", "dash_wait", "dash_rest", "tap_wait", "stagger", "pin_flash", "chain_wait", "gun_wait", "haste", "roll_want", "roll_wait", "after_roll", "smoulder", "landed", "turning", "healed", "finishing"] { p.tick_down(timer) }
+    for timer in ["inv", "jump_wait", "cut_wait", "dash_wait", "dash_rest", "tap_wait", "stagger", "pin_flash", "chain_wait", "gun_wait", "haste", "roll_want", "roll_wait", "after_roll", "smoulder", "landed", "turning", "healed", "finishing", "wall_grace"] { p.tick_down(timer) }
     p.call("decode")
     p.load("keys")
     p.test_a()
@@ -4448,7 +4467,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.call("wade")
     p.load("held")
     p.test_a()
-    p.when(.Z) { p => for part in ["across", "stand", "jump", "fall"] { p.call(part) } }
+    p.when(.Z) { p => for part in ["across", "stand", "wall", "jump", "fall"] { p.call(part) } }
     p.call("holding")
     p.call("cutting")
     p.call("hazards")
@@ -4568,6 +4587,15 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         zero(mut p, "dash_time")
     }
 
+    // Off a wall, nothing he holds counts for a moment.
+    p.load("kick_time")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("kick_time")
+        p.a(2)
+        p.jump("walk_steps")
+    }
+
     p.label("running")
     p.load("keys")
     p.and(KEY_RIGHT | KEY_LEFT)
@@ -4645,7 +4673,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.op([0x0F])
     p.store("dir")
     p.store("face")
-    zero(mut p, "dash_wait vy vfrac bounce")
+    zero(mut p, "dash_wait vy vfrac bounce kick_time")
     p.jump("say_dash")
     // By the frames left: it bursts away and eases into his run. 42 pixels in all.
     p.data("dash_speeds", [2, 2, 2, 2, 3, 3, 3, 4, 4, 5, 6, 6])
@@ -4744,7 +4772,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.when(.NC) { p =>
             p.set("ground", 1)
             p.set("coyote", COYOTE)
-            zero(mut p, "vy vfrac bounce winged")
+            zero(mut p, "vy vfrac bounce winged kick_time")
             p.load("dash_time")
             p.test_a()
             p.when(.Z) { p => p.store("dashed") }
@@ -4761,6 +4789,164 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("ground")
     p.test_a()
     p.when(.Z) { p => p.tick_down("coyote") }
+    p.ret()
+
+    // On a wall: falling, or nearly, and holding towards rock at his chest and feet, he grips it and slides.
+    p.label("wall")
+    p.load("ground")
+    p.op([0x47])
+    for busy in ["roll_time", "dash_time", "push", "stagger"] {
+        p.load(busy)
+        p.op([0xB0, 0x47])
+    }
+    p.when(.NZ) { p =>
+        zero(mut p, "grip wall_grace")
+        p.ret()
+    }
+    p.op([0x1E, 0])
+    p.call("by_wall")
+    p.when(.NC) { p =>
+        zero(mut p, "grip")
+        p.ret()
+    }
+    p.load("grip")
+    p.test_a()
+    p.when(.Z) { p =>
+        // This close to the floor he lands instead.
+        p.call("near_floor")
+        p.ret_if(.C)
+        p.set("grip", 1)
+        p.call("wall_gives")
+        p.call("say_cling")
+    }
+    // Two more, because it has ticked by the frame he lets go and again by the frame he jumps.
+    p.set("wall_grace", WALL_GRACE + 2)
+    // He shoots away from it.
+    p.load("want_gun")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("dir")
+        p.xor(1)
+        p.store("face")
+    }
+    p.load("vy")
+    p.op([0xCB, 0x7F])
+    p.ret_if(.NZ)
+    p.load("grip")
+    p.cp(SLIDE_GAIN)
+    p.when(.C) { p => p.inc("grip") }
+    // Fast enough to raise dust, from his hand and his foot in turn.
+    p.cp(SLIDE_GAIN / 2)
+    p.ret_if(.C)
+    p.load("frame")
+    p.op([0x47, 0xE6, 7])
+    p.ret_if(.NZ)
+    p.op([0x0E, 6, 0xCB, 0x58])
+    p.when(.NZ) { p => p.op([0x0E, 0xF0]) }
+    // Only the end of a puff, when it's a few loose specks.
+    p.call("wall_puff")
+    p.op([0x2B, 0x2B, 0x2B, 0x2B, 0x36, 7])
+    p.ret()
+
+    // A puff on the wall, C below his corner.
+    p.label("wall_puff")
+    p.load("wall_dir")
+    p.test_a()
+    p.load("px")
+    p.when_else(.Z, { p => p.add(6) }, { p => p.sub(6) })
+    p.store("fx_x")
+    p.load("py")
+    p.op([0x81])
+    p.store("fx_y")
+    p.set("fx_kind", 3)
+    p.jump("add_fx")
+
+    // `.C` when he holds towards rock at most E pixels off, at his chest and his feet, and isn't rising faster than a
+    // pixel a frame. `wall_dir` is its side. Slick rock, gates and doors are no hold.
+    p.label("by_wall")
+    p.load("vy")
+    p.add(0x80)
+    p.cp(0x70)
+    p.op([0x3F])
+    p.ret_if(.NC)
+    p.load("keys")
+    p.and(KEY_LEFT | KEY_RIGHT)
+    p.ret_if(.Z)
+    p.and(KEY_LEFT)
+    p.when(.NZ) { p => p.a(1) }
+    p.op([0x57])
+    p.load("px")
+    p.when_else(.Z, { p =>
+        p.add(HERO_LEFT + HERO_WIDE)
+        p.op([0x83])
+    }, { p =>
+        p.add(HERO_LEFT - 1)
+        p.op([0x93])
+    })
+    // Past the edge of the room.
+    p.op([0x3F])
+    p.ret_if(.NC)
+    p.store("qx")
+    for dy in [5u8, 15] {
+        p.load("py")
+        p.add(dy)
+        p.call("probe_row")
+        p.sub(pepper.knight_rooms.SOLID)
+        p.cp(pepper.knight_rooms.SLICK - pepper.knight_rooms.SOLID)
+        p.ret_if(.NC)
+    }
+    p.op([0x7A])
+    p.store("wall_dir")
+    p.ret()
+
+    // `.C` when he holds towards the wall at `wall_dir` and a jump would lift him onto the top of it.
+    p.label("ledge_above")
+    p.load("wall_dir")
+    p.test_a()
+    p.op([0x06, KEY_RIGHT])
+    p.a(HERO_LEFT + HERO_WIDE + WALL_REACH)
+    p.when(.NZ) { p =>
+        p.op([0x06, KEY_LEFT])
+        p.a(0xFF - (WALL_REACH - HERO_LEFT))
+    }
+    p.add_var("px")
+    p.store("qx")
+    p.load("keys")
+    p.op([0xA0])
+    p.ret_if(.Z)
+    // The first gap in the next three cells up has to be two high. The third is only near enough from its lower part.
+    for up in [1u8, 17, 33] {
+        p.load("py")
+        p.sub(up)
+        p.op([0x3F])
+        p.ret_if(.NC)
+        p.store("qy")
+        p.call("probe")
+        p.cp(pepper.knight_rooms.SOLID)
+        p.when(.C) { p =>
+            if up == 33 {
+                p.load("qy")
+                p.and(15)
+                p.cp(LIFT + 4)
+                p.ret_if(.NC)
+            }
+            p.load("qy")
+            p.sub(16)
+            p.op([0x3F])
+            p.ret_if(.NC)
+            p.store("qy")
+            p.call("probe")
+            p.cp(pepper.knight_rooms.SOLID)
+            p.ret()
+        }
+    }
+    p.ret()
+
+    // With the Belfry's gift every wall gives back the jump and the dash.
+    p.label("wall_gives")
+    p.load("abilities")
+    p.and(CAN_CLING)
+    p.when(.NZ) { p => zero(mut p, "winged dashed") }
     p.ret()
 
     // `.C` when there's floor just below his feet, solid or a ledge he'd land on.
@@ -4803,6 +4989,30 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("coyote")
     p.test_a()
     p.when(.Z) { p =>
+        p.load("wall_grace")
+        p.cp(1)
+        p.op([0x3F])
+        p.when(.NC) { p =>
+            // Not there yet, but as good as.
+            p.op([0x1E, WALL_REACH])
+            p.call("by_wall")
+            p.when(.C) { p =>
+                p.call("near_floor")
+                p.op([0x3F])
+            }
+            p.when(.C) { p =>
+                p.call("wall_gives")
+                p.op([0x37])
+            }
+        }
+        p.when(.C) { p =>
+            // Towards a ledge he can reach, he goes straight up it instead.
+            p.call("ledge_above")
+            p.when(.NC) { p =>
+                p.call("jumps_left")
+                p.jump_if(.C, "wall_kick")
+            }
+        }
         // Falling and nearly down, it waits for the floor and is a whole jump.
         when_negative(mut p, "vy", { _ => }, { p =>
             p.call("near_floor")
@@ -4812,12 +5022,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
             }
         })
         // One more jump in the air, as strong as the first, and another with the wings.
-        p.op([0x06, 1])
-        p.load("abilities")
-        p.and(CAN_WINGS)
-        p.when(.NZ) { p => p.op([0x04]) }
-        p.load("winged")
-        p.op([0xB8])
+        p.call("jumps_left")
         p.ret_if(.NC)
         p.inc("winged")
         p.set("vy", JUMP)
@@ -4853,6 +5058,33 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.call("power_move")
     p.jump("say_jump")
 
+    // `.C` while he has a jump in the air to spend.
+    p.label("jumps_left")
+    p.op([0x06, 1])
+    p.load("abilities")
+    p.and(CAN_WINGS)
+    p.when(.NZ) { p => p.op([0x04]) }
+    p.load("winged")
+    p.op([0xB8])
+    p.ret()
+
+    // Off the wall, as high as any jump.
+    p.label("wall_kick")
+    p.inc("winged")
+    p.set("vy", JUMP)
+    zero(mut p, "jump_wait bounce vfrac hfrac grip wall_grace")
+    p.set("kick_time", KICK_FRAMES)
+    p.set("speed", RUN_TOP)
+    p.load("wall_dir")
+    p.xor(1)
+    p.store("dir")
+    p.store("face")
+    p.op([0x0E, 2])
+    p.call("wall_puff")
+    p.op([0x0E, MOVE_JUMP])
+    p.call("power_move")
+    p.jump("say_jump")
+
     p.label("fall")
     p.load("ground")
     p.test_a()
@@ -4877,10 +5109,18 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.op([0x80])
     }, { p =>
         zero(mut p, "bounce")
+        p.load("grip")
+        p.test_a()
+        p.when_else(.Z, { p => p.a(FALL_TOP) }, { p =>
+            // Three sixteenths of the frames so far.
+            p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x47, 0xCB, 0x3F, 0xCB, 0x3F, 0x4F, 0x78, 0x91])
+            p.add(SLIDE)
+        })
+        p.op([0x47])
         p.load("vy")
         p.add(FALL_HELD)
-        p.cp(FALL_TOP)
-        p.when(.NC) { p => p.a(FALL_TOP) }
+        p.op([0xB8])
+        p.when(.NC) { p => p.op([0x78]) }
     })
     p.store("vy")
     p.op([0xCB, 0x7F])
@@ -4982,7 +5222,12 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
         }
         zero(mut p, "cut_wait cut_spent stop_used glow_used finishing dash_time")
         p.set("cut", 1)
-        p.assign("cut_face", "dir")
+        // On a wall he turns away from it to swing.
+        p.load("grip")
+        p.test_a()
+        p.load("dir")
+        p.when(.NZ) { p => p.xor(1) }
+        p.store("cut_face")
         p.store("face")
         p.assign("cut_aim", "cut_aim_wait")
         // On the ground there is nothing below to cut.
@@ -8500,6 +8745,26 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("ground")
     p.test_a()
     p.when(.Z) { p =>
+        p.load("grip")
+        p.test_a()
+        p.when(.NZ) { p =>
+            zero(mut p, "drop")
+            p.load("grip")
+            p.cp(3)
+            show_if(mut p, .C, GRIP_LOOK)
+            p.load("anim_now")
+            p.cp(animation(GRIP_LOOK))
+            p.when(.Z) { p =>
+                p.call("still_playing")
+                p.a(animation(GRIP_LOOK))
+                p.ret_if(.C)
+            }
+            p.a(animation("cling"))
+            p.ret()
+        }
+        p.load("kick_time")
+        p.test_a()
+        show_if(mut p, .NZ, KICK_LOOK)
         // The jumps in the air have moves of their own, from the frame of the press to the end of the move. Then he is opened
         // out until he falls: nothing he has been through comes back.
         p.load("bounce")
@@ -8518,7 +8783,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
             }
             p.load("anim_now")
             p.op([0x47])
-            for own in ["flip", "wings"] {
+            for own in ["flip", "wings", KICK_LOOK] {
                 p.cp(animation(own))
                 p.when(.Z) { p =>
                     p.op([0x0C])
@@ -8582,6 +8847,18 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.Z) { p => p.store("drop") }
     p.label("come_down")
+    // Up over a ledge, until he does anything else.
+    p.load("pulled")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("anim_now")
+        p.cp(animation(PULL_LOOK))
+        show_if(mut p, .NZ, PULL_LOOK)
+        p.call("still_playing")
+        p.a(animation(PULL_LOOK))
+        p.ret_if(.C)
+        zero(mut p, "pulled")
+    }
     // Out of a dash with no side held, he digs his heels in. Anything else he's told to do comes first.
     p.load("keys")
     p.and(KEY_RIGHT | KEY_LEFT)
@@ -9297,7 +9574,7 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     p.label("wake")
     zero(mut p, "retry above")
     p.label("wake_here")
-    zero(mut p, "speed vy vfrac hfrac dir face ground cut cut_wait jump_wait dash_wait dash_time dashed winged push stagger inv kindle b_hold b_use gun_wait roll_want roll_time roll_wait after_roll hang smoulder streak crit embers kills kill_wait cut_next chain_wait bounce pin_flash asleep lost burned lighting resting leave begun")
+    zero(mut p, "grip wall_grace kick_time pulled speed vy vfrac hfrac dir face ground cut cut_wait jump_wait dash_wait dash_time dashed winged push stagger inv kindle b_hold b_use gun_wait roll_want roll_time roll_wait after_roll hang smoulder streak crit embers kills kill_wait cut_next chain_wait bounce pin_flash asleep lost burned lighting resting leave begun")
     zero(mut p, "haste step_in heavy near_weapon")
     p.call("equip")
     p.call("load_room")
