@@ -746,6 +746,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.array("smoke_src", 2)
     // Three columns of the map, 32 bytes each: their tiles, then their colours. No boss is about.
     p.place("smoke_map", 0xCC00)
+    p.place("smoke_stack", 0xCCC0)
     // The old candle's words, how many are up, and the wall behind each: its tile, then its colours.
     p.vars("words arrival sputter shelf_wait bar_late")
     p.array("room_beams", 2)
@@ -1434,16 +1435,22 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.store("smoke_due")
     p.op([0x0D])
     p.ret_if(.Z)
+    // Read two rows per POP, saving nearly a line on the six columns. Keep interrupts off
+    // while SP points into the map. Its normal value lives just beyond the sixth column.
+    p.op([0xF3])
+    p.addr(0x08, "smoke_stack", 0)
     p.op([0x01, 32, 0])
     for page in 0..2u8 {
         if page == 1 { p.io(0x4F, 1) }
         for col in 0..3u8 {
-            p.op([0x11, (page * 3 + col) * 32, 0xCC])
+            p.op([0x31, (page * 3 + col) * 32, 0xCC])
             p.load("smoke_at")
             p.op([0xC6, col, 0x6F, 0x26, 0x98])
-            for _ in 0..SMOKE_ROWS { p.op([0x1A, 0x1C, 0x77, 0x09]) }
+            for _ in 0..(SMOKE_ROWS / 2) { p.op([0xD1, 0x73, 0x09, 0x72, 0x09]) }
         }
     }
+    p.hl("smoke_stack")
+    p.op([0x2A, 0x66, 0x6F, 0xF9, 0xFB])
     p.io(0x4F, 0)
     p.ret()
 
