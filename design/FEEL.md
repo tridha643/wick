@@ -35,7 +35,7 @@ Freeze stops the hero and the thing hit. Sound, sparks and numbers keep running.
 ## Creatures
 - **Readable at a glance:** one shape, one trick, one answer. Wind-up is a new outline plus its own warning sound plus the DANGER colour, all on the same frame.
 - **Quick to meet:** the first creature in a fight room can be hit within 3 seconds of coming in. They notice within 20 frames of seeing you, with a hop or a jolt.
-- **They come to you.** No creature runs off screen or waits out of reach. If nobody has attacked for 90 frames, the nearest one starts.
+- **They come to you.** No creature runs off screen or waits out of reach. If nobody has attacked for 90 frames, the nearest one starts. None of them shoots from off screen: a shot nobody could see coming is left out.
 - **They take turns:** two attackers at most in any half second, and never from both sides on the same frame.
 - **They react to everything:** each hit staggers a weak one for 14 frames and moves it. No dead hits. A tough one shows a flash and a small slide, and every fourth hit staggers it.
 - **Fast to kill:** weak 2-3 Pin slashes, tough 8-10, by the health table. If a room's last weak creature is alive for 6 seconds alone, it charges.

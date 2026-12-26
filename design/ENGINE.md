@@ -232,6 +232,7 @@ Noticing you with a jolt, two attackers at most in half a second and never two o
 - **Every wind-up starts its own warning sound on its first frame.** `wind_up` does it.
 - At least 18 frames of warning, 24 for a tough one.
 - Don't attack from off screen: `wants` and `may_attack` see to it.
+- Don't shoot from off screen either: `unseen_skips` in `knight_beasts.blood`, right before each `throw`, leaves out a shot he couldn't see coming. It's gone, not kept. Bosses don't ask.
 - One creature's `think` may take 5 lines of time: 1,100 machine cycles. Roughly 40 for a `probe` and 120 for a `go_step`.
 - Sprites: a screen line holds 10 and the hero with a slash takes up to 7. A creature is 2 wide, never more. Threads and bubbles go through `add_back`, one or two at most.
 

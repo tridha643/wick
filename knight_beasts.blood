@@ -187,6 +187,13 @@ priv fn rush_starts(mut p: pepper.sm83.Asm) {
     p.cp_var("k_rush")
 }
 
+/// Right before each shot or wave: one he couldn't see coming is left out, not kept for later. The rest of its attack runs
+/// its course, so the next one warns in full.
+priv fn unseen_skips(mut p: pepper.sm83.Asm) {
+    p.call("in_view")
+    p.jump_if(.NC, "next_state")
+}
+
 // ---- Rootwell ----
 
 /// Crouches, then arcs to where the candle stood and lands hard. Roll under it.
@@ -323,6 +330,7 @@ priv fn spitter(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ, "next_state")
     rush_starts(mut p)
     p.when(.Z) { p =>
+        unseen_skips(mut p)
         // A shallow lob crosses the blade at chest height so an early return still hits. Keep the high arc uphill.
         p.call("face_hero")
         p.call("gap")
@@ -686,6 +694,7 @@ priv fn ringer(mut p: pepper.sm83.Asm) {
         p.set("shake", 8)
         p.a(pepper.knight.sound_id("bell"))
         p.call("say_world")
+        unseen_skips(mut p)
         p.load("m_x")
         p.op([0x47])
         p.load("m_y")
@@ -1245,6 +1254,7 @@ priv fn gunner(mut p: pepper.sm83.Asm) {
     }
     p.jump("next_state")
     p.label("gunner_fires")
+    unseen_skips(mut p)
     pepper.knight.own(mut p, 0)
     p.op([0x56, 0x23, 0x5E])
     p.load("m_dir")
@@ -1437,6 +1447,7 @@ priv fn crossing(mut p: pepper.sm83.Asm) {
         p.set("shake", 6)
         p.a(pepper.knight.sound_id("land"))
         p.call("say_world")
+        unseen_skips(mut p)
         p.load("m_dir")
         p.test_a()
         p.op([0x16, 26])

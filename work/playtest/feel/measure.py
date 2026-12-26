@@ -590,7 +590,30 @@ def early_presses():
         print(name, "earliest second press", first, "swing starts", taken[first], "| held on:", len(held), "swings | then a jump:", len(jump), "swings")
 
 
-PARTS = [movement, combat, enemies, death, freeze_presses, stutter, camera, early_presses]
+def unseen_shots():
+    """Fix 5. Where each shot leaves from while he runs off to the right. In view is x 0 to 152."""
+    shots = []
+    mem = g.p.memory
+    g.p.hook_register(
+        BANK["throw"], SYM["throw"], lambda _: shots.append(mem[SYM["m_x"]] - mem[SYM["cam_x"]]), None
+    )
+    for kind in ("gunner", "spitter", "ringer"):
+        for start in (0, 10, 20, 40):
+            reset(px=96 + 24, inv=250)
+            g.step(3)
+            g.put(0, K[kind], r("cam_x") + start, 176, 200, 0, rest=0)
+            shots.clear()
+            for t in range(150):
+                g.w("inv", 250)
+                if t == 6:
+                    g.hold("right")
+                g.step()
+            unseen = [x for x in shots if not 0 <= x <= 152]
+            print(kind, "from x", start, "shots at", shots, "unseen", len(unseen))
+    g.p.hook_deregister(BANK["throw"], SYM["throw"])
+
+
+PARTS = [movement, combat, enemies, death, freeze_presses, stutter, camera, early_presses, unseen_shots]
 
 if __name__ == "__main__":
     try:

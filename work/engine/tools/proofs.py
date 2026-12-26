@@ -1805,6 +1805,39 @@ def an_early_slash_waits_its_turn():
             eq(len(got),1,f'blade {blade}, {what} clears it'); eq(g.r('cut_wait'),0)
         got=swings(new(blade),{0:('b',),1:(),t-1:('a',),t:(),t+1:('b',),t+2:()}); eq(len(got),2,f'blade {blade}, jump and then slash')
         got=swings(new(blade),{0:('b',),1:(),t:('a','b'),t+2:()}); eq(len(got),2,f'blade {blade}, both at once')
+@proof
+def nobody_shoots_from_off_screen():
+    "Each shot asks again. One that's left out is gone, the rest of the attack runs on, and the next one warns in full"
+    def new(kind,x,cam=48):
+        # The view is held where the case wants it, by standing him where it looks from there.
+        g=bare(); g.w('px',cam+72); g.w('inv',250); g.step(3); g.put(0,K[kind],x,176,200,0 if x<cam+72 else 1,rest=0); g.step(1); return g
+    def attack(g,moves,gone=None,frames=75):
+        "its next attack, how long it warns and where it shoots from. `gone` puts it there while it warns, `moves` so many frames into the attack, both from the view's left edge"
+        shots=[]; n=0
+        while g.a(0,'state')!=1 and n<240: g.w('inv',250); g.step(1); n+=1
+        eq(g.a(0,'state'),1,'warns'); warned=0
+        while g.a(0,'state')==1:
+            if gone is not None: g.a(0,'x',g.r('cam_x')+gone)
+            g.step(1); warned+=1
+        g.p.hook_register(BANK['throw'],SYM['throw'],lambda _: shots.append(g.p.memory[SYM['m_x']]-g.p.memory[SYM['cam_x']]),None)
+        for f in range(frames):
+            if f in moves: g.a(0,'x',g.r('cam_x')+moves[f])
+            g.w('inv',250); g.step(1)
+            if g.a(0,'state')!=2: break
+        g.p.hook_deregister(BANK['throw'],SYM['throw']); return warned,shots
+    for kind,at,most in (('gunner',20,3),('spitter',20,1),('ringer',40,2)):
+        g=new(kind,48+at); warned,shots=attack(g,{}); eq(len(shots),most,f'{kind} in view'); assert all(0<=x<=152 for x in shots),shots
+        # Off either side as the attack starts: nothing at all.
+        for x in (-16,-1,153,170):
+            g=new(kind,48+at); w,shots=attack(g,{},x); eq(shots,[],f'{kind} at {x}')
+            # Its rest runs, and the next attack warns for as long as the first.
+            g.a(0,'x',48+at); g.a(0,'dir',0); again,shots=attack(g,{}); eq((again,len(shots)),(warned,most),f'{kind}, the next')
+    # Out of view for the middle shot, then back: two of three, and none to make up for it.
+    g=new('gunner',68); w,shots=attack(g,{8:-9,18:20}); eq(len(shots),2,'the middle one is gone')
+    # He runs away from a gunner on the left of the view: only what he could see.
+    g=new('gunner',68); far=[]; g.p.hook_register(BANK['throw'],SYM['throw'],lambda _: far.append(g.p.memory[SYM['m_x']]-g.p.memory[SYM['cam_x']]),None); g.step(6); g.hold('right')
+    for _ in range(80): g.w('inv',250); g.step(1)
+    assert all(0<=x<=152 for x in far),far
 def one(n):
     import contextlib,signal
     # 25 seconds of its own work, as the machine may be busy. The clock on the wall is for one that hangs without working.
