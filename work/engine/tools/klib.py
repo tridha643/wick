@@ -17,6 +17,10 @@ class G:
         s.p=PyBoy(rom or ROOT+'.gbc',window='null',cgb=True,sound_emulated=False,ram_file=io.BytesIO(ram) if ram else None)
         s.p.set_emulation_speed(0); s.held=set(); s.t=0; s.shots=[]; s.q=[]; s.logic=0
         s.p.hook_register(0,SYM['after_vblank'],G.flush,s)
+        if boot>=100 and 'pg_enter' in SYM:
+            s.p.tick(90,True)
+            s.p.button('start')
+            boot-=90
         s.p.tick(boot,True)
     def flush(s):
         "tick() ends while the game may be mid-frame, so writes wait until its logic is done"
@@ -48,11 +52,11 @@ class G:
         for b in range(32): s.q.append((0xDC00+(b&16)*16+i*16+(b&15),0))
         for b,v in ((0,255),(3,255),(4,i*8 if i<7 else 255),(7,1),(8,1),(13,255)): s.q.append((0xDC00+i*16+b,v))
         for f,v in dict(kind=kind,x=x,y=y,hits=hits,dir=dir,rest=rest).items(): s.a(i,f,v)
-    def door(s,room,flip=0,side=0,kind=0,reward=0,exits=(0,0,0,0),area=None,state=0,offer=(255,)*4):
+    def door(s,room,flip=0,side=0,kind=0,reward=0,exits=(0,0,0,0),area=None,state=0,offer=(255,)*4,signs=(0,)*4):
         """steps through a door to any room, in at `side`. The run takes it for the node he is in, whose `run_state` becomes
         `state`. `exits` 255 is shut"""
         s.w('run_room',room); s.w('run_flip',flip); s.w('run_arrive',side); s.w('run_kind',kind); s.w('run_reward',reward); s.w('run_smoke_here',0); s.w('run_state',state,s.r('run_node'))
-        for i in range(4): s.w('run_exits',exits[i],i); s.w('run_locks',0,i); s.w('run_offer',offer[i],i)
+        for i in range(4): s.w('run_exits',exits[i],i); s.w('run_locks',0,i); s.w('run_offer',offer[i],i); s.w('run_signs',signs[i],i)
         if area is not None: s.w('run_area',area)
         s.w('begun',1); s.w('leave',0x81+side)
     def goto(s,room,x=None,y=None,**k):

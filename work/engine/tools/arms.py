@@ -252,11 +252,11 @@ def healing():
 
 def icons(i):
  g=equip(i);g.step(12);g.p.button('start');g.step(8)
- assert g.r('page_up')
+ assert g.p.memory[SYM['page_up']]
  for slot,weapon in enumerate(fields(g,'blade','ember')):
-  source=0x8000+18*16+weapon*64
-  dest=0x9000+44*16+slot*64
-  eq(g.p.memory[0,dest:dest+64],g.p.memory[1,source:source+64],f'pause icon {weapon}')
+  source=SYM['ui_arms']+weapon*128
+  dest=0x8800+64*16+slot*64
+  eq(g.p.memory[0,dest:dest+64],g.p.memory[BANK['ui_arms'],source:source+64],f'pause icon {weapon}')
 
 def one_test(i):
  for d in (0,1):

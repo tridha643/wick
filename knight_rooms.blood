@@ -53,7 +53,7 @@ pub fn slice() -> Vec<Room> {
         Room { name: "small lamp", area: 0, map_x: 1, map_y: 0, left: "waking", right: "broken hall", up: "", down: "", grid: "########## #........# #........# #........# .......... .....L.... ########## ##########" },
         Room { name: "broken hall", area: 0, map_x: 2, map_y: 0, left: "small lamp", right: "needle pit", up: "", down: "", grid: "################ ##............## #..............# #.....$..f.....# #...#####...F..# #..............# #.f.......---..# #..............# ......---....... .......C..c..c.. ################ ################" },
         Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# #..........f...# .......f........ ....o........... ##.....##.....## ##^^^^^##^^^^^##" },
-        Room { name: "great hall", area: 0, map_x: 4, map_y: 0, left: "needle pit", right: "area 0", up: "", down: "", grid: "################ #..............# #..............# #..............# #..............# #......G.......# #....#####.....# #..............# ####.......##### #............### .....--..--..|.. .............|$. ################ ################", waves: "c7b c9b/fa7 f59 cbb/Cbb c3b f59 fa9" },
+        Room { name: "great hall", area: 0, map_x: 4, map_y: 0, left: "needle pit", right: "area 0", up: "", down: "", grid: "################ #..............# #..............# #..............# #..............# #......G.......# #....#####.....# #..............# ####.......##### #............### .....--..--..... ..............$. ################ ################", waves: "c7b c9b/fa7 f59 cbb/Cbb c3b f59 fa9" },
     ]
 }
 
@@ -64,6 +64,8 @@ pub fn yard() -> Vec<Room> {
         Room { name: "stand yard", area: 0, map_x: 1, map_y: 2, left: "", right: "", up: "", down: "", grid: "#########..#### #.............# #.............# #.............# #.............# #.............# #.............# #.............# ....b.........# ..*.....*...*.# #####..######## #####..########" },
     ]
     for area in 1..6u8 { all.push(boss_yard("boss yard $area", area)) }
+    // Last: where most proofs stand him, so that no real room has to stay as it is for them.
+    all.push(Room { name: "proving ground", area: 0, map_x: 2, map_y: 2, left: "", right: "", up: "", down: "", grid: "########## #........# #........# #........# .......... .....L.... ########## ##########" })
     all
 }
 
@@ -73,12 +75,12 @@ priv fn boss_yard(name: str, area: u8) -> Room {
 }
 
 /// Background props: room, prop, and its top left corner in tiles. Rock is drawn over them.
-const DECOR: [(str, str, u64, u64); 12] = [
-    ("waking", "keyhole", 20, 4),
+const DECOR: [(str, str, u64, u64); 11] = [
+    ("waking", "candelabra", 20, 4),
     ("small lamp", "pillar", 2, 2), ("small lamp", "pillar", 15, 2),
-    ("broken hall", "candelabra", 2, 10), ("broken hall", "keyhole", 20, 2), ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
-    ("needle pit", "keyhole", 12, 4), ("needle pit", "candelabra", 20, 4),
-    ("great hall", "keyhole", 2, 2), ("great hall", "candelabra", 20, 2), ("great hall", "pillar", 26, 12),
+    ("broken hall", "candelabra", 2, 10), ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
+    ("needle pit", "candelabra", 20, 4), ("needle pit", "night", 12, 3),
+    ("great hall", "candelabra", 20, 2), ("great hall", "pillar", 26, 12), ("great hall", "night", 3, 3),
 ]
 
 /// Words carved in the wall: room, column, row in tiles, text.
@@ -257,6 +259,110 @@ pub fn toys() -> Toys {
         }
         out.pieces.push(move piece)
         if name == "water_deep" { out.wet = (out.tiles.len() / 16).to_u8() }
+    }
+    out
+}
+
+/// The boards over a fork's ways out: the pictures of what a room there may pay, by `PAYS_` number.
+const SIGN_PICTURES: [(u8, str); 5] = [
+    (pepper.knight_run.PAYS_WEAPON, "weapon"), (pepper.knight_run.PAYS_SHOP, "shop"), (pepper.knight_run.PAYS_OIL, "bottle"),
+    (pepper.knight_run.PAYS_FORGE, "anvil"), (pepper.knight_run.PAYS_WAX, "pile"),
+]
+/// The last tiles of every area. They follow the ones of `toys`.
+pub const SIGN_TILES: u64 = 236
+/// Tiles across and down.
+pub const SIGN_SIZE: u64 = 4
+
+pub struct Signs {
+    pub tiles: Vec<u8>,
+    /// For each picture 16 tile numbers, then 16 colours.
+    pub maps: Vec<u8>,
+    /// Which picture each `PAYS_` number has, or 0xFF.
+    pub picture_of: Vec<u8>,
+}
+
+/// A tile turned round (bit 0), upside down (bit 1) or both.
+priv fn turned(tile: [u8], how: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..16u64 {
+        let b = tile[if how >= 2 { 14 - i / 2 * 2 + i % 2 } else { i }]
+        if how % 2 == 1 {
+            let back: u8 = 0
+            for bit in 0..8u8 { if b >> bit & 1 == 1 { back |= 0x80u8 >> bit } }
+            b = back
+        }
+        out.push(b)
+    }
+    out
+}
+
+/// Where `tile` is among `tiles` already and how it's turned there, or the number it would get.
+priv fn find_tile(tiles: [u8], tile: [u8]) -> (u64, u64) {
+    let count = tiles.len() / 16
+    for at in 0..count {
+        for how in 0..4u64 {
+            let wanted = turned(tile, how)
+            let same = true
+            for k in 0..16u64 { if wanted[k] != tiles[at * 16 + k] { same = false } }
+            if same { return (at, how) }
+        }
+    }
+    (count, 0)
+}
+
+pub fn signs() -> Signs {
+    let p = pepper.sm83.Asm.new()
+    pepper.knight_ui.art(mut p, 1)
+    let frames = place(p, "ui_sign_frames")
+    let pictures = place(p, "ui_signs")
+    let map = place(p, "ui_sign_map")
+    let out = Signs { tiles: [], maps: [], picture_of: Vec.filled(11, 0xFFu8) }
+    for n in 0..SIGN_PICTURES.len() {
+        out.picture_of.items.set(SIGN_PICTURES[n].0.to_u64(), n.to_u8())
+        let first = pictures + pepper.knight_ui.sign(SIGN_PICTURES[n].1).to_u64() * 64
+        let colours: Vec<u8> = []
+        for i in 0..SIGN_SIZE * SIGN_SIZE {
+            let t = p.rom[map + i * 2].to_u64()
+            let from = if t < pepper.knight_ui.FRAME { frames + t * 16 } else { first + (t - pepper.knight_ui.FRAME) * 16 }
+            let tile = [p.rom[from + k] for k in 0..16u64]
+            let (at, turn) = find_tile(out.tiles, tile)
+            if at == out.tiles.len() / 16 { for b in tile { out.tiles.push(b) } }
+            out.maps.push((SIGN_TILES + at).to_u8())
+            colours.push(p.rom[map + i * 2 + 1] ^ (turn * 0x20).to_u8() | AREA_BANK | pepper.knight_scenery.GLOW)
+        }
+        for c in colours { out.maps.push(c) }
+    }
+    assert SIGN_TILES + out.tiles.len() / 16 <= 256
+    out
+}
+
+/// The top left cell of the board for the way out on each side, or 0xFF: over the doorway, or where there's bare wall nearest to that.
+pub fn Room.sign_cells(r: Room) -> Vec<u8> {
+    let w = r.width()
+    let h = r.height()
+    let out: Vec<u8> = []
+    for side in 0..4u64 {
+        let across = side >= 2
+        let door: u64 = 0
+        for i in 1..(if across { w } else { h }) - 1 {
+            let letter = if side == 0 { r.letter(0, i) } else if side == 1 { r.letter(w - 1, i) } else if side == 2 { r.letter(i, 0) } else { r.letter(i, h - 1) }
+            if letter == '.' && door == 0 { door = i }
+        }
+        let best: u64 = 0xFF
+        let least: u64 = 0xFF
+        if door > 0 {
+            let x = if across { door } else if side == 0 { 1 } else { w - 3 }
+            let y = if side == 2 { 1 } else if side == 3 { h - 3 } else { std.num.max(door, 3) - 2 }
+            for b in 1..h - 2 {
+                for a in 1..w - 2 {
+                    let bare = r.letter(a, b) == '.' && r.letter(a + 1, b) == '.' && r.letter(a, b + 1) == '.' && r.letter(a + 1, b + 1) == '.'
+                    let far = std.num.max(a, x) - std.num.min(a, x) + std.num.max(b, y) - std.num.min(b, y)
+                    if bare && (across || b <= y) && far < least { best = b * 16 + a; least = far }
+                }
+            }
+            assert best != 0xFF
+        }
+        out.push(best.to_u8())
     }
     out
 }
@@ -463,7 +569,17 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
     let w = r.width()
     let h = r.height()
     let out: Vec<u8> = []
-    for y in 0..h { for x in 0..w { out.push(cell_of(r.letter(x, y))) } }
+    // A jump into a doorway should fall through it without catching the rock above.
+    // Keep the carving, but give the jamb no grip within a three-jump approach.
+    for y in 0..h { for x in 0..w {
+        let c = cell_of(r.letter(x, y))
+        if c == ROCK && (x == 0 || x + 1 == w) {
+            for row in y + 1..std.num.min(h, y + 7) {
+                if r.letter(x, row) == '.' { c = SLICK }
+            }
+        }
+        out.push(c)
+    } }
     let canvas = paint(r, art)
     for t in canvas.tiles { out.push(t) }
     for c in canvas.colours { out.push(c) }

@@ -1,51 +1,66 @@
-# Wick cartridge playthrough
+# Three trips to dawn
 
-**Three seeds beat the Thorn Worm and lit Rootwell by controller alone. All three got stuck in the first rest room.** With five doorway assists per run, all three beat all five bosses, saw credits and returned to the Crossing. Each assist moved Wick 15 pixels inward from a solid doorway. No health, inventory, RNG or progression edits.
+**All three empty cartridges reached credits and returned to the Crossing.** No deaths, power cycles, memory edits or assists in those runs. The bot used Pin and Spark throughout. Across the three routes it visited 71 distinct room IDs. The former traps in 87, 88 and 51 all let Wick through.
 
-Tested game commit `69db334` with Blood 0.0.23 and PyBoy in CGB mode, rendering and sound on. ROM SHA-256 `1ccc7646279df1ec8f30366a511cd68c27fbbd102380b45897b86a6f9bb8101c`.
-
-## Run from the repo root
-
-```sh
-work/playthrough/run
-work/playthrough/run --cycle --saves
-work/playthrough/run --assist --saves --deaths --record /tmp/wick.keys
-work/playthrough/run --replay work/playthrough/replays/stuck-88.keys
-work/playthrough/run --assist --replay work/playthrough/replays/ending.keys --deaths --saves
-```
-
-The runner builds in a temporary directory. Set `ROM="$PWD/build/wick-knight"` to reuse a matching .gbc and .sym pair. Use a fresh run on changed builds. The first two commands exit nonzero at the trap on this build. A replay stops at its last frame. Input tokens give physical buttons and a frame count (`rb12` holds Right and B for 12 frames, `5` releases everything). A is slash, B is jump, s is Start, t is Select. `!` power cycles through battery RAM only. Position edits start with `@` and require `--assist`.
-
-| Route from blank SRAM | First stuck frame and room | Controller replay | Assisted return frame |
-|---|---|---|---|
-| b4cd | 11105 in 88 at (1,128) | [stuck-88](replays/stuck-88.keys) | 64613 |
-| df08 via `--retry 40` | 12379 in 87 at (1,160) | [stuck-87](replays/stuck-87.keys) | 69358 |
-| 2609 via `--retry 48` | 13217 in 88 at (239,128) | [mirror-88](replays/mirror-88.keys) | 72021 |
-
-Retry waits in room 0 before a real death. The first death banked 60 wax and left 31 in smoke from a purse of 62. The [ending tape](replays/ending.keys) uses b4cd. Its five edits are in rooms 88, 87, 51, 88 and 87, in that order. Adding `--deaths` reboots the won battery independently for each area. Only Mothwood needs additional assists, once entering room 51 each way.
+Tested game commit `c03a51c` with Blood 0.0.23 and PyBoy in CGB mode, rendering and sound on. ROM SHA-256 `c38af81394b860f1763bcedddbcaec9b8d2273c7310e215e04e38d0d1806ed57`.
 
 ## Findings in player impact order
 
-1. **Progress and reload blocked.** Use any controller replay above. After 227 frames of running, jumping, rolling and attacking, Wick is still in the same cell. Rest has no back edge and neither does the first node of an area. The engine shuts that cell, spawns him inside it and rejects his first step. Garden Gate 51 does the same at frame 22572 on the ending tape. See `knight_run.blood:1927–1931,2674` and `knight.blood:2017–2021,7330,4212–4215`. The 77 cold boots on b4cd matched saved bytes and rooms across 58 visits, including silent boss entries. Eight boots in 87, 88 and 51 failed the movement check. Switching off and continuing in 84, 14 and 15 worked without assistance.
-2. **Empty ambushes and free rewards, pending creatures.** On the ending tape, b4cd rooms 60, 61 and 80 clear without an enemy at frames 23934, 24739 and 47596. The first two pay 15 wax each. Room 79 also clears empty on a9c1 in the Hall death test. Unmatched wave letters become zero in `knight_rooms.blood:500–502`. See `knight_pool.blood:1118,1134,1427,1443`. Shrines 13, 44 and 62 also had no defenders.
-3. **Boss weapons missing, pending weapons.** On b4cd the first four bosses in 15, 32, 66 and 48 pay wax but leave no signature weapon. Replay through frame 10563 for the Worm. The weapon set in `knight.blood:383` excludes the boss IDs in `knight_run.blood:245–249`. The drop check rejects them at `knight_run.blood:3749–3751,3798–3799`.
-4. **Restart exceeds two seconds.** The [first death](replays/first-death.keys) on b4cd in room 0 loses its last mask at frame 3305. The first rightward pixel in 84 is at 3448, 143 frames later. All five boss trials took 131 frames from zero masks to first movement, about 2.19 seconds. The fixed waits alone take 36 and 80 frames before loading and fading back in. See `knight.blood:9096,9125,9129`.
-5. **Shared boss music and Hall music.** The ending tape plays song 5 for rooms 15, 32, 66 and 48 and for ordinary Hall rooms starting in 69 at frame 46546. See `knight.blood:433,9053`, `knight_music.blood:5` and the Snuffer override in `knight_bosses_late.blood:26`. Waiting and victory were quiet. The Snuffer used 6, silence, 8 and the ending cues.
+1. **A weapon can block the mandatory shrine reward.** [Replay](replays/shrine.keys) on b4cd, Hollow Tree 62. At frame 24470 Needles lands exactly on Flare at (112,96). Up swaps the Pin and Needles three times. At 24720 the ability mask is still 3 and the left exit still needs 8. Both actors have the same pickup bounds. The first consumes Up and keeps its place when swapped. See `knight.blood:3757–3765,3795–3801,7802–7806`. The tape walks right to 60 and back. The loose weapon disappears and Up works by 25019, mask 11 and lock 0. Powering off at 24720 and continuing also worked. This can look like a dead end.
+2. **The Hall plays the Worm song.** [b4cd](replays/b4cd.keys) room 69 at 44597 through room 81 at 47626. The engine passes area 5 straight to song 5. See `knight.blood:9237–9243,9250–9262` and `knight_music.blood:4–11`. The four early arenas also share song 5, rest keeps the last area's music, and dawn and credits use 11. The new tracks are pending per `design/INTERFACE.md:11–17`. Arena entry was quiet, music started with the lock, and wins stopped it. In 82 on b4cd the Snuffer track stopped at 54735, the lamp cue ran from 55112 to 55125, then silence until the ending music at 55732.
+3. **One three-frame pause in each final fight.** Room 82 resumes at 55112 on [b4cd](replays/b4cd.keys), 54774 on [c4cd](replays/c4cd.keys), 52049 on [94cd](replays/94cd.keys). Three intervening video frames without an `after_vblank` update, about 50 ms during the scripted relight. The room rebuild sits between waits in `knight_bosses_late.blood:2210–2253`. No other gaps measured during ambushes or active boss phases.
 
-## Recovery and limits
+No crash, unrecoverable lock, wrong exit, out-of-bounds position, unwinnable fight or trapped page observed. Sampled CGB background tiles and attributes matched engine maps. I inspected 69 rendered room and boss samples on b4cd. No obvious corruption or wholly silent ordinary room. This doesn't test every sprite, audio channel or frame, every seed or hardware.
 
-Each boss trial started on a9c1. Lamps, abilities and bank persisted. The shelf recorded the death, the seed changed, masks refilled and carried wax, oils, glow and equipment reset. The smoke held the old equipment bytes and returned the full wax amount.
+## Route timings and economy
 
-| Death room | Return seed | Lamp room | Wax returned |
-|---|---|---|---|
-| 15 | ed08 | 14 | 44 |
-| 32 | 9527 | 31 | 30 |
-| 48 | 74eb | 47 | 3 |
-| 66 | f2aa | 65 | 30 |
-| 82 | 6f94 | 81 | 15 |
+Entries give elapsed video frames and minutes at 59.73 Hz. Areas run from first entry to the next rest room, or to credits in the Hall. Totals include title, opening and time spent in rest rooms.
 
-On ed08 the bot doubled back from 10 to shop 90, bought a Match spear for 25, checked the slot and balance and picked its Pin back up. On f2aa it recovered the level III Match spear from smoke.
+| Area | [b4cd](replays/b4cd.keys) | [c4cd](replays/c4cd.keys) | [94cd](replays/94cd.keys) |
+|---|---:|---:|---:|
+| Rootwell | 8316 / 2.32 | 8601 / 2.40 | 7861 / 2.19 |
+| Belfry | 9219 / 2.57 | 9375 / 2.62 | 11948 / 3.33 |
+| Mothwood | 11858 / 3.31 | 11809 / 3.30 | 10143 / 2.83 |
+| Cistern | 11118 / 3.10 | 10359 / 2.89 | 10018 / 2.80 |
+| Hall | 11564 / 3.23 | 11738 / 3.28 | 9139 / 2.55 |
+| First credits frame / total minutes | 56126 / 15.66 | 55789 / 15.57 | 53155 / 14.83 |
+| Back in 84 | 56224 | 55887 | 53253 |
+| Gross purse gains / final bank | 709 / 1032 | 765 / 1151 | 658 / 895 |
 
-No wrong destination or out-of-bounds movement was observed. The 69 sampled backgrounds matched VRAM tile and attribute banks with no obvious visual corruption. Each ending had one three-frame gap between updates in 82 during the blackout transition (b4cd frame 63429, `knight_bosses_late.blood:2114–2145`). No sustained combat slowdown was observed.
+Purse gains sum positive changes in carried wax. The bank also includes conversions. The [shop trip](replays/shop.keys) shows the difference. On c4cd Wick enters the Loft 91 at 22380 with 496 banked and only 2 spendable. Hammer costs 44, Whip 71, health 27 and oil 89. The third weapon slot is empty. The first attempt leaves stock and wax intact. Return after clearing 60 and he has 121 at 24351. A buys Hammer for 44 at 24580, leaving 77 and the Pin on the floor. On the [prize trip](replays/prize.keys), room 88 opens page 10 at 21326 and drops Whip at 21347. Wick equips it by 21393.
 
-These routes do not establish an unaided ending, every room or mirror, every save location, wall cling or Flare paths, final menus, all rewards, hardware sprite limits or audio quality. Combat and routes will need retesting when the remaining creatures, weapons and rooms land.
+Across the three winning routes the floor offered Pin, Needles, Match, Whip, Hammer, Scatter, Jet and Moths. The four pre-Hall bosses dropped Whip, Hammer, Moths and Jet in route order. Oil choices opened page 8. The bot often needed the lamp heal. On b4cd it reached one mask in Mothwood 61 and Hall 80. A separate [failed reload route](replays/hopper.keys) got killed by a hopper at 39879 in Flooded Cellar 46 after earlier hits from a tough shield bearer and hopper. The winning runs are selected routes, not a death-rate estimate.
+
+## Death and Continue
+
+Each branch starts with a fresh boot of the won b4cd battery, seed d8c1, then dies on purpose. Frame numbers below are local to the branch. The death page appeared 48 frames after the lethal hit. With 12 frames to read it before pressing A, the first leftward pixel in the Crossing came at **91 frames** after death, about 1.52 s. The page waits for input.
+
+| Branch | Lethal room and creature | Death frame | New seed | Smoke room / recovery frame |
+|---|---|---:|---|---:|
+| [Rootwell](replays/death1.keys) | 0 crawler | 776 | ca7e | 14 / 4537 |
+| [Belfry](replays/death2.keys) | 18 fly | 1016 | 306f | 31 / 8582 |
+| [Cistern](replays/death3.keys) | 35 lunger | 1223 | a4b0 | 47 / 7809 |
+| [Mothwood](replays/death4.keys) | 51 dropper | 1273 | 336d | 65 / 8221 |
+| [Hall](replays/death5.keys) | 72 shield bearer | 861 | b709 | 81 / 4561 |
+
+All five kept lamps, abilities and 1032 banked wax. The shelf recorded the lost room. Masks refilled, oils and glow cleared, both hands reset. A second power cycle and Continue preserved smoke and its gear record. All five reached and defeated it. These five purses were empty and the weapons were starters. Upgraded weapon restoration is unproven.
+
+The [first-death trip](replays/first-death.keys) checks a positive purse on b4cd. Spikes in 0 killed Wick at 3476 carrying 71. He banked the minimum 60 and smoke held 36. After switching off and continuing, he beat it in 14 on 7ee8 at 7023. The purse rose from 68 to 104.
+
+Every one of 77 saves over 58 visits on b4cd cold-booted with matching bytes and room, quiet arena entry and working controls. A [separate run](replays/cycle.keys) switched off in the Crossing 84 at 2780, Quiet Hollow 14 at 6285 and Thorn Bed 15 at 6668, then reached credits at 57947. [Layout two](replays/layout2.keys) switched via pause, beat the Worm, lit Rootwell and reached 88 at 10170.
+
+## Reproduce from the repo root
+
+```sh
+work/playthrough/run --start 95 --deaths --saves --record /tmp/wick.keys
+work/playthrough/run --start 90
+work/playthrough/run --start 91
+work/playthrough/run --layout2
+work/playthrough/run --cycle
+work/playthrough/run --replay work/playthrough/replays/shrine.keys
+work/playthrough/run --replay work/playthrough/replays/b4cd.keys work/playthrough/replays/death5.keys
+```
+
+The runner builds in a temporary directory. Set `ROM="$PWD/build/wick-knight"` to use a matching .gbc and .sym pair. On a changed ROM regenerate the route and check the log. The three tested waits before Start on New are 95, 90 and 91. Use the default 95 for the optional trials. The route is tuned to those rolls.
+
+Replays use physical buttons. `rb12` means Right and B for 12 frames, `5` releases everything, `s` is Start and `t` is Select. A slashes and B jumps on layout one. `!` and the gap between files each restart from cartridge RAM alone. Only the five death branches require a preceding b4cd tape. Replay prints the final state and stops at the last input. The live route checks outcomes as it goes.

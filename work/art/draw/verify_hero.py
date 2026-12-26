@@ -51,17 +51,17 @@ for ai, (name, (mood, loops, st)) in enumerate(A.items()):
                 put(c, row, 0, 0, left)
                 if md != 255:
                     first, ns, hold, high = rd(T['hero_moods'][0] + md * 4, 4); i = tick // hold % ns
-                    if row[7] != 128: put(c, rd(T['hero_flames'][0] + (high + i if size == 3 else first + i * 3 + size) * 8, 8), row[6], row[7], left)
+                    if row[7] != 128: put(c, rd(T['hero_flames_high'][0] + (high + i) * 8 if size == 3 else T['hero_flames'][0] + (first + i * 3 + size) * 8, 8), row[6], row[7], left)
                 w = want(fn, mood, i, size + 1, (name, q) if q < 3 else None)
                 if left: w = {(y, -1 - x): v for (y, x), v in w.items()}
                 assert c == w, (name, fn, tick, left, len(set(c.items()) ^ set(w.items())))
                 checked += 1
         t += h
-for k, (name, (pal, hold, rides, pics)) in enumerate(KICKS.items()):
-    for i, (a, x, y) in enumerate(pics):
-        row = rd(T['hero_kicks'][0] + (k * 3 + i) * 8, 8); assert row[6] == hold and row[7] == (i < 2) + 2 * rides, name
+for name, (hold, rides, pics) in KICKS.items():
+    for i, pic in enumerate(pics):
+        row = rd(T['hero_kicks'][0] + (kick_row(name) + i) * 8, 8); assert row[6] == hold and row[7] == (i < len(pics) - 1) + 2 * rides + 4 * (name in AGAIN), name
         for left in (0, 1):
-            c = {}; put(c, row, 0, 0, left); w = {(int(yy) + y, int(xx) + x): ({'STEEL': 3, 'FIRE': 2}[pal], int(a[yy, xx])) for yy, xx in zip(*np.nonzero(a))}
+            c = {}; put(c, row, 0, 0, left); w = {(int(yy) + y, int(xx) + x): ({'STEEL': 3, 'FIRE': 2}[pal], int(a[yy, xx])) for pal, a, x, y in reversed(pic) for yy, xx in zip(*np.nonzero(a))}
             assert c == ({(yy, -1 - xx): v for (yy, xx), v in w.items()} if left else w), (name, i, left); checked += 1
-assert list(rd(T['hero_kick_of'][0], len(A))) == [list(KICKS).index(KICK_OF[n]) * 3 if n in KICK_OF else 255 for n in A]
+assert list(rd(T['hero_kick_of'][0], len(A))) == [kick_row(KICK_OF[n]) if n in KICK_OF else 255 for n in A]
 print('pictures compared', checked, '| frames', len(E.order), '| animations', len(A), '| tile bytes', sum(rd(T[k][0] + i * s, 6)[3] * 32 for k, n_, s in (('hero_frames', len(E.order), 16), ('hero_flames', len(E.flames), 8), ('hero_blades', len(E.blades), 8), ('hero_guns', 3, 8), ('hero_arcs', len(E.arcs), 8)) for i in range(n_)))

@@ -37,13 +37,13 @@ class Saves:
         if route != self.game.visited:
             failed.append(('saved route', route, 'visited', self.game.visited))
         for frame, ram, expected, room in self.copies:
-            g = type(self.game)(False, ram)
+            g = type(self.game)(ram)
             loaded = []
             try:
                 # The title sees the loaded bytes before boot refills empty health.
                 g.p.hook_register(BANK['page_open'], SYM['page_open'],
                                   lambda _: loaded.append(saved(g.p)), None)
-                g.step('', 110)
+                g.play("95 s2 58")
                 r = g.r
                 if loaded[:1] != [expected] or r('room') != room:
                     diff = [i for i, (a,b) in enumerate(zip(expected, loaded[0])) if a != b] if loaded else []
@@ -60,4 +60,4 @@ class Saves:
                 g.p.stop(False)
         print('cold boots', len(self.copies), 'room visits', len(route), 'state/room/music errors', failed,
               'no movement after restart (frame, room, x, y)', blocked, flush=True)
-        assert self.copies and not failed, failed
+        assert self.copies and not failed and not blocked, (failed, blocked)

@@ -37,7 +37,7 @@ class Hero:
         s.t+=1; s.cool-=1
         if s.v('stop')==0 or not s.queue: k=s.queue.pop(0) if s.queue else (s.think() or ()); s.last=k
         else: k=s.last
-        s.g.hold(*k)
+        s.g.w('tap_wait',0); s.g.hold(*k)   # these bots walk, roll and jump: two quick steps aren't a dash
     def things(s,only=lambda q:True):
         v=s.v; T=[]
         for i in range(8):

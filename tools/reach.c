@@ -19,7 +19,7 @@ enum { LEFT, RIGHT, UP, DOWN };
 
 static int W, H, can, quick;
 static u8 cell[16][16], mark[16][16];  // mark: 1 can be pogoed
-static int run_cap, jump_v, wing_v, dash_px, slow_cap;
+static int run_cap, jump_v, wing_v, careful_dash, slow_cap;
 
 static int at(int x, int y) {
     if (y < 0) y = 0;
@@ -45,6 +45,15 @@ static int feet(int px, int py) {
     if (a >= ROCK || b >= ROCK) return 2;
     return (py & 15) == 0 && (a == LEDGE || b == LEDGE);
 }
+// As in by_wall: the chest and feet both need ordinary rock. Gates and
+// unused doors are solid but slick, and the edge of the map is no wall.
+static int wall(int px, int py, int d, int reach) {
+    int x = px + (d > 0 ? 13 : 2) + d * reach;
+    return x >= 0 && x < W * 16 && at(x, py + 5) == ROCK && at(x, py + 15) == ROCK;
+}
+static int near_floor(int x, int y) {
+    return feet(x, y) || ((y & 15) >= 8 && feet(x, (y + 8) & ~15));
+}
 static int touches(int px, int py, int low, int what) {
     int top = low ? py : py - 6;
     for (int y = top; ; y += 8) {
@@ -67,7 +76,8 @@ void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int ca
     W = w; H = h; can = abilities;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { cell[y][x] = cells[y * w + x]; mark[y][x] = marks[y * w + x]; }
     for (int i = 0; i < NODES; i++) if (done[i]) { free(out_[i]); free(took[i]); out_[i] = took[i] = 0; out_n[i] = 0; done[i] = 0; }
-    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -60 : -61; dash_px = careful ? 39 : 42; slow_cap = 9;
+    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -60 : -61;
+    careful_dash = careful; slow_cap = 9;
 }
 
 typedef struct { int px, py, fx, fy, speed, face, vy, low; } Body;
@@ -76,18 +86,40 @@ typedef struct { int px, py, fx, fy, speed, face, vy, low; } Body;
 typedef struct { int d1, t1, d2, t2, hold, special, kind, aim, push, again, dash; } Plan;
 
 static void fly(Body b, Plan p) {
-    int dashing = 0;
+    static const int dash_speed[] = {6, 6, 5, 4, 4, 3, 3, 3, 2, 2, 2, 2};
+    int dashing = 0, grip = 0, grace = 0, away = 0, kick = p.push ? 8 : 0;
     for (int t = 0; t < 400; t++) {
         now = t * 16 + 16;
         int dir = t < p.t1 ? p.d1 : t < p.t2 ? p.d2 : 0, move;
-        if ((p.kind == 1 && t == p.special) || (p.dash && t == p.dash)) dashing = dash_px;
+        if ((p.kind == 1 && t == p.special) || (p.dash && t == p.dash)) dashing = 12;
+        if (!dashing && !b.low && dir && b.vy >= -16 && wall(b.px, b.py, dir, 0)
+                && (grip || !near_floor(b.px, b.py))) {
+            if (!grip) grip = 1;
+            away = -dir; grace = 7;
+            if ((can & HOLD) && t > 1) edge(CLING + (dir > 0) * 65536 + b.py * 256 + b.px);
+        } else {
+            grip = 0;
+            if (dashing) grace = 0;
+            else if (grace) grace--;
+        }
         if ((p.kind == 2 && t == p.special) || (p.again && t == p.again)) {
             // A late press is saved for landing instead of spending an air jump.
-            if (b.vy >= 0) for (int j = 0; j <= 8; j++) if (feet(b.px, b.py + j)) return;
+            if (b.vy >= 0 && near_floor(b.px, b.py)) return;
+            if (grace || (dir && b.vy >= -16 && wall(b.px, b.py, dir, 3) && !near_floor(b.px, b.py))) {
+                // A jump held into a reachable lip can go straight up instead.
+                // Only rely on the unambiguous kick away from the wall.
+                if (!grace || dir == -away) return;
+                p.push = away; kick = 8; b.fx = 0; grip = grace = 0;
+            }
             b.vy = wing_v; b.fy = 0;
         }
-        if (dashing) { move = dashing < 3 ? dashing : 3; dashing -= move; dir = p.aim; b.vy = 0; b.fy = 0; b.speed = run_cap; b.face = dir; }
-        else if (p.push && t < 8) { move = 2; dir = p.push; b.face = dir; b.speed = run_cap; }
+        if (dashing) {
+            // Keep the careful player's three-pixel margin across the burst.
+            move = dash_speed[12 - dashing] - (careful_dash && dashing > 9);
+            dashing--;
+            dir = p.aim; b.vy = 0; b.fy = 0; b.speed = run_cap; b.face = dir;
+        }
+        else if (kick) { kick--; move = 2; dir = p.push; b.face = dir; b.speed = run_cap; }
         else {
             int cap = touches(b.px, b.py, b.low, WATER) ? slow_cap : run_cap;
             if (!dir) { b.speed -= 9; if (b.speed < 0) b.speed = 0; }
@@ -100,10 +132,6 @@ static void fly(Body b, Plan p) {
             if (b.px <= 0 && dir < 0) { edge(EXIT + LEFT); return; }
             if (b.px >= (W - 1) * 16 && dir > 0) { edge(EXIT + RIGHT); return; }
             if (side_blocked(b.px, b.py, dir, b.low)) {
-                if ((can & HOLD) && !b.low && t > 1) {
-                    int x = dir > 0 ? b.px + 13 : b.px + 2;
-                    if (at(x, b.py + 5) == ROCK && at(x, b.py - 6) == ROCK) edge(CLING + (dir > 0) * 65536 + b.py * 256 + b.px);
-                }
                 b.speed = 0; dashing = 0; break;
             }
             b.px += dir;
@@ -113,7 +141,11 @@ static void fly(Body b, Plan p) {
         if (dashing) continue;
         int release = t >= p.hold || (p.kind == 2 && t + 1 == p.special) || t + 1 == p.again;
         b.vy += b.vy < 0 && release ? 5 : 3;
-        if (b.vy > 40) b.vy = 40;
+        if (grip && b.vy >= 0) {
+            if (grip < 56) grip++;
+            int slide = 5 + grip / 4 - grip / 16;
+            if (b.vy > slide) b.vy = slide;
+        } else if (b.vy > 40) b.vy = 40;
         if (touches(b.px, b.py, b.low, STICKY)) { if (b.vy < 0) b.vy = 0; b.speed = 0; p.kind = p.again = p.dash = 0; }
         b.fy += abs(b.vy);
         int fall = b.fy >> 4; b.fy &= 15;
@@ -152,7 +184,8 @@ static void launch(Body b, int vy, int push, int tricks) {
     else steer(b, p);
     if (!tricks) return;
     p.hold = 999;
-    for (int kind = 1; !quick && kind <= 2; kind++) {
+    int jumps = 1 + !!(can & WINGS) - !!push; // the kick itself spends one
+    for (int kind = 1; !quick && kind <= 1 + jumps && kind <= 2; kind++) {
         if (kind == 1 && !(can & DASH)) continue;
         p.kind = kind;
         for (p.special = push ? 9 : 2; p.special <= 40; p.special += 4)
@@ -164,6 +197,7 @@ static void launch(Body b, int vy, int push, int tricks) {
                 if (kind == 2) for (int k = 4; k < 24; k += 6) { p.t1 = p.special + k; p.t2 = 999; fly(b, p); }
             }
     }
+    if (!jumps) return;
     // Chase distance under a low ceiling: press again just before falling
     // past the lip, then dash on the way down to reset the fall speed.
     if (can & DASH) for (int d = -1; d <= 1; d += 2) {
@@ -174,7 +208,7 @@ static void launch(Body b, int vy, int push, int tricks) {
     }
     // Link the presses at the peaks, leaving a frame to release A before each.
     p.kind = 2;
-    for (int count = 1; count <= 1 + !!(can & WINGS); count++) {
+    for (int count = 1; count <= jumps; count++) {
         p.special = vy == jump_v ? 19 : 16;
         p.again = count == 2 ? p.special + 16 : 0;
         p.dash = 0;
@@ -209,7 +243,7 @@ static void expand(int n) {
     if (n >= CLING) {
         int c = n - CLING, side = c >> 16;
         b.py = c >> 8 & 255; b.px = c & 255;
-        launch(b, wing_v, side ? -1 : 1, 1);
+        launch(b, jump_v, side ? -1 : 1, 1);
         launch(b, 0, 0, 1);
     } else {
         int low = n >= LOW;
@@ -299,7 +333,7 @@ static int stride = 1;  // steps a frame: 1, or 5 when fine
 static int px_of(int k) { return stride == 5 ? k * 5 >> 4 : (k * 25 + 8) >> 4; }
 static int k_of(int px) { return stride == 5 ? (px * 16 + 4) / 5 : (px * 16 + 12) / 25; }
 // Dash probes revisit the same pixels hundreds of times.
-static u8 clear[STEPS][256];
+static u8 clear[STEPS][256], grips[STEPS][256];
 static void push(int used, int k, int y, int vy) {
     if (k < 0 || k >= STEPS || y < 0 || y >= SKY) return;
     if (clear[k][y >> 4] != 2) return;
@@ -344,9 +378,14 @@ void flood(const int *starts, int n, int drop_px, int drop_py, int drop_vy, u8 *
     for (int k = 0; k < STEPS; k++) {
         int x = px_of(k);
         for (int y = 0; y < 256; y++) {
+            grips[k][y] = 0;
             clear[k][y] = x > (W - 1) * 16 || !fits(x, y, 0) ? 0 :
                 at(x + 5, y + 13) == HAZARD || at(x + 10, y + 13) == HAZARD ||
                 at(x + 5, y) == HAZARD || at(x + 10, y) == HAZARD ? 1 : 2;
+            if (clear[k][y] != 2) continue;
+            for (int d = -1; d <= 1; d += 2)
+                if (wall(x, y, d, 0) || wall(x, y, d, 3 + (stride == 1)))
+                    grips[k][y] |= d > 0 ? 2 : 1;
         }
     }
     if (!ring) ring = malloc(sizeof(Air) * RING);
@@ -380,13 +419,20 @@ void flood(const int *starts, int n, int drop_px, int drop_py, int drop_vy, u8 *
                             got((top >> 4 << 8) | on);
                     }
                 }
-                if ((can & HOLD) && side_blocked(px, py, d, 0)) {
-                    int x = d > 0 ? px + 13 : px + 2;
-                    if (at(x, py + 5) == ROCK || at(x, py - 6) == ROCK || at(x, py + 15) == ROCK) push(0, s.k, s.y, -50);
-                }
-                if ((can & HOLD)) for (int near = 1; near <= 2; near++) if (side_blocked(px + d * near, py, d, 0)) {
-                    int x = d > 0 ? px + near + 13 : px - near + 2;
-                    if (at(x, py + 5) == ROCK || at(x, py - 6) == ROCK) push(0, s.k, s.y, -50);
+                if (vy >= -16 && (grips[s.k][py] & (d > 0 ? 2 : 1))) {
+                    // Allow a fresh slow slide or release. With CLING a touch
+                    // also restores every air action. A kick is a normal air
+                    // jump with up to six extra pixels away (wall_reach.py).
+                    int fresh = (can & HOLD) ? 0 : used;
+                    if (fresh != used || vy > 5) push(fresh, s.k, s.y, vy > 5 ? 5 : vy);
+                    if (fresh / 2 < 1 + !!(can & WINGS)) {
+                        push(fresh + 2, s.k, s.y, -61);
+                        for (int j = 1; j <= 4 * stride; j++) {
+                            int q = s.k - d * j;
+                            if (q < 0 || q >= STEPS || clear[q][py] != 2) break;
+                            push(fresh + 2, q, s.y, -61);
+                        }
+                    }
                 }
                 if ((can & DASH) && !(used & 1)) for (int j = 1; j <= 31 * stride; j++) {
                     int q = s.k + d * j; if (q < 0 || q >= STEPS || !clear[q][py]) break;

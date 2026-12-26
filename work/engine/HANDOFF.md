@@ -12,8 +12,11 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | Playtest bugs 2, 3 (the prompt), 4, 6, 7, 12, 13, 15 of `work/playtest/BUGS.md` | done, a proof each |
 | Creatures | joined. Every test of theirs that ran in scratch runs on the joined ROM too, see `beasts_joined.patch` |
 | Weapons | joined, all 16. `arms.py` proves each one's rule, reach, picture, damage and time |
-| Joining music, then pages and power | next |
-| B1b wall cling and Flare, B1c flood, B1d a scripted run | not started |
+| Power, pages, map and shops | joined |
+| The wall: grip, slide and kick | done, seven proofs. ENGINE.md, On a wall |
+| Select opens the map; a fork's two pictures (`forks.png`) | done, a proof each |
+| Joining music | next |
+| B1b Flare, B1c flood, B1d a scripted run | not started |
 
 ENGINE.md section 9 says how the run, rewards and music work. STEPB.md says who calls the rest of `knight_run`, and what a page gets and answers.
 
@@ -33,12 +36,13 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `spots.py` | gives the two reward spots of each room without a stand to the room solver |
 | `beasts_joined.patch` | makes `work/creatures/wick-beasts` test the joined ROM: `cp -R work/creatures S; cp klib.py S/wick-knight` (with sound on when `WICK_AUDIO` is 1), `patch -d S -p1`, build `wick-run`, and put the .blood files and `build/` in `S/wick-beasts/rom`. `PAIR=n bash par.sh crowd 4` times all 38 crowds with blade n and ember 8 + n. **The fight bot is chancy**: `WAIT=n` moves its start by n frames, and on the creatures' own build too it then loses 0 to 4 fights of 38 |
 | `ledge.py` `poolview.py` `yard.py` | jumps in numbers; a room as the console holds it; one boss or creature |
+| `wall_film.py` `wall_reach.py` | the wall moves at play size; how high and far a kick takes him, against slick rock he can't grip |
 | `edk.py` `prof.py` `cost.py` `budget.py` `gap.py` | patch helper; where a frame goes; which gaps a jump crosses |
 
 **Getting to a room in `klib`:**
 - `goto(room, x, y, flip=, side=, kind=, reward=, offer=, exits=, state=, area=)`: any room by number, made up on the spot. `door()` is the same without waiting.
 - `walk(node)`, `crossing(area)`, `nodes()`: the run's own rooms, through its own doors. `node_of(g, BOSS)` in `proofs.py` finds one of a kind. The layout follows the seed, and that follows the ROM's timing, so never count on a room or a node number.
-- Room numbers: 92-96 the opening, 97 the husk's yard, 98 stands, 99-103 boss yards for areas 1 to 5.
+- Room numbers: 92-96 the opening, 97 the husk's yard, 98 stands, 99-103 boss yards for areas 1 to 5, 104 where `arena()` stands. A few proofs still name the small lamp (`LAMP_ROOM`).
 
 `source/` and `history/` are old and only for reading.
 
@@ -47,9 +51,11 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 **Buttons:** in the first layout `hold('a')` still means jump, and `klib` presses B for it. `g.held` keeps the real buttons, so a bot that asks what it's holding asks for `'b'` when it means jump.
 
 # B1b and B1c
-- **Wall cling**: ability bit 2. `~` is slick, no cling. Numbers in MOVEMENT.md, and the room solver assumes them. Hero animation and the "cling" sound exist.
 - **Flare**: bit 8. Webs `%` and `i` already burn on touch and slash.
 - **Flood**: the reverse of `pull_lever` (`drain_cells`, `drain_tiles` in `emit_rooms`): turn rows of cells into water and back, rising until two ledges are left. For the Cistern's boss. Its arena uses its own tile set (`tile_set`, not `area`), and `drain_tiles` reads `wall_tiles` by `area`, so mind that.
+
+# The wall's pictures
+`GRIP_LOOK`, `KICK_LOOK` and `PULL_LOOK` at the top of `knight.blood` are stand-ins. When `knight_hero` has "grip", "kick_off" and "pull_up", change the three names. `proof_jump.py` then has to accept "pull_up" after a lift, where it expects "dip" or "skip" now.
 
 # Traps
 - `far` and `call_far` lose A and HL on the way in. Pass values in BC and DE.
@@ -86,4 +92,4 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `a_boss_background_changes_all_at_once`, `a_boss_streams_its_pictures` | gone: the late bosses' own proofs cover both |
 
 # Nobody owns these yet
-The wall of smoke in the Hall's chase rooms (`smoke_wall`), the signs over doors (`ui_signs`), the old candle's line, and a letter for the mirror: no room opens PAGE_MIRROR.
+The wall of smoke in the Hall's chase rooms (`smoke_wall`), the old candle's line, and a letter for the mirror: no room opens PAGE_MIRROR.
