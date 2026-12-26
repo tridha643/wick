@@ -14,22 +14,28 @@ Speeds and gravity are in 1/16 pixel a frame. A cell is 16x16. The screen is 160
 - Kill rush: tops out at 25 for 45 frames (measured 75 px in 48 frames).
 
 ## Jump
-- Take-off -61 (0xC3). Gravity 3 a frame while the button is held or after a pogo, 7 once it's let go. Fall cap 40.
-- Coyote 6 frames, jump buffer 6 frames.
+- Take-off -61 (0xC3). Gravity 3 a frame while the button is held or after a pogo, 5 once it's let go. Fall cap 40.
+- Coyote 8 frames, jump buffer 8 frames. A press the game sees up to 7 frames after leaving the edge is still a whole jump; later it's the one in the air.
+- In the air: one more jump at -50, two with bit 4. Landing, a pogo or a clash gives all of them back.
+- Falling with floor at most 8 px below, A waits for the landing. Down and A there rolls on landing.
+- Ledge lift: feet up to 8 px below the top.
 
-| Held (frames) | Height px | Air frames | Distance px | Distance in a kill rush |
-|---|---|---|---|---|
-| 1 | 16 | 20 | 32 | 32 |
-| 2 | 18 | 22 | 30 | 36 |
-| 4 | 22 | 25 | 34 | 40 |
-| 6 | 25 | 26 | 36 | 42 |
-| 8 | 28 | 29 | 40 | 47 |
-| 12 | 33 | 34 | 46 | 55 |
-| full | 36 | 40 | 54 | 64 |
+Measured with `work/engine/tools/ledge.py`. Air frames and distance read about 1 higher than the older table did for the same jump.
 
-- **Climb: 2 cells.** Never 3.
-- **Gap, level:** 3 cells always. 4 cells only from the last coyote frames, or any time in a kill rush. **5 cells never**, tested at 13 take-off points, with and without the rush.
-- Design rule: 3 cells is a plain jump, 4 is a skill jump, 5 needs a pogo, dash or wings.
+| Held (frames) | Height px | Air frames | Distance px | Distance in a kill rush | With a second press at the top, held: height | Air frames | Distance | In a rush |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 22 | 27 | 37 | 44 | 45 | 55 | 74 | 88 |
+| 2 | 24 | 29 | 39 | 47 | 48 | 56 | 75 | 89 |
+| 4 | 26 | 30 | 41 | 49 | 49 | 58 | 78 | 92 |
+| 6 | 29 | 33 | 45 | 53 | 53 | 60 | 80 | 96 |
+| 8 | 31 | 34 | 46 | 55 | 55 | 62 | 83 | 99 |
+| 12 | 34 | 37 | 50 | 60 | 58 | 64 | 85 | 102 |
+| full | 36 | 41 | 55 | 66 | 59 | 69 | 92 | 110 |
+
+- **Climb, whole jumps against a wall:** 2 cells with one jump, 4 with two, 5 with bit 4. Never one more than that.
+- **Gap, level, one jump:** 3 cells always. 4 from the edge or the coyote frames, or any time in a kill rush. 5 only in a rush from the last coyote frames.
+- **Gap, level, two jumps:** 6 cells always. 7 in a rush, or from the last coyote frames. 8 only in a rush, from the edge or later. 9 never.
+- Design rule: up to 2 cells up or 3 across is a plain jump. Up to 4 up or 6 across takes the second jump. 5 up needs bit 4, a pogo or a wall.
 
 ## Reach, from the middle of the feet
 - Pin: first two slashes 29 px ahead and 28 px up, third 37 px ahead and 36 px up. Up slash: 52 px up. Down slash: 13 px below.
@@ -37,7 +43,7 @@ Speeds and gravity are in 1/16 pixel a frame. A cell is 16x16. The screen is 160
 
 ## Pogo
 - Down slash in the air. Take-off -50 (0xCE), gravity 3 whatever is held. Measured rise 23-24 px.
-- Works off creatures, spikes and lanterns; not off hot wax. Gives back dash and wings.
+- Works off creatures, spikes and lanterns; not off hot wax. Gives back the dash and every jump in the air.
 
 ## Roll
 - Ground only. 24 frames, measured 58 px (3 px a frame for 11, then 2). 22 frames' rest, cleared by a kill or a clash.
@@ -51,7 +57,7 @@ Speeds and gravity are in 1/16 pixel a frame. A cell is 16x16. The screen is 160
 - **Double jump from the start.** One more jump in the air at -50, always, with no ability bit. Any A press in the air does it, Down held or not, unless it's a dash.
 - **Bit 4, the Cistern's gift, is now a second flap:** two jumps in the air instead of one. Name, art, sound and shrine stay. Whatever gave the wings back gives back all of them.
 - **Letting go cuts less:** gravity 5 instead of 7 after release. Take-off stays -61 and gravity 3 while held, so a full jump is still 36 px.
-- **Ledge lift:** in the air, pushing towards a wall with the feet at most 6 px below its top and room to stand there, he's set on top. Rising or falling. Not onto spikes, hot wax or a one-way ledge's side, and not while rolling, dashing or staggered.
+- **Ledge lift:** in the air, pushing towards a wall with the feet at most 8 px below its top (6 missed the goal below by one frame at 24 px) and room to stand there, he's set on top. Rising or falling. Not onto spikes, hot wax or a one-way ledge's side, and not while rolling, dashing or staggered.
 - **Coyote 8 frames, jump buffer 8 frames.**
 - **A press just before landing isn't wasted:** falling with floor at most 8 px below the feet, A waits for the landing and gives a full jump, not the air jump.
 - Goal, measured on the ROM: a 100 ms press gets onto a 2-cell ledge from every distance from 0 to 24 px.
