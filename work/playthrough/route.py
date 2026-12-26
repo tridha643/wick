@@ -126,7 +126,7 @@ class Route:
                 self.step(self.steer(40 if x < 104 else 168, 6))
                 continue
             _, tx, ty, *_ = min(living, key=lambda a: abs(x-a[1])+abs(y-a[2]))
-            d = self.steer(tx, 12)
+            d = self.steer(tx, 20 if self.cycles else 12)
             if (r('face') == 0) != (tx > x) and tx != x:
                 d = self.steer(tx, 0)
             if ty < y-16 and abs(tx-x) < 18:
@@ -139,9 +139,10 @@ class Route:
             if y < ty-22 and r('on_ledge') and abs(tx-x) < 40 and (x < 64 or x > 144 or y < 80):
                 self.play('1 db3')
                 continue
-            if r('room_flip') and 60 < x < 148 and y > 95 and r('vy') < 128:
+            guard_pit = self.cycles or r('room_flip')
+            if guard_pit and 60 < x < 148 and y > 95 and r('vy') < 128:
                 d = ('r' if x > 104 else 'l') + ('b' if 'b' not in self.held else '')
-            if r('room_flip') and y > 110 and (x < 64 or x > 144) and not r('ground') and r('vy') < 128:
+            if guard_pit and y > 110 and (x < 64 or x > 144) and not r('ground') and r('vy') < 128:
                 d = 'l' if x < 64 else 'r'
             self.step(d + ('a' if i%8 < 4 else ''))
         raise AssertionError(('pit fight', self.state()))
@@ -396,14 +397,31 @@ class Route:
                     self.land(2, 7, attack=False)
                 if room == 44:
                     self.land(8, 8)
+                    if self.cycles and not r('room_flip'):
+                        # Settle after the dash and jump clear of the shelf's lip.
+                        self.play('12 b18 2 lb17')
                     self.land(6, 5)
                 bit = 1 << (r('run_area')-1)
                 if not r('abilities') & bit:
                     self.take(k.K['gift'])
-                    assert r('abilities') & bit
+                    if not r('abilities') & bit and self.actors(k.WEAPON):
+                        # A floor weapon can consume Up before the shrine gets it.
+                        # Swap back and collect the gift from its unobstructed edge.
+                        _, x, *_ = self.actors(k.K['gift'])[0]
+                        weapon = min(self.actors(k.WEAPON), key=lambda a: abs(a[1]-x))
+                        self.log('weapon overlaps shrine', weapon[1], x)
+                        self.play('25 u3 15')
+                        if weapon[1] == x:
+                            # There is no clear edge. Re-enter to clear the loose drop.
+                            self.exit(r('run_enter'))
+                            self.exit()
+                            self.take(k.K['gift'])
+                        else:
+                            self.play(('r' if weapon[1] < x else 'l') + '9 15 u3 25')
+                    assert r('abilities') & bit, self.state()
             if room == 44:
                 self.land(8, 11)
-                if r("masks") <= 3 and r("room_flip"):
+                if r("masks") <= 3 and (r("room_flip") or self.cycles):
                     self.play("24 da138 8")
             if room == 62 and r("run_wins"):
                 self.land(6, 6)
@@ -516,7 +534,6 @@ class Route:
                 self.step(self.steer(r('room_right')//2) if i < 110 else '')
         assert not r('masks'), self.state()
         start = self.frames
-        self.log('killed by', next((name for name, num in k.K.items() if num == r('killer')), r('killer')))
         for _ in range(150):
             if self.page() == 13:
                 break

@@ -73,9 +73,9 @@ class Player(Route):
                          'offers', [self.r('run_offer', j) for j in range(4)])
         r = self.r
         hp = r('masks')
-        if self.last_hp and hp < self.last_hp and r('inv'):
+        if self.last_hp and hp < self.last_hp and (r('inv') or not hp):
             who = next((name for name, num in klib.K.items() if num == r('killer')), r('killer'))
-            self.log('hit', who, 'remaining', hp)
+            self.log('hit' if hp else 'killed by', who, 'remaining', hp)
         self.last_hp = hp
         wax = self.wax()
         self.earned += max(0, wax - self.last_wax)
@@ -87,6 +87,10 @@ class Player(Route):
             if weapon not in self.offers:
                 self.log('weapon', weapon, 'at', x, y)
                 self.offers.add(weapon)
+                if r('run_kind') == klib.SHRINE:
+                    for _, gx, gy, *_ in self.actors(klib.K['gift']):
+                        if x == gx and y == gy:
+                            self.warn('weapon on shrine gift', x, y, 'lock', r('run_locks', r('run_leave')))
         if r('px') > r('room_right') or r('py') > r('room_bottom'):
             self.warn('outside room', self.pos())
         if r('ambush') and not self.seen_enemies:

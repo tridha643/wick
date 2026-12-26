@@ -60,4 +60,4 @@ class Saves:
                 g.p.stop(False)
         print('cold boots', len(self.copies), 'room visits', len(route), 'state/room/music errors', failed,
               'no movement after restart (frame, room, x, y)', blocked, flush=True)
-        assert self.copies and not failed, failed
+        assert self.copies and not failed and not blocked, (failed, blocked)
