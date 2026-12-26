@@ -12,7 +12,7 @@ from proofs import living, ram
 
 NAMES = ['BLACK SUIT','PLAIN WAX','BEESWAX','BELL RINGER','MOTH CLOAK','BURNT OUT']
 HINTS = ['', 'AMBUSH UNHARMED!','BANK 500 WAX','BEAT BELFRY BOSS',
-         'BEAT MOTHWOOD BOSS','REACH THE  SNUFFER']
+         'BEAT MOTHWOOD BOSS','REACH THE SNUFFER']
 
 
 def node(g, kind):
@@ -222,8 +222,12 @@ def locked(layout):
     glass(g)
     for i in range(1,6):
         change(g,'right')
-        p.centered_text(g,14,NAMES[i])
-        assert p.line(g,16).strip()==HINTS[i]
+        assert p.line(g,14)[1:1+len(NAMES[i])]==NAMES[i]
+        assert p.line(g,16).strip()==HINTS[i] and p.line(g,14)[18]==' '
+        assert g.p.memory[1,0x9c00+14*32+1]==3
+        if i==2:
+            # The actual locked coat is dimmed in the glass.
+            p.art_match(g,'mirror_2.png',(0,0,160,144),[(48,8,120,96)])
         assert not p.read(g,'pg_can_wear')
         p.shot(g,p.MIRROR,'Locked' if i==3 else None)
         p.tap(g,'a')
@@ -265,14 +269,21 @@ def unlocked(layout):
         if i:
             change(g,'right')
         assert p.read(g,'pg_choice')==i and p.read(g,'pg_can_wear')==1<<i
-        p.centered_text(g,14,NAMES[i])
-        assert p.line(g,16).strip()=='A WEAR    B BACK'
+        assert p.line(g,14)[1:1+len(NAMES[i])]==NAMES[i]
+        assert not p.line(g,16).strip()
+        assert p.line(g,14)[18]==('_' if i else ' ')
+        assert g.p.memory[1,0x9c00+14*32+1]==1
         p.shot(g,p.MIRROR,NAMES[i])
         p.tap(g,'a',32)
         p.shot(g,None)
         assert [g.a(k,'hits') for k in g.find(WEAPON)]==choices
         assert g.r('outfit')==i
         colours(g,i)
+        if i==1:
+            glass(g)
+            change(g,'left')
+            p.art_match(g,'mirror.png',(0,0,160,144),[(73,8,88,36)])
+            p.tap(g,'b',24)
         if i==3:
             copies(g,63,i)
     assert len({p.pictures[k].crop((48,30,112,100)).tobytes() for k in NAMES})==6
@@ -342,7 +353,7 @@ def notices():
     p.shot(g,None,'Crossing')
     glass(g)
     p.shot(g,p.MIRROR,'New')
-    assert 'NEW: BELL RINGER' in p.line(g,14)
+    assert p.line(g,14)[1:12]=='BELL RINGER' and g.p.memory[1,0x9c00+14*32+1]==2
     p.tap(g,'b',24)
     assert g.r('run_opened')==9 and g.r('outfit')==0
     data = ram(g)
