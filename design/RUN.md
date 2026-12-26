@@ -70,7 +70,7 @@ A failed `claim`, `buy`, `upgrade`, `forge` or `temper` gives A = 1 too dear, 2 
 - **First flare:** in the second area, the first kill in every room drops White heat until one is taken. Place it over solid ground, away from spikes.
 - **Cabinet:** an upgrade is only on sale once what it improves has been met (longer flares, third card, third shop item, first oil).
 - **A win sets every bit.**
-- **First-ever run:** `masks_max` is 6 and `run_novice` is 1 until it ends. While `run_novice` is 1, let Rootwell's weak creatures attack one at a time. After that it's 5 plus upgrades.
+- **Health** starts at 6 on every run. Three Taller candle steps bring `masks_max` to 9. On the first run only, `run_novice` is 1 so Rootwell’s weak creatures attack one at a time.
 
 ## The Crossing's doors
 `run_exits` and `run_locks` now follow the pool's three rooms, so walking into a doorway with `go` is enough. A gate that isn't open has lock 0x80.
@@ -156,4 +156,4 @@ Building an area and `load` take up to 1.6 frames, so hide them in the fade.
 - **Exits:** a shrine stays locked until its ability is claimed, and an arena until its lamp is lit.
 - **Hall points:** the Hall has no rest room, so `win` turns its points into wax.
 - **Full weapon at a forge:** one with two tempers gets no cards, so let the player pick the other hand.
-- **The first death ever** banks half the carried wax, and at least 60. What isn't half stays with the smoke. The first health step costs 60 instead of 120, so it's always affordable when the cabinet first appears. Later deaths and all other prices are as before.
+- **The first death ever** banks half the carried wax, and at least 60. What isn't half stays with the smoke. That covers Keep half or the first Deeper glow step. Taller candle costs 140, 220 and 320.

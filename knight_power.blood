@@ -734,6 +734,15 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     p.jump("pw_heal")
 
     p.label("pw_hit")
+    // Scenery takes the blow without spending the swing's one move.
+    // Boss parts use the thirteenth slot and have no ALIVE trait.
+    p.op([0x7B])
+    p.cp(192)
+    p.when(.C) { p =>
+        p.load("k_traits")
+        p.and(pepper.knight.ALIVE)
+        p.when(.Z) { p => p.op([0x78,0x87,0x79]); p.ret() }
+    }
     p.op([0x7B])
     p.store("pw_target")
     p.op([0x78,0x07,0xE6,1])
@@ -1319,10 +1328,10 @@ priv fn wax(mut p: pepper.sm83.Asm) {
 }
 
 // Amounts and health still use pairs of fixed-width marks.
-const ALPHABET: str = "0123456789 +x*"
-const SHAPES: [u64;14] = [
+const ALPHABET: str = "0123456789 +x*o@"
+const SHAPES: [u64;16] = [
     0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,
-    0x7BEF,0x7BCF,0x0000,0x05D0,0x0155,0x22FF,
+    0x7BEF,0x7BCF,0x0000,0x05D0,0x0155,0x22FF,0x0F78,0x0FF8,
 ]
 
 priv fn shape(c: u8) -> u64 {
@@ -1576,6 +1585,60 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.set("power_pop",4)
     p.ret()
 
+    // The ordinary smoke effect stays at the muzzle as he walks away.
+    p.label("pw_dry")
+    p.load("face")
+    p.test_a()
+    p.when_else(.Z,{ p => p.a(13) },{ p => p.a(243) })
+    p.op([0x47,0x0E,253])
+    p.load("gun_aim")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x06,0,0x0E,240])
+        p.cp(UP)
+        p.when(.NZ) { p => p.op([0x0E,13]) }
+    }
+    p.load("px")
+    p.op([0x80])
+    p.store("fx_x")
+    p.load("py")
+    p.op([0x81])
+    p.store("fx_y")
+    p.set("fx_kind",3)
+    p.call("add_fx")
+
+    // Show the exact glow once, including the empty spaces.
+    p.label("pw_empty")
+    p.set("sputter",16)
+    p.load("glow")
+    p.op([0x4F])
+    p.load("run_glow_max")
+    p.test_a()
+    p.ret_if(.Z)
+    p.cp(16)
+    p.ret_if(.NC)
+    p.op([0x47,0x3C,0xCB,0x3F])
+    p.store("pw_wide")
+    p.hl("pw_tiles")
+    p.label("pw_dots")
+    p.op([0x05])
+    p.when(.Z) { p =>
+        p.op([0x79,0xB7,0x36,197])
+        p.when(.NZ) { p => p.op([0x34]) }
+        p.jump("pw_dots_done")
+    }
+    p.op([0x36,194])
+    for _ in 0..2u64 {
+        p.op([0x79,0xB7])
+        p.when(.NZ) { p => p.op([0x0D,0x34]) }
+    }
+    p.op([0x23,0x05])
+    p.jump_if(.NZ,"pw_dots")
+    p.label("pw_dots_done")
+    p.set("pw_ink",12)
+    p.set("power_pop",6)
+    p.jump("pw_meter")
+
     p.label("pw_heal")
     p.load("masks")
     p.cp_var("pw_seen_hp")
@@ -1588,7 +1651,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.cp(16)
     p.when(.NC) { p => p.a(16) }
     p.test_a()
-    p.when(.Z) { p => p.a(1) }
+    p.when(.Z) { p => clear(mut p,"pw_life power_pop pw_dirty"); p.ret() }
     p.op([0x47,0x3C,0xCB,0x3F])
     p.store("pw_wide")
     p.hl("pw_tiles")
@@ -1599,6 +1662,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ,"pw_flames")
     p.label("pw_flames_done")
     p.set("power_pop",2)
+    p.label("pw_meter")
     p.assign("pw_draw_at","frame")
     p.set("pw_life",60)
     p.set("pw_follow",1)
@@ -1746,6 +1810,29 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.op([0x79,0x92])
     p.when(.C) { p => p.a(0) }
     p.op([0xC6,16,0x4F])
+    // Allow only a complete glow row. Count every earlier sprite that
+    // overlaps its 16 lines, conservatively including transparent pixels.
+    p.load("power_pop")
+    p.cp(6)
+    p.when(.Z) { p =>
+        p.load("pw_wide")
+        p.op([0x57])
+        p.load("oam_i")
+        p.op([0x5F,0x21,0,0xC0])
+        p.label("pw_space_above")
+        p.op([0x7D,0xBB])
+        p.jump_if(.Z,"pw_room_above")
+        p.op([0x7E,0x91,0xC6,15])
+        p.cp(31)
+        p.when(.C) { p =>
+            p.op([0x14,0x7A])
+            p.cp(11)
+            p.ret_if(.NC)
+        }
+        p.op([0x2C,0x2C,0x2C,0x2C])
+        p.jump("pw_space_above")
+        p.label("pw_room_above")
+    }
     // OAM order is the console's line priority. A full table drops the notice.
     p.load("pw_ink")
     p.op([0x5F])
@@ -1779,6 +1866,8 @@ priv fn notices(mut p: pepper.sm83.Asm) {
             p.rom.items.set(start+16+i,p.rom[start+16+i] & 0xF6)
         }
     }
+    // 194..198: two glow pips per sprite, then the last odd one.
+    for dots in ["oo","@o","@@","o ","@ "] { pair(mut p,dots.byte(0),dots.byte(1)) }
 }
 // A Keen weapon keeps its own rule. Time windows are extended, aim and
 // spacing tests get a wider margin. Weapon order is knight_weapons order.

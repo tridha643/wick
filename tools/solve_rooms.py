@@ -120,7 +120,7 @@ def lib():
 
 class Space:
     """One room in one state, with one set of abilities."""
-    def __init__(s, r, can, broken=frozenset(), lever=False, shut=False, careful=True, quick=False):
+    def __init__(s, r, can, broken=frozenset(), lever=False, shut=False, careful=True, quick=False, onfoot=False):
         s.r, s.can = r, can
         burnt = can & FLARE
         doors = {c for d in range(4) for c in r.door(d)}
@@ -137,7 +137,7 @@ class Space:
                 marks.append(c in '^obdpDP')
         s.cells = bytes(cells)
         s.L = lib()
-        s.L.setup(s.cells, bytes(marks), r.w, r.h, can & 7, int(careful), int(quick))
+        s.L.setup(s.cells, bytes(marks), r.w, r.h, can & 7, int(careful), int(quick), int(onfoot))
 
     def footing(s):
         buf = (ctypes.c_int * HANG)()
@@ -228,9 +228,49 @@ def distance(r, starts):
     return seen
 
 
+def clear_arrivals(r):
+    """The first five steps of level ground, and the whole fall through a ceiling door."""
+    bad = []
+    for d, step in ((LEFT, 1), (RIGHT, -1)):
+        door = r.door(d)
+        if not door: continue
+        x, y = door[-1]
+        if y == r.h - 1: continue  # corner, reported by the doorway checks
+        for n in range(1, 6):
+            x += step
+            if r.g[y][x] in '#~=%' or r.g[y+1][x] not in '#~=-': break
+            if r.g[y][x] in CREATURES:
+                bad.append(f'{r.g[y][x]} is {n} steps from {SIDES[d]}')
+    falling = set()
+    for x, _ in r.door(UP):
+        for y in range(r.h):
+            if r.g[y][x] in '#~=-': break
+            falling.update((u, y) for u in range(max(0, x-2), min(r.w, x+3)))
+    for x, y in sorted(falling):
+        if r.g[y][x] in CREATURES:
+            bad.append(f'{r.g[y][x]} at {x},{y} beside a drop')
+    return bad
+
+
+def pockets(r):
+    """Every standing place must lead out without a roll or a special drop through a shelf."""
+    can = r.needs | (DASH if r.area > 1 else 0)
+    doors = [EXIT + d for d in (r.enter, r.leave) if d != NO_SIDE]
+    # A slash can open a brittle wall. Test both sides of it, including the hidden cache.
+    broken = frozenset(c for group in groups(r) for c in group)
+    for quick in (True, False):
+        s = Space(r, can, broken=broken, quick=quick, onfoot=True)
+        here = s.footing()
+        s.explore(here)
+        fine = s.back(doors)
+        stuck = [n for n in here if not fine[n]]
+        if not stuck: return []
+    return [f'needs a roll or drop from {spot(stuck[0])} and {len(stuck)-1} more places']
+
+
 def rules(r):
     bad = []
-    if KINDS[r.kind] == 'OPENING': return bad  # knight_rooms.blood has its own tests
+    if KINDS[r.kind] == 'OPENING': return clear_arrivals(r)  # structural checks in knight_rooms.blood
     if any(len(q) != r.w for q in r.g): return [f'rows are not all {r.w} wide: ' + ' '.join(f'{i}:{len(q)}' for i, q in enumerate(r.g) if len(q) != r.w)]
     if not (10 <= r.w <= 16 and 8 <= r.h <= 16): bad.append(f'size {r.w}x{r.h}')
     unknown = set(''.join(r.g)) - KNOWN
@@ -297,7 +337,7 @@ def rules(r):
         for x, y in r.door(d):
             for dx, dy in itertools.product((-1, 0, 1), repeat=2):
                 if 0 <= x + dx < r.w and 0 <= y + dy < r.h and r.g[y + dy][x + dx] in '^v': bad.append(f'something sharp right beside the {SIDES[d]} doorway')
-    return bad
+    return bad + clear_arrivals(r)
 
 
 def escape(r, s, here, on, toggles, levers, need, mine, out, things, can, tag):
@@ -493,11 +533,10 @@ def prove_opening(r):
 
 
 def work(r):
-    if KINDS[r.kind] == 'OPENING': return (r.name, r.flipped) + prove_opening(r)
     bad = rules(r)
     if not any('rows are' in b or 'unknown letters' in b or 'edge' in b or 'broken up' in b for b in bad):
-        more, notes = prove(r)
-        return r.name, r.flipped, bad + more, notes
+        more, notes = prove_opening(r) if KINDS[r.kind] == 'OPENING' else prove(r)
+        return r.name, r.flipped, bad + more + pockets(r), notes
     return r.name, r.flipped, bad, []
 
 

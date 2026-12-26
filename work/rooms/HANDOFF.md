@@ -1,3 +1,36 @@
+# Fresh playtest follow-up
+
+The wall, light and room changes are in the game files. The patches described in the older notes below are historical. Do not apply them again.
+
+[Before and after on the ROM](entrances.png) · [All 35 changed layouts, each old room beside the new one](arrival-maps.png)
+
+* The Crossing now has continuous rock on every unused edge. Active ways onward get a dithered beam in the area's rock palette. It stays below a floor lip. The entrance stays dark. Combat bars replace the light until the fight ends. The room baker stores both versions of each lit cell and the rock tiles that differ when an edge closes. The engine uses its existing drawing queue. Carved signs must stay free of digits because the beams use those ten tiles and two spare tiles.
+* Waking keeps three crawlers on a higher shelf. Broken Hall sends two crawlers, then three opponents. Needle Pit has six safe cells before the first gap, one fly, and a lantern clear of the sign. The spike, pogo and death proofs start at the new gap.
+* The landing in Mouth of the Well is clear. The crawler lives on the opposite shelf. Other creatures moved away from entrances, with the same species and counts outside Broken Hall and Needle Pit. Shortened empty side passages in Rootwell, Two Holes, Bark Chimney, Gnawed Trunk and Inside the Trunk. Reward alcoves still hold their prizes.
+* The older Sinkhole pinch had already gone. Four more rooms needed an easier way back. Cracked Gallery has headroom by the upper shelf, a gap beside the lower one and a taller tunnel. Dry Pipes has a two-cell passage. There and Back has room to walk off the high ledge. The Board lost the shelf that caught the player under the blocks.
+* Room IDs, door directions and the run graph are unchanged. Input recordings that assume the earlier fights or spike positions can diverge.
+
+## Checks for this pass
+
+After building as below, run these from the repository root.
+
+```sh
+nice -n 10 timeout 180 "$PY" work/rooms/arrivals.py
+nice -n 10 timeout 180 "$PY" work/rooms/glance.py
+timeout 1080 work/final/check --points 23
+timeout 480 work/final/check --points 5
+```
+
+The solver checks level approaches for five steps and checks every drop to first support, including two columns either side. It also checks every standing or crouched position for a route to a main door after brittle walls break. The player can finish a roll, but cannot start another or request a drop through a thin floor. The existing solver still checks the intact and partly broken states with normal controls.
+
+The ROM checks use the allowed room orientations. All 422 arrivals went 60 player updates without input or a damage attempt. The test zeros invulnerability before each player update. It closes the floor behind upward arrivals to prevent an immediate return through that opening. This test covers stationary arrivals from the fixture's starting state. It does not exhaust every speed, weapon or enemy timing.
+
+The unused wall check compared 6,760 tiles and palettes against continuous rock at 422 openings. The light check entered by each of those openings with all ways available and inspected the highlights in video RAM. The Pit also showed bars in both orientations and relit the way out. Forcing the gates open during an ambush tripped the engine proof.
+
+The final checks passed all 100 rooms in 192 playable orientations, 96 reward placements, 10,000 seeds including 320 in PyBoy, and 30,000 combat frames with no drops. The longest sprite loss was two frames. The engine reported 113 passes, though PyBoy ignored two empty video-memory reads in the unrelated hero picture callback. The only edit after those checks removed the Needle Pit window from behind the chain. The rebuild passed Blood's 68 tests, all 2,034 bank calls and the wall and light checks. Both legacy ROM hashes stayed the same.
+
+The same seven CLING routes allow both air jumps instead. They are the cache in Heart of the Tower, the doors in The Overflow, Drowned Stair, Hollow over Hollow and Bark Chimney, and the prizes in Dry Pipes and Inside the Trunk.
+
 # One glance and the wall grip
 
 See [the room list and ROM pictures](ONE_GLANCE.md) for the current layouts. The sections below this one describe earlier movement passes.

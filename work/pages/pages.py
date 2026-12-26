@@ -35,6 +35,113 @@ def line(g, y):
     return ''.join(ALPHABET[v] if v < len(ALPHABET) else '_' for v in g.p.memory[0, a:a+20])
 
 
+def centered_text(g, y, word):
+    """Compare the visible tile bits to the font, including half-cell starts."""
+    m = g.p.memory
+    tiles = m[0,0x9c00+y*32:0x9c00+y*32+20]
+    first = (160-len(word)*8)//2
+    for i,c in enumerate(word):
+        font = 0x9000+ALPHABET.index(c)*16
+        x = first+i*8
+        for r in range(8):
+            bits = 0
+            for t in tiles[x//8:x//8+2]:
+                a = 0x9000 + (t if t<128 else t-256)*16
+                bits = bits*256 + m[0,a+r*2+1]
+            assert (bits >> (8-x%8)) & 255 == m[0,font+2*r+1], (word,i,y,r)
+
+
+def gap(img, top, next_top, left=8, right=152):
+    """Count clean scanlines, including the space inside the glyph cells."""
+    def occupied(y):
+        return any(img.getpixel((x,y))!=(0,8,16) for x in range(left,right))
+    last = max(y for y in range(top,next_top) if occupied(y))
+    first = min(y for y in range(next_top,next_top+8) if occupied(y))
+    assert first-last-1>=3, (top,next_top,last,first)
+    return first-last-1
+
+
+def alignment(g, n, name):
+    """Measure ROM pixels. Full-width paintings, ledges and arrows may bleed."""
+    img = g.p.screen.image.convert('RGB')
+    bg = (0,8,16)
+    def bounds(y, x=0, end=20, rows=1):
+        ink = [i for i in range(x*8,end*8)
+               if any(img.getpixel((i,j)) != bg for j in range(y*8,(y+rows)*8))]
+        return (min(ink),max(ink)) if ink else None
+
+    def centered(y, x=1, end=19, rows=1):
+        lo,hi = bounds(y,x,end,rows)
+        # A five-pixel glyph on an eight-pixel grid has an odd ink width.
+        assert abs(lo+hi-(8*(x+end)-1))<=2, (name,y,lo,hi)
+
+    def edges(y,x=1,end=19):
+        lo,hi = bounds(y,x,end)
+        assert lo<=8*x+2 and hi>=8*end-4, (name,y,lo,hi)
+
+    if n!=CREDITS:
+        assert bounds(17) is None, (name,'bottom margin')
+    start = {SHOP:6, TITLE:12, MIRROR:14, DEATH:11, ENDING:11,
+             PRIZES:14, CHOOSE:14, OILS:14, SWAP:14, FORGE:14, TEMPER:14}.get(n,3)
+    if n!=CREDITS:
+        for y in range(start,17):
+            for x in (0,19):
+                if bounds(y,x,x+1):
+                    assert line(g,y)[x] in '<>', (name,'margin',x,y)
+    if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
+        centered(0,5 if n==BOOK else 1,15 if n==BOOK else 19,2)
+    if n in (MAP,ARMS,OILS,BOOK,CONTROLS):
+        count = 5 if read(g,'run_met')&1 else 4
+        centers = list(range(80-(count-1)*8,81+(count-1)*8,16))
+        active = n-int(count==4 and n>OILS)
+        for i,x in enumerate(centers):
+            assert bounds(2,x//8-1,x//8+1)==(x-2,x+1), (name,x)
+            assert (img.getpixel((x,19))==(248,232,160))==(active==i), (name,x,i)
+    if n==MAP:
+        for r in (14,16):
+            edges(r)
+        if read(g,'pg_max')>=5:
+            for x in range(1,17,3):
+                assert bounds(3,x,x+2,10)==(8*x,8*x+15), (name,x)
+        # The map ends on row 11 or, for a side room under a fork, 12.
+        assert bounds(13) is None, (name,'map meets readout')
+        gap(img, 112, 128, 8, 48)
+        gap(img, 112, 128, 96, 152)
+    if n==CARD:
+        for r in (14,16):
+            edges(r,1,8)
+            edges(r,9,19)
+    if n==CONTROLS:
+        for r in range(3,16):
+            edges(r)
+        centered(16)
+    if n in (ARMS,OILS,PRIZES,CHOOSE,TEMPER,SWAP,MIRROR):
+        centered(14)
+        centered(16)
+    if n in (SHOP,CABINET):
+        centered(12)
+        centered(14)
+        edges(16)
+    if n==SHOP:
+        for x in range(1,18,4):
+            if bounds(10,x,x+2):
+                centered(10,x,x+2)
+    if n==BOOK:
+        for r in (4,7,10,13):
+            edges(r)
+    if n==CARD:
+        centered(12)
+    if n==FORGE:
+        centered(14)
+        edges(16)
+    if n==TITLE:
+        assert [bounds(y,6,14)[0] for y in (12,14,16)]==[49]*3
+    if n in (DEATH,ENDING):
+        for r in (11,12,14 if n==DEATH else 13):
+            edges(r)
+        centered(16)
+
+
 def tap(g, key, frames=7):
     # klib swaps gameplay buttons for old movement tests. Menus use raw keys.
     g.p.button(key,delay=2)
@@ -43,6 +150,8 @@ def tap(g, key, frames=7):
 
 def shot(g, expected, name=None):
     assert page(g) == expected, (page(g), expected, g.t)
+    if name and expected is not None and __name__=='__main__':
+        alignment(g,expected,name)
     if name:
         pictures[name] = g.p.screen.image.convert('RGB').copy()
 
@@ -85,11 +194,11 @@ def instrument(g):
             start = now
         if label in ('pg_flip','pg_light','pg_reflect'):
             flip = now
-            blocks = 92 if read(g,'pg_extra') else 76
+            blocks = 88 if read(g,'pg_extra') else 72
             if label == 'pg_light':
                 blocks = 64 if page(g)==MIRROR else 4
             if label == 'pg_reflect':
-                blocks = 80
+                blocks = 92
             if not read(g,'pg_film'):
                 turns.append((now-start)/140448)
             if m[0xff44] != 144:
@@ -212,7 +321,7 @@ def power():
 
     old,new,closed = (reboot(cuts[i]) for i in (0,writes,-1))
     assert closed[0]==new[0]
-    assert (old[0],new[0]) == ((1000,0),(940,1)), (old[0],new[0])
+    assert (old[0],new[0]) == ((1000,0),(860,1)), (old[0],new[0])
     for i, data in enumerate(cuts[1:-1],1):
         if i!=writes:
             assert reboot(data) == (old if i<writes else new), i
@@ -398,17 +507,18 @@ def check_ending():
     g.step(18)
     shot(g,ENDING,'Dawn')
     elapsed = read(g,'run_last_time') + 256*read(g,'run_last_time',1)
-    assert elapsed>=754 and f'{elapsed//60}:{elapsed%60:02}' in line(g,13), (elapsed,line(g,13))
+    assert elapsed>=754 and f'{elapsed//60}:{elapsed%60:02}' in line(g,12), (elapsed,line(g,12))
     pct = (5*((read(g,'lit') & 30).bit_count() + (read(g,'abilities') & 15).bit_count())
            + 2*sum(read(g,'run_found',i).bit_count() for i in range(2))
            + (read(g,'run_outfits') & 62).bit_count() + sum(read(g,'run_up',i) for i in range(8))
-           + 1 + read(g,'run_nights')*3)
-    assert f'{pct}%' in line(g,15), (pct,line(g,15))
-    print(line(g,11),line(g,13),line(g,15))
+           + 2 + read(g,'run_nights')*3)
+    assert f'{pct}%' in line(g,13), (pct,line(g,13))
+    print(line(g,11),line(g,12),line(g,13))
     tap(g,'a',16)
     shot(g,CREDITS,'Credits')
     for i,word in enumerate(('EVERY LAMP BURNS','MADE IN BLOOD','FOR THE','GAME BOY COLOR')):
-        assert word in line(g,7+2*i)
+        centered_text(g,7+2*i,word)
+    centered_text(g,16,'PRESS START')
     tap(g,'start',120)
     assert g.r('run_area') == 0 and g.r('boss_phase') == 0
     finish(g)
@@ -424,8 +534,8 @@ def check_death():
     g.w('lost',1)
     wait_for(g,DEATH)
     g.step(15)
-    assert line(g,11).strip()=='CANDLE 65279'
-    assert line(g,13).strip()=='FELL TO A' and line(g,15).strip()=='TOUGH SHIELD BEARER'
+    assert line(g,11).split()==['CANDLE','65279']
+    assert line(g,12).strip()=='FELL TO' and line(g,13).strip()=='TOUGH SHIELD GUARD'
     tap(g,'a',40)
     load_state(g,state)
     g.w('masks',1)
@@ -438,7 +548,7 @@ def check_death():
     wait_for(g,DEATH)
     g.step(13)
     shot(g,DEATH,'Death')
-    assert line(g,11).strip()=='CANDLE 1' and line(g,13).strip()=='FELL TO A CRAWLER', (line(g,11),line(g,13))
+    assert line(g,11).split()==['CANDLE','1'] and line(g,12).split()==['FELL','TO','CRAWLER']
     tap(g,'a',28)
     x = g.r('px')
     g.hold('left')
@@ -459,6 +569,53 @@ def turn(g, key):
         assert seen.index(new) <= 3 and old not in seen[seen.index(new):]
 
 
+def maps():
+    # Enter through the opening with a fresh battery. The right-hand
+    # rooms appear at the same milestones as their walkable doors.
+    for met,lit,count in ((0,0,1),(2,0,2),(0,8,3),(0,16,3)):
+        g = game()
+        g.w('run_met',met)
+        g.w('lit',lit)
+        g.crossing()
+        g.w('run_bank',6,2)
+        g.step(3)
+        tap(g,'start')
+        shot(g,MAP,'Crossing' if count==2 else None)
+        assert read(g,'pg_max')==count-1
+        assert line(g,16)[10:19]=='BANK 0060' and line(g,14)[15:19]=='0000'
+        assert not line(g,5)[3*count:].strip()
+        tap(g,'b')
+        finish(g)
+    for area in range(1,6):
+        g = game(area)
+        g.w('inv',255)
+        for k in range(4):
+            g.w('run_state',3,k)
+        g.w('power_best',7)
+        g.w('run_flare',area-1)
+        g.w('run_flare_time',135)
+        g.w('run_points',0x31,1)
+        g.step(3)
+        tap(g,'start')
+        shot(g,MAP,'Full map' if area==4 else None)
+        alignment(g,MAP,f'Area {area}')
+        assert line(g,14)[8:10]=='x7' and line(g,16)[9]=='9'
+        assert line(g,16)[13:19]=='003100'
+        m = g.p.memory
+        assert m[1,0x9c00+5*32+3]==4  # both rooms visited
+        assert m[0xfe04:0xfe0c]==[140,62,196,1,140,70,198,1]
+        frames = []
+        for _ in range(32):
+            frames.append(m[0xfe02])
+            g.step()
+        assert frames.count(128)==frames.count(130)==16
+        turn(g,'right')
+        turn(g,'left')
+        tap(g,'start',14)
+        finish(g)
+    print('Crossing 1/2/3 rooms, five area maps, five flares, two candle frames')
+
+
 def menus():
     if 'power_book' in SYM:
         assert SYM['pg_book_bits'] == SYM['power_book']
@@ -471,13 +628,15 @@ def menus():
     g.step(3)
     tap(g,'start')
     shot(g,MAP,'Map')
-    assert len(g.p.screen.image.crop((0,0,160,2)).getcolors())==1
-    assert 'POINTS' in line(g,17) and not line(g,16)[4:].strip()
+    assert len(g.p.screen.image.crop((8,0,152,2)).getcolors())==1
+    assert line(g,14)[2:5]=='6/6' and line(g,14)[15:19]=='0000'
+    assert line(g,16)[2]=='0' and line(g,16)[13:19]=='000000'
     turn(g,'right')
     shot(g,ARMS,'Weapons')
     for i in range(16):
         assert read(g,'pg_choice') == i
-        assert line(g,15).strip() and not line(g,16).strip(), (i,line(g,15))
+        assert line(g,14).strip() and line(g,16).strip(), i
+        alignment(g,ARMS,f'Weapon {i}')
         turn(g,'down')
     turn(g,'right')
     shot(g,OILS,'Oils')
@@ -489,30 +648,29 @@ def menus():
         assert read(g,'pg_choice') == i
         assert f"{i+1}/6" in line(g,1)
         shot(g,BOOK,'Book' if i==0 else None)
-        for row in range(3,18,4):
+        for row in range(4,16,3):
             name = line(g,row)[1:14].strip()
             if name:
                 entries.append(name)
-            if row<15:
-                assert not line(g,row+3).strip()
+
         turn(g,'down')
     assert len(set(entries))==23, entries
     turn(g,'right')
     shot(g,CONTROLS,'Controls 1')
-    def controls():
-        assert line(g,6).strip() == 'HOLD A:FIRE  UP:GET'
-        assert line(g,11).strip() == 'B:FIRE   SELECT:GET'
-        assert 'DOWN+B: ROLL' in line(g,13) and 'HOLD DOWN+A: HEAL' in line(g,15)
-        assert 'DASH TAP SIDE TWICE' in line(g,17)
-    controls()
-    # Match the A keycap at the second panel's SLASH to the first one.
-    def keycap(x,y):
-        return [g.p.memory[0,0x9c00+r*32+x:0x9c00+r*32+x+2] for r in (y,y+1)]
-    assert keycap(2,3)==keycap(10,8) and keycap(11,3)!=keycap(2,3)
-    for key in ('up','down','a'):
+    def controls(layout):
+        assert line(g,3).split()==['JUMP',('B','UP')[layout]]
+        assert line(g,6).split()==(['SHOOT','HOLD','A'] if not layout else ['SHOOT','B'])
+        assert line(g,10).split()==['WALL','KICK',('B','UP')[layout]]
+        assert line(g,11).split()==['SHELF','DROP','DOWN','B']
+        assert line(g,13).split()==['HEAL','HOLD','DOWN','A']
+        assert line(g,14).split()==['TAKE/REST',('UP','SELECT')[layout]]
+        assert line(g,16).strip()=='A CHANGE BUTTONS'
+    for key in ('up','down'):
         turn(g,key)
+        controls(0)
+    turn(g,'a')
     shot(g,CONTROLS,'Controls 2')
-    controls()
+    controls(1)
     tap(g,'b')
     assert g.r('layout') == 1
     save = ram(g)
@@ -552,6 +710,9 @@ def hints():
     tap(g,'right')
     tap(g,'right')
     shot(g,BOOK)
+    for key in ('right','right','right','right'):
+        turn(g,key)
+        alignment(g,page(g),'Four tabs')
     tap(g,'b')
     for i,words in enumerate([
         [(3,'B JUMP','UP JUMP'),(5,'B B HIGHER','UP UP HIGHER'),(11,'A SLASH','A SLASH')],
@@ -614,12 +775,13 @@ def payments():
         tap(g,'start')
         shot(g,CARD,'Comparison' if not layout else 'Comparison 2')
         assert 'PIN' in line(g,1) and 'TWIN NEEDLES' in line(g,7)
-        assert ('UP','SELECT')[layout]+' TO TAKE' in line(g,13)
-        strip = [line(g,y) for y in (15,16,17)]
-        assert 'HP 6/6' in strip[0] and f'{purse:04}' in strip[0] and 'POINTS' in strip[2]
+        assert ('UP','SELECT')[layout]+' TO TAKE' in line(g,12)
+        strip = [line(g,y) for y in (14,16)]
+        assert strip[0].split()==['HP','6/6','WAX',f'{purse:04}'] and 'PTS' in strip[1]
         turn(g,'left' if layout else 'right')
         shot(g,MAP)
-        assert strip == [line(g,y) for y in (15,16,17)]
+        assert line(g,14)[2:5]=='6/6' and line(g,14)[15:19]==f'{purse:04}'
+        assert line(g,16)[13:19]==strip[1][13:19]
         tap(g,'start')
     g.w('masks',4)
     visit(g,2,-2)
@@ -673,7 +835,7 @@ def payments():
     tap(g,'a')
     shot(g,CABINET,'Upgrade')
     tap(g,'b',12)
-    assert g.r('run_up')==1 and g.wax('run_bank')==940
+    assert g.r('run_up')==1 and g.wax('run_bank')==860
     finish(g)
 
     g = rest()
@@ -715,7 +877,7 @@ def stock():
         tap(g,'start')
         shot(g,CARD)
         assert line(g,7)[6:].strip()==('PIN' if item<8 else 'SPARK')
-        assert 'III ++' in line(g,3) and 'POWER' in line(g,5) and 'POWER' in line(g,11)
+        assert 'III++' in line(g,3) and 'POWER' in line(g,4) and 'POWER' in line(g,10)
         names.add(line(g,1)[6:])
         tap(g,'b')
     assert len(names)==16
@@ -723,14 +885,14 @@ def stock():
     g = rest()
     forge(g)
     g.w('run_bank',0)
-    g.w('run_up',4)
+    g.w('run_up',3)
     visit(g,5)
     assert read(g,'pg_choice')==1
     tap(g,'a')
     assert read(g,'pg_note')==1 and not read(g,'run_up',1)
     tap(g,'start')
-    for i in range(8):
-        g.w('run_up',4,i)
+    for i,steps in enumerate((3,3,1,1,1,1,1,1)):
+        g.w('run_up',steps,i)
     visit(g,5)
     tap(g,'right')
     tap(g,'a')
@@ -742,6 +904,7 @@ def stock():
 def play():
     stock()
     menus()
+    maps()
     hints()
     payments()
     check_death()
@@ -753,6 +916,8 @@ def play():
         pen.text((x,y),name,fill='#f3d499')
         sheet.paste(img,(x,y+16))
     sheet.save(HERE/'pages.png')
+    if os.getenv('SHEET_3X'):
+        sheet.resize((sheet.width*3,sheet.height*3),Image.Resampling.NEAREST).save(os.environ['SHEET_3X'])
 
 
 if __name__ == '__main__':

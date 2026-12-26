@@ -17,7 +17,8 @@ enum { LOW = 4096, CLING = 8192, EXIT = CLING + 131072, NODES = EXIT + 4 };
 enum { DASH = 1, HOLD = 2, WINGS = 4 };
 enum { LEFT, RIGHT, UP, DOWN };
 
-static int W, H, can, quick;
+// In the pocket check he can finish a roll already in progress but cannot start another.
+static int W, H, can, quick, onfoot;
 static u8 cell[16][16], mark[16][16];  // mark: 1 can be pogoed
 static int run_cap, jump_v, wing_v, careful_dash, slow_cap;
 
@@ -71,8 +72,8 @@ static void edge(int to) {
     else if (now < cur_t[place[to]]) cur_t[place[to]] = now;
 }
 
-void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int careful, int sparse) {
-    quick = sparse;
+void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int careful, int sparse, int no_roll_or_drop) {
+    quick = sparse; onfoot = no_roll_or_drop;
     W = w; H = h; can = abilities;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { cell[y][x] = cells[y * w + x]; mark[y][x] = marks[y * w + x]; }
     for (int i = 0; i < NODES; i++) if (done[i]) { free(out_[i]); free(took[i]); out_[i] = took[i] = 0; out_n[i] = 0; done[i] = 0; }
@@ -229,10 +230,10 @@ static void walk(int n) {  // steps, rolls and falls common to both answers; edg
         if (px >= (W - 1) * 16 && d > 0) { edge(EXIT + RIGHT); continue; }
         if (side_blocked(px, py, d, 1)) continue;
         int x = px + d, tall = fits(x, py, 0);
+        if (onfoot && !low && !tall) continue;
         if (touches(x, py, !tall, HAZARD)) continue;
         if (feet(x, py)) edge((py >> 4 << 8 | x) + (tall ? 0 : LOW));
     }
-    (void)low;
 }
 
 static void expand(int n) {
@@ -253,13 +254,14 @@ static void expand(int n) {
             if (side_blocked(b.px, b.py, d, 1) || feet(b.px + d, b.py)) continue;
             Body e = b; e.px += d; e.face = d; e.speed = run_cap;
             if (!low && side_blocked(b.px, b.py, d, 0)) e.low = 1;
+            if (onfoot && !low && e.low) continue;
             launch(e, 0, 0, !low);
             if (!low && !e.low && !touches(e.px, e.py, 0, HAZARD))
                 launch(e, jump_v, 0, 1);  // first coyote frame, already at a run
         }
         if (!low && b.px % (quick ? 16 : 2) == 0) {
             launch(b, jump_v, 0, 1);
-            if (feet(b.px, b.py) == 1) { Body e = b; e.py++; launch(e, 0, 0, 1); }
+            if (!onfoot && feet(b.px, b.py) == 1) { Body e = b; e.py++; launch(e, 0, 0, 1); }
         }
     }
     out_[n] = malloc(sizeof(int) * (cur_n + 1)); memcpy(out_[n], cur, sizeof(int) * cur_n); out_n[n] = cur_n;
