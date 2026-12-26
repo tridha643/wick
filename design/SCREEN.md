@@ -45,3 +45,10 @@ One press answers everything: the first page is the map with one strip under it 
 - Hurt, heal, kill, pick up wax, land a combo: each pop is gone within 60 frames, and never two at once.
 - At every health value the flame has the right size.
 - No page opens without a press.
+
+## Alignment, on every page
+
+- One frame: columns 1 to 18, nothing below row 16. Only the title, full-width pictures and the side arrows go outside.
+- Lists: labels on the left edge, values on the right edge. Labels dim, values bright.
+- What is centred is centred to the pixel, with even gaps. Prices sit under the middle of their item.
+- `work/pages/pages.py` proves it from the ROM.
