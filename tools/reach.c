@@ -67,7 +67,7 @@ void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int ca
     W = w; H = h; can = abilities;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { cell[y][x] = cells[y * w + x]; mark[y][x] = marks[y * w + x]; }
     for (int i = 0; i < NODES; i++) if (done[i]) { free(out_[i]); free(took[i]); out_[i] = took[i] = 0; out_n[i] = 0; done[i] = 0; }
-    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -49 : -50; dash_px = careful ? 39 : 42; slow_cap = 9;
+    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -60 : -61; dash_px = careful ? 39 : 42; slow_cap = 9;
 }
 
 typedef struct { int px, py, fx, fy, speed, face, vy, low; } Body;
@@ -366,7 +366,7 @@ void flood(const int *starts, int n, int drop_px, int drop_py, int drop_vy, u8 *
             int vy = s.vy, used = s.used;
             if (vy >= 0 && pogo_below(px, py)) push(0, s.k, s.y, -50);
             // Bit zero spends the dash. Each press spends two units, even without WINGS.
-            if (used / 2 < 1 + !!(can & WINGS)) push(used + 2, s.k, s.y, -50);
+            if (used / 2 < 1 + !!(can & WINGS)) push(used + 2, s.k, s.y, -61);
             for (int d = -1; d <= 1; d += 2) {
                 // A coarse step can stop one pixel short of the wall. Lift on
                 // either half of the arc, only onto solid, safe footing.
