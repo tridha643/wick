@@ -5041,7 +5041,15 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
             p.jump_if(.NC, "bonk")
         }
         probe_hero(mut p, side.3, 5)
-        p.jump_if(.NC, "bonk_cell")
+        p.when(.NC) { p =>
+            // At the top of a full jump against a three-cell pillar his shoulders just clear it.
+            p.load("run_kind")
+            p.cp(pepper.knight_run.CHASE)
+            p.op([0x7E])
+            p.jump_if(.NZ, "bonk_cell")
+            probe_hero(mut p, side.3, 1)
+            p.jump_if(.NC, "bonk_cell")
+        }
         probe_hero(mut p, side.3, 15)
         p.jump_if(.NC, "bonk_feet")
         if name == "right" { p.inc("px") } else { p.dec("px") }
@@ -5065,8 +5073,13 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("qy")
     p.and(15)
     p.op([0x0C, 0x0D])
-    p.when(.NZ) { p => p.add(LIFT - DASH_LIFT) }
-    p.cp(LIFT)
+    p.when_else(.NZ, { p => p.cp(DASH_LIFT) }, { p =>
+        p.op([0x4F])
+        p.load("run_kind")
+        p.cp(pepper.knight_run.CHASE)
+        p.op([0x79])
+        p.when_else(.Z, { p => p.cp(14) }, { p => p.cp(LIFT) })
+    })
     p.jump_if(.NC, "no_lift")
     // E = two pixels that way, so that a foot is on it.
     p.load("qx")

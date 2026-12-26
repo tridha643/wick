@@ -1209,6 +1209,16 @@ def late_and_early_presses_count():
     # with none left in the air, a press is kept until the floor comes, but not for long
     got=[fall(40,40,1,w) for w in range(14)]; print('   early (height, whole jump, spent)',got); eq({r[1] for r in got if 0<r[0]<=17},{True}); eq({r[1] for r in got if r[0]>28},{False})
 @proof
+def standing_jump_onto_the_tall_hurdle():
+    for flip in (0,1):
+        g=G(boot=150); g.goto(pool_room('the hurdles'),93 if flip else 147,128,kind=CHASE,area=5,flip=flip,side=flip)
+        g.clear(); g.w('smoke',0); side=ways(flip)[0]; g.hold(side); g.step(12); eq(g.r('py'),128)
+        g.hold(side,'a'); g.step(12); g.hold(side)
+        for i in range(28):
+            g.step()
+            if g.r('ground'): break
+        eq(fields(g,'py','ground','pulled'),(80,1,1))
+@proof
 def the_lift_goes_only_where_he_can_stand():
     wall={10:'........########',11:'........########'}
     def lift(rows,left,vy,below=5,**k):
