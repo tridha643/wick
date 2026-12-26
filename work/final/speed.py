@@ -3,8 +3,10 @@
 Whether a frame is too long depends on what falls on it together, so besides the long fights every fullest room is
 fought from twelve moments, with other seeds, weapons, flares and oils, plain and with the most a frame can hold:
 - Shots: as many as the gun can have in the air (`most_shots` fires it to see), all inside the pack at once.
+  Each is a copy of one it really fired, as every gun keeps its own things in there.
 - Weapons on the floor: only creatures with a `drops` leave one, at their death. So each takes a creature's place.
 - Burns: everybody burns. Blows: a cut and the shots together. Deaths: from none to all of them on that frame.
+Weapons are picked up off the floor. Writing their numbers leaves the damage, the pictures and the shots of the old ones.
 JOBS says how many processes, 3 unless set."""
 
 import io
@@ -17,6 +19,7 @@ from multiprocessing import Pool
 from unittest.mock import patch
 
 from klib import BANK, SMOKE, SYM, G, K, PyBoy
+from proofs import ARENA
 from solve_rooms import CREATURES, load
 
 rooms = load()
@@ -95,40 +98,62 @@ def scan(m):
     return max(lines), requested - visible
 
 
+BOW = 16
+SPOT = (60, 80)
 game = start = None
 
 
-def fresh():
-    # One cartridge a process, put back to its first frame for every fight.
+def fresh(blade, ember):
+    # One cartridge a process, put back into an empty room for every fight, where he takes these two in hand.
     global game, start
     if game is None:
         with patch("klib.PyBoy", audio):
             game = G(boot=150, ram=bytes(8192))
-        start = io.BytesIO()
-        game.p.save_state(start)
+        game.goto(ARENA, *SPOT)
+        game.clear()
+        game.step(2)
+        state = io.BytesIO()
+        game.p.save_state(state)
+        start = state, game.snap
     game.hold()
-    start.seek(0)
-    game.p.load_state(start)
+    state, game.snap = start
+    state.seek(0)
+    game.p.load_state(state)
     game.q.clear()
+    for hand, weapon in (("blade", blade), ("ember", ember)):
+        if game.p.memory[SYM[hand]] == weapon:
+            continue  # He begins with these.
+        game.put(0, K["weapon"], *SPOT, weapon)
+        game.q.append((0xDD02, 1))
+        game.step(3)
+        game.press("up", n=2)
+        game.step(4)
+        assert game.p.memory[SYM[hand]] == weapon, (hand, weapon, game.info())
     return game
 
 
-def most_shots(ember, fast):
-    g = fresh()
+def most_shots(ember, fast, flip):
+    "how many it can have in the air, and one of them as it's fired"
+    g = fresh(0, ember)
     room = rooms[78]
-    g.w("ember", ember)
     g.w("layout", 1)
     g.goto(78, kind=room.kind, area=room.area, side=room.enter, exits=[255] * 4)
     g.clear()
     _, x, y = floor(room)
     most = 0
+    fired = None
     for f in range(240):
-        for key, value in dict(inv=129, glow=9, px=x, py=y, vy=0, face=0, power_free=fast, power_fast=fast).items():
+        for key, value in dict(
+            inv=129, glow=9, px=x, py=y, vy=0, face=flip, dir=flip, power_free=fast, power_fast=fast
+        ).items():
             g.w(key, value)
         g.hold(*(["b"] if f % 4 < 2 else []))
         g.step()
-        most = max(most, sum(g.p.memory[SYM["shots"] + 8 * i] > 0 for i in range(6)))
-    return most
+        shots = [bytes(g.p.memory[at : at + 8]) for at in range(SYM["shots"], SYM["shots"] + 48, 8)]
+        flying = [q for q in shots[: 5 if ember == BOW else 6] if q[0]]
+        most = max(most, len(flying))
+        fired = fired or next(iter(flying), None)
+    return most, fired
 
 
 def watch(p, hooked, label, hook):
@@ -136,18 +161,16 @@ def watch(p, hooked, label, hook):
     hooked.append((BANK[label], SYM[label]))
 
 
-def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, oils=0, shots=0, deaths=0, loose=0):
-    """`shots` stages the fullest frame every 24: that many shots, `deaths` on their last hit, `loose` weapons lying"""
+def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, oils=0, shots=0, deaths=0, loose=0, fired=None):
+    """`shots` stages the fullest frame every 24: that many like `fired`, `deaths` on their last hit, `loose` weapons lying"""
     room = rooms[number].flip() if flip else rooms[number]
-    g = fresh()
+    g = fresh(blade, ember)
     p, m = g.p, g.p.memory
     hooked = []
     drops_of = {}
     try:
         g.w("run_novice", 0)
         g.w("run_met", 255)
-        g.w("blade", blade)
-        g.w("ember", ember)
         g.w("layout", 1)  # independent slash and shot buttons
         g.w("inv", 129)
         g.w("run_hits", m[BANK["run_hardships"], SYM["run_hardships"] + room.area * 16])
@@ -221,8 +244,9 @@ def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, o
             "sfx_attack",
             *combat,
             "throw",
-            "arm_shot",
+            "bow_add" if ember == BOW else "arm_shot",
             "arm_start",
+            "say_fizzle",
         ):
             watch(p, hooked, label, hook)
         for f in range(1, frames + 1):
@@ -242,8 +266,8 @@ def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, o
             if staged:
                 for n in range(shots):
                     at = SYM["shots"] + 8 * n
-                    for o, b in enumerate((20, coords[0] + 4 + n, y + 4, -32 if flip else 32, 0, 0, 0, 0)):
-                        g.q.append((at + o, b & 255))
+                    for o, b in enumerate((fired[0], coords[0] + 4 + n, y + 4, *fired[3:])):
+                        g.q.append((at + o, b))
             for j, (i, k, t) in enumerate(mix):
                 if i in fallen:
                     continue
@@ -302,6 +326,8 @@ def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, o
         return {
             "room": number,
             "flip": flip,
+            "blade": blade,
+            "ember": ember,
             "mix": [names[k] for i, k, t in mix],
             "frames": frames,
             "drops": drops,
@@ -331,11 +357,12 @@ def moments(places, most):
     for number, flip in places:
         for offset in range(12):
             for staged in (False, True):
-                blade, ember = dice.randrange(8), dice.randrange(8, 16)
+                blade, ember = dice.randrange(8), dice.randrange(8, 17)
                 flare = dice.choice((None, 0, 1, 2, 3, 4))
                 job = number, flip, 144, blade, ember, offset, dice.randrange(1, 256), flare, dice.choice((0, 16, 255))
                 if staged:
-                    job += most[ember, flare == 0], dice.randrange(7), dice.randrange(4)
+                    count, fired = most[ember, flare == 0, flip]
+                    job += count, dice.randrange(7), dice.randrange(4), fired
                 yield job
 
 
@@ -366,21 +393,15 @@ def main(quick):
         def run(name, jobs):
             return pool.imap(call, [(name, job) for job in jobs], chunksize=1)
 
-        # Benchmark all sixteen, in the same six-creature fight for both hands.
-        samples = list(run("fight", [(78, 0, 120 if quick else 1500, i, 8 + i) for i in range(8)]))
-        costs = list(map(score, samples))
-        hand = max(range(8), key=costs.__getitem__)
-        print(
-            "weapon pairs i and 8+i, (drops, peak lines)",
-            costs,
-            "selected",
-            hand,
-            8 + hand,
-            flush=True,
-        )
-        for i, test in enumerate(samples):
-            check(f"weapons {i} {8 + i}", test)
-        guns = [(ember, fast) for ember in range(8, 16) for fast in (0, 1)]
+        # Benchmark all of them, in the same six-creature fight for both hands.
+        pairs = [(i, 8 + i) for i in range(8)] + [(0, BOW)]
+        samples = list(run("fight", [(78, 0, 120 if quick else 1500, *pair) for pair in pairs]))
+        costs = dict(zip(pairs, map(score, samples)))
+        hands = max(pairs, key=costs.get)
+        print("blade and gun, (drops, peak lines)", costs, "selected", hands, flush=True)
+        for pair, test in zip(pairs, samples):
+            check(f"weapons {pair}", test)
+        guns = [(ember, fast, flip) for ember in range(8, 17) for fast in (0, 1) for flip in (0, 1)]
         most = dict(zip(guns, run("most_shots", guns)))
         print("most shots in the air, plain and with the fast flare", most, flush=True)
         places = [(i, flip) for area in fullest for i in fullest[area] for flip in (0, 1)]
@@ -403,12 +424,14 @@ def main(quick):
             area: max((score(t), job[0]) for job, t in zip(jobs, tried) if rooms[job[0]].area == area)[1]
             for area in fullest
         }
-        long = [(cost[area], flip, 360 if quick else 3000, hand, 8 + hand) for area in fullest for flip in (0, 1)]
+        long = [(cost[area], flip, 360 if quick else 3000, *hands) for area in fullest for flip in (0, 1)]
         results = list(run("fight", long))
     for test in results:
         print("area", rooms[test["room"]].area, test, flush=True)
         check("area", test)
         assert test["counts"]["wait_frame"] and test["peak"][0] > 0
+        # In water a gun only fizzles.
+        shot = "say_fizzle" if test["counts"].get("say_fizzle") else "bow_add" if hands[1] == BOW else "arm_shot"
         for key in (
             "music_tick",
             "playing",
@@ -416,7 +439,7 @@ def main(quick):
             "sfx_attack",
             "pw_run_combo",
             "body_flies",
-            "arm_shot",
+            shot,
             "arm_start",
         ):
             if not test["counts"].get(key):
@@ -438,6 +461,10 @@ def main(quick):
 
 if __name__ == "__main__":
     if len(sys.argv) > 5:
-        print(fight(*(None if a == "None" else int(a) for a in sys.argv[1:])))
+        # One fight again, by the numbers a FAIL prints.
+        job = [None if a == "None" else int(a) for a in sys.argv[1:]]
+        if len(job) > 9:
+            job.append(most_shots(job[4], job[7] == 0, job[1])[1])
+        print(fight(*job))
     else:
         sys.exit(main("--quick" in sys.argv))
