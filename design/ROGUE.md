@@ -89,7 +89,7 @@ No two weapons may play alike. If a player wouldn't change how they move, cut it
 | Wax mines | lob a sticky mine, bat it with a slash or set off a chain | treasure rooms |
 | Halo | a ring around you that also swats enemy shots | wisp |
 | Drain jet | a stream that pushes creatures into hazards | Cistern boss |
-| Moth swarm | slow moths that hunt for you | Mothwood boss |
+| Moth swarm | open a lantern and let three moths hunt or circle you | Mothwood boss |
 
 Tough creatures always drop their weapon the first time and sometimes after. Bosses always drop theirs the first time, then it joins the pool. An ambush ends with a choice of one of two.
 Feel comes from freeze frames, sparks, sound and one held frame on heavy swings, so every weapon needs its own hit-stop, arc and sound.

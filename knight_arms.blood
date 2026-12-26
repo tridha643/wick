@@ -117,7 +117,7 @@ pub fn embers() -> Vec<pepper.knight.Ember> {
         pepper.knight.Ember { id: pepper.knight_weapons.MINES, name: "Wax mines", says: "SLASH THE MINE", crit: "wax_batted", damage: 6, every: 22, shots_per_glow: 1, speed: 3, life: 88, knock: 12 },
         pepper.knight.Ember { id: pepper.knight_weapons.HALO_EMBER, name: "Halo", says: "SWAT A SHOT FIRST", crit: "arm_swat", damage: 4, every: 17, shots_per_glow: 2, speed: 3, life: 38, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.JET_EMBER, name: "Drain jet", says: "PIN TO A WALL", crit: "arm_wall", damage: 1, every: 4, shots_per_glow: 6, speed: 3, life: 13, knock: 5 },
-        pepper.knight.Ember { id: pepper.knight_weapons.MOTHS, name: "Moth swarm", says: "DURING A KILL RUSH", crit: "arm_rush", damage: 1, every: 12, shots_per_glow: 2, speed: 2, life: 64, pellets: 3 },
+        pepper.knight.Ember { id: pepper.knight_weapons.MOTHS, name: "Moth swarm", says: "DURING A KILL RUSH", crit: "arm_rush", damage: 1, every: 12, shots_per_glow: 2, speed: 4, life: 48, pellets: 3 },
     ]
 }
 
@@ -902,6 +902,8 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     }
     p.cp(pepper.knight_weapons.MINES)
     p.jump_if(.Z,"wax_launch")
+    p.cp(pepper.knight_weapons.MOTHS)
+    p.jump_if(.Z,"swarm_launch")
     p.op([0xAF,0xC9])
     pepper.knight_wax.combat(mut p)
     p.label("arm_launch")
@@ -930,26 +932,7 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z,"arm_return")
     p.cp(pepper.knight_weapons.MOTHS)
     p.ret_if(.NZ)
-    // Let the fan open before steering. The engine has already found the nearest enemy.
-    p.op([0x7E,0xFE,61])
-    p.ret_if(.NC)
-    p.load("near_id")
-    p.cp(192)
-    p.when(.C) { p =>
-        p.op([0x6F,0x26,0xC4,0x2A,0xB7])
-        p.when(.NZ) { p =>
-            p.op([0x2A,0xC6,4,0x57,0x7E,0x5F,0x06,2])
-            p.jump("arm_steer")
-        }
-    }
-    p.load("boss_phase")
-    p.test_a()
-    p.ret_if(.Z)
-    p.load_at("parts",1)
-    p.op([0x57])
-    p.load_at("parts",2)
-    p.op([0x5F,0x06,2])
-    p.jump("arm_steer")
+    p.jump("swarm_fly")
 
     p.label("arm_return")
     p.load("throws_n")
@@ -1015,6 +998,8 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.jump_if(.Z,"arm_splash")
+    p.cp(pepper.knight_weapons.MOTHS)
+    p.jump_if(.Z,"swarm_rebound")
     p.cp(pepper.knight_weapons.HALO_EMBER)
     p.when(.Z) { p =>
         p.op([0x7E,0xFE,26])
@@ -1564,7 +1549,13 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.cp(3)
     p.ret_if(.NC)
     p.op([0xF0,0x44,0xFE,76])
-    p.ret_if(.NC)
+    p.when(.NC) { p =>
+        p.cp(92)
+        p.ret_if(.NC)
+        p.load("ember")
+        p.cp(pepper.knight_weapons.MOTHS)
+        p.ret_if(.NZ)
+    }
     p.load("oam_i")
     p.cp(41)
     p.ret_if(.C)
@@ -1818,6 +1809,13 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z,"arm_mask")
     p.cp(pepper.knight_weapons.NEEDLE_EMBER)
     p.jump_if(.Z,"arm_mask")
+    p.cp(pepper.knight_weapons.MOTHS)
+    p.when(.Z) { p =>
+        p.load("swarm_hits")
+        p.cp(1)
+        p.jump_if(.NC,"arm_missed")
+        p.jump("arm_mask")
+    }
     p.cp(pepper.knight_weapons.MINES)
     p.when(.Z) { p =>
         p.call("wax_stick")
@@ -1850,6 +1848,8 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.when(.Z) { p => p.call("arm_splash") }
+    p.cp(pepper.knight_weapons.MOTHS)
+    p.when(.Z) { p => p.call("swarm_bite") }
 
     p.label("arm_accepted")
     pepper.knight_wax.outward(mut p)

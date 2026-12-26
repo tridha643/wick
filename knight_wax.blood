@@ -1,8 +1,9 @@
-/// Wax mines. A live shot counts down to 11, then sixteen frames of the blast.
+/// Wax mines. A live shot counts down to 17, then sixteen frames of the blast.
 /// Bytes 6 and 7 hold the carrier (slot + 1) and flags until ignition. The blast
 /// reuses them for the engine's victim mask. Bit 5 of byte 7 survives a bat.
 namespace pepper.knight_wax
 
+const MOTHS: u8 = pepper.knight_weapons.MOTHS
 const MINE: u8 = pepper.knight_weapons.MINES
 const POP: u8 = 17
 const BAT: u8 = 32
@@ -10,6 +11,8 @@ const FIRE: u8 = 11
 const WHITE: u8 = 10
 
 pub fn memory(mut p: pepper.sm83.Asm) {
+    p.array("swarm_locks",6)
+    p.vars("swarm_hits swarm_turn swarm_phase swarm_recent swarm_last")
     p.vars("wax_page wax_left wax_x wax_y wax_first wax_pass")
 }
 
@@ -21,6 +24,7 @@ fn slot(mut p: pepper.sm83.Asm) {
 pub fn equip(mut p: pepper.sm83.Asm) {
     p.op([0x79])
     p.cp(MINE)
+    p.when(.NZ) { p => p.cp(MOTHS) }
     p.a(0)
     p.when(.Z) { p => p.a(1) }
     p.cp_var("wax_page")
@@ -28,6 +32,32 @@ pub fn equip(mut p: pepper.sm83.Asm) {
 }
 
 pub fn fixed(mut p: pepper.sm83.Asm) {
+    p.label("swarm_lock")
+    p.load("arm_slot")
+    p.op([0xE6,56,0x0F,0x0F,0x0F,0x5F,0x16,0])
+    p.hl("swarm_locks")
+    p.op([0x19,0xC9])
+
+    // The mask has just gained a bit. On the first bite break the lock.
+    // On the second, retire this moth before the next actor is tested.
+    p.label("swarm_bite")
+    p.call("swarm_lock")
+    p.op([0x36,255])
+    slot(mut p)
+    p.load("m_i")
+    p.cp(192)
+    p.when(.Z) { p =>
+        // All the coils are one creature. Retire a moth here so it
+        // doesn't keep testing the remaining coils every tick.
+        p.op([0x36,0])
+        p.inc("swarm_hits")
+        p.ret()
+    }
+    p.load("arm_second")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0x36,0]) }
+    p.ret()
+
     p.label("wax_batted")
     p.load("arm_slot")
     p.op([0xF6,7,0x6F,0x26,0xC6,0x7E])
@@ -157,6 +187,7 @@ pub fn feel(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.load("ember")
         p.cp(MINE)
+        p.when(.NZ) { p => p.cp(MOTHS) }
         p.when(.Z) { p =>
             p.op([0xAF])
             p.store("l_stop")
@@ -171,6 +202,17 @@ pub fn update(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MINE)
     p.jump_if(.Z,"wax_update")
+    p.cp(MOTHS)
+    p.when(.Z) { p =>
+        // Stagger the searches. Only one moth scans the room in a frame.
+        p.load("swarm_turn")
+        p.add(8)
+        p.cp(0xB0)
+        p.when(.NC) { p => p.a(0x80) }
+        p.store("swarm_turn")
+        p.dec("swarm_phase")
+        p.set("swarm_hits",0)
+    }
 }
 
 // Keep the flying lump ahead of the blade, never a whole trail or blast.
@@ -194,6 +236,21 @@ pub fn front(mut p: pepper.sm83.Asm) {
 // On the ground the empty hand follows through, gathers the next lump and
 // winds back over the shoulder. Use his outfit's frames and palm anchors.
 pub fn pose(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(MOTHS)
+    p.when(.Z) { p =>
+        // Rows zero and one show the closed lantern and the lifted lid.
+        p.load_at("body",10)
+        p.and(0xE0)
+        p.cp(32)
+        p.when(.Z) { p =>
+            p.load("gun_wait")
+            p.cp(10)
+            p.a(32)
+            p.when(.NC) { p => p.a(33) }
+            p.store_at("body",10)
+        }
+    }
     p.load("ember")
     p.cp(MINE)
     p.when(.Z) { p =>
@@ -233,6 +290,11 @@ pub fn pose(mut p: pepper.sm83.Asm) {
 
 pub fn draw(mut p: pepper.sm83.Asm) {
     p.load("ember")
+    p.cp(MOTHS)
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p,"swarm_draw")
+        p.ret()
+    }
     p.cp(MINE)
     p.when(.Z) { p =>
         pepper.knight.call_far(mut p,"wax_draw")
@@ -247,6 +309,7 @@ fn next(mut p: pepper.sm83.Asm, label: str) {
 }
 
 pub fn combat(mut p: pepper.sm83.Asm) {
+    moths(mut p)
     p.label("wax_launch")
     // B counts live mines. D is the shortest remaining fuse, E its slot.
     p.hl("shots")
@@ -449,27 +512,27 @@ pub fn combat(mut p: pepper.sm83.Asm) {
 // 8 by 16 tiles in FIRE. A pair makes a round wax bomb. One wick sputters
 // down to the cap. Mirrored lips and drops fly out from a hot centre.
 const ART: str = """
-........ 2....... .......3 ........ ........ ........ ........ ........ .......1 ........ ........ ........ ......23 ........
-.......2 32...... ......33 2....... ........ ........ ........ .......1 ......12 ......1. ........ ........ ..2...23 ........
-......22 3....... .....233 32...... ........ ........ ........ ......12 .....123 .....12. ........ ........ ..32.233 ........
-.......1 ........ ......22 2....... .......2 ........ ........ ......13 .....132 .....21. ......11 ....1111 ...33233 ........
-......11 11...... .......1 1....... ......23 2....... ..1...11 .....123 ....1321 .....2.. ...12222 ........ .2.33333 ...2....
-....1123 3211.... ......11 11...... .......1 ........ ....1233 ....1233 ...12321 ....1... ........ ......12 ..233333 ..132...
-...12333 33321... .....123 321..... ......11 11...... ..123333 ....1332 ...1321. ........ .......1 ..122233 ..233333 ..1321..
-..123332 222221.. ...12233 33221... ....1233 3221.... .1233322 ...12332 ..1232.. ..12.... ..122333 12333333 23333333 .12321..
-.1233322 2222221. ..123332 222221.. ...13332 22221... 12332211 ...13321 ..1321.. ..21.... 23333333 ..223333 33333333 .132221.
-.1332222 2222111. ..133322 222211.. ..133222 222221.. 33221..1 ..123321 ..132... .131.... ..122222 ....1222 .2333333 .122211.
-.1322222 1221111. ..132222 222211.. ..132222 222211.. 2211.... ..133221 .1231... .32..... ........ .......1 ..233333 ..1211..
-.1221222 1221111. ..122212 221121.. ..122122 212111.. 1....... ..13321. .1321... .21..... ....1111 ..111111 ...33333 ...11...
-..122121 111111.. ..122211 221111.. ..122122 111111.. ....1... ..13321. .132.... 11...... ........ ........ ..23.233 ........
-...11221 11111... ..112211 111111.. ..112211 111111.. ........ .123321. .132.... ........ ........ ........ ..2...23 ........
-.....111 111..... ...11111 11111... ...11111 11111... ........ .123321. 1321.... ......2. ........ ........ ......23 ........
-........ ........ .....111 111..... .....111 111..... ........ .123321. 1321.... ........ ........ ........ .......3 ........
+........ 2....... .......3 ........ ........ ........ ........ ........ .......1 ........ ........ ........ ......23 ........ ........ ........ ........ ........
+.......2 32...... ......33 2....... ........ ........ ........ .......1 ......12 ......1. ........ ........ ..2...23 ........ ........ ........ ........ ........
+......22 3....... .....233 32...... ........ ........ ........ ......12 .....123 .....12. ........ ........ ..32.233 ........ ........ ........ ........ ........
+.......1 ........ ......22 2....... .......2 ........ ........ ......13 .....132 .....21. ......11 ....1111 ...33233 ........ ........ .11..11. ........ ........
+......11 11...... .......1 1....... ......23 2....... ..1...11 .....123 ....1321 .....2.. ...12222 ........ .2.33333 ...2.... 11....11 .13..31. ........ ........
+....1123 3211.... ......11 11...... .......1 ........ ....1233 ....1233 ...12321 ....1... ........ ......12 ..233333 ..132... 131..131 .132231. ........ ........
+...12333 33321... .....123 321..... ......11 11...... ..123333 ....1332 ...1321. ........ .......1 ..122233 ..233333 ..1321.. 13311331 .132231. .....2.. ......2.
+..123332 222221.. ...12233 33221... ....1233 3221.... .1233322 ...12332 ..1232.. ..12.... ..122333 12333333 23333333 .12321.. .233332. ..2332.. ...23... 2..23332
+.1233322 2222221. ..123332 222221.. ...13332 22221... 12332211 ...13321 ..1321.. ..21.... 23333333 ..223333 33333333 .132221. ..1331.. ..1331.. ..23.... .22..2..
+.1332222 2222111. ..133322 222211.. ..133222 222221.. 33221..1 ..123321 ..132... .131.... ..122222 ....1222 .2333333 .122211. .123321. ..1221.. .2...... ...2....
+.1322222 1221111. ..132222 222211.. ..132222 222211.. 2211.... ..133221 .1231... .32..... ........ .......1 ..233333 ..1211.. .121121. ...11... ........ ........
+.1221222 1221111. ..122212 221121.. ..122122 212111.. 1....... ..13321. .1321... .21..... ....1111 ..111111 ...33333 ...11... ..1..1.. ........ ........ ........
+..122121 111111.. ..122211 221111.. ..122122 111111.. ....1... ..13321. .132.... 11...... ........ ........ ..23.233 ........ ........ ........ ........ ........
+...11221 11111... ..112211 111111.. ..112211 111111.. ........ .123321. .132.... ........ ........ ........ ..2...23 ........ ........ ........ ........ ........
+.....111 111..... ...11111 11111... ...11111 11111... ........ .123321. 1321.... ......2. ........ ........ ......23 ........ ........ ........ ........ ........
+........ ........ .....111 111..... .....111 111..... ........ .123321. 1321.... ........ ........ ........ .......3 ........ ........ ........ ........ ........
 """
 
 fn paint(mut p: pepper.sm83.Asm, art: str) {
     let cols = art.trim().split("\n")
-    for n in 0..14u64 {
+    for n in 0..18u64 {
         for y in 0..16u64 {
             let lo = 0u8
             let hi = 0u8
@@ -699,5 +762,223 @@ fn pictures(mut p: pepper.sm83.Asm) {
     while p.rom.len()%16 != 0 { p.op([0]) }
     p.label("wax_tiles")
     paint(mut p,ART)
-    for _ in 0..128u64 { p.op([0]) }
+
+}
+// The first three frames belong to the fan. Then one moth a frame gets
+// a turn to search, sharing its choice with the next two. Each can bite
+// twice, with the normal shot mask excluding anything it has already hit.
+fn moths(mut p: pepper.sm83.Asm) {
+    p.label("swarm_launch")
+    p.load("shots_n")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.set("swarm_turn",0x90)
+        p.set("swarm_phase",14)
+        p.set("swarm_recent",255)
+        p.set("swarm_last",255)
+    }
+    // Keep the three youngest when opening the jar again. A lone volley
+    // gets the full orbit, held fire always has space for the next fan.
+    p.label("swarm_room")
+    p.hl("shots")
+    p.op([0x06,0,0x16,255])
+    p.label("swarm_oldest")
+    p.op([0x7E,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x04,0xBA])
+        p.when(.C) { p => p.op([0x57,0x5D]) }
+    }
+    next(mut p,"swarm_oldest")
+    p.op([0x78,0xFE,4])
+    p.when(.NC) { p =>
+        p.op([0x6B,0x36,0])
+        p.jump("swarm_room")
+    }
+    p.op([0xAF,0xC9])
+
+    // Back out of the wall. Never spend the rest of a volley pushing
+    // into a solid cell. The next turn can pick up a new target.
+    p.label("swarm_rebound")
+    p.op([0x2C,0x46,0x2C,0x4E,0x2C,0x78,0x96,0x47,0x2C,0x79,0x96,0x2D,0x2D,0x77,0x2D,0x70])
+    p.call("swarm_lock")
+    p.op([0x36,255])
+    p.jump("swarm_guard")
+
+    p.label("swarm_fly")
+    p.op([0x7E,0xFE,48])
+    p.when(.Z) { p =>
+        p.call("swarm_lock")
+        p.op([0x36,255,0xC9])
+    }
+    p.cp(46)
+    p.ret_if(.NC)
+    p.load("swarm_turn")
+    p.op([0xBD])
+    p.when(.Z) { p =>
+        p.call("swarm_lock")
+        p.op([0x7E,0xFE,254])
+        p.when(.NC) { p => slot(mut p); p.call("swarm_seek") }
+    }
+    p.call("swarm_lock")
+    p.op([0x7E,0xFE,254])
+    p.jump_if(.NC,"swarm_guard")
+    p.op([0x6F,0x26,0xC4,0xFE,192])
+    p.when_else(.C,{ p =>
+        p.op([0x2A,0xB7])
+        p.jump_if(.Z,"swarm_release")
+        p.op([0x2A,0xC6,4,0x57,0x7E,0x5F,0x2C,0x2C,0x2C,0x2C,0x7E,0xD6,5,0xFE,2])
+        p.jump_if(.C,"swarm_release")
+    },{ p =>
+        p.op([0x2A,0xE6,2])
+        p.jump_if(.Z,"swarm_release")
+        p.op([0x2A,0x57,0x2A,0x5F,0x2A,0xCB,0x3F,0x82,0xD6,4,0x57,0x7E,0xCB,0x3F,0x83,0xD6,8,0x5F])
+    })
+    p.jump("swarm_curve")
+
+    p.label("swarm_release")
+    p.call("swarm_lock")
+    p.op([0x36,255])
+    p.label("swarm_guard")
+    p.call("swarm_lock")
+    p.hl("swarm_gap")
+    p.op([0x19])
+    p.load("swarm_phase")
+    p.op([0x86,0xE6,31,0x87,0x5F,0x16,0])
+    p.hl("swarm_circle")
+    p.op([0x19])
+    p.load("px")
+    p.op([0x86,0x57,0x23])
+    p.load("py")
+    p.op([0x86,0x5F])
+    p.label("swarm_curve")
+    slot(mut p)
+    p.op([0x7E,0xFE,39,0x06,5])
+    p.jump_if(.C,"arm_steer")
+    // Bank into the dive. The first turns change by at most two
+    // pixels per axis each tick, even when the target is behind us.
+    p.op([0x2C,0x7A,0x96,0x2C,0x2C])
+    p.call("swarm_bank")
+    p.op([0x2D,0x7B,0x96,0x2C,0x2C])
+    p.label("swarm_bank")
+    p.op([0x06,5])
+    p.call("arm_limit")
+    p.op([0x96,0x06,2])
+    p.call("arm_limit")
+    p.op([0x86,0x77,0xC9])
+    p.label("swarm_gap")
+    p.op([0,11,21,5,16,27])
+    p.label("swarm_circle")
+    let circle = [0i64,4,7,10,13,15,17,18,18,18,17,15,13,10,7,4,0,-4,-7,-10,-13,-15,-17,-18,-18,-18,-17,-15,-13,-10,-7,-4]
+    for i in 0..32u64 { p.op([byte(circle[i]+4),byte(circle[(i+8)%32]-12)]) }
+
+    // B = best distance, C = actor offset, DE = unspent victim bits.
+    // A second moth may go for the same target if it's the only one.
+    p.label("swarm_seek")
+    p.op([0x2C,0x2A])
+    p.store("wax_x")
+    p.op([0x7E])
+    p.store("wax_y")
+    p.op([0x7D,0xF6,6,0x6F,0x2A,0x5F,0x56,0x01,254,144])
+    p.load("boss_phase")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.op([0xCB,0x62])
+        p.jump_if(.NZ,"swarm_store")
+        p.hl("parts")
+        p.label("swarm_soft")
+        p.op([0xCB,0x4E])
+        p.when(.NZ) { p => p.op([0x4D]); p.jump("swarm_store") }
+        p.op([0x7D,0xC6,8,0x6F])
+        p.jump_if(.NZ,"swarm_soft")
+        p.jump("swarm_store")
+    }
+    p.op([0x21,0,0xC4])
+    p.label("swarm_find")
+    p.op([0xCB,0x3A,0xCB,0x1B])
+    p.jump_if(.C,"swarm_next")
+    p.op([0x7E,0x3D])
+    p.cp(pepper.knight.kind_of("smoke"))
+    p.jump_if(.NC,"swarm_next")
+    p.op([0x7D,0xF6,6,0x6F,0x7E,0xD6,5,0xFE,2])
+    p.jump_if(.C,"swarm_next")
+    p.op([0x7D,0xE6,240,0x6F,0x2C])
+    p.load("wax_x")
+    p.op([0x96,0xCB,0x7F])
+    p.when(.NZ) { p => p.op([0x2F,0x3C]) }
+    p.cp(92)
+    p.jump_if(.NC,"swarm_next")
+    p.op([0xD5,0x57,0x2C])
+    p.load("wax_y")
+    p.op([0x96,0xCB,0x7F])
+    p.when(.NZ) { p => p.op([0x2F,0x3C]) }
+    p.op([0x82,0x57,0x7D,0xE6,240,0x6F,0x7A,0xD1,0xFE,100])
+    p.jump_if(.NC,"swarm_next")
+    p.op([0xF5])
+    p.load("swarm_recent")
+    p.op([0xBD])
+    p.when(.NZ) { p => p.load("swarm_last"); p.op([0xBD]) }
+    p.when_else(.Z,{ p => p.op([0xF1,0xC6,44]) },{ p => p.op([0xF1]) })
+    p.op([0xB8])
+    p.when(.C) { p => p.op([0x47,0x4D]) }
+    p.label("swarm_next")
+    p.op([0x7D,0xE6,240,0xC6,16,0x6F,0xFE,192])
+    p.jump_if(.C,"swarm_find")
+    p.assign("swarm_last","swarm_recent")
+    p.op([0x79])
+    p.store("swarm_recent")
+    p.label("swarm_store")
+    p.call("swarm_lock")
+    p.op([0x71,0xC9])
+
+    // Give all six pairs of wings priority over the sparks behind them.
+    p.label("swarm_draw")
+    p.load("shots_n")
+    p.test_a()
+    p.ret_if(.Z)
+    for pass in ["swarm_wings","swarm_trails"] {
+        p.hl("shots")
+        p.label(pass)
+        p.op([0x2A,0xB7])
+        p.when(.NZ) { p =>
+            p.op([0x47,0xE5])
+            p.call("wax_coords")
+            if pass == "swarm_wings" {
+                p.op([0x78,0xE6,2])
+                p.hl("swarm_wide")
+                p.when(.NZ) { p => p.hl("swarm_fold") }
+            } else {
+                p.op([0x2C,0x2A,0x87,0x47])
+                p.load("wax_x")
+                p.op([0x90])
+                p.store("wax_x")
+                p.op([0x7E,0x87,0x47])
+                p.load("wax_y")
+                p.op([0x90])
+                p.store("wax_y")
+                p.op([0x2D,0x7E,0xC6,3,0xFE,7])
+                p.hl("swarm_trail")
+                p.when(.NC) { p => p.hl("swarm_streak") }
+            }
+            p.call("wax_list")
+            p.op([0xE1])
+        }
+        next(mut p,pass)
+        if pass == "swarm_wings" {
+            p.op([0xF0,0x44,0xFE,84])
+            p.ret_if(.NC)
+        }
+    }
+    p.ret()
+    p.label("swarm_wide")
+    spot(mut p,0,0,14,FIRE)
+    p.op([128])
+    p.label("swarm_fold")
+    spot(mut p,0,0,15,FIRE)
+    p.op([128])
+    p.label("swarm_streak")
+    spot(mut p,0,0,17,FIRE)
+    p.op([128])
+    p.label("swarm_trail")
+    spot(mut p,0,0,16,FIRE)
+    p.op([128])
 }

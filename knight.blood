@@ -7046,6 +7046,8 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.Z, "native_shot")
     p.load("ember")
+    p.cp(pepper.knight_weapons.MOTHS)
+    p.jump_if(.Z, "native_shot")
     p.sub(pepper.knight_weapons.GOB_EMBER)
     p.cp(4)
     p.jump_if(.C, "native_shot")

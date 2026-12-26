@@ -27,7 +27,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Wax mines | SLASH THE MINE | lob a burning lump onto stone or a creature. A slash bats it for double damage. Another lump, a nearby creature or the fuse starts a chain. Each blast reaches about two cells each way |
 | Halo | SWAT A SHOT FIRST | critical for 3 seconds after it swats a shot |
 | Drain jet | PIN TO A WALL | critical on a creature pushed against a wall |
-| Moth swarm | DURING A KILL RUSH | critical while the kill rush lasts |
+| Moth swarm | DURING A KILL RUSH | three moths fan out and each bites up to two different creatures. They circle you until something comes close. Bites are critical during a kill rush and never freeze or shake the fight |
 
 **Showing it:** the weapon's icon in the status bar pulses white while its critical is ready, so nobody has to count or guess. A critical always looks and sounds the same: creature flashes white, one big star, 2 extra freeze frames, and a bright ting over the weapon's own hit sound.
 **Level:** I to V, by the area it was found in. Higher levels hit harder. Shown beside the type.
