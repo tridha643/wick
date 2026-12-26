@@ -85,20 +85,41 @@ Health bar along the top. Every attack has a pose and a sound of its own at leas
 
 ## Between areas
 **Rest room:** full health; choose one of three oils; the chandler's cabinet for permanent upgrades; two open shelves. From the second distinct area onward, beat the area time for one bonus and make 15 kills in a row unhurt for the other. One shelf pays a weapon and the other pays 40 wax. Only earned bonuses appear.
-**Permanent upgrades, bought with banked wax:**
-| Upgrade | Steps | Price |
-|---|---|---|
-| Taller candle (health 5 to 9) | 4 | 120, 240, 400, 650 |
-| Deeper glow (9 to 15) | 3 | 100, 220, 380 |
-| Start a run with a choice of 2 found weapons | 1 | 200 |
-| Chandler stocks a third item | 1 | 150 |
-| Keep half your wax when you die | 1 | 300 |
+
+After the first death, walk right from the mirror to the cabinet in the second room of the Crossing. At the first rest, choose an oil to reveal the cabinet even on a deathless run. If the forge is busy, look on the middle oil stand. Spend banked wax here.
+
+| Upgrade | Wax per step |
+|---|---|
+| Taller candle (health 5 to 9, plus one on the first run) | 60, 140, 220, 320 |
+| Deeper glow (9 to 15) | 60, 120, 180 |
+| Choose between two found weapons at the start | 120 |
+| Chandler stocks a third weapon | 100 |
+| Keep half your wax when you die | 160 |
+| Longer flares (10 to 14 seconds) | 140 |
+| Forge offers a third card | 150 |
+| Start with a free oil | 200 |
+
 Four wax shards also make one free step of taller candle.
-**Chandler, in the run:** two weapons (25 and 40), one health (15), one oil (50). Prices rise by a third each area.
-**Wax:** weak creature 1, tough 8, cache 10, boss 60, an unhurt ambush 15. Wax you carry is banked at every rest room and lost to your smoke if you die.
+
+**Shops.** A fork can offer the chandler only after a fight room. Entering that room pays 10 wax once, even if you skip the fight or take the other path. Any weapon, one health or an oil costs 10 carried wax. Earn another 10 to buy a second item.
+
+**Wax.** Weak creatures pay 1, tough ones 8, caches 10, bosses 60 and an unhurt ambush 15. At rest, each full 100 area points adds 1 to the purse before it all goes to the bank. On death the smoke holds what you carried, less half rounded down on the first death or with Keep half. That half goes to the bank (at least 60 on the first death). If the balance still falls short of the cheapest available upgrade, the cabinet covers the difference. This extra wax never counts toward the outfit. Unspent credit cannot build up through empty deaths.
+
+**Example before a first win.** This simulation spends at the Crossing after each loss, buying health first when affordable. Rest income includes points and recovered smoke, net of shop spending. Only the first purse of 165 comes from a recorded Worm death. Later incomes and unlocks are illustrative.
+
+| Death | Rest income | Purse at death | Bank before buying | Bought | Left |
+|---|---:|---:|---:|---|---:|
+| 1 | 0 | 165 | 82 | Health 1 | 22 |
+| 2 | 0 | 38 | 60 | Glow 1 | 0 |
+| 3 | 151 | 52 | 151 | Health 2 | 11 |
+| 4 | 143 | 65 | 154 | Glow 2 | 34 |
+| 5 | 201 | 87 | 235 | Health 3 | 15 |
+| 6 | 369 | 80 | 384 | Health 4 | 64 |
+| 7 | 384 | 103 | 448 | Keep half, glow 3, third weapon | 8 |
+| 8 | 555 | 35 | 580 | Starting choice, oil, longer flares | 120 |
 
 ## The Crossing
-Rootwell is the opening in the floor beside the lamp. The Belfry shortcut appears overhead. The passage right appears once the Cistern or Mothwood shortcut is available at the far end. The middle room has a flat floor and a plain ceiling. After all four bosses fall, the way into Snuffer's Hall appears in the ceiling above the middle shelf.
+Rootwell is the opening in the floor beside the lamp. The Belfry shortcut appears overhead. The passage to the middle room opens after the first death or when a shortcut opens at the far end. The last room waits for the Cistern or Mothwood shortcut. The middle room has a flat floor and a plain ceiling. After all four bosses fall, the way into Snuffer's Hall appears in the ceiling above the middle shelf.
 A mirror changes outfits. An old candle gives one line that depends on how the last run ended. The room is dead at first and warmer with each lamp.
 
 ## Words
@@ -179,6 +200,5 @@ In the second distinct area, the first kill in each room drops White heat until 
 | Brittle | double damage, but one lost health point can't be won back |
 Tempers stay with the weapon if you drop it, and go with it to your smoke.
 
-**More candle upgrades:** Longer flares (10 to 14 seconds, 180 wax); Forge offers a third card (220 wax); First oil free at the start of a run (350 wax).
 **Fork signs.** Start with weapon or wax. Oil, forge and chandler join as you progress. Each fork offers two different rewards.
 **Treasure rooms** hold one of: weapon, oil, wax cache, wax shard.

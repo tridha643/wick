@@ -144,7 +144,7 @@ const FORGE_USED: u8 = 16
 /// Bits of `run_met`: what the player has come across, in any run. Until then it isn't there at all. LEARN.md has the order.
 /// The first rest room: oils, and points turning into wax.
 pub const MET_OILS: u8 = 1
-/// The first death: the cabinet and the shelf of candles.
+/// The first death opens the walk to the cabinet in the Crossing.
 pub const MET_CABINET: u8 = 2
 /// The second area ever entered, not counting the same one twice.
 pub const MET_FLARES: u8 = 4
@@ -159,7 +159,8 @@ const FLARE_BITS: u8 = 4 | 128
 const SECOND_AREA: u8 = 1 | 4 | 8 | 16
 const THIRD_AREA: u8 = 32 | 64
 /// What must have been met before the cabinet sells each upgrade.
-const UPGRADE_NEEDS: [u8; 8] = [2, 2, 2, 2 | 32, 2, 2 | 4, 2 | 8, 2 | 1]
+const CABINET_ACCESS: u8 = MET_CABINET | MET_OILS
+const UPGRADE_NEEDS: [u8; 8] = [0, 0, 0, MET_CHANDLER, 0, MET_FLARES, MET_FORGE, MET_OILS]
 
 /// What `run_kill` is told, and the bits of its answer.
 pub const KILL_TOUGH: u8 = 1
@@ -200,14 +201,13 @@ pub const WAX_TREASURE: u8 = 30
 const TREASURES: [u8; 8] = [PAYS_WEAPON, PAYS_WEAPON, PAYS_WEAPON, PAYS_OIL, PAYS_OIL, PAYS_WAX, PAYS_WAX, PAYS_SHARD]
 pub const UNHURT_KILLS: u8 = 15
 
-/// The chandler's shelf, in the order `run_buy` counts: two weapons, a third, one health, one oil.
-const SHOP_PRICES: [u64; 5] = [25, 40, 55, 15, 50]
-const SHOP_AREAS: u64 = 5
+/// A shop plan gives the fight before the fork one cache. Any item costs that much.
+const SHOP_PRICE: u64 = WAX_CACHE.to_u64()
 /// The very first death banks half of what was carried, and at least this many tens: the price of the first step of health.
 const FIRST_GIFT_TENS: u8 = 6
 const UPGRADE_PRICES: [[u64; 4]; 8] = [
-    [60, 240, 400, 650], [100, 220, 380, 0], [200, 0, 0, 0], [150, 0, 0, 0], [300, 0, 0, 0],
-    [180, 0, 0, 0], [220, 0, 0, 0], [350, 0, 0, 0],
+    [60, 140, 220, 320], [60, 120, 180, 0], [120, 0, 0, 0], [100, 0, 0, 0], [160, 0, 0, 0],
+    [140, 0, 0, 0], [150, 0, 0, 0], [200, 0, 0, 0],
 ]
 
 /// How hard an area is on one of the four nights. Health and damage are in quarters: see `run_health` and `run_power`.
@@ -310,7 +310,7 @@ pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
         ("run_hard", 0), ("run_hits", 1), ("run_pain", 1), ("run_level", 1), ("run_heal", 1),
         ("run_smoke_here", 1), ("run_gates", 1), ("run_options", 4), ("masks_max", 1), ("run_glow_max", 1), ("run_oil_mask", 2),
         ("run_flare_full", 1), ("run_flare_due", 1), ("run_novice", 1), ("run_forge_open", 1), ("run_cards", 3),
-        ("run_points_wax", 2), ("run_new_outfit", 1), ("run_peak", 1), ("run_hurt_here", 1), ("run_warded", 1), ("run_ticks", 1), ("run_dust", 2), ("run_rng", 4),
+        ("run_points_wax", 2), ("run_new_outfit", 1), ("run_peak", 1), ("run_hurt_here", 1), ("run_warded", 1), ("run_cache", 1), ("run_ticks", 1), ("run_dust", 2), ("run_rng", 4),
         // The builder's desk.
         ("run_a", 0), ("run_end", 1), ("run_treasure", 1), ("run_trial", 1), ("run_lock_t", 1), ("run_lock_r", 1), ("run_fork", 1),
         ("run_rows", 2), ("run_slots", 2), ("run_ranges", 2), ("run_plain", 2), ("run_dash", 2),
@@ -521,7 +521,9 @@ priv fn Layout.plans(l: Layout, owned: u8, mut answer: Vec<u64>) -> Vec<Plan> {
         if l.treasure != NOWHERE && holds_t { hosts_t.push(s) }
         if l.trial != NOWHERE && holds_r { hosts_r.push(s) }
     }
-    for shop in 0..if l.fork == NOWHERE { 1u64 } else { 3 } {
+    // Only a fight on the main path can carry the guaranteed cache.
+    let can_pay = l.fork != NOWHERE && l.fork > 0 && l.slots[l.fork-1].kind == FIGHT
+    for shop in 0..if can_pay { 3u64 } else { 1 } {
         for t in hosts_t {
             for r in hosts_r {
                 if t == r && t != NOWHERE { continue }
@@ -1875,12 +1877,19 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             push hl
             bit 7,a
             jp nz,.area
-            ; The two rooms to the right lead nowhere until the first shortcut at the far end.
+            ; After a death you can walk right to the cabinet. The far
+            ; end still waits for its first shortcut.
             ld a,c
             cp $RIGHT
             jp nz,.open
             ld a,[run_gates]
             and 0x18
+            jp nz,.open
+            ld a,[run_node]
+            or a
+            jp nz,.wall
+            ld a,[run_met]
+            and $MET_CABINET
             jp z,.wall
             jp .open
         .area:
@@ -2057,6 +2066,12 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
         ; A = what node A pays. Overwrites B and HL.
         rx_reward:
             ld b,a
+            ; A first oil bought after choosing a weapon still belongs to
+            ; this candle. TAKEN in the Crossing is for the weapon alone.
+            ld a,[run_area]
+            or a
+            jp z,.crossing
+            ld a,b
             get run_state
             and $TAKEN
             ld a,$PAYS_NOTHING
@@ -2075,8 +2090,6 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ld a,[hl]
             cp $SHRINE
             jp z,.shrine
-            cp $CROSSING
-            jp z,.crossing
             cp $TREASURE
             jp z,.treasure
             get run_kind_pays
@@ -2106,6 +2119,10 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ld a,$PAYS_OILS
             ret z
         .friends:
+            ld a,[run_state]
+            and $TAKEN
+            ld a,$PAYS_NOTHING
+            ret nz
             ld a,[run_up+$START_CHOICE]
             or a
             ret z
@@ -2281,23 +2298,7 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             add 2
             ld b,a
             call rx_offer_weapons
-            ; The price goes up by a third with every area of the run.
-            ld a,[run_step]
-            or a
-            jp z,.first
-            dec a
-        .first:
-            cp $SHOP_AREAS
-            jp c,.priced
-            ld a,$SHOP_AREAS
-            dec a
-        .priced:
-            ld b,a
-            add a
-            add a
-            add b
-            add a
-            at run_shop_prices
+            ld hl,run_shop_prices
             ld de,run_prices
             ld b,10
             jp rx_copy
@@ -2620,6 +2621,7 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
 
         ; Everything that comes with setting foot in `run_node`, having come from `run_came`.
         rx_enter:
+            clr run_cache
             clr run_peak
             clr run_hurt_here
             ld [run_warded],a
@@ -2635,6 +2637,20 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             ld [hl],a
             bit 0,c
             jp nz,.looked
+            ; The last fight before a shop fork pays once, even if you slip
+            ; past everyone. SEEN and the purse are saved together at the door.
+            ld a,[run_node]
+            inc a
+            ld hl,run_fork
+            cp [hl]
+            jp nz,.ordinary
+            ld a,[run_plan]
+            or a
+            jp z,.ordinary
+            ld a,$WAX_CACHE
+            ld [run_cache],a
+            call rx_gain
+        .ordinary:
             ld a,[run_node]
             call rx_node
             ld a,[hl]
@@ -3306,6 +3322,10 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
             cp $UPGRADES
             ret nc
             ld c,a
+            ld a,[run_met]
+            and $CABINET_ACCESS
+            jp z,rx_no
+            ld a,c
             get run_upgrade_needs
             ld b,a
             ld a,[run_met]
@@ -4061,6 +4081,7 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             ld hl,wax
             call rx_pay
         .lost:
+            call rx_cabinet_floor
             ; Dying in the Crossing or its opening rooms leaves the smoke where Rootwell will find it.
             ld a,[run_area]
             or a
@@ -4080,6 +4101,53 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             ld b,8
             call rx_copy
             jp rx_finish
+
+        ; Leave enough for one available step. This is a floor on the
+        ; spendable balance, never another deposit or a claim on the smoke.
+        rx_cabinet_floor:
+            ld de,0xFFFF
+            ld a,$UPGRADES
+        .next:
+            dec a
+            push af
+            call rx_quote
+            jp nc,.skip
+            ld a,c
+            sub e
+            ld a,b
+            sbc d
+            jp nc,.skip
+            ld d,b
+            ld e,c
+        .skip:
+            pop af
+            or a
+            jp nz,.next
+            ld a,d
+            cp 0xFF
+            ret z
+            ld hl,run_digits
+            call rx_pay.split
+            ld a,e
+            call rx_pay.split
+            ld de,run_digits
+            ld hl,run_bank
+            ld b,4
+        .compare:
+            ld a,[de]
+            cp [hl]
+            ret c
+            jp nz,.short
+            inc hl
+            inc de
+            dec b
+            jp nz,.compare
+            ret
+        .short:
+            ld de,run_bank
+            ld hl,run_digits
+            ld b,4
+            jp rx_copy
 
         ; The Snuffer is out. Opens the next Colder night, banks the purse, and from now on everything has been met.
         rx_win:
@@ -4509,6 +4577,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
         .loaded:
             call rx_battery_off
             call rx_vessels
+            clr run_cache
             clr run_peak
             clr run_hurt_here
             ld [run_warded],a
@@ -4615,13 +4684,7 @@ priv fn emit_tables(mut p: pepper.sm83.Asm, places: [Place], ready: u64) {
     p.label("run_targets")
     for g in graphs() { word(mut p, g.target) }
     p.label("run_shop_prices")
-    let up: u64 = 1
-    let down: u64 = 1
-    for _ in 0..SHOP_AREAS {
-        for n in SHOP_PRICES { price(mut p, (n * up * 2 + down) / (down * 2)) }
-        up *= 4
-        down *= 3
-    }
+    for _ in 0..5u64 { price(mut p, SHOP_PRICE) }
     p.label("run_upgrade_prices")
     for row in UPGRADE_PRICES { for n in row { price(mut p, n) } }
 
@@ -4809,6 +4872,12 @@ test "each area's finished answer keeps the rules" {
         for late in [false, true] {
             let c = chart(area, places, owns(area, late))
             assert !c.plans.is_empty() && c.answer.len() == c.layout.end
+            for plan in c.plans {
+                if plan.shop > 0 {
+                    assert c.layout.fork > 0 && c.layout.fork != NOWHERE
+                    assert c.layout.kind_at(plan, c.layout.fork - 1) == FIGHT
+                }
+            }
             let rooms: Vec<u8> = []
             let last_kind = NOTHING
             for n in c.answer {
@@ -4824,18 +4893,16 @@ test "each area's finished answer keeps the rules" {
     }
 }
 
-test "prices and hardship rise the way FULL.md says" {
+test "the cache buys any item, and the cabinet and nights follow FULL.md" {
     let p = alone(stand_in())
     let rom = p.finish("RUN")?
     let shop = where_is(p, "run_shop_prices")
-    // 25, 40, 55, 15, 50 in the first area, and a third more in the second.
-    let want: [u8; 20] = [0, 0x25, 0, 0x40, 0, 0x55, 0, 0x15, 0, 0x50, 0, 0x33, 0, 0x53, 0, 0x73, 0, 0x20, 0, 0x67]
-    for i in 0..want.len() { assert rom[shop + i] == want[i] }
+    for i in 0..5u64 { assert rom[shop+i*2] == 0 && rom[shop+i*2+1] == 0x10 }
     let upgrades = where_is(p, "run_upgrade_prices")
     assert rom[upgrades] == 0 && rom[upgrades + 1] == 0x60 && FIRST_GIFT_TENS == 6
-    assert rom[upgrades + 6] == 0x06 && rom[upgrades + 7] == 0x50
+    assert rom[upgrades + 6] == 0x03 && rom[upgrades + 7] == 0x20
     // Longer flares, a third card and the first oil, one step each.
-    let powers: [u8; 6] = [0x01, 0x80, 0x02, 0x20, 0x03, 0x50]
+    let powers: [u8; 6] = [0x01, 0x40, 0x01, 0x50, 0x02, 0x00]
     for i in 0..3u64 { for half in 0..2u64 { assert rom[upgrades + 40 + i * 8 + half] == powers[i * 2 + half] } }
     for area in 0..6u64 { for night in 1..4u64 {
         let now = hardship(area, night)

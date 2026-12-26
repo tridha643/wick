@@ -8254,6 +8254,20 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
         p.load("run_kind")
         p.cp(pepper.knight_run.CROSSING)
         p.when(.Z) { p =>
+            // The cabinet stands on the floor in the second room, past the old candle.
+            p.load("run_node")
+            p.cp(1)
+            p.when(.Z) { p =>
+                p.load("run_met")
+                p.and(pepper.knight_run.MET_CABINET)
+                p.when(.NZ) { p =>
+                    p.set("new_x", 64)
+                    p.set("new_y", 112)
+                    p.set("new_kind", kind_of("stand"))
+                    zero(mut p, "new_flag")
+                    p.call("add_actor")
+                }
+            }
             p.load("run_reward")
             p.test_a()
             p.when(.NZ) { p =>
@@ -8379,8 +8393,9 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_run.CROSSING)
     p.when(.Z) { p =>
         p.load("run_node")
-        p.test_a()
-        p.ret_if(.NZ)
+        p.cp(1)
+        p.jump_if(.Z, "cabinet_place")
+        p.ret_if(.NC)
         p.load("lay_n")
         p.cp(1)
         p.when(.Z) { p =>
@@ -8509,9 +8524,15 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
         p.load("lay_kind")
         p.cp(kind_of("gift"))
         p.ret_if(.Z)
+        // At the first rest, teach the free oil before the cabinet.
         p.load("run_met")
-        p.and(pepper.knight_run.MET_CABINET)
-        p.ret_if(.Z)
+        p.and(pepper.knight_run.MET_CABINET | pepper.knight_run.MET_FORGE)
+        p.when(.Z) { p =>
+            p.load("run_reward")
+            p.cp(pepper.knight_run.PAYS_OILS)
+            p.ret_if(.Z)
+        }
+        p.label("cabinet_place")
         p.op([0x3E, pepper.knight_ui.icon("up_0"), 0x0E, PAGE_CABINET])
         p.jump("gift_is")
     }
@@ -8522,6 +8543,13 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
         p.load("run_reward")
         p.cp(pepper.knight_run.PAYS_OILS)
         p.jump_if(.Z, "oil_place")
+        // If the forge is still in use, the middle oil stand is free for the cabinet.
+        p.load("lay_n")
+        p.cp(3)
+        p.ret_if(.NZ)
+        p.load("run_forge_open")
+        p.test_a()
+        p.jump_if(.NZ, "cabinet_place")
         p.ret()
     }
     p.load("run_met")
@@ -8597,6 +8625,9 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
             p.op([0x78, 0x41, 0x4A])
             p.call("place_weapon")
         }
+        p.load("pg_id")
+        p.cp(pepper.knight_pages.CABINET)
+        p.when(.Z) { p => p.call("make_whole") }
     })
     p.label("taken")
     p.set("pin_flash", 20)
