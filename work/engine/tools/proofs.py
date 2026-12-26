@@ -220,6 +220,13 @@ def beat(g,s):
         g.a(s,'x',g.r('px')+20); g.a(s,'y',g.r('py')-2); g.a(s,'state',0); g.a(s,'rest',200); g.w('inv',200); g.w('dir',0); g.press('b',n=3); g.step(55)
     raise AssertionError('the smoke is still there')
 @proof
+def no_altar_over_a_death():
+    g=G(boot=150); g.crossing(); g.walk(0x81,3); calls=[]
+    g.p.hook_register(BANK['bow_altar'],SYM['bow_altar'],lambda _:calls.append(g.r('room')),None)
+    g.clear(); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.w('px',60); g.step(4)
+    g.put(5,CRAWLER,60,g.r('py'),30,1); g.step(48)
+    assert g.r('asleep') and not calls,calls
+@proof
 def death_leaves_wax_and_weapon_with_the_smoke():
     g=rootwell(); g.w('wax',3,3); g.w('wax',4,2); g.w('glow',5); g.put(0,WEAPON,g.r('px'),g.r('py'),0,0); g.a(0,'hits',1); g.q+=[(0xDD02,2),(0xDD03,4)]; g.step(3); g.press('up',n=2); g.step(3); eq((g.r('blade'),g.r('run_blade_level'),g.r('run_blade_temper')),(1,2,4))
     die(g); eq((g.wax(),g.r('glow'),g.r('blade'),g.r('run_blade_level'),g.r('masks')),(0,0,0,1,g.r('masks_max')),'the next candle has nothing')
@@ -1069,6 +1076,8 @@ def every_boss_exit_is_safe():
 def the_last_blow_wins_the_run():
     g=G(boot=150); g.crossing(5); g.walk(node_of(g,BOSS)); g.hold('right' if g.r('px')<100 else 'left'); n=0
     while g.r('boss_phase')!=2 and n<90: g.w('inv',99); g.step(1); n+=1
+    altar=[]
+    g.p.hook_register(BANK['bow_altar'],SYM['bow_altar'],lambda _:altar.append(g.t),None)
     # his last tenth, with the lights answered: the next blow ends it
     g.hold(); g.step(200); log=music(g); g.w('wax',5,3); wins=g.r('run_wins'); g.w('snuf_end',3); g.w('boss_hp',1); g.w('boss_hp',0,1); g.w('boss_low',1); g.step(3); n=0
     while g.r('boss_phase')==2 and n<60: g.w('px',g.r('rig_x_2')-14); g.w('dir',0); g.w('face',0); g.w('inv',99); g.press('b',n=3); g.step(12); n+=1
@@ -1076,6 +1085,7 @@ def the_last_blow_wins_the_run():
     while g.r('run_wins')==wins and n<900: g.step(1); n+=1
     eq((g.r('run_wins'),g.wax()),(wins+1,0),'won as the lamp catches, and the wax is in the bank'); h=G(ram=ram(g),boot=200); eq((h.r('run_wins'),h.r('run_area'),h.r('masks')),(wins+1,0,h.r('masks_max')),'whatever happens to the power')
     while not g.p.memory[SYM['page_up']] and n<3000: g.step(1); n+=1
+    eq(altar,[],'no altar over the ending')
     assert g.p.memory[SYM['page_up']],'no ending'; g.step(60); g.p.button('a'); g.step(19); eq(g.r('pg_id'),17,'credits'); g.press('start',n=4); g.step(120); eq((g.r('run_area'),g.r('boss_phase'),g.r('masks'),g.r('room')),(0,0,g.r('masks_max'),h.r('room')),'the next candle'); eq([e for e in log if e!='stop'],[8,16,17,0],'the lamp, dawn, the credits, then the Crossing'); x=g.r('px'); g.hold('left'); g.step(14); assert g.r('px')<x-10
 @proof
 def the_first_run_sends_them_one_at_a_time():

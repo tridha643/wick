@@ -11425,7 +11425,7 @@ priv fn draw_on(mut p: pepper.sm83.Asm) {
     p.dec("rows")
 }
 
-priv fn emit_sprites(mut p: pepper.sm83.Asm) {
+priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.label("draw_sprites")
     zero(mut p, "arm_body")
     p.call("power_banner")
@@ -11575,13 +11575,10 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         p.when(.NC) { p => call_far(mut p, "gun_trails") }
     }
     p.label("drawn_all")
-    p.load("run_node")
-    p.test_a()
-    p.when(.Z) { p =>
-        p.load("run_kind")
-        p.cp(pepper.knight_run.CROSSING)
-        p.when(.Z) { p => call_far(mut p, "bow_altar") }
-    }
+    // The run already points home while death or dawn is still playing.
+    p.load("room")
+    p.cp(altar_room)
+    p.when(.Z) { p => call_far(mut p, "bow_altar") }
     p.call("arm_lines")
     p.jump("hide_rest")
 
@@ -12943,7 +12940,7 @@ pub fn program() -> pepper.sm83.Asm {
     emit_throws(mut p)
     emit_bosses(mut p)
     emit_camera(mut p)
-    emit_sprites(mut p)
+    emit_sprites(mut p, pepper.knight_rooms.find(rooms, "burnt candles"))
     p.label("fight_end")
     assert_fight_bank_fits(p)
 
