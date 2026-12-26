@@ -58,7 +58,7 @@ Shown as a bigger stamp in the weapon's colour. It ends in a special hit that co
 | Chain | x2 | x4 | x6 | x8 | x9 |
 |---|---|---|---|---|---|
 | Word | WARM | LIT | BURNING | BLAZING | **WICKED** |
-At WICKED the hero's flame doubles in height and the music adds its drum layer until the chain ends.
+At WICKED the music adds its drum layer until the chain ends. His flame always shows his health and nothing else.
 - **Room grade:** when a fight room or ambush ends, its best chain word stamps once with coins: LIT 3, BURNING 6, BLAZING 10, WICKED 15. Unhurt doubles it.
 
 ## Learning them

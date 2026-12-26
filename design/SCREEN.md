@@ -18,7 +18,7 @@ Leave the playfield clear. Keep the bar and card behind the menu button.
 | Wax | drops fly into him with a ting. One +N over his head once they stop coming | total |
 | Points | one +N at the kill. A pile-up merges into one number | total |
 | Chain | part of the kill's pop: from x2, `x3` shows beside the +N. No lasting digit, no fuse line. Broken chain: the falling pair of notes, and the digit cracks only from x4 up | best chain |
-| Style words (LIT, WICKED...) | once each time the chain reaches it, small, over his head. WICKED still doubles his flame | |
+| Style words (LIT, WICKED...) | once each time the chain reaches it, small, over his head. | |
 | Combo names | **the first time ever**: name and NEW over his head for 60 frames. After that a brighter ping and a bigger +N, no name. Signatures get their hit effect, not a banner | the combo book |
 | Room grade | its coins shower out and the word shows once. No band | |
 | Flare running | the colour of his flame. It blinks for the last 2 seconds | name and time |
