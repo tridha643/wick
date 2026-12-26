@@ -158,7 +158,7 @@ Nobody edits a file they don't own. Ask through the lead.
 4. A scripted player reaches the ending, dies and restarts in every area, and saves and loads at every doorway.
 5. 60 frames a second in the busiest room of each area with music and effects on. No creature vanishes for more than 2 frames in a row from too many sprites on a line.
 6. Every boss is beaten by a scripted player using its opening, and no attack hits without its warning.
-7. Pepper Pop still builds byte for byte. Wickfall may look different, but plays the same on every frame of its recorded tapes.
+7. Pepper Pop still builds byte for byte. Wickfall may look and sound different and may gain things on top, but with those switched off it plays the same on every frame of its recorded tapes.
 
 ## How the pieces join
 **Pool rooms** (knight_pool.blood, namespace pepper.knight_pool). The run author codes against this shape, so changing it means telling the lead.
