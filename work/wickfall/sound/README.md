@@ -7,7 +7,7 @@ All of it is in `wick_sound.blood`: the player, fifteen songs, the effects. It l
 - `ws_song` = song + 1 starts a song. It is heard one picture later.
 - An effect is a number: bit `n % 8` of `ws_ask0`, `ws_ask1` or `ws_ask2`. A tick starts the two most important ones and drops the rest.
 - `ws_chain` 0–9 with a kill or a stomp. A stomp rings by itself, so don't ask for both.
-- `ws_heat` 0, 1 or 2, taken up at the next bar. `ws_low` = 1 plays the heartbeat.
+- `ws_heat` 0, 1 or 2, taken up at the next bar. `ws_low` = 1 plays the heartbeat, 2 a softer one, half as often, for the camp.
 
 ## Songs
 | No. | Name | Pictures a step | Bars | Seconds | Key | Form, four bars a letter |
@@ -19,7 +19,7 @@ All of it is in `wick_sound.blood`: the player, fifteen songs, the effects. It l
 | 4 | `SONG_CISTERN` | 7 | 32 | 60.0 | E minor | AA BB CC AA |
 | 5 | `SONG_SILK` | 6 | 32 | 51.4 | A minor | AA BB CC AA |
 | 6 | `SONG_HALL` | 5 | 40 | 53.6 | A minor | AA BB AA CC BB |
-| 7 | `SONG_CAMP` | 8 | 8 | 17.1 | C major | AA |
+| 7 | `SONG_CAMP` | 8 | 32 | 68.6 | C major | AA BB A′A′ CC, longer than most people rest |
 | 8 | `SONG_OVER` | 8 | 3 + 4 | 6.4 once, then 8.6 | A minor | phrase, then the last four bars for ever |
 | 9 | `SONG_BEST` | 7 | 4 + 4 | 7.5 once, then 7.5 | C major | tune, then the last four bars for ever |
 | 10 | `SONG_ROOTS_DEEP` | 6 | 32 | 51.4 | E minor | like 2 |
@@ -43,12 +43,13 @@ Every song is a function in `wick_sound.blood`. `b.part(voice, chords, tune, sec
     python measure.py effects
     python fight.py fight well # a scripted fight over a song. `reel`: every effect alone
     python same_fight.py fall0 300 2700   # a recorded game, once with the old sound and once with the new
+    python stay.py ../../../build/wickfall-more stay      # a real game with one heart left: a fight, a minute at the camp, a fight
     python checks.py           # proofs. Names of single ones can follow
     python clashes.py          # held tune notes that rub against their chord
 
 ## Measured
-- 14,384 of 16,384 bytes in the bank, 66 bytes of work RAM.
-- Machine cycles a tick: 788 at most with music alone, 1,200 at most under random fights harsher than the game's, about 400 to 540 on average. All effects asked in the same tick: 1,116.
+- 14,928 of 16,384 bytes in the bank, 66 bytes of work RAM.
+- Machine cycles a tick: 800 at most with music alone, 1,200 at most under random fights harsher than the game's, about 400 to 540 on average. All effects asked in the same tick: 1,116.
 - Tune and bass of the well song match `sound.blood` for 128 steps, at the same tempo: 8.57 s for the four bars.
 - With effects on top, tune and bass keep every note on the same picture. Afterwards the second voice is where it would have been, at the same loudness.
 - At a song change the wave jumps 0.89 as far as the biggest step inside the songs. Nothing keeps ringing.
@@ -81,4 +82,4 @@ Effects alone, for `low` with a quiet song under it:
 | near | 4 | -19.3 | -43.6 |
 | clink | 8 | -16.2 | -33.3 |
 | wind | 78 | -34.3 | -41.2 |
-| low | 100 | -15.8 | -29.1 |
+| low, in a fight | 100 | -12.4 | -28.1 |

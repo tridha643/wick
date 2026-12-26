@@ -487,6 +487,25 @@ priv fn camp(mut b: Book) -> Song {
         "E4 . G4 . C5 . . . D5 . E5 . G5 . . .", "E5 . . C5 . . A4 . C5 . . . . . . .",
         "A4 . C5 . F5 . E5 . D5 . C5 . A4 . . .", "B4 . . . D5 . . . G4 . . . . . . .",
     ], ["0.2.3.2.1.2.3.2.", "0.2.3.4.3.2.1.2."], sway, ["K...h.h.c...h...", "K...h.h.c...h.h."])
+    // Then a breath, the tune again with the fire answering every other bar, and a look into the dark: a minute before it returns.
+    b.part(hearth, "F G Em Am Dm G C C", [
+        "A4 . . . C5 . . . . . . . A4 . . .", "B4 . . . D5 . . . . . . . B4 . . .",
+        "G4 . . . B4 . . . E5 . . . D5 . . .", "C5 . . . . . B4 . A4 . . . . . . .",
+        "F4 . . . A4 . . . D5 . . . C5 . . .", "B4 . . . . . A4 . G4 . . . . . . .",
+        "E4 . . . G4 . . . C5 . . . E5 . . .", "D5 . . . . . C5 . . . . . . . . .",
+    ], ["0.2.3.2.1.2.3.2.", "0.2.3.2.1.2.3...", "0...2...3...2...", "0...2...4...3..."], ["R...F...O......."], ["K...h...c......."])
+    b.part(hearth, "C Am F G C Am F G", [
+        "E4 . G4 . C5 . . . B4 . G4 . E4 . . .", "- . . . . . . . . . . . . . . .",
+        "A4 . C5 . F5 . . . E5 . C5 . A4 . . .", "- . . . . . . . . . . . . . . .",
+        "E4 . G4 . C5 . . . D5 . E5 . G5 . . .", "- . . . . . . . . . . . . . . .",
+        "A4 . C5 . F5 . E5 . D5 . C5 . A4 . . .", "G4 . . . . . . . . . . . . . . .",
+    ], ["0.2.3.2.1.2.3.2.", "0.2.3.5.4.3.2.1."], sway, ["K...h.h.c...h...", "K...h.h.c...h.h."])
+    b.part(hearth, "Am Em F C Dm Am G G", [
+        "C5 . . . . . B4 . C5 . . . E5 . . .", "B4 . . . . . A4 . B4 . . . G4 . . .",
+        "A4 . . . . . G4 . A4 . . . C5 . . .", "G4 . . . . . E4 . G4 . . . . . . .",
+        "F4 . . . A4 . . . D5 . . . F5 . . .", "E5 . . . . . D5 . C5 . . . A4 . . .",
+        "B4 . . . . . C5 . D5 . . . . . . .", "G4 . . . . . . . . . . . . . . .",
+    ], ["0.2.3.2.1.2.3.2."], ["R.......O...F..."], ["K.......h......."])
     b.close(8, "round", 0)
 }
 
@@ -736,8 +755,9 @@ priv fn emit_effects(mut p: pepper.sm83.Asm) {
     ], [(2, 0x31, 0x44)])
     effect(mut p, "land", 2, [], [(1, 0x51, 0x55), (3, 0x41, 0x66)])
     effect(mut p, "near", 2, [(1, 0, 0x51, 18 + CHORD), (2, 0, 0x31, 19 + CHORD)], [])
-    // Above the bass, or a fight would swallow it.
+    // The heartbeat, above the bass or the music would swallow it: soft at rest, a blow in the chest in a fight.
     effect(mut p, "low", 4, [(1, 2, 0xD1, 440), (1, 2, 0, 294 + SLIDE), (3, 2, 0, 185 + SLIDE)], [(1, 0xB1, 0x45), (3, 0x71, 0x56)])
+    effect(mut p, "low_fight", 4, [(1, 2, 0xF1, 587), (1, 2, 0xF2, 330), (1, 2, 0, 233 + SLIDE), (5, 2, 0, 165 + SLIDE)], [(1, 0xF1, 0x44), (3, 0xA1, 0x55)])
 
     // An anvil shrugs: over the shot that hit it, falling, so it can't be taken for a kill's ring. Two in turn.
     pulse_steps(mut p, "clink0", [(1, 0, 0xB1, 2637), (1, 0, 0, 2349 + SLIDE), (4, 0, 0x71, 1865)])
@@ -971,15 +991,19 @@ priv fn emit_player(mut p: pepper.sm83.Asm) {
 
     // The second voice. It always keeps time, and is heard when no effect has its channel.
     p.label("ws_follow")
-    // The heartbeat: two knocks right before every other beat, where the drums leave room.
+    // The heartbeat: two knocks right before every other beat, where the drums leave room. At rest once a bar.
     p.load("ws_low")
     p.test_a()
     p.when(.NZ) { p =>
+        // B = 7 or 15: the last step of half a bar, or of a whole one.
+        p.op([0x3D, 0x87, 0x87, 0x87, 0xF6, 7, 0x47])
         p.load("ws_row")
-        p.op([0x3D])
-        p.and(7)
-        p.cp(6)
-        p.when(.NC) { p => p.call("ws_fx_low") }
+        p.op([0x3D, 0xA0, 0x3C, 0xB8])
+        p.when(.NC) { p =>
+            p.load("ws_low")
+            p.cp(1)
+            p.when_else(.Z, { p => p.call("ws_fx_low_fight") }, { p => p.call("ws_fx_low") })
+        }
     }
 
     p.load("ws_row")

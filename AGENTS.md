@@ -9,5 +9,5 @@
 - `work/package.blood` keeps Blood in the repo root from reading the copies under `work/`. Don't delete it. To build something under `work/`, copy it out first.
 - Engine proofs: `blood run`, then in `work/engine/tools`: `WORK="$(git rev-parse --show-toplevel)" PY=~/.wick-py/bin/python ./py proofs.py` and `./py banks.py "$(git rev-parse --show-toplevel)"`.
 - Eight cores are shared by all workers: at most 4 parallel emulators each.
-- `wickfall.gbc` and `pepper-pop.gbc` must keep building byte for byte: sha256 `5a304c3596c88ba9…` and `27615d001982d95a…`.
+- `wickfall.gbc` and `pepper-pop.gbc` must keep building byte for byte: sha256 `ae7000cd9261e316…` and `27615d001982d95a…`.
 - `bloodshot`, `vfxsmith` and other downloads were only references. They aren't in this repo and aren't needed.

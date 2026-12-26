@@ -13,7 +13,7 @@ SOLID, CRATE, GATE = 32, 32, 36
 
 
 class Game:
-    def __init__(s, rom=NEW, save=None, view=False):
+    def __init__(s, rom=NEW, save=None, view=False, sound=False):
         rom = pathlib.Path(rom)
         s.sym = {}
         for line in open(rom.with_suffix('.sym') if rom.suffix else str(rom) + '.sym'):
@@ -21,11 +21,12 @@ class Game:
             s.sym[name] = int(at[3:], 16)
         path = rom if rom.suffix else str(rom) + '.gbc'
         s.rom = pathlib.Path(path).read_bytes()
-        s.p = PyBoy(str(path), window='null', cgb=True, sound_emulated=False,
+        s.p = PyBoy(str(path), window='null', cgb=True, sound_emulated=sound, sound_volume=100,
                     ram_file=io.BytesIO(save if save is not None else bytes(131072)))
         s.p.set_emulation_speed(0)
         s.m = s.p.memory
         s.view = view
+        s.sound = sound
         s.held = 0
         s.frames = 0
         # The first game frame is the one after the screen first comes on.
@@ -53,7 +54,7 @@ class Game:
             if change >> i & 1:
                 (s.p.button_press if keys >> i & 1 else s.p.button_release)(name)
         s.held = keys
-        s.p.tick(1, s.view, False)
+        s.p.tick(1, s.view, s.sound)
         s.frames += 1
 
     def image(s):
