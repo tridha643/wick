@@ -1,5 +1,49 @@
 # Effects handoff
 
+## Second audition, 2026-12-26
+
+[Rootwell](v2/rootwell.wav) · [Mothwood](v2/mothwood.wav) · [23 singles](v2/) · [Levels and pitches](levels.tsv) · [Prior blind result](blind/2026-12-26.md)
+
+Use the 23 filenames from `new/` to select the singles in `v2/`. Copy under random names for the listener. Every single has the same 800 ms window. The WAVs contain just PCM and the format header. Keep the key and this note separate. The goal is 12/14 with nobody mistaking the alarm for a reward. I can't reliably judge these by ear here. Recognition, the feel of the ladder, masking on a handheld and fatigue all need listening. Approval was pending at this stage. Only the sample exists and nothing has been installed.
+
+### Changes to hear
+
+- The alarm is two rough descending buzzes separated by two silent frames. It uses pulse 1 alone, falling from 289 to 174 Hz. Damage keeps its single long fall and explosion.
+- Swing swells through the hat and recedes into darker air. Contact is a dry slap, low body and brief rebound. Tough hit keeps its heavier tail. Spark fires a short high crack with a delayed casing click. These and the kill burst use the four kit colours on noise alone.
+- Jump takes off from a kick and sweeps short-period noise upward. Land is a louder heel and scuff. Roll has two louder cloth accents. Empty leaves a gap between the trigger and catch. Refusal has two long, hollow knocks. Over the full 800 ms window, swing gained 7.18 dB RMS, land 7.83 and refusal 11.78 against the failed audition.
+- Wax skips from chord degree 1 to 3. Spending scatters irregular little clinks around four short chord strikes, with a pouch thump and final stop. Combo keeps the song's hook, with the envelope raised to clear the backing.
+- Every kill bursts immediately, then answers on three sixteenths. The first ends higher than it starts. Degrees run 001, 011, 111, 112, 122, 222, 223, 233, 333. With a held chord every column stays level or rises, and the mean pitch rises at every step. The nine measured solo centroids also climb from 1,863 to 2,491 Hz. A live chord change can still lower absolute pitch. Styled ×4 and ×9 use the area's hook instead. Wax sharing a step with a larger answer folds into it.
+
+### Checks and cost
+
+- Reproduced the original 54 WAV hashes on Linux. Rebuilt the new 25 WAVs and levels file identically in a second temporary build. Blood check, all five private cartridge tests and Blood run passed. FFmpeg EBU R128 measured both new fights and the existing Rootwell reference at −23.0 LUFS. Same 197 requests, heat changes and 960,000 samples per fight. One constant gain per mix after DC removal. Score and player came unchanged from the merged music folder.
+- In each song all 42 impact requests had contact on their 41 distinct frames, and all eight tells started immediately. Rootwell matched 66/66 pulse answers to the live chord on the grid, first delay 0–5 frames. Mothwood matched 76/76, delay 0–4. Its sixteenths alternate four and five frames. Each mix and dry pass matched its backing-only control for lead, bass and tracked music state at all 1,196 frames, including the four intended ducks.
+- The levels file compares the dry Rootwell singles at raw gain, over each script including gaps, with the full 20 s backing-only controls at the same gain. Columns give frames, pulse fundamentals, K-weighted RMS, dB over each backing, unweighted RMS and spectral centroid. The quietest relative result was −0.37 dB. For warnings alone, the eight corresponding 12-frame song windows gave +5.73 to +9.63 dB in Rootwell and +6.03 to +10.34 in Mothwood. These exclude other effects. Comparing six-band envelopes in 800-sample windows, the closest pair outside the kill family was swing and hurt at 0.814 cosine similarity. Listeners still need to identify the actions.
+- The private build uses 570 fixed and 11,671 banked effects bytes before the sample, then 721 extra banked bytes including test dispatch entries and the pitch adapter. Shared audio WRAM stays at 53 bytes, 25 for effects. Peak effects tick plus event calls took 2,612 / 2,628 T-cycles in Rootwell / Mothwood. Including music, peaks were 4,236 / 4,564 of 140,448 T-cycles per double-speed frame. These are observed peaks. The Python resolver and clock prepass cost no cartridge cycles here. For a port, budget six more WRAM bytes for noise winner, pending answer, phrase ID, cursor, priority and wax timer before reuse. Resolver ROM and cycles still need measurement once implemented.
+- After the blind pass and player approval, replace the prepass with live `mu_step`, fetch the area's hook for each quote and resolve the current frame before borrowing idle voices. Check rapid interrupts, bar changes, the other songs and worst-case frame cost then. The gameplay bug note below is historical.
+
+### Rebuild the second audition
+
+Run in Bash at the repository root. This uses the merged score, its private harness and the migration commit's base effects. The original comparison recipe follows below.
+
+```sh
+set -eu
+export PATH="$HOME/.blood/bin:$HOME/.wick-py/bin:$PATH"
+repo=$PWD
+work=$(mktemp -d)
+git archive 7b766bf sm83.blood knight_sfx.blood knight_sfx_world.blood | tar -x -C "$work"
+cp work/music/{main,package,knight_music}.blood "$work"
+cp work/effects/{audition.py,combined/arrange.py,events.tsv} "$work"
+cd "$work"
+for f in knight_sfx knight_sfx_world; do patch -p1 < "$repo/work/music/$f.blood.patch"; done
+blood check && blood test && blood run
+python3 audition.py
+diff -rq v2 "$repo/work/effects/v2"
+cmp levels.tsv "$repo/work/effects/levels.tsv"
+```
+
+## Archived first audition
+
 **Play [old over Rootwell](rootwell-old.wav) and [new over Rootwell](rootwell-new.wav) first.** Same 197 inputs over the approved song, 20 seconds each, matched to −23 LUFS. Match the effects to the approved song. Retain these clips for comparison. [New effects alone](fight-new.wav) and [old effects alone](fight-old.wav) have identical output gain. [New reel](new-reel.wav) gives the 14 core sounds. The old and new folders each have 23 separate clips including all nine kill levels and shop refusal.
 
 Read [COMBINE.md](COMBINE.md), [the interface](combined/INTERFACE.md) and [plan.md](plan.md) in that order. COMBINE overrides all earlier design documents. The game checkout was read-only for this work. No changes were integrated. No ROMs are included.

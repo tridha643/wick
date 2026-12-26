@@ -114,7 +114,7 @@ def oldcmd(k):
     kill=k.startswith('kill-')
     typ,x=('kill',0) if kill else d[k]
     return bytes([6,int(k[-1])-1 if kill else 0,62,x,205])+w(s['sfx_'+typ])
-def bank(new,dry):
+def bank(new,dry,source=source,drums=drums,pulses=pulses):
     data=bytearray(source);commands={};starts={}
     if dry:
         data[s['mu_borrow']+B]=0xc9
@@ -230,13 +230,15 @@ def pcm(a,size):
     assert abs(y).max()<1
     return y
 def db(y):return 10*np.log10(max(1e-14,np.mean(y*y)))
-def loudness(y):
+def k_weight(y):
     # BS.1770 48 kHz K filters. Padded FFT evaluates both causal responses.
     n=1<<(len(y)+48000).bit_length()
     z=np.exp((-2j*np.pi/n)*np.arange(n//2+1))
     h=(1.53512485958697-2.69169618940638*z+1.19839281085285*z*z)/(1-1.69065929318241*z+.73248077421585*z*z)
     h*=(1-2*z+z*z)/(1-1.99004745483398*z+.99007225036621*z*z)
-    x=np.fft.irfft(np.fft.rfft(y,n)*h,n)[:len(y)]
+    return np.fft.irfft(np.fft.rfft(y,n)*h,n)[:len(y)]
+def loudness(y):
+    x=k_weight(y)
     block=np.convolve(np.mean(x.reshape(-1,4800)**2,axis=1),np.ones(4)/4,'valid')
     block=block[block>10**((-70+.691)/10)]
     return -.691+10*np.log10(np.mean(block[block>=np.mean(block)/10]))
