@@ -10891,7 +10891,7 @@ const SHEET_BANK: u8 = 4
 /// Four areas' tiles fit in a bank, 4 KiB each.
 const FIRST_AREA_BANK: u64 = 5
 
-/// Every room there is, by number: the run's pool, which ends with the opening's five, then the test yard.
+/// Every room there is, by number: the run's pool followed by the test yard.
 priv fn all_rooms() -> Vec<pepper.knight_rooms.Room> {
     let all = [r.room.clone() for r in pepper.knight_pool.pool()]
     for r in pepper.knight_rooms.yard() { all.push(r.clone()) }
@@ -11166,7 +11166,7 @@ pub fn program() -> pepper.sm83.Asm {
 
     let run_bank = next_bank(mut p)
     p.bank(run_bank)
-    let places = [pepper.knight_run.Place { area: r.room.area, kind: r.kind, enter: r.enter, leave: r.leave, side: r.side, needs: r.needs, side_needs: r.side_needs, mirror: r.mirror } for r in pepper.knight_pool.pool()]
+    let places = [r.place() for r in pepper.knight_pool.pool()]
     pepper.knight_run.data(mut p, places, READY_WEAPONS, [("masks", 1), ("glow", 1)])
     let power_bank = next_bank(mut p)
     p.bank(power_bank)

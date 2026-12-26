@@ -96,7 +96,7 @@ def run(job):
     if name == "rooms":
         total = re.search(r"(\d+) rooms, (\d+) with mirrors: all proven", output)
         ok &= bool(
-            total and int(total[1]) >= (1 if quick else 97) and int(total[2]) >= (2 if quick else 186)
+            total and int(total[1]) >= (1 if quick else 100) and int(total[2]) >= (2 if quick else 192)
         )
     lines = [line for line in output.splitlines() if not line.startswith("blood: ignoring cache")]
     if name == "speed":

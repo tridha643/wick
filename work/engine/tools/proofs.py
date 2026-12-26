@@ -1,9 +1,9 @@
 """Proofs on the real ROM. ./py proofs.py [name...]"""
 from klib import *
-import io,re,traceback,ledge
+import io,re,traceback,ledge,poolview
 from ledge import LAST
 WAKING,LAMP_ROOM,HALL,PIT,GREAT_HALL=range(92,97)
-YARD=97; STANDS=98; ARENA=104 # rooms of their own, so no real room has to stay as it is for these
+YARD=len(poolview.names()); STANDS=YARD+1; ARENA=YARD+7 # rooms of their own, so no real room has to stay as it is for these
 def arena(boot=150,room=ARENA,x=60,y=80,**k):
     "a room with nobody in it. He has 4 flames of 6, and two may attack at once, as after the first run"
     g=G(boot=boot,**k); g.goto(room,x,y); g.clear(); g.w('masks',4); g.w('run_novice',0); g.w('inv',0); g.w('smoulder',0); g.step(2); return g
@@ -627,12 +627,13 @@ def only_the_ability_dashes_in_the_air():
 @proof
 def never_stuck_in_a_shut_doorway():
     # every room with a doorway at the side, both ways round, come into with nowhere to go back to
-    t=open(os.path.dirname(ROOT)+'/../knight_pool.blood').read(); rooms=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)", (\w+), (\w+)',t,re.M); g=G(boot=150); bad=[]; n=0
-    for i,(name,*sides) in enumerate(rooms):
-        for way in sides:
-            if way not in('LEFT','RIGHT'): continue
+    g=G(boot=150); bad=[]; n=0
+    for i,r in enumerate(poolview.rooms()):
+        name=r.name
+        for way in (r.enter,r.alternate,r.leave):
+            if way not in (0,1): continue
             for flip in (0,1):
-                side=(way=='RIGHT')^flip; g.w('inv',255); g.w('masks',20); g.door(i,flip=flip,side=side,exits=(255,)*4); g.step(45); g.clear(); g.w('waves',0); g.w('ambush',0); g.step(2); x=g.r('px'); g.hold('left' if side else 'right'); g.step(16); g.hold(); g.step(2); n+=1; assert g.r('masks')>8,(name,way,flip,'died, so the next rooms mean nothing')
+                side=way^flip; g.w('inv',255); g.w('masks',20); g.door(i,flip=flip,side=side,exits=(255,)*4); g.step(45); g.clear(); g.w('waves',0); g.w('ambush',0); g.step(2); x=g.r('px'); g.hold('left' if side else 'right'); g.step(16); g.hold(); g.step(2); n+=1; assert g.r('masks')>8,(name,way,flip,'died, so the next rooms mean nothing')
                 if abs(g.r('px')-x)<2: bad.append((name,way,flip,x,g.r('px'),g.r('py')))
     print('   doorways',n); eq(bad,[])
 @proof
@@ -719,14 +720,13 @@ def a_bell_stuns_everyone_near():
             g.step(1); n+=1
         g.hold()
         o=[g.a(i,'open') for i in(8,9,10)]; assert o[0]>50 and o[1]>50 and o[2]==0,(how,o); eq(g.a(8,'state'),0,'its wind-up is off'); eq(g.a(b,'kind'),K['bell'])
-import poolview
 def pool_room(n): return poolview.number(n)
 def cell(g,x,y): return g.p.memory[0xC700+y*16+x]
 def cells(g): return [g.p.memory[0xC700+i] for i in range(256)]
 WATER,HOLD,LEVERGATE=4,5,0x86
 @proof
 def every_pool_room_loads_both_ways_round():
-    g=G(boot=150); names=poolview.names()+['waking','small lamp','broken hall','needle pit','great hall']; eq(len(names),97)
+    g=G(boot=150); names=poolview.names(); eq(len(names),100)
     for i,n in enumerate(names):
         at=poolview.FIRST+i
         for flip in (0,1):
@@ -1329,7 +1329,7 @@ def a_fork_shows_what_is_behind_its_doors():
                 seen+=[(pay,x,y) for pay,p in WANT.items() if p==turn]
         return seen
     # every fork, both ways round, with every pair of pictures
-    pool=open(os.path.join(os.environ['WORK'],'knight_pool.blood')).read(); rooms=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"',pool,re.M); SIDE=dict(LEFT=0,RIGHT=1,UP=2,DOWN=3); n=0
+    pool=open(os.path.join(os.environ['WORK'],'knight_pool.blood')).read(); rooms=poolview.names(); SIDE=dict(LEFT=0,RIGHT=1,UP=2,DOWN=3); n=0
     forks=re.findall(r'room\((\w+), FORK, "([^"]+)", \w+, (\w+), """[^"]*"""\)\.door\((\w+)',pool); assert forks
     for area,name,leave,beside in forks:
         g=G(boot=150); i=rooms.index(name); area=['ROOTWELL','BELFRY','CISTERN','MOTHWOOD','HALL'].index(area)+1
@@ -1344,7 +1344,7 @@ def a_fork_shows_what_is_behind_its_doors():
         # one that's been taken shows nothing, and no other room has any
         g.goto(i,kind=FORK,exits=(1,1,1,1)); eq(boards(g),[]); g.goto(i,kind=FIGHT,exits=(1,1,1,1),signs=(1,1,1,1)); eq(boards(g),[])
     # and in the run itself, by its own doors
-    g=rootwell(); g.walk(node_of(g,FORK)); want=sorted(g.r('run_signs',s) for s in range(4) if g.r('run_exits',s)<0x80 and g.r('run_signs',s)); eq((len(want),sorted(p for p,_,_ in boards(g))),(2,want)); print('   boards',n,'and in the run',want)
+    g=rootwell(); g.walk(g.r('run_fork')); want=sorted(g.r('run_signs',s) for s in range(4) if g.r('run_exits',s)<0x80 and g.r('run_signs',s)); eq((len(want),sorted(p for p,_,_ in boards(g))),(2,want)); print('   boards',n,'and in the run',want)
 @proof
 def pushing_at_a_wall_he_stands_still():
     "held into a wall on the ground he keeps one drawing, and still runs at once with the way clear"
@@ -1356,7 +1356,7 @@ def pushing_at_a_wall_he_stands_still():
 CHASES=("gallery of plinths","two guillotines","falling steps","the hurdles")
 def chase(name,flip=0,g=None,**k):
     "in by the door on the left, or on the right when the room is turned round"
-    pool=open(os.path.join(os.environ['WORK'],'knight_pool.blood')).read(); rooms=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"',pool,re.M)
+    rooms=poolview.names()
     g=g or G(boot=150); g.goto(rooms.index(name),flip=flip,side=flip,kind=CHASE,area=5,exits=(1,1,255,255),**k); return g
 def smoked(g):
     "columns of the picture that aren't the room's own"

@@ -45,7 +45,7 @@ pub const FLARE: u8 = 8
 @derive(Copy)
 pub struct Place {
     pub area: u8, pub kind: u8,
-    pub enter: u8 = LEFT, pub leave: u8 = RIGHT, pub side: u8 = NO_SIDE,
+    pub enter: u8 = LEFT, pub alternate: u8 = NO_SIDE, pub leave: u8 = RIGHT, pub side: u8 = NO_SIDE,
     pub needs: u8 = 0, pub side_needs: u8 = 0,
     pub mirror: bool = true,
 }
@@ -402,23 +402,26 @@ priv fn slots_of(area: u64, places: [Place]) -> Layout {
 
 /// Every room of `kind` this area can use, each way round.
 priv fn add_rows(mut l: Layout, area: u64, places: [Place], kind: u8, mut twin: u8) {
-    let shared = kind == REST || kind == CHANDLER
     let fixed = kind == CROSSING || kind == OPENING
     let lock: u8 = if kind == TREASURE { l.lock_t } else if kind == TRIAL { l.lock_r } else { 0 }
     for i in 0..places.len() {
         let r = places[i]
-        if r.kind != kind || (!shared && !fixed && r.area.to_u64() != area) { continue }
+        if r.kind != kind || (!fixed && r.area.to_u64() != area) { continue }
         if kind == FORK && r.side == NO_SIDE { continue }
         // Side rooms may ask for what their door asks for, and the dash once Rootwell is behind you.
         let reach = if area > 1 { lock | DASH } else { lock }
         if (kind == TREASURE || kind == TRIAL) && r.needs & (reach ^ 0xFF) != 0 { continue }
         if r.leave == NO_SIDE && !fixed && (kind == FIGHT || kind == AMBUSH || kind == FORK || kind == LAMP || kind == ENTRANCE || kind == SHRINE || kind == CHASE || kind == CHANDLER) { continue }
-        for flip in [false, true] {
-            if flip && (!r.mirror || fixed) { continue }
-            l.rows.push(Row {
-                room: i.to_u8(), flip: if flip { 1 } else { 0 }, enter: other(r.enter, flip), leave: other(r.leave, flip),
-                side: other(r.side, flip), twin: twin, needs: r.needs, side_needs: r.side_needs, kind: kind,
-            })
+        // A choice of entrances adds rows to shuffle, never a second copy of the room.
+        for enter in [r.enter, r.alternate] {
+            for flip in [false, true] {
+                if flip && (!r.mirror || fixed) { continue }
+                l.rows.push(Row {
+                    room: i.to_u8(), flip: if flip { 1 } else { 0 }, enter: other(enter, flip), leave: other(r.leave, flip),
+                    side: other(r.side, flip), twin: twin, needs: r.needs, side_needs: r.side_needs, kind: kind,
+                })
+            }
+            if r.alternate == NO_SIDE { break }
         }
         twin += 1
     }
@@ -558,7 +561,9 @@ priv fn Layout.count(l: Layout, plan: Plan, owned: u8, mut picked: Vec<u64>, mut
         seen.insert(order)
         return
     }
-    for n in 0..l.rows.len() {
+    // Only the rows of the requested kind can fit, just as in the cartridge's search.
+    let (first, count) = l.range(l.kind_at(plan, picked.len()))
+    for n in first.to_u64()..(first + count).to_u64() {
         if left == 0 || seen.len() >= ENOUGH { return }
         left -= 1
         if l.fits(plan, owned, picked, n) {
@@ -1078,7 +1083,7 @@ priv fn emit_builder(mut p: pepper.sm83.Asm) {
             ld c,a
             ld a,[hl+]
             or a
-            jp z,.shuffled
+            jp z,.align
             push hl
             ld e,a
             ld a,c
@@ -1087,6 +1092,15 @@ priv fn emit_builder(mut p: pepper.sm83.Asm) {
             pop hl
             jp .range
 
+        .align:
+            ; Keep the same shop roll for a saved seed after the shorter shuffle.
+            ld a,c
+            or a
+            jp z,.shuffled
+        .skip:
+            call rx_random
+            dec c
+            jp nz,.skip
         .shuffled:
             ; The start of the setup: how strictly doors face, sides of the side rooms, how many plans.
             call rx_setup
@@ -4710,14 +4724,19 @@ priv fn emit_tables(mut p: pepper.sm83.Asm, places: [Place], ready: u64) {
         }
         at.push(here(p))
         let done: Vec<u8> = []
+        // Previously each fork area shuffled two rests and three shops, both ways round.
+        // Alternate entrances also use a draw for each extra row.
+        let spare: u8 = if l.fork == NOWHERE { 0 } else { 10 }
         for r in l.rows {
+            let place = places[r.room.to_u64()]
+            if spare > 0 && (r.kind == REST || r.kind == CHANDLER || r.enter != other(place.enter, r.flip != 0)) { spare -= 1 }
             if !done.contains(r.kind) && r.kind != CROSSING && r.kind != OPENING {
                 done.push(r.kind)
                 let range = l.range(r.kind)
                 p.op([range.0, range.1])
             }
         }
-        p.op([0, 0])
+        p.op([spare, 0])
         at.push(here(p))
         emit_setup(mut p, early, if area > 1 { DASH } else { 0 })
         if area == 1 {
@@ -4772,8 +4791,6 @@ pub fn stand_in() -> Vec<Place> {
     out.push(Place { area: 0, kind: CROSSING, side: UP, mirror: false })
     out.push(Place { area: 0, kind: CROSSING, side: DOWN, mirror: false })
     for _ in 0..5u64 { out.push(Place { area: 0, kind: OPENING, mirror: false }) }
-    out.push(Place { area: 0, kind: REST, side: UP })
-    out.push(Place { area: 0, kind: CHANDLER })
     for area in 1..6u8 {
         out.push(Place { area: area, kind: ENTRANCE, mirror: area != 2 })
         out.push(Place { area: area, kind: LAMP, side: DOWN })
@@ -4788,6 +4805,8 @@ pub fn stand_in() -> Vec<Place> {
             for _ in 0..3u64 { out.push(Place { area: area, kind: CHASE }) }
             continue
         }
+        out.push(Place { area: area, kind: REST, side: UP })
+        out.push(Place { area: area, kind: CHANDLER })
         out.push(Place { area: area, kind: SHRINE })
         out.push(Place { area: area, kind: FIGHT, leave: UP })
         out.push(Place { area: area, kind: FIGHT, leave: DOWN })
@@ -4888,7 +4907,7 @@ test "each area's finished answer keeps the rules" {
                 assert !rooms.contains(r.room)
                 assert !(r.kind == AMBUSH && last_kind == AMBUSH)
                 assert r.kind != BOSS || last_kind == LAMP
-                assert r.kind == REST || r.kind == CHANDLER || places[r.room.to_u64()].area.to_u64() == area
+                assert places[r.room.to_u64()].area.to_u64() == area
                 last_kind = r.kind
                 rooms.push(r.room)
             }

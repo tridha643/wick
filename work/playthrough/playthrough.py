@@ -13,7 +13,7 @@ import klib
 import solve_rooms
 from route import Route
 
-ROOMS = solve_rooms.load() + solve_rooms.opening()
+ROOMS = solve_rooms.load()
 BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
 
 

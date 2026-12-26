@@ -1,9 +1,10 @@
 """Draws rooms as the console holds them: ./py poolview.py OUT.png 'room name'[~] ...   (~ turns it round)"""
 from klib import *
-import re,sys,os
-def names():
-    t=open(os.path.dirname(ROOT)+'/../knight_pool.blood').read()
-    return re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"',t,re.M)
+import sys,os
+sys.path.insert(0,os.path.join(HERE,'../../../tools'))
+from solve_rooms import load
+def rooms(): return load(os.path.dirname(ROOT)+'/../knight_pool.blood')
+def names(): return [r.name for r in rooms()]
 FIRST=0
 def number(n): return FIRST+names().index(n)
 def full(g):

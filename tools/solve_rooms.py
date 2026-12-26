@@ -38,6 +38,7 @@ NODES = EXIT + 4
 class Room:
     def __init__(s, name, area, kind, enter, leave, grid):
         s.name, s.area, s.kind, s.enter, s.leave, s.g = name, area, kind, enter, leave, grid
+        s.alternate = NO_SIDE
         s.side, s.needs, s.side_needs, s.mirror, s.waves, s.extra, s.flipped = NO_SIDE, 0, 0, True, '', 0, False
         s.about = ''
 
@@ -48,6 +49,7 @@ class Room:
 
     def flip(s):
         r = Room(s.name, s.area, s.kind, *[{LEFT: RIGHT, RIGHT: LEFT}.get(d, d) for d in (s.enter, s.leave)], [q[::-1] for q in s.g])
+        r.alternate = {LEFT: RIGHT, RIGHT: LEFT}.get(s.alternate, s.alternate)
         r.side = {LEFT: RIGHT, RIGHT: LEFT}.get(s.side, s.side)
         r.needs, r.side_needs, r.mirror, r.extra, r.flipped, r.about = s.needs, s.side_needs, s.mirror, s.extra, True, s.about
         r.waves = '/'.join(' '.join(f'{o[0]}{s.w - 1 - int(o[1], 16):x}{o[2]}' for o in w.split()) for w in s.waves.split('/') if w)
@@ -63,17 +65,22 @@ class Room:
 
 
 def load(path=None):
+    """All playable rooms in ROM order, including the opening before the later additions."""
     text = open(path or POOL).read()
     names = {**{k: i for i, k in enumerate(SIDES)}, 'NO_SIDE': NO_SIDE, 'DASH': 1, 'CLING': 2, 'WINGS': 4, 'FLARE': 8, '0': 0}
     bits = lambda t: sum(names[p.strip()] for p in t.split('+'))
     rooms = []
     found = re.finditer(r'((?:[ \t]*//[^\n]*\n)*)[ \t]*room\((\w+), (\w+), "([^"]+)", (\w+), (\w+), """(.*?)"""\)((?:\s*\.\w+\([^)]*\))*)', text, re.S)
+    split = text.index('pepper.knight_rooms.slice()')
+    before = 0
     for m in found:
+        if m.start() < split: before += 1
         about, area, kind, name, enter, leave, grid, calls = m.groups()
         r = Room(name, AREAS.index(area), KINDS.index(kind), names[enter], names[leave], grid.split())
         r.about = ' '.join(l.strip().lstrip('/').strip() for l in about.splitlines()).strip()
         for call, given in re.findall(r'\.(\w+)\(([^)]*)\)', calls):
             if call == 'door': side, need = given.split(','); r.side, r.side_needs = names[side.strip()], bits(need)
+            elif call == 'also_enter': r.alternate = names[given]
             elif call == 'takes': r.needs = bits(given)
             elif call == 'waves': r.waves = given.strip('"')
             elif call == 'one_way_round': r.mirror = False
@@ -85,6 +92,7 @@ def load(path=None):
     # A fourth doorway, only in the Crossing and rest rooms.
     r4 = dict(re.findall(r'\("([^"]+)", (LEFT|RIGHT|UP|DOWN)\),?[^\n]*// fourth', text))
     for r in rooms: r.fourth = names[r4[r.name]] if r.name in r4 else None
+    rooms[before:before] = opening()
     return rooms
 
 
@@ -227,7 +235,7 @@ def rules(r):
     if not (10 <= r.w <= 16 and 8 <= r.h <= 16): bad.append(f'size {r.w}x{r.h}')
     unknown = set(''.join(r.g)) - KNOWN
     if unknown: return bad + [f'unknown letters {unknown}']
-    want = {d for d in (r.enter, r.leave, r.side, r.fourth) if d is not None and d != NO_SIDE}
+    want = {d for d in (r.enter, r.alternate, r.leave, r.side, r.fourth) if d is not None and d != NO_SIDE}
     for d in range(4):
         door = r.door(d)
         if bool(door) != (d in want): bad.append(f'{SIDES[d]} edge ' + ('is open but not declared' if door else 'should be open')); continue
@@ -332,6 +340,21 @@ def escape(r, s, here, on, toggles, levers, need, mine, out, things, can, tag):
 
 
 def prove(r):
+    if r.alternate != NO_SIDE:
+        # The unused entrance is solid. Check each choice with that wall in place.
+        bad, notes = [], []
+        for enter, closed in ((r.enter, r.alternate), (r.alternate, r.enter)):
+            t = copy.copy(r)
+            t.enter, t.alternate, t.g = enter, NO_SIDE, r.g.copy()
+            for x, y in r.door(closed):
+                # The shut cells have no grip. The rock above was baked before the door closed.
+                for row in range(max(0, y - 6) if closed < 2 else y, y + 1):
+                    if row == y or r.g[row][x] == '#':
+                        t.g[row] = t.g[row][:x] + '~' + t.g[row][x + 1:]
+            errors, info = prove(t)
+            bad.extend(f'from {SIDES[enter]}: {e}' for e in errors)
+            notes.extend(info)
+        return bad, notes
     if any(':' in q for q in r.g) and not any('!' in q for q in r.g):
         # Gates the run opens: the room must work with them shut and with them open.
         out = [], []
@@ -495,7 +518,7 @@ SELF = b''.join(open(os.path.join(HERE, f), 'rb').read() for f in ('solve_rooms.
 
 def main():
     asked = [a for a in sys.argv[1:] if a[0] != '-']
-    rooms = [r for r in load() + opening() if not asked or any(a == AREAS[r.area].lower() if a.upper() in AREAS else a in r.name for a in asked)]
+    rooms = [r for r in load() if not asked or any(a == AREAS[r.area].lower() if a.upper() in AREAS else a in r.name for a in asked)]
     lib()
     jobs = []
     for r in rooms:

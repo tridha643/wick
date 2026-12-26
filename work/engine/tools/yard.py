@@ -3,8 +3,10 @@
   ROM=<folder>/build/wick-knight ./py yard.py NAME [frames]          one creature, by its row's name with _ for spaces
 Saves yard.png (a picture every 6 frames) and prints the busiest frame: the picture must be ready before line 154."""
 from klib import *
+import poolview
+yard=len(poolview.names())
 a=sys.argv[1:]; boss=a[0]=='boss'; n=int(a[2] if boss and len(a)>2 else a[1] if not boss and len(a)>1 else 288)
-g=G(boot=150); area=int(a[1]) if boss else 0; g.goto(97 if boss and area==0 else 98+area if boss else 93,100 if boss else 40,144 if boss else 80)
+g=G(boot=150); area=int(a[1]) if boss else 0; g.goto(yard if boss and area==0 else yard+1+area if boss else poolview.number('small lamp'),100 if boss else 40,144 if boss else 80)
 if not boss: g.clear(); g.step(2); g.put(0,K[a[0]],120,80,20,1,rest=1)
 end=[]; g.p.hook_deregister(0,SYM['wait_frame']) if 0 else None
 g.p.hook_register(0,SYM['wait_frame'],lambda _: end.append((g.p.memory[0xFF44]-144)%154),None)

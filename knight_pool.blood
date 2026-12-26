@@ -65,6 +65,8 @@ pub struct PoolRoom {
     pub kind: u8, pub enter: u8,
     /// NO_SIDE for a dead end: you leave the way you came.
     pub leave: u8,
+    /// If present, the run uses one entrance and fills in the other with wall.
+    pub alternate: u8 = NO_SIDE,
     /// A second way out: a side door, or a fork's other door.
     pub side: u8,
     /// Abilities needed from enter to leave, and to reach the side door.
@@ -93,7 +95,7 @@ priv fn room(area: u8, kind: u8, name: str, enter: u8, leave: u8, grid: str) -> 
     PoolRoom { room: move made, kind: kind, enter: enter, leave: leave, side: NO_SIDE, needs: 0, side_needs: 0, mirror: true }
 }
 
-/// Adds the second way out and what it takes to reach it.
+priv fn PoolRoom.also_enter(move r: PoolRoom, side: u8) -> PoolRoom { r.alternate = side; r }
 priv fn PoolRoom.door(move r: PoolRoom, side: u8, needs: u8) -> PoolRoom { r.side = side; r.side_needs = needs; r }
 priv fn PoolRoom.takes(move r: PoolRoom, needs: u8) -> PoolRoom { r.needs = needs; r }
 priv fn PoolRoom.waves(move r: PoolRoom, waves: str) -> PoolRoom { r.room.waves = waves.clone(); r }
@@ -756,21 +758,21 @@ priv fn cistern() -> Vec<PoolRoom> {
 
         // Water spills from tray to tray down a shaft, with a lunger in each and a shield where it lands.
         room(CISTERN, FIGHT, "spilling trays", UP, RIGHT, """
-            ####..########
-            ###......#####
-            ##........####
-            ##.----.....##
-            #.......h....#
-            #.......#ue#.#
-            #.......####.#
-            #.....--.....#
-            #.#eu#...s...#
-            #.####..---..#
-            #............#
-            #....---......
-            #.....K.......
-            ##############
-        """),
+            ####..####
+            ##......##
+            #........#
+            #.---....#
+            #.....h..#
+            #.....#eu#
+            #.....####
+            #...--...#
+            ##eu#s...#
+            #####---.#
+            #........#
+            ...---....
+            .....K....
+            ##########
+        """).also_enter(LEFT),
 
         // Step off to the dry side or drop straight through the middle.
         room(CISTERN, FORK, "the siphon", UP, RIGHT, """
@@ -1477,15 +1479,15 @@ priv fn hall() -> Vec<PoolRoom> {
     ]
 }
 
-// ---- The Crossing, and the quiet rooms every area shares ----
+// ---- The Crossing and the quiet rooms ----
 //
 // What each `*` is, counted along the rows from the top (from the right in a mirrored room):
 //   burnt candles   1 the shelf of the last eight runs, 2 the mirror that changes outfits
-//   the landing, the long sill   1 and 2 any earned bonuses, 3 to 5 the oils, 6 the cabinet of upgrades
+//   rests          1 and 2 any earned bonuses, 3 to 5 the oils, 6 the forge or cabinet
 //   chandlers   1 and 2 weapons, 3 the third weapon, 4 health, 5 an oil
 // Only earned bonuses appear on the two upper shelves.
 
-priv fn shared() -> Vec<PoolRoom> {
+priv fn crossing_and_stops() -> Vec<PoolRoom> {
     [
         // The well at your feet, the lamp on its lip, and the shelf and mirror on the other side.
         room(HUB, CROSSING, "burnt candles", RIGHT, DOWN, """
@@ -1527,7 +1529,7 @@ priv fn shared() -> Vec<PoolRoom> {
         """).door(DOWN, 0).one_way_round(),
 
         // The high shelf points up. The floor opens just beyond the oils.
-        room(HUB, REST, "the landing", LEFT, UP, """
+        room(ROOTWELL, REST, "the landing", LEFT, UP, """
             ######..######
             ###........###
             #............#
@@ -1540,7 +1542,7 @@ priv fn shared() -> Vec<PoolRoom> {
         """).door(DOWN, 0),
 
         // A long sill with the lamp at one end, a way on at the other and a way up between.
-        room(HUB, REST, "the long sill", LEFT, RIGHT, """
+        room(BELFRY, REST, "the long sill", LEFT, RIGHT, """
             #######..#######
             #####......#####
             #..............#
@@ -1554,7 +1556,7 @@ priv fn shared() -> Vec<PoolRoom> {
         """).door(UP, 0),
 
         // The chandler's stall, two storeys of it, because she never throws anything out.
-        room(HUB, CHANDLER, "the chandler", LEFT, RIGHT, """
+        room(ROOTWELL, CHANDLER, "the chandler", LEFT, RIGHT, """
             ##############
             ###........###
             ##..........##
@@ -1568,37 +1570,36 @@ priv fn shared() -> Vec<PoolRoom> {
         """),
 
         // The same chandler, found by falling into her stockroom.
-        room(HUB, CHANDLER, "the stockroom", UP, RIGHT, """
-            ####..######
-            ###......###
-            ##........##
-            ##.----...##
-            ##.....--..#
-            #..........#
-            #....---...#
-            #.*.*......#
-            #----.......
-            #.N.*.*.*...
-            ############
-        """),
+        room(CISTERN, CHANDLER, "the stockroom", UP, RIGHT, """
+            ####..####
+            ##......##
+            #........#
+            #.---....#
+            #.*.*....#
+            #----....#
+            ..........
+            .N.*.*.*..
+            ##########
+        """).also_enter(LEFT),
 
-        // Her loft, found by climbing in through the floor.
-        room(HUB, CHANDLER, "the loft", DOWN, RIGHT, """
-            ############
-            ###......###
-            #...*..*...#
-            #..------..#
-            #..........#
-            #..--.......
-            #.N...*.*.*.
-            ###..#######
-        """),
+        // A low shelf catches you coming in through the floor.
+        room(BELFRY, CHANDLER, "the loft", DOWN, RIGHT, """
+            ##########
+            ##......##
+            #.*...*..#
+            #.--.--..#
+            #........#
+            #........#
+            ..........
+            .N--*.*.*.
+            ##..######
+        """).also_enter(LEFT),
     ]
 }
 
 /// Background props: room, piece, its top left corner in tiles, and how many times it repeats downward. Rock is
 /// drawn over them. In a mirrored room a piece `w` wide moves to `room width - x - w` and is drawn flipped.
-pub const PROPS: [(str, str, u8, u8, u8); 439] = [
+pub const PROPS: [(str, str, u8, u8, u8); 451] = [
     ("mouth of the well", "husk", 4, 10, 1), ("mouth of the well", "root", 13, 10, 1),
     ("mouth of the well", "bulb", 25, 2, 1),
     ("under the stair", "husk", 2, 12, 1), ("under the stair", "root", 11, 2, 1),
@@ -1680,8 +1681,8 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("the sump", "pipe", 7, 2, 6), ("the sump", "flange", 7, 4, 1),
     ("two banks", "fall", 22, 8, 14), ("two banks", "outfall", 19, 2, 1), ("two banks", "tap", 2, 12, 1),
     ("two banks", "pipe", 2, 2, 6), ("two banks", "flange", 2, 4, 1),
-    ("spilling trays", "tap", 2, 8, 1), ("spilling trays", "fall", 19, 20, 6),
-    ("spilling trays", "outfall", 16, 14, 1), ("spilling trays", "pipe", 5, 20, 6),
+    ("spilling trays", "tap", 2, 8, 1), ("spilling trays", "fall", 16, 19, 7),
+    ("spilling trays", "outfall", 13, 13, 1), ("spilling trays", "pipe", 5, 20, 6),
     ("spilling trays", "flange", 5, 22, 1),
     ("the siphon", "tap", 2, 6, 1), ("the siphon", "fall", 12, 10, 6), ("the siphon", "outfall", 9, 4, 1),
     ("the tank", "tap", 2, 2, 1), ("the tank", "fall", 21, 9, 11), ("the tank", "outfall", 18, 3, 1),
@@ -1799,13 +1800,17 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("the sealed door", "candelabra", 12, 10, 1),
     ("the sealed door", "chain", 3, 2, 2),
     ("far end", "candelabra", 9, 10, 1), ("far end", "chain", 2, 2, 2),
-    ("the landing", "candelabra", 13, 9, 1),
-    ("the landing", "chain", 25, 2, 2),
-    ("the long sill", "chain", 3, 4, 2),
-    ("the chandler", "candelabra", 16, 8, 1), ("the chandler", "chain", 11, 2, 3),
-    ("the stockroom", "candelabra", 12, 12, 1),
-    ("the stockroom", "chain", 4, 4, 3),
-    ("the loft", "chain", 2, 4, 2),
+    ("the landing", "root", 8, 2, 1), ("the landing", "bulb", 16, 2, 1),
+    ("the long sill", "window", 5, 3, 1), ("the long sill", "rope", 24, 2, 3),
+    ("the long sill", "knot", 24, 5, 1),
+    ("the chandler", "husk", 11, 4, 1), ("the chandler", "bulb", 18, 2, 1),
+    ("the stockroom", "pipe", 15, 3, 10), ("the stockroom", "flange", 15, 7, 1),
+    ("the stockroom", "tap", 3, 6, 1),
+    ("the loft", "window", 13, 2, 1), ("the loft", "rope", 4, 2, 3), ("the loft", "knot", 4, 5, 1),
+    ("the pump house", "pipe", 6, 2, 9), ("the pump house", "flange", 6, 6, 1),
+    ("the pump house", "tap", 13, 3, 1),
+    ("the roost", "bough", 10, 2, 1), ("the roost", "cocoon", 3, 2, 1),
+    ("the silk market", "cobweb", 4, 2, 1), ("the silk market", "moth", 11, 2, 1),
 ]
 
 /// Rooms with something in them that only an ability reaches: room, ability. The solver proves both halves.
@@ -1817,21 +1822,65 @@ const BEYOND: [(str, u8); 3] = [
 
 priv fn add(mut out: Vec<PoolRoom>, move more: Vec<PoolRoom>) { for r in move more { out.push(move r) } }
 
-/// Every room a run can use: the five areas, the rooms they share, then the first run's five from `knight_rooms`.
+/// Keep the opening at 92–96. New rooms follow it so saved room numbers still match.
 pub fn pool() -> Vec<PoolRoom> {
     let out = rootwell()
     add(mut out, belfry())
     add(mut out, cistern())
     add(mut out, mothwood())
     add(mut out, hall())
-    add(mut out, shared())
+    add(mut out, crossing_and_stops())
     for r in pepper.knight_rooms.slice() {
         let enter = if r.left.is_empty() { NO_SIDE } else { LEFT }
         let leave = if r.right.is_empty() { NO_SIDE } else { RIGHT }
         let same = pepper.knight_rooms.Room { left: "", right: "", up: "", down: "", ..r }
         out.push(PoolRoom { room: same, kind: OPENING, enter: enter, leave: leave, side: NO_SIDE, needs: 0, side_needs: 0, mirror: false })
     }
+    add(mut out, after_opening())
     out
+}
+
+priv fn after_opening() -> Vec<PoolRoom> {
+    [
+        // The lamp hangs over the counter between the two dry banks.
+        room(CISTERN, REST, "the pump house", LEFT, RIGHT, """
+            ####..####
+            #........#
+            #.*....*.#
+            #---..---#
+            #..*.L...#
+            #..----..#
+            ..........
+            ..*..*..*.
+            ##########
+        """).door(UP, 0),
+
+        // The low bough by the door holds the lamp. The two prizes sit higher in the crown.
+        room(MOTHWOOD, REST, "the roost", LEFT, RIGHT, """
+            ###..#####
+            ##.......#
+            #...*..*.#
+            #..---.--#
+            #.L....*.#
+            #---..--.#
+            ..........
+            ..*..*..*.
+            ##########
+        """).door(UP, 0),
+
+        // The chandler has strung her blades between two branches.
+        room(MOTHWOOD, CHANDLER, "the silk market", LEFT, RIGHT, """
+            ##########
+            ##......##
+            #........#
+            #..*..*..#
+            #.---.--.#
+            #........#
+            ..........
+            .N.*.*.*..
+            ##########
+        """),
+    ]
 }
 
 /// The open cells on one edge: how many, the first, and whether they are side by side.
@@ -1874,7 +1923,7 @@ test "doorways are where the table says, both ways round" {
         for flipped in [false, true] {
             if flipped && !p.mirror { continue }
             for side in 0..4u8 {
-                let wanted = turned(p.enter, flipped) == side || turned(p.leave, flipped) == side || turned(p.side, flipped) == side
+                let wanted = turned(p.enter, flipped) == side || turned(p.alternate, flipped) == side || turned(p.leave, flipped) == side || turned(p.side, flipped) == side
                 let (count, first, whole) = doorway(p.room, side, flipped)
                 assert wanted == (count > 0)
                 if !wanted { continue }
@@ -1898,14 +1947,17 @@ test "each area has the rooms its path needs" {
     for area in 0..5u64 { for kind in 0..9u64 { assert count[area + 1][kind] >= least[area][kind] } }
     assert count[5][CHASE.to_u64()] == 4
     assert count[0][CROSSING.to_u64()] == 3 && count[0][OPENING.to_u64()] == 5
-    assert count[0][REST.to_u64()] == 2 && count[0][CHANDLER.to_u64()] == 3
+    for area in 1..5u64 {
+        assert count[area][REST.to_u64()] == 1 && count[area][CHANDLER.to_u64()] == 1
+    }
+}
+
+pub fn PoolRoom.place(p: PoolRoom) -> pepper.knight_run.Place {
+    pepper.knight_run.Place { area: p.room.area, kind: p.kind, enter: p.enter, alternate: p.alternate, leave: p.leave, side: p.side, needs: p.needs, side_needs: p.side_needs, mirror: p.mirror }
 }
 
 test "the run can build every area out of these rooms" {
-    let places: Vec<pepper.knight_run.Place> = []
-    for p in pool() {
-        places.push(pepper.knight_run.Place { area: p.room.area, kind: p.kind, enter: p.enter, leave: p.leave, side: p.side, needs: p.needs, side_needs: p.side_needs, mirror: p.mirror })
-    }
+    let places = [p.place() for p in pool()]
     assert pepper.knight_run.problems(places) == []
 }
 

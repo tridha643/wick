@@ -9,7 +9,7 @@ os.environ['WORK'] = str(ROOT)
 sys.path.insert(0, str(ROOT / 'work/engine/tools'))
 sys.path.insert(0, str(ROOT / 'tools'))
 from klib import FORK, G
-from solve_rooms import load, opening
+from solve_rooms import load
 
 SHUT = 255
 
@@ -76,7 +76,7 @@ def doorway_rock():
     start = io.BytesIO()
     g.p.save_state(start)
     count = cells = 0
-    for i, r in enumerate(load() + opening()):
+    for i, r in enumerate(load()):
         for flip in range(1 + int(r.mirror)):
             def turn(side):
                 return side ^ flip if side < 2 else side
