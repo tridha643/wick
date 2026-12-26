@@ -1,6 +1,6 @@
 """bossproofs.py moth|snuffer [name...]: the last bosses proven on the real ROM, three proofs at a time. After work/bosses-early/tests/bossproofs.py.
 WORK is a built copy (see b.sh). Frames are logic frames of the running game; nothing here is worked out from the source."""
-from fight import *; import fight, contextlib, io, itertools, traceback
+from fight import *; import fight, contextlib, io, itertools, random, traceback
 b=sys.argv[1]; H=getattr(fight,b.capitalize()+'Hero'); MOTH=b=='moth'; T=[]
 WARN=('moth_dive','dust','wings_push') if MOTH else ('cap_slam','clap','mimic')
 KIND={'moth_dive':(0,4),'dust':(2,),'wings_push':(3,)} if MOTH else {'cap_slam':(0,),'clap':(1,),'mimic':(2,)}
@@ -150,21 +150,26 @@ def sprites():
     print('   frames',frames,'most sprites',most,'of 40, the boss list',back,'of 24, most on a line',line,'(over ten on %d frames)'%over)
     print('   longest gone:',{NAMES[k]:v for k,v in worst.items() if v[0]}); assert most<=40 and back<=24 and all(v[0]<=2 for v in worst.values())
 
+def boss_lines(low,seed):
+    "The boss's own lines, frame by frame, and the longest whole frame of one fight. The game's dice mix in the console's timer, so any build a few cycles off fights another fight: here every build gets the same rolls."
+    g=B(b,0,x=100); h=H(g); mark={}; m=g.p.memory; solo=[]; rolls=random.Random(seed); mixed=SYM['random']+12; assert m[mixed]==0xA8,'the dice have changed'
+    g.p.hook_register(BANK['random'],mixed,lambda _:setattr(g.p.register_file,'A',rolls.randrange(256)),None)
+    for l in(b[:4]+'_think',b[:4]+'_draw','parts_loop'): g.p.hook_register(BANK[l],SYM[l],lambda _,l=l:mark.setdefault(l,m[0xFF44]),None)
+    for i in range(3000):
+        if low and i==60: g.w('boss_low',1)
+        if g.c('masks')<4: g.w('masks',5)
+        if g.hp()<60*Q: hp_is(g,100*Q)
+        mark.clear(); h.frame(); g.step(1)
+        if len(mark)==3: solo.append((mark['parts_loop']-mark[b[:4]+'_think'])%154)
+    return solo,max(g.lines[60:])
 @proof
 def timing():
     "lines the boss takes, and the whole frame with six shots, throws, creatures and a swinging hero"
     for low in(0,1):
-        g=B(b,0,x=100); h=H(g); mark={}; m=g.p.memory; solo=[]
-        for l in(b[:4]+'_think',b[:4]+'_draw','parts_loop'): g.p.hook_register(BANK[l],SYM[l],lambda _,l=l:mark.setdefault(l,m[0xFF44]),None)
-        for i in range(3000):
-            if low and i==60: g.w('boss_low',1)
-            if g.c('masks')<4: g.w('masks',5)
-            if g.hp()<60*Q: hp_is(g,100*Q)
-            mark.clear(); h.frame(); g.step(1)
-            if len(mark)==3: solo.append((mark['parts_loop']-mark[b[:4]+'_think'])%154)
+        fights=[boss_lines(low,seed) for seed in(1,2,3)]; solo=sum((f[0] for f in fights),[]); whole=max(f[1] for f in fights)
         # The whole frame is what the player can feel. It has 154 lines; keep 30 free. The boss's own 15 was a guide: he sits on it.
-        if not MOTH: assert sum(solo)<16*len(solo) and max(g.lines[60:])<=124,(sum(solo)/len(solo),max(g.lines[60:]))
-        solo.sort(reverse=True); print('   below half' if low else '   above half','think and draw: mean %.3f lines,'%(sum(solo)/len(solo)),'one frame in a hundred over',solo[len(solo)//100],'most',solo[0],'; whole frame at most',max(g.lines[60:]))
+        if not MOTH: assert sum(solo)<16*len(solo) and whole<=124,(sum(solo)/len(solo),whole)
+        solo.sort(reverse=True); print('   below half' if low else '   above half','think and draw: mean %.3f lines,'%(sum(solo)/len(solo)),'one frame in a hundred over',solo[len(solo)//100],'most',solo[0],'; whole frame at most',whole)
     for parked,creatures in((0,0),(1,0),(0,3),(1,3))[:4 if MOTH else 2]:                                                  # shots all over the room; then all six side by side, and eight throws parked where he swings: worse than a fight can be
         g=B(b,0,x=100); h=H(g); g.step(300); g.w('boss_low',1); g.step(200); g.lines.clear(); miss=[]; m=g.p.memory; calls=[]; load=[]
         def ready(_):                                                        # who waits, and when: a fade waits too, and isn't a frame of the game

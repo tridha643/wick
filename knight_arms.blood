@@ -244,7 +244,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.place(item.0, 0xCF00 + item.1)
     }
     // How far into a stroke its pictures start, the mark it leaves, and whether the blade's tiles still have to be sent. Then where in the sprite list the marks begin and end, and the pips over him.
-    p.vars("arm_skip arm_mark marks_due marks_from marks_to marks_ahead pips_from")
+    p.vars("arm_skip arm_mark marks_due marks_from marks_to marks_ahead pips_from arm_keeps")
 
     p.label("arms_look")
     p.op([0x79])
@@ -1674,8 +1674,9 @@ fn flicker(mut p: pepper.sm83.Asm, i: u8, tile: u8) {
     p.add(tile)
 }
 
-/// Counts the sprite at DE on each band it's on, or hides it where a line has ten already.
+/// Counts the sprite at DE on each band it's on, or hides it where a line has ten already and nothing's to be kept.
 fn count_sprite(mut p: pepper.sm83.Asm) {
+    let add = p.fresh()
     let over = p.fresh()
     let done = p.fresh()
     p.op([0x1A,0x3D,0xFE,159])
@@ -1695,11 +1696,15 @@ fn count_sprite(mut p: pepper.sm83.Asm) {
         p.jump_if(.NC,over)
         p.op([0x34])
     }
+    p.label(add)
     p.op([0x69])
     for _ in 0..8u64 { p.op([0x34,0x2C]) }
     p.jump(done)
     p.label(over)
-    p.op([0xAF,0x12])
+    p.load("arm_keeps")
+    p.test_a()
+    p.jump_if(.NZ,add)
+    p.op([0x12])
     p.label(done)
 }
 
@@ -1746,6 +1751,9 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.load("oam_i")
     p.cp(41)
     p.ret_if(.C)
+    // Beside a boss only what gives way of the stroke, and what's counted after it, may go. He'd lose whole parts where the
+    // screen only drops a few of their lines.
+    p.assign("arm_keeps","boss_phase")
     p.op([0x21,0x30,0xCF,0xAF])
     for _ in 0..80u64 { p.op([0x22]) }
     // Budget the name of a new combo first, body and both neighbours next, then the firm part of the stroke, the pips over him,
@@ -1770,6 +1778,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.op([0x37])
     p.when(.Z) { p => turns(mut p) }
     p.when_else(.NC,{ p => budget(mut p,"arm_gives","arm_body") },{ p =>
+        p.set("arm_keeps",0)
         p.load("arm_gives")
         p.op([0x47])
         p.load("arm_body")
