@@ -633,14 +633,31 @@ def never_stuck_in_a_shut_doorway():
     print('   doorways',n); eq(bad,[])
 @proof
 def doors_go_where_the_run_says():
-    # nowhere to go on the left: shut, though the room has a doorway there. A lock shuts one too, whoever asks
+    # A missing exit keeps its arrival marker and looks like the corner rock.
     g=G(boot=150); g.goto(STANDS,120,144,exits=(255,255,0,0)); c=lambda x,y: g.p.memory[0xC700+y*16+x]
-    eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0)); g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
-    # the shrine keeps him until he has what's in it
+    eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0))
+    for page in (0xD000,0xD400):
+        for dy in (0,32):
+            i=page+dy
+            for y in (8,9): eq(g.p.memory[i+y*64:i+y*64+2],g.p.memory[i:i+2],'plain rock')
+    g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
+    # Only the guardian closes the shrine. Touch the gift without pressing a button.
     g=rootwell(); g.walk(node_of(g,SHRINE)); shut=lambda:[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut()
     for i in living(g): g.a(i,'hits',0)
-    g.step(90); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),g.r('run_locks',g.r('run_leave'))),(0,1))
-    g.w('px',g.a(i[0],'x')); g.w('py',g.a(i[0],'y')); g.w('vy',0); g.step(6); g.press('up',n=2); g.step(8); eq((g.r('abilities'),shut(),g.find(K['gift'])),(1,[],[]),'the dash, and the way on')
+    g.step(90); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),shut()),(0,[]))
+    g.w('px',g.a(i[0],'x')); g.w('py',g.a(i[0],'y')); g.w('vy',0); g.step(12)
+    eq((g.r('abilities'),g.find(K['gift'])),(1,[]),'touch grants the dash')
+    # and nobody can jump over it on the way out: he needs the dash after the boss
+    missed=[]
+    for start in range(40,120,8):
+        for second in (12,18,24,30):
+            h=rootwell(); h.walk(node_of(h,SHRINE)); here=h.r('run_node')
+            for i in living(h): h.a(i,'hits',0)
+            h.step(90); i=h.find(K['gift'])[0]; side=1 if h.a(i,'x')*2>h.r('room_right') else -1; go='right' if side==1 else 'left'
+            h.w('px',h.a(i,'x')-side*start); h.w('py',h.a(i,'y')); h.w('vy',0); h.w('inv',255); h.step(3); n=0
+            while h.r('run_node')==here and n<120: h.hold(go,*(() if n in (second-2,second-1) else ('a',))); h.step(1); n+=1
+            assert n<120; missed+=[(start,second)] if not h.r('abilities') else []
+    eq(missed,[],'left without the dash')
     # down one hole and out of the one in the next ceiling, wherever it is, and up through it again
     area=g.nodes(); top=next(n for n,(k,x) in area.items() if x[3]<0x80 and area[x[3]][1][2]==n); low=area[top][1][3]; g.walk(top); g.clear(); g.w('inv',255)
     def hole(row):
@@ -918,10 +935,8 @@ def boss_rooms_play_only_their_bosss_song():
         while g.r('boss_phase') and n<900: g.w('inv',99); g.step(1); n+=1
         eq((g.r('boss_phase'),n<900),(0,True),'won'); g.step(2); quiet(g,log,300,'after the win'); assert g.wax()>=20
         won=ram(g)
-        # the Great Lamp in there warms the area, and still nothing plays
-        lamp=g.find(GREAT)
-        if lamp: g.w('lighting',1); g.step(300); eq(g.r('lit')&2,2); quiet(g,log,60,'with the lamp lit'); won=ram(g)
-        g.walk(at-1); eq(playing(log),(area,'lit') if lamp else area,'once he has left'); g.walk(at); quiet(g,log,120,'back in the empty room'); eq(g.r('boss_phase'),0)
+        eq((len(g.find(GREAT)),len(g.find(FIRE)),g.r('lit')&2),(0,1,2),'the boss lights the lamp')
+        g.walk(at-1); eq(playing(log),(area,'lit'),'once he has left'); g.walk(at); quiet(g,log,120,'back in the empty room'); eq(g.r('boss_phase'),0)
         # the same from the battery, before and after the fight
         for m,phase in ((unwon,1),(won,0)):
             h=G(ram=m,boot=1,rom=file.name); h.step(90); log=music(h); h.p.button("start"); h.step(160); eq((h.r('room'),h.r('boss_phase')),(room,phase)); quiet(h,log,60,'loaded'); assert log==['stop']*len(log),log
