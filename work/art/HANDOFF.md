@@ -125,6 +125,8 @@ Area background palettes run BACK, PROP, ROCK, SLICK, DANGER, LAMP, GLOW, HUD. G
 - **Crossing.** Headers of `knight_toys.blood`. Only two windows on a screen can be lit in their own colours: one of rootwell or cistern (SLICK) and one of belfry or mothwood (DANGER). The seals use the same two palettes, so keep lit windows out of the door's room. `toy_warmth` has five sets of palettes, for 0 to 4 lamps.
 - **Full-screen pictures.** title, death, dawn, credits, mirror: rows of `ui_pictures`. `ui_dawn` and `ui_credits` are rows of 16 bytes, not bare maps; the maps are `ui_dawn_map` and `ui_credits_map`. None uses the sky table yet, so a colour for every line is free to add.
 
+- **Title sample, not installed.** `art/mood_title.gif`, from `draw/mood_title.py`: 167 tiles (today's has 185), palettes 0, 5, 6, 7, at most 26 sprites, 9 on a line. Get approval before drawing other pictures in this style. It needs 8 pictures a loop where today's title has 4, and a fifth sprite palette.
+
 ## To do
 
 **Room for outfits.** The hero's bank (16) has 700 bytes left; ten banks (36 to 3f) are empty.
