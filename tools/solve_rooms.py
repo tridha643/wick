@@ -314,6 +314,13 @@ def escape(r, s, here, on, toggles, levers, need, mine, out, things, can, tag):
             if lost: bad.append(f'{SIDES[d]} cannot be reached from {spot(lost[0])} and {len(lost) - 1} more' + tag)
         for c, x, y in things:
             by = [n for n in range(HANG) if careful[n] and near(n, x, y, 22 if c == '$' else 12)]
+            if c == '$' and KINDS[r.kind] == 'OPENING' and not by:
+                # A double jump and an up slash hit a cache five rows up
+                # through a clear column of air or one-way ledges (Needle Pit).
+                for xx in range(max(0, x - 1), min(r.w, x + 2)):
+                    n = ((y + 5) << 8) | (xx * 16)
+                    if y + 5 < r.h and careful[n] and all(r.g[yy][xx] in '.-$' for yy in range(y, y + 6)):
+                        by.append(n)
             ok = s.back(by) if by else None
             if c == '$' and r.extra & ~can and not by: continue
             if not by: bad.append(f'{c} at {x},{y} is out of reach' + tag)
@@ -423,9 +430,15 @@ def prove(r):
     def opened(can, goal):
         s = Space(r, can, **state(full), careful=False)
         starts = [n for d in doors if d != goal and need[d] & ~can == 0 for n in s.arrivals(d)[0]]
-        seen = s.flood(starts, can == 0)
-        if isinstance(goal, int): return seen[EXIT + goal]
-        return any(seen[n] and near(n, *goal) for n in range(HANG))
+        # The coarse pass has an extra pixel of tolerance around edges.
+        # Before the dash also try the fine grid for narrow takeoff windows.
+        for fine in ((0, 1) if can == 0 else (0,)):
+            seen = s.flood(starts, fine)
+            if isinstance(goal, int):
+                if seen[EXIT + goal]: return True
+            elif any(seen[n] and near(n, *goal) for n in range(HANG)):
+                return True
+        return False
 
     locks = [(d, need[d], f'{SIDES[d]} doorway') for d in doors if need[d]]
     for c, x, y in things:
@@ -448,15 +461,9 @@ def prove(r):
 
 
 def prove_opening(r):
-    """The first run's rooms teach the bounce off a lantern, so tricks count, and the boss's lamp gate is open."""
+    """Check the opening rooms with the Great Lamp gate open."""
     t = copy.copy(r); t.g = [q.replace('|', '.') for q in r.g]
-    bad, notes = prove(t)
-    # The optional cache in the engine's needle pit needs a moving fly.
-    # Never let that exception waive a route, escape or any other prize.
-    if r.name == 'needle pit' and bad and all(b.startswith('$ at 13,2 is out of reach') for b in bad):
-        notes.append('unproven: cache at 13,2 needs a bounce off a moving fly')
-        bad = []
-    return bad, notes
+    return prove(t)
 
 
 def work(r):
@@ -501,8 +508,8 @@ def main():
         if flipped and name in broken and '-v' not in sys.argv: continue
         if bad: broken.add(name)
         for b in list(short.values())[:99 if '-v' in sys.argv else 7]: print(f'  {name}{" (mirrored)" if flipped else ""}: {b}')
-        if not flipped: notes += [f'  note, {name}: {n}' for n in note]
-    print('\n'.join(n for n in notes if '-v' in sys.argv or 'CLING' in n or 'unproven' in n))
+        notes += [f'  note, {name}{" (mirrored)" if flipped else ""}: {n}' for n in note if not flipped or 'CLING' in n]
+    print('\n'.join(n for n in notes if '-v' in sys.argv or 'CLING' in n))
     print(f'{len(rooms)} rooms, {len(jobs)} with mirrors: ' + (f'{failed} FAILED' if failed else 'all proven'))
     return failed > 0
 

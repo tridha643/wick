@@ -370,7 +370,7 @@ void flood(const int *starts, int n, int drop_px, int drop_py, int drop_vy, u8 *
             for (int d = -1; d <= 1; d += 2) {
                 // A coarse step can stop one pixel short of the wall. Lift on
                 // either half of the arc, only onto solid, safe footing.
-                if ((py & 15) && (py & 15) <= 6) {
+                if ((py & 15) && (py & 15) <= 8) {
                     int top = py & ~15;
                     for (int i = 0; i <= (stride == 1); i++) {
                         int x = px + d * i, wall = d > 0 ? x + 13 : x + 2;
