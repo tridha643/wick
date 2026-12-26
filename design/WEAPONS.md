@@ -11,7 +11,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 |---|---|---|
 | Pin | RIGHT AFTER A ROLL | critical within half a second of a roll; teaches rolling from the first run |
 | Twin needles | 8 HITS IN A ROW | after 8 hits without being hurt, every stab is critical until you are |
-| Match spear | 3RD THRUST IGNITES | the third thrust is critical and burns |
+| Match spear | 3RD THRUST IGNITES | the third thrust is critical and goes off: a blast at the tip, fire along the floor, and burning creatures that light the ones beside them. The blade for crowds |
 | Scissors | STAB THEM BEHIND | critical from behind |
 | Fishhook | HOOK, THEN HIT | critical on a creature you just dragged in |
 | Thorn whip | HIT WITH THE TIP | critical in the last third of its reach |
@@ -31,6 +31,12 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 
 **Showing it:** the weapon's icon in the status bar pulses white while its critical is ready, so nobody has to count or guess. A critical always looks and sounds the same: creature flashes white, one big star, 2 extra freeze frames, and a bright ting over the weapon's own hit sound.
 **Level:** I to V, by the area it was found in. Higher levels hit harder. Shown beside the type.
+
+**The dash strike:** the attack button during a dash is a move of its own, in place of the next stroke of the chain and never the last one. It lasts as long as the dash, whatever its length, and goes exactly as far as the dash alone. A roll still cancels it. A blade without one slashes as before.
+
+| Blade | Out of a dash |
+|---|---|
+| Match spear | he drives the burning match ahead of him like a lance. Ordinary creatures ride along on it and end up together in front of the next thrust; heavy ones are run through. The floor behind him burns |
 
 ## Dithered UI
 ui-mockup.png is the target look (ui-mockup.py draws it). Depth comes from dithering, in three layers:

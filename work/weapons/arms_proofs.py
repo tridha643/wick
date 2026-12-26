@@ -22,7 +22,7 @@ def hit_log(g):
 def equip(i,d=0):
  g=arena(x=72)
  if i not in [0,8]:
-  g.put(0,WEAPON,72,80,i);g.step(3);g.press('up',n=2);g.step(4)
+  g.put(0,WEAPON,72,80,i);g.q.append((0xDD02,1));g.step(3);g.press('up',n=2);g.step(4)
   assert g.r('blade' if i<8 else 'ember')==i,(i,g.info())
  g.clear();g.w('layout',1);g.w('glow',9);g.w('dir',d);g.w('face',d);g.step(3)
  return g
@@ -34,6 +34,11 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
  return x
 def bench(i,d=0):
  g=equip(i,d);x=practice(g,i,d)
+ # Strength runs out in ten seconds, so what's lost is counted and given back each frame.
+ lost=[0]
+ def count(_):
+  at=0xC400+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
+ register(g,BANK['camera'],SYM['camera'],count,None)
  for f in range(600):
   for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(0,n,v)
@@ -41,7 +46,7 @@ def bench(i,d=0):
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
   g.step()
- return (240-g.a(0,'hits'))/10
+ return lost[0]/Q/10
 def lines(g):
  rows=[g.m(0xc000+j) for j in range(0,160,4) if g.m(0xc000+j)]
  return max([sum(1 for y in rows if t<=y<t+16) for t in rows] or [0])
@@ -59,7 +64,7 @@ def both_targets(i,d):
    x=practice(g,i,d,k,dist)
    g.a(0,'open',100);g.a(0,'x',x);g.step()
   log=hit_log(g);shoot(g,i,24)
-  damage=60-g.r('boss_hp') if k=='boss' else 240-g.a(0,'hits')
+  damage=60*Q-g.r('boss_hp') if k=='boss' else 240-g.a(0,'hits')
   assert damage>0,(i,d,k,damage,calls(log,'power_hit'),g.info(),g.r('arm_arc'),g.r('arm_delay'))
 def rule(i,d,yes):
  g=equip(i,d);s=1-2*d
@@ -133,6 +138,8 @@ def pixels(i,d):
   box=[g.r('hit_x'),g.r('hit_y')];box.extend((box[0]+g.r('hit_w')-1,box[1]+g.r('hit_h')-1))
   got=[f(axis) for f in (min,max) for axis in zip(*pts)]
   err=[abs(a-b) for a,b in zip(box,got)]
+  # The Match is held against his side: its box starts at his middle, behind the ink.
+  if i==2 and not g.r('cut_aim'):near=2*d;assert err[near]<=20;err[near]=0
   assert max(err)<=2,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err)
   seen.add(g.r('arm_arc')//3)
  register(g,0,SYM['after_vblank'],check,None)
@@ -152,10 +159,12 @@ def palette(g,i,d,ready):
    y,x,tile,attr=g.p.memory[0xFE00+j:0xFE04+j]
    if 0<y<160 and 0<x<168 and 200<=tile<212:
     colours.add(attr&7)
- eq(colours,{2,4} if ready else {4},f'held blade {i}/{d} ready={ready}')
+ # The Match's head burns in FIRE over a shaft in STEEL.
+ own={3,4} if i==2 else {4}
+ eq(colours,own|{2} if ready else own,f'held blade {i}/{d} ready={ready}')
 
 def crowd(i,slots):
- g=equip(i);g.goto(2,100,144);g.clear();g.step()
+ g=equip(i);g.goto(HALL,100,144);g.clear();g.step()
  actors=list(zip(slots,(40,58,76,126,144,162)))
  for n,(j,x) in enumerate(actors):
   g.put(j,CRAWLER,x,144,240,1,rest=250)
@@ -235,10 +244,13 @@ def healing():
   shoot(g,7,24)
  assert len(calls(log,'power_hit'))==3
  eq(fields(g,'masks','relight'),(2,3),'Cap blocks smoulder recovery')
- g.goto(1,70,80);g.w('layout',0);g.w('masks',2);g.step(4)
+ g.goto(LAMP_ROOM,70,112);g.w('layout',0);g.w('masks',2);g.step(4)
  assert g.r('near_lamp') and g.r('blade')==7
  g.press('up',n=2);g.step(30)
- eq(fields(g,'masks','resting','lamp_room'),(2,1,1),'rest still saves without healing')
+ eq(fields(g,'masks','resting'),(2,1),'nor does a lamp')
+ for blade in (7,0):
+  g=rootwell();rest=node_of(g,REST);g.w('blade',blade);g.w('masks',2);g.walk(rest)
+  eq(fields(g,'run_kind','masks'),(REST,2 if blade==7 else g.r('masks_max')),f'rest room with blade {blade}')
 
 def icons(i):
  g=arena()
@@ -295,7 +307,11 @@ def one_test(i):
 if __name__=='__main__':
  from multiprocessing import Pool
  with Pool(4) as p:rates=p.map(one_test,range(16))
- for name,group in [('blades',rates[:8]),('embers',rates[8:])]:
+ # The Match is the one for crowds, and may lead a single target by a third.
+ middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
+ print('the Match against the middle blade',max(rates[2])/middle)
+ assert max(rates[2])<=1.35*middle
+ for name,group in [('blades',rates[:2]+rates[3:8]),('embers',rates[8:])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)

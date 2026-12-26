@@ -8431,6 +8431,12 @@ fn animations() -> Vec<Animation> {
         Animation { name: "sit", mood: "calm", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("sit_1", 34), ("sit_2", 34)] },
         Animation { name: "melt", mood: "duck", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("melt_1", 12), ("melt_2", 12), ("melt_3", 10), ("melt_4", 12), ("melt_5", 10)] },
         Animation { name: "melted", mood: "out", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("melt_6", 24)] },
+        // The Match spear's. Its pictures count on nothing but strikes coming after these.
+        Animation { name: "jab", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("thrust_1", 2), ("quick_3", 2), ("thrust_2", 3), ("thrust_3", 3), ("quick_4", 3), ("settle", 8)] },
+        Animation { name: "strike", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("thrust_1", 5), ("thrust_2", 7), ("thrust_3", 3), ("quick_4", 3), ("settle", 8)] },
+        // A strike out of a dash: driving, for as long as the dash lasts, then digging his heels in.
+        Animation { name: "lunge", mood: "streak", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("thrust_2", 3), ("thrust_3", 3)] },
+        Animation { name: "brace", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("skid_1", 3), ("skid_2", 3), ("settle", 8)] },
     ]
 }
 

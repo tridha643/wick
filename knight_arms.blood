@@ -6,6 +6,55 @@ namespace pepper.knight_arms
 /// Power uses the first eighteen OBJ tiles of bank one for pops.
 pub const ICON: u8 = 18
 
+// The Match spear's fire. Bank one's last ten OBJ tiles are its flames: two big, two smaller, one going out.
+const FLAMES: u8 = 118
+/// The palette and tile bank of a flame.
+const BLAZE: u8 = 11
+/// How many flames it runs along the floor, one every two frames, how long it burns, and how long it can light anything.
+const FIRE_RUN: u8 = 7
+const FIRE_ENDS: u8 = 34
+const FIRE_HURTS: u8 = 27
+/// `fire_age` on the frame of the blow, before it burns.
+const STRUCK: u8 = 128
+/// One strike is one event, however many it hits: it stops the world once, for this long by stroke (thrusts 1 and 2, the
+/// blast, up, down, out of a dash), and only the blast shakes the screen, one pixel less halfway.
+const STOPS: [u8; 6] = [3,3,6,4,4,3]
+const BLAST_SHAKE: u8 = 8
+/// Set in `fire_run` when he is laying it as he goes, so that it never gets ahead of him.
+const TRAIL: u8 = 32
+/// When it bites whoever burns already, once it has run its length.
+const FIRE_BITES: u8 = 16
+/// Fire jumps this far to either side, from a burning creature and from one that dies of it.
+const JUMP: u8 = 38
+const BLOWN: u8 = 48
+/// Quarter hits that heat takes off a creature that has caught already.
+const BITE: u8 = 6
+/// Frames until it jumps on, and until the same creature can catch again: longer than it burns, so fire never goes round.
+const CATCHES: u8 = 14
+const CHARRED: u8 = 200
+/// Rows of the Match in `weapon_arcs`, and how many frames of pictures each of its moves has.
+const MATCH_ARCS: u8 = 30
+const MATCH_FRAMES: u8 = 24
+
+/// A strike out of a dash. It lasts as long as the dash does, however long that is, and then four frames more. `row` is
+/// the first of its four pictures in `weapon_arcs`: two while he's driven along, two for the stop. `begins` runs once.
+/// It takes the place of the next stroke in the chain, never the last one. A blade that isn't here slashes as ever.
+struct Lunge { blade: u8, row: u8, begins: str }
+const LUNGES: [Lunge; 1] = [
+    Lunge { blade: pepper.knight_weapons.MATCH, row: LUNGE_ROWS, begins: "match_charges" },
+]
+/// The first row of `weapon_arcs` that is part of a lunge, and the first after the last.
+const LUNGE_ROWS: u8 = 130
+const LUNGE_ENDS: u64 = 134
+/// How long a creature the Match's goes through stays helpless: until the thrust after it lands.
+const DRIVEN: u8 = 30
+
+/// NZ while he dashes. Any value but 0 means it goes on: a held dash stays at one for as long as he likes.
+fn test_dash(mut p: pepper.sm83.Asm) {
+    p.load("dash_time")
+    p.test_a()
+}
+
 fn box(left: u8, up: u8, width: u8, height: u8) -> pepper.knight.Body {
     pepper.knight.Body { x: left + 6, y: (270 - up.to_u64()).to_u8(), w: width + 4, h: height + 4 }
 }
@@ -28,8 +77,8 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.MATCH, name: "Match spear", says: "3RD THRUST IGNITES", crit: "crit_last_step",
-            damage: 3, heavy: 3, every: 20, pause: 26, active: 6, knock: 4, shove: 6, stun: 20, effect: 1,
-            near: box(23,18,24,10), far: box(23,21,24,14), moves: ["thrust","thrust","thrust","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            damage: 2, heavy: 3, every: 13, pause: 25, active: 6, knock: 2, shove: 13, stun: 20, effect: 1,
+            near: box(19,22,32,17), far: box(19,34,38,32), moves: ["jab","jab","strike","air_a","air_a"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.SCISSORS, name: "Scissors", says: "STAB THEM BEHIND", crit: "arm_ready",
@@ -106,7 +155,8 @@ fn truth(mut p: pepper.sm83.Asm) {
 pub fn fixed(mut p: pepper.sm83.Asm) {
     for item in [("arm_hand",0u64),("arm_gun",1),("arm_arc",2),("arm_delay",3),("arm_flash",4),("arm_near",5),
                  ("arm_blast",6),("arm_halo",7),("arm_second",8),("arm_dy",9),("arm_slot",10),("arm_tip",11),
-                 ("arm_last",12),("arm_count",13),("arm_body",14),("arm_extras",15),("arm_full",16),("arm_drag",32)] {
+                 ("arm_last",12),("arm_count",13),("arm_body",14),("arm_extras",15),("arm_full",16),("arm_drag",32),
+                 ("fire_x",28),("fire_y",29),("fire_age",30),("fire_run",31),("arm_gives",47),("jump_x",44),("jump_y",45),("jump_left",46),("jump_far",9)] {
         p.place(item.0, 0xCF00 + item.1)
     }
 
@@ -114,7 +164,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.op([0x79])
     p.cp(pepper.knight_weapons.SPARK_EMBER)
     p.when(.C) { p =>
-        p.op([0x87,0x4F,0x87,0x87,0x87,0x91])
+        assert pepper.knight_weapons.BLADE_ROWS == 15
+        p.op([0x87,0x87,0x87,0x87,0x91])
         p.store("arm_hand")
         p.set("palette_dirty", 1)
         p.op([0xAF])
@@ -359,6 +410,10 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         tile += 32
     }
 
+    let blaze = pepper.knight_weapons.flames()
+    assert blaze.len() == 160
+    for i in 0..blaze.len() { p.rom.items.set(sheet + (FLAMES - ICON).to_u64()*16 + i, blaze[i]) }
+
     // Place the two low stabs within reach of a crouching crawler.
     for i in 15..21u64 {
         let at = pepper.knight_rooms.place(p,"weapon_sprites_arcs$i")
@@ -369,7 +424,20 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         }
     }
     for i in 0..5u64 { pin(mut p,i*3,pin_box(i)) }
+    match_pose(mut p)
+    lunge(mut p)
     p.label("arm_pose")
+    p.set("arm_gives",0)
+    p.load("arm_arc")
+    p.cp(LUNGE_ROWS)
+    p.when(.NC) { p =>
+        p.load("cut")
+        p.test_a()
+        p.jump_if(.NZ,"draw_lunge")
+    }
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.jump_if(.Z,"match_pose")
     p.load("cut")
     p.op([0x3D])
     p.sub_var("arm_delay")
@@ -392,6 +460,8 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         p.when(.NC) { p => p.op([0x04]) }
     }
     p.op([0x78])
+    // Row A of the strokes.
+    p.label("arm_stroke")
     picture(mut p,"weapon_arcs")
     p.addr(0x01,"pictures",12)
     p.set("p_tile",pepper.knight_art.HERO_TILES[2])
@@ -399,6 +469,159 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     // Kicks use the same tiles.
     p.set("kick_left",0)
     p.ret()
+    // Row A of the strokes, for the Match. All but its first two sprites give way to whoever is about.
+    p.label("match_stroke")
+    p.op([0x57])
+    p.load("oam_i")
+    p.add(8)
+    p.store("arm_gives")
+    p.op([0x7A])
+    p.jump("arm_stroke")
+}
+
+/// The Match has a picture for every three frames of a move, from the press to the end, where the other blades have three
+/// in all. Rows are `knight_weapons`': 30–44 hit, 120–124 end each move, 125–127 draw back and 128–129 are on their way.
+fn match_pose(mut p: pepper.sm83.Asm) {
+    p.label("match_times")
+    for list in [
+        [(125u8,2u64),(128,2),(30,3),(31,3),(32,3),(120,3)],
+        [(126,2),(129,2),(33,3),(34,3),(35,3),(121,3)],
+        [(126,3),(127,3),(36,3),(37,3),(38,3),(122,3)],
+        [(39,3),(40,3),(41,3),(123,3),(0,0),(0,0)],
+        [(42,3),(43,3),(44,3),(124,3),(0,0),(0,0)],
+    ] {
+        let left = MATCH_FRAMES
+        for step in list { for _ in 0..step.1 { p.op([step.0]); left -= 1 } }
+        for _ in 0..left { p.op([0]) }
+    }
+    p.label("match_pose")
+    p.load("cut")
+    p.op([0x3D,0x4F])
+    // A thrust in the air hits at once, so it starts at the hit.
+    p.load("arm_delay")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("arm_arc")
+        p.cp(MATCH_ARCS+6)
+        p.when(.C) { p => p.op([0x79,0xC6,4,0x4F]) }
+    }
+    p.op([0x79])
+    p.cp(MATCH_FRAMES)
+    p.jump_if(.NC,"draw_held")
+    // The way back only fits the poses it was drawn for.
+    p.cp(12)
+    p.when(.NC) { p =>
+        p.load("anim_now")
+        p.cp(pepper.knight_hero.animation_id("jab"))
+        p.jump_if(.C,"draw_held")
+    }
+    p.load("arm_arc")
+    p.op([0xD6,MATCH_ARCS,0x87,0x87,0x87,0x81,0x5F,0x16,0])
+    p.hl("match_times")
+    p.op([0x19,0x7E,0xB7])
+    p.jump_if(.Z,"draw_held")
+    p.op([0x47])
+    // The blast goes on burning while the world is held.
+    p.cp(MATCH_ARCS+6)
+    p.when(.Z) { p => p.call("match_roars") }
+    p.cp(MATCH_ARCS+7)
+    p.when(.Z) { p => p.call("match_roars") }
+    p.load("cut_face")
+    p.op([0xC5])
+    p.call("face_by")
+    p.op([0xC1,0x78])
+    p.call("match_stroke")
+    // His whole body goes with it: back two pixels before the strike, forward two with each hit.
+    p.load("arm_delay")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.load("cut")
+    p.op([0x3D,0x90])
+    p.when_else(.C,{ p =>
+        p.load("heavy")
+        p.test_a()
+        p.ret_if(.Z)
+        p.op([0x0E,254])
+    },{ p =>
+        p.cp(6)
+        p.ret_if(.NC)
+        p.op([0x0E,2])
+    })
+    p.load("cut_face")
+    p.test_a()
+    p.op([0x79])
+    p.when(.NZ) { p => p.op([0x2F,0x3C]) }
+    p.add_var("feet_x")
+    p.store("feet_x")
+    p.ret()
+    p.label("match_roars")
+    p.load("frozen")
+    p.test_a()
+    p.op([0x78])
+    p.ret_if(.Z)
+    p.load("frame")
+    p.op([0x0F,0x0F,0xE6,1,0xC6,MATCH_ARCS+6,0x47])
+    p.ret()
+}
+
+/// For `pick_animation`: returns his animation in A during a strike out of a dash. After the stop, whatever else he does
+/// comes first.
+pub fn lunge_pose(mut p: pepper.sm83.Asm) {
+    p.load("arm_arc")
+    p.cp(LUNGE_ROWS)
+    p.when(.NC) { p =>
+        p.load("cut")
+        p.op([0x3D])
+        p.cp(2)
+        p.a(pepper.knight_hero.animation_id("lunge"))
+        p.ret_if(.C)
+        // Run on and he drops the pose early.
+        p.load("cut")
+        p.op([0x3D])
+        p.cp(8)
+        p.a(pepper.knight_hero.animation_id("brace"))
+        p.ret_if(.C)
+        p.load("cut")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("speed")
+            p.test_a()
+            p.a(pepper.knight_hero.animation_id("brace"))
+            p.ret_if(.Z)
+        }
+    }
+}
+
+/// Carry on every other drawing. Slow motion draws one frame in two, where the frame's number alone would never change
+/// sides. Overwrites A and B.
+fn turns(mut p: pepper.sm83.Asm) {
+    p.load("slow")
+    p.op([0x0F,0x47])
+    p.load("frame")
+    p.op([0xA8,0x1F])
+}
+
+/// How a strike out of a dash looks, whichever blade it is.
+fn lunge(mut p: pepper.sm83.Asm) {
+    p.label("draw_lunge")
+    p.cp(9)
+    p.jump_if(.NC,"draw_held")
+    p.op([0x06,2])
+    p.cp(6)
+    p.when(.NC) { p => p.op([0x04]) }
+    p.cp(3)
+    p.when(.C) { p =>
+        p.load("frame")
+        p.op([0x0F,0xE6,1,0x47])
+    }
+    p.op([0xC5])
+    p.load("cut_face")
+    p.call("face_by")
+    p.op([0xC1])
+    p.load("arm_arc")
+    p.op([0x80])
+    p.jump("match_stroke")
 }
 
 fn picture(mut p: pepper.sm83.Asm, name: str) {
@@ -429,6 +652,14 @@ pub fn hand(mut p: pepper.sm83.Asm) {
     p.op([0xCB,0x6F])
     p.when_else(.Z,{ p =>
         p.add_var("arm_hand")
+        // The Match burns while he stands: its second picture comes after every blade's rows.
+        p.cp(pepper.knight_weapons.MATCH*15+9)
+        p.when(.Z) { p =>
+            p.load("frame")
+            p.and(8)
+            p.a(pepper.knight_weapons.MATCH*15+9)
+            p.when(.NZ) { p => p.a(120) }
+        }
         picture(mut p,"weapon_held")
     },{ p =>
         p.op([0x47])
@@ -485,18 +716,23 @@ pub fn combat(mut p: pepper.sm83.Asm) {
         p.op([if i < 5 { 0 } else { p.rom[moves+i*8+1] },p.rom[moves+i*8+6]])
     }
     p.label("arm_bounds")
-    for i in 0..120u64 {
+    for i in 0..LUNGE_ENDS {
         if i < 15 {
             let b = pin_box(i/3)
             p.op([b.x,b.w,b.y,b.h])
         } else {
             let b = ink_bounds(p,i)
+            // He holds the match against his side, so a creature right up against him is on the shaft as well.
+            if (i >= MATCH_ARCS.to_u64() && i < MATCH_ARCS.to_u64()+9) || i >= LUNGE_ROWS.to_u64() { b[0] = 2 }
             p.op([byte(b[0]+6),byte(b[1]-b[0]+5),byte(b[2]+14),byte(b[3]-b[2]+5)])
         }
     }
 
     // C blade, B step. Resolve once. The air pair launches without a windup.
     p.label("arms_start")
+    p.load("arm_arc")
+    p.cp(LUNGE_ROWS)
+    p.jump_if(.NC,"arm_lunges")
     p.op([0x79,0x87,0x87,0x81,0x4F])
     p.load("cut_aim")
     p.test_a()
@@ -521,12 +757,99 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.store("arm_delay")
     p.ret()
 
+    // A stroke begins. Leaves the dash going and its strike's row in `arm_arc`, or ends it if this blade has none. On the
+    // dash's last frame its time is up already, but he still looks it.
+    p.label("arm_lunge")
+    let none = p.fresh()
+    let dashing = p.fresh()
+    p.load("cut_aim")
+    p.test_a()
+    p.jump_if(.NZ,none)
+    test_dash(mut p)
+    p.jump_if(.NZ,dashing)
+    p.load("anim_now")
+    for name in ["dash","bolt"] {
+        p.cp(pepper.knight_hero.animation_id(name))
+        p.jump_if(.Z,dashing)
+    }
+    p.label(none)
+    p.a(0)
+    p.store("dash_time")
+    p.store("arm_arc")
+    p.ret()
+    p.label(dashing)
+    p.load("blade")
+    p.op([0x5F,0x16,0])
+    p.hl("lunge_rows")
+    p.op([0x19,0x7E,0xB7])
+    p.jump_if(.Z,none)
+    p.store("arm_arc")
+    p.ret()
+    p.label("lunge_rows")
+    for blade in 0..8u8 {
+        let row = 0u8
+        for l in LUNGES { if l.blade == blade { row = l.row } }
+        p.op([row])
+    }
+    p.label("arm_lunges")
+    p.a(0)
+    p.store("arm_delay")
+    p.store("step_in")
+    // It never spends the last stroke of a chain, only comes before it.
+    p.load("heavy")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.a(0)
+        p.store("heavy")
+        p.store("cut_crit")
+        p.load("w_steps")
+        p.op([0x3D])
+        p.store("cut_next")
+    }
+    p.load("arm_arc")
+    for l in LUNGES {
+        p.cp(l.row)
+        p.jump_if(.Z,l.begins)
+    }
+    p.ret()
+    // The Match sets light to the floor he leaves behind him.
+    p.label("match_charges")
+    p.load("ground")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("cut_face")
+    p.op([0x0F,0xF6,TRAIL])
+    p.store("fire_run")
+    p.op([0x07])
+    p.a(0)
+    p.when(.C) { p => p.a(8) }
+    p.add_var("px")
+    p.store("fire_x")
+    p.assign("fire_y","py")
+    p.set("fire_age",STRUCK)
+    p.ret()
+
     // The engine has checked the active window and will use this box for contact.
     p.label("arms_active")
+    // A lunge waits on its second frame, and the chain with it, until the dash is over.
+    p.load("arm_arc")
+    p.cp(LUNGE_ROWS)
+    p.when(.NC) { p =>
+        test_dash(mut p)
+        p.when(.NZ) { p =>
+            p.load("cut")
+            p.cp(3)
+            p.when(.NC) { p =>
+                p.set("cut",2)
+                p.inc("chain_wait")
+            }
+        }
+    }
     p.load("cut")
     p.op([0x3D])
     p.sub_var("arm_delay")
     p.op([0x47])
+    p.when(.Z) { p => p.call("match_strikes") }
     p.load("arm_arc")
     p.op([0x4F,0x78,0xFE,3])
     p.when(.NC) { p => p.op([0x0C]) }
@@ -546,6 +869,26 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.store("hit_y")
     p.op([0x7E])
     p.store("hit_h")
+    p.ret()
+
+    // The third thrust goes off: the floor catches from under the blast onwards. Keeps B.
+    p.label("match_strikes")
+    p.load("arm_arc")
+    p.cp(MATCH_ARCS+6)
+    p.ret_if(.NZ)
+    p.set("shake",BLAST_SHAKE)
+    p.load("ground")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("cut_face")
+    p.op([0x0F])
+    p.store("fire_run")
+    p.a(28)
+    p.when(.C) { p => p.a(236) }
+    p.add_var("px")
+    p.store("fire_x")
+    p.assign("fire_y","py")
+    p.set("fire_age",STRUCK)
     p.ret()
     projectiles(mut p)
 }
@@ -735,7 +1078,522 @@ pub fn spawn(mut p: pepper.sm83.Asm) {
     p.op([0x77, 0x7D, 0xC6, 16, 0x6F, 0x36, 0])
 }
 
+/// Returns unless the Match is in hand. Overwrites A.
+fn match_only(mut p: pepper.sm83.Asm) {
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.ret_if(.NZ)
+}
+
+/// HL = the flag that says a creature burns, and for how many bites. Overwrites A.
+fn burns(mut p: pepper.sm83.Asm) {
+    p.load("m_i")
+    p.op([0xC6,14,0x6F,0x26,0xDC])
+}
+
+/// Fire that spreads: from the third thrust, along the floor, and from each creature it lights to those beside it.
+/// `arm_drag` counts down from CHARRED for each one that has caught. A burning creature's heat also bites its neighbours
+/// each time the fire bites it, so the closer they stand the faster they all go. Alone, one feels none of that.
+/// `jump_left` is the slot it comes from with 2 in the low half, then 1 on the next frame, then nothing.
+fn blaze(mut p: pepper.sm83.Asm) {
+    // Every frame for every living creature while the Match is in hand.
+    p.label("match_watch")
+    p.load("m_i")
+    p.cp(192)
+    p.ret_if(.NC)
+    let warm = p.fresh()
+    p.load("fire_age")
+    p.hl("jump_left")
+    p.op([0xB6])
+    p.jump_if(.NZ,warm)
+    p.label("match_cools")
+    slot(mut p,"arm_drag")
+    p.op([0x7E,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x35,0x7E,0xFE,CHARRED-CATCHES])
+        p.ret_if(.NZ)
+        p.a(JUMP)
+        p.jump("match_jumps")
+    }
+    burns(mut p)
+    p.op([0x7E,0xB7])
+    p.jump_if(.NZ,"match_lit")
+    p.ret()
+    p.label(warm)
+    // Does the heat of another one reach it? Slots after that one feel it on the same frame, those before it on the next.
+    p.call("match_heat")
+    p.call("match_floored")
+    p.when(.C) { p =>
+        slot(mut p,"arm_drag")
+        p.op([0x7E,0xB7])
+        p.jump_if(.Z,"match_catches")
+        p.load("fire_age")
+        p.cp(FIRE_BITES)
+        p.when(.Z) { p => p.call("match_bites") }
+    }
+    p.jump("match_cools")
+
+    // `.C` when it stands in the fire on the floor.
+    p.label("match_floored")
+    p.load("fire_age")
+    p.op([0x3D])
+    p.cp(FIRE_HURTS)
+    p.ret_if(.NC)
+    p.load("fire_y")
+    p.sub_var("m_y")
+    p.add(8)
+    p.cp(17)
+    p.ret_if(.NC)
+    // B = how far along the fire it is.
+    p.load("fire_run")
+    p.op([0x4F,0xE6,15])
+    p.ret_if(.Z)
+    p.op([0xCB,0x79])
+    p.when_else(.Z,{ p =>
+        p.load("m_x")
+        p.sub_var("fire_x")
+        p.add(12)
+    },{ p =>
+        p.load("fire_x")
+        p.sub_var("m_x")
+        p.add(4)
+    })
+    p.op([0x47])
+    // A = how many flames are up, then what they cover.
+    p.load("fire_age")
+    p.op([0x3C,0xCB,0x3F,0x57,0x79,0xE6,15,0xBA])
+    p.when(.NC) { p => p.op([0x7A]) }
+    p.op([0x87,0x87,0x87,0xC6,8,0x4F,0x78,0xB9,0xC9])
+
+    p.label("match_heat")
+    p.load("jump_left")
+    p.op([0xE6,15])
+    p.ret_if(.Z)
+    p.op([0x4F])
+    p.load("jump_left")
+    p.op([0xE6,0xF0,0x47])
+    p.load("m_i")
+    p.op([0xB8])
+    p.ret_if(.Z)
+    // Carry for a slot before it.
+    p.op([0x3E,2,0xDE,0,0xB9])
+    p.ret_if(.NZ)
+    for pair in [("m_x","jump_x"),("m_y","jump_y")] {
+        p.load(pair.0)
+        p.sub_var(pair.1)
+        p.when(.C) { p => p.op([0x2F,0x3C]) }
+        p.cp_var("jump_far")
+        p.ret_if(.NC)
+    }
+    slot(mut p,"arm_drag")
+    p.op([0x7E,0xB7])
+    p.jump_if(.Z,"match_catches")
+    // It never kills: that's for the fire on its own back, which pays for it.
+    p.label("match_bites")
+    p.load("m_hits")
+    p.sub(BITE)
+    p.when(.C) { p => p.a(0) }
+    p.when(.Z) { p => p.a(1) }
+    p.store("m_hits")
+    p.set("m_flash",3)
+    p.load("m_x")
+    p.add(4)
+    p.store("qx")
+    p.assign("qy","m_y")
+    p.jump("burst")
+
+    p.label("match_catches")
+    burns(mut p)
+    p.op([0x36,3])
+    p.set("m_flash",3)
+    p.set("m_open",10)
+    p.set("m_state",0)
+    p.load("m_x")
+    p.add(4)
+    p.store("qx")
+    p.assign("qy","m_y")
+    p.call("burst")
+    p.call("unleap")
+    p.label("match_lit")
+    slot(mut p,"arm_drag")
+    p.op([0x36,CHARRED,0xC9])
+
+    // Fire leaps A pixels each way from this creature: whoever is there this frame or the next catches it.
+    p.label("match_jumps")
+    p.store("jump_far")
+    p.assign("jump_x","m_x")
+    p.assign("jump_y","m_y")
+    p.load("m_i")
+    p.or(2)
+    p.store("jump_left")
+    p.ret()
+
+    // It died of the fire. Everything near goes up too.
+    p.label("match_ashes")
+    match_only(mut p)
+    p.set("fx_kind",4)
+    p.call("add_fx")
+    p.a(BLOWN)
+    p.jump("match_jumps")
+
+    // Every frame for a burning one.
+    p.label("match_glows")
+    match_only(mut p)
+    // The engine is about to take a bite of it. Same sum as there.
+    p.load("m_i")
+    p.op([0x0F,0x0F])
+    p.add_var("m_timer")
+    p.and(31)
+    p.when(.Z) { p => p.a(JUMP); p.call("match_jumps") }
+    // A flame behind it, licking over its head.
+    p.label("match_burning")
+    p.load("m_timer")
+    p.op([0xE6,4,0x0F,0xC6,FLAMES,0x57,0x1E,BLAZE])
+    p.load("m_x")
+    p.add(4)
+    p.op([0x47])
+    p.load("m_y")
+    p.add_var("k_body_y")
+    p.sub(6)
+    p.op([0x4F])
+    p.jump("add_back")
+
+    // The third thrust throws it, lights it and lets the fire jump. One up or down only singes it. The lunge goes through
+    // whatever it meets.
+    p.label("match_shove")
+    p.load("shake")
+    p.op([0xF5])
+    p.call("match_throws")
+    p.op([0xF1])
+    p.store("shake")
+    p.ret()
+
+    // `ladder` asks before it stops or shakes anything. What the Match does with a blow it does once a strike, and what
+    // comes of one later, a body thrown or a burn, neither stops nor shakes.
+    p.label("arm_feels")
+    match_only(mut p)
+    p.load("blow")
+    p.and(127)
+    for own in [pepper.knight.BLOW_SHOT,pepper.knight.BLOW_CLASH,pepper.knight.BLOW_FINISH] {
+        p.cp(own)
+        p.ret_if(.Z)
+    }
+    p.op([0x47,0xAF])
+    p.store("l_stop")
+    p.store("l_shake")
+    p.op([0x78])
+    p.cp(pepper.knight.BLOW_DOWN+1)
+    p.when(.NC) { p =>
+        p.cp(pepper.knight.BLOW_BACK)
+        p.when(.NZ) { p => p.op([0xAF]); p.store("l_slow"); p.ret() }
+    }
+    p.load("stop_used")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.op([0x3C])
+    p.store("stop_used")
+    p.load("arm_arc")
+    p.op([0xD6,MATCH_ARCS,0x1E,0xFF])
+    let third = p.fresh()
+    p.label(third)
+    p.op([0x1C,0xD6,3])
+    p.jump_if(.NC,third)
+    p.op([0x7B])
+    p.cp(5)
+    p.when(.NC) { p => p.a(5) }
+    p.op([0x5F,0x16,0])
+    p.hl("match_stops")
+    p.op([0x19,0x7E])
+    p.store("stop")
+    p.ret()
+    p.label("match_stops")
+    for n in STOPS { p.op([n]) }
+
+    p.label("match_throws")
+    p.load("arm_arc")
+    p.cp(LUNGE_ROWS)
+    p.when(.NC) { p =>
+        // Ordinary ones ride ahead of him, so they stand together for the next thrust. None can hurt him meanwhile. Only
+        // the fire on the floor lights anyone, or a dash into a crowd would do the whole string's work.
+        p.call("shove")
+        p.set("m_open",DRIVEN)
+        p.load("k_traits")
+        p.and(pepper.knight.HEAVY)
+        p.ret_if(.NZ)
+        p.set("m_knock",7)
+        p.ret()
+    }
+    p.load("cut_aim")
+    p.test_a()
+    p.jump_if(.NZ,"match_singes")
+    p.load("heavy")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.a(JUMP)
+        p.call("match_jumps")
+    }
+    p.jump("shove")
+    p.label("match_singes")
+    burns(mut p)
+    p.op([0x7E,0xB7])
+    p.when(.Z) { p => p.op([0x36,1]) }
+    p.jump("shove")
+
+    // A body in flight trails fire and lights whoever it passes.
+    p.label("match_body")
+    match_only(mut p)
+    p.load("jump_left")
+    p.and(15)
+    p.when(.Z) { p =>
+        p.a(18)
+        p.call("match_jumps")
+    }
+    p.jump("match_burning")
+
+    // The floor fire gains a flame's width each frame, as long as there's floor under it and room to burn. Bits 0-3 of
+    // `fire_run` count them, bit 4 means it can't go on and bit 7 that it runs left.
+    p.label("fire_reach")
+    p.load("fire_run")
+    p.op([0x4F,0xE6,31])
+    p.cp(FIRE_RUN)
+    p.ret_if(.NC)
+    p.op([0x87,0x87,0x87,0x47,0xCB,0x69])
+    p.when(.NZ) { p =>
+        test_dash(mut p)
+        p.jump_if(.Z,"fire_stops")
+        // How far he has come.
+        p.op([0xCB,0x79])
+        p.load("px")
+        p.hl("fire_x")
+        p.when_else(.Z,{ p => p.op([0x96]) },{ p => p.op([0x2F,0x86,0xD6,7]) })
+        p.op([0xB8])
+        p.ret_if(.C)
+    }
+    p.op([0xCB,0x79])
+    p.load("fire_x")
+    p.when_else(.Z,{ p => p.op([0x80]) },{ p => p.op([0x90]) })
+    p.jump_if(.C,"fire_stops")
+    p.add(4)
+    p.store("qx")
+    p.load("fire_y")
+    p.add(8)
+    p.call("probe_row")
+    p.cp(pepper.knight_rooms.SOLID)
+    p.jump_if(.NC,"fire_stops")
+    p.load("fire_y")
+    p.add(16)
+    p.call("probe_row")
+    p.cp(pepper.knight_rooms.LEDGE)
+    p.when(.NZ) { p =>
+        p.cp(pepper.knight_rooms.SOLID)
+        p.jump_if(.C,"fire_stops")
+    }
+    p.hl("fire_run")
+    p.op([0x34,0xC9])
+    p.label("fire_stops")
+    p.hl("fire_run")
+    p.op([0xCB,0xE6,0x7E,0xE6,15])
+    p.ret_if(.NZ)
+    p.store("fire_age")
+    p.ret()
+
+    // After the creatures. Among three or more the console picks the first ten sprites of each line by itself, so what
+    // gives way of his stroke moves to the end of the list.
+    p.label("match_yields")
+    p.load("arm_gives")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x4F])
+    p.load("arm_count")
+    p.cp(3)
+    p.ret_if(.C)
+    p.load("arm_body")
+    p.op([0x91])
+    p.ret_if(.Z)
+    // B = its bytes, HL = the first. With room left they're copied, and hidden where they were.
+    p.op([0x47,0x69,0x26,0xC0])
+    p.load("oam_i")
+    p.op([0x5F,0x54,0x80])
+    p.cp(161)
+    let full = p.fresh()
+    p.jump_if(.NC,full)
+    p.store("oam_i")
+    let next = p.fresh()
+    p.label(next)
+    p.op([0x7E,0x12,0x36,0,0x2C,0x1C])
+    for _ in 0..3u64 { p.op([0x2A,0x12,0x1C]) }
+    p.op([0x78,0xD6,4,0x47])
+    p.jump_if(.NZ,next)
+    p.ret()
+    p.label(full)
+    // Or everyone moves up. They wait in `arm_lines`' counters, which it only needs for two creatures or one.
+    p.op([0xC5,0x11,0x30,0xCF])
+    p.call("match_moves")
+    p.op([0xC1,0xC5,0x59,0x16,0xC0])
+    p.load("oam_i")
+    p.op([0x95,0x47])
+    p.call("match_moves")
+    p.op([0xC1,0x21,0x30,0xCF])
+    // B bytes from HL to DE, four at a time.
+    p.label("match_moves")
+    p.op([0x78,0xB7])
+    p.ret_if(.Z)
+    let on = p.fresh()
+    p.label(on)
+    for _ in 0..4u64 { p.op([0x2A,0x12,0x1C]) }
+    p.op([0x78,0xD6,4,0x47])
+    p.jump_if(.NZ,on)
+    p.ret()
+
+    // Draws what burns on the floor after everything else, so a full line drops a flame and never a creature.
+    p.label("match_floor")
+    // His blast's shake dies down.
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p =>
+        p.load("shake")
+        p.cp(BLAST_SHAKE/2)
+        p.when(.Z) { p => p.set("shake_by",1) }
+    }
+    p.load("frozen")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("hit_on")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("jump_left")
+            p.and(15)
+            p.when(.NZ) { p =>
+                p.op([0x3D])
+                p.when(.NZ) { p => p.load("jump_left"); p.op([0x3D]) }
+                p.store("jump_left")
+            }
+        }
+        p.load("fire_age")
+        p.test_a()
+        p.when(.NZ) { p =>
+            // The frame of the blow has enough to pay for.
+            p.cp(STRUCK)
+            p.when(.Z) { p => p.set("fire_age",1); p.ret() }
+            p.op([0x3C])
+            p.cp(FIRE_ENDS)
+            p.when(.NC) { p => p.a(0) }
+            p.store("fire_age")
+            p.call("fire_reach")
+        }
+    }
+    p.load("fire_age")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("fire_run")
+    p.op([0x57,0xE6,15])
+    p.ret_if(.Z)
+    // On the stack: his place in the list. B and C = where the first flame goes in it, D = how many there are.
+    p.op([0x5F,0xD5])
+    p.load("fire_x")
+    p.op([0x47])
+    p.load("fire_y")
+    p.op([0x4F])
+    p.call("to_screen")
+    p.op([0xD1,0x78,0xC6,8,0x47,0x79,0xC6,16,0x4F,0x3D])
+    p.cp(159)
+    p.ret_if(.NC)
+    // `qx` = eight pixels on.
+    p.op([0xCB,0x7A,0x53])
+    p.a(8)
+    p.when(.NZ) { p => p.a(248) }
+    p.store("qx")
+    p.load("fire_age")
+    p.op([0x5F])
+    p.load("oam_i")
+    p.op([0x6F,0x26,0xC0])
+    let done = p.fresh()
+    for i in 0..FIRE_RUN {
+        // Each flame starts two frames after the one before and dies down as it did. E = its age.
+        let next = p.fresh()
+        p.op([0x7B,0xD6,if i == 0 { 1 } else { 2 }])
+        p.jump_if(.C,done)
+        p.op([0x5F,0x78,0x3D])
+        p.cp(167)
+        p.jump_if(.NC,next)
+        p.op([0x7D])
+        p.cp(160)
+        p.jump_if(.NC,done)
+        p.op([0x79,0x22,0x78,0x22])
+        // Its tile: it flares up, burns, sinks.
+        p.op([0x7B])
+        p.cp(2)
+        let small = p.fresh()
+        let drawn = p.fresh()
+        p.jump_if(.C,small)
+        p.cp(20-i)
+        p.jump_if(.NC,small)
+        p.cp(13-i)
+        p.load("frame")
+        p.when_else(.C,{ p => flicker(mut p,i,FLAMES) },{ p => flicker(mut p,i,FLAMES+4) })
+        p.jump(drawn)
+        p.label(small)
+        p.a(FLAMES+8)
+        p.label(drawn)
+        p.op([0x22,0x36,if i%3 == 1 { BLAZE | 0x20 } else { BLAZE },0x2C])
+        p.label(next)
+        p.op([0x15])
+        p.jump_if(.Z,done)
+        p.load("qx")
+        p.op([0x80,0x47])
+    }
+    p.label(done)
+    p.op([0x7D])
+    p.store("oam_i")
+    p.ret()
+}
+
+/// A = one of the two flames from `tile` on, by the frame in A. Neighbours never show the same one.
+fn flicker(mut p: pepper.sm83.Asm, i: u8, tile: u8) {
+    p.op([0x0F,0xE6,2])
+    if i%2 == 1 { p.xor(2) }
+    p.add(tile)
+}
+
+/// Counts the sprite at DE on each band it's on, or hides it where a line has ten already.
+fn count_sprite(mut p: pepper.sm83.Asm) {
+    let over = p.fresh()
+    let done = p.fresh()
+    p.op([0x1A,0x3D,0xFE,159])
+    p.jump_if(.NC,done)
+    // OAM Y is screen Y + 16. Clamp the first and last partial bands.
+    p.op([0x3C,0xCB,0x3F,0xFE,72])
+    p.when(.NC) { p => p.a(71) }
+    p.op([0xC6,0x30,0x6F,0x4F])
+    for _ in 0..8u64 {
+        p.op([0x7E,0xFE,10])
+        p.jump_if(.NC,over)
+        p.op([0x2C])
+    }
+    p.op([0x1A,0xE6,1])
+    p.when(.NZ) { p =>
+        p.op([0x7E,0xFE,10])
+        p.jump_if(.NC,over)
+        p.op([0x34])
+    }
+    p.op([0x69])
+    for _ in 0..8u64 { p.op([0x34,0x2C]) }
+    p.jump(done)
+    p.label(over)
+    p.op([0xAF,0x12])
+    p.label(done)
+}
+
+/// Counts the sprites listed between two marks, and hides those that don't fit any more.
+fn budget(mut p: pepper.sm83.Asm, first: str, last: str) {
+    p.load(first)
+    p.op([0x5F])
+    p.load(last)
+    p.call("arm_range")
+}
+
 pub fn fight(mut p: pepper.sm83.Asm) {
+    blaze(mut p)
     // With time left after drawing, remove over-budget sprites before DMA. Work in
     // two-line bands, conservatively rounding outwards. In a full ambush the PPU
     // already enforces the same first-ten rule. Never delay VBlank to repeat it.
@@ -757,47 +1615,45 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.op([0x11,0,0xC0])
     p.load("pw_front")
     p.call("arm_range")
-    p.load("arm_body")
-    p.op([0x5F])
-    p.load("arm_extras")
-    p.call("arm_range")
-    p.load("pw_front")
-    p.op([0x5F])
-    p.load("arm_body")
-    p.call("arm_range")
+    budget(mut p,"arm_body","arm_extras")
+    // What gives way of a stroke of the Match's is counted from either end in turn, or it would always lack the same edge.
+    let plain = p.fresh()
+    let extras = p.fresh()
+    p.load("arm_gives")
+    p.test_a()
+    p.jump_if(.Z,plain)
+    budget(mut p,"pw_front","arm_gives")
+    turns(mut p)
+    p.when_else(.NC,{ p => budget(mut p,"arm_gives","arm_body") },{ p =>
+        p.load("arm_gives")
+        p.op([0x47])
+        p.load("arm_body")
+        p.op([0x5F])
+        p.call("arm_backwards")
+    })
+    p.jump(extras)
+    p.label(plain)
+    budget(mut p,"pw_front","arm_body")
+    p.label(extras)
     p.load("arm_extras")
     p.op([0x5F])
     p.load("oam_i")
     p.label("arm_range")
     p.op([0x47,0xBB])
     p.ret_if(.Z)
-    p.label("arm_sprite")
-    p.op([0x1A,0x3D,0xFE,159])
-    p.jump_if(.NC,"arm_next")
-    // OAM Y is screen Y + 16. Clamp the first and last partial bands.
-    p.op([0x3C,0xCB,0x3F,0xFE,72])
-    p.when(.NC) { p => p.a(71) }
-    p.op([0xC6,0x30,0x6F,0x4F])
-    for _ in 0..8u64 {
-        p.op([0x7E,0xFE,10])
-        p.jump_if(.NC,"arm_over")
-        p.op([0x2C])
-    }
-    p.op([0x1A,0xE6,1])
-    p.when(.NZ) { p =>
-        p.op([0x7E,0xFE,10])
-        p.jump_if(.NC,"arm_over")
-        p.op([0x34])
-    }
-    p.op([0x69])
-    for _ in 0..8u64 { p.op([0x34,0x2C]) }
-    p.jump("arm_next")
-    p.label("arm_over")
-    p.op([0xAF,0x12])
-    p.label("arm_next")
+    let on = p.fresh()
+    p.label(on)
+    count_sprite(mut p)
     p.op([0x7B,0xC6,4,0x5F,0xB8])
-    p.jump_if(.C,"arm_sprite")
+    p.jump_if(.C,on)
     p.ret()
+    // The same from E down to B.
+    p.label("arm_backwards")
+    p.op([0x7B,0xB8])
+    p.ret_if(.Z)
+    p.op([0xD6,4,0x5F])
+    count_sprite(mut p)
+    p.jump("arm_backwards")
 
     // Query on the actor before shove changes its state. A crowd can contain both
     // backs and fronts, or both the tip and the shaft of one stroke.
@@ -821,7 +1677,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.label("arm_watch")
     p.load("blade")
     p.cp(pepper.knight_weapons.SCISSORS)
-    p.ret_if(.C)
+    p.jump_if(.C,"match_watch")
     p.cp(pepper.knight_weapons.HOOK)
     p.when(.Z) { p =>
         p.load("m_i")
@@ -922,6 +1778,8 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     // stay put, stunned. A follow-up spends only this target's mark.
     p.label("arm_shove")
     p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.jump_if(.Z,"match_shove")
     p.cp(pepper.knight_weapons.HAMMER)
     p.when(.Z) { p =>
         p.call("shove")

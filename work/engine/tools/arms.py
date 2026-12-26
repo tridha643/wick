@@ -126,6 +126,8 @@ def pixels(i,d):
   box=[g.r('hit_x'),g.r('hit_y')];box.extend((box[0]+g.r('hit_w')-1,box[1]+g.r('hit_h')-1))
   got=[f(axis) for f in (min,max) for axis in zip(*pts)]
   err=[abs(a-b) for a,b in zip(box,got)]
+  # The Match is held against his side: its box starts at his middle, behind the ink.
+  if i==2 and not g.r('cut_aim'):near=2*d;assert err[near]<=20;err[near]=0
   assert max(err)<=2,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err)
   seen.add(g.r('arm_arc')//3)
  g.p.hook_register(0,SYM['after_vblank'],check,None)
@@ -144,7 +146,9 @@ def palette(g,i,d,ready):
    y,x,tile,attr=g.p.memory[0xFE00+j:0xFE04+j]
    if 0<y<160 and 0<x<168 and 200<=tile<212:
     colours.add(attr&7)
- eq(colours,{2,4} if ready else {4},f'held blade {i}/{d} ready={ready}')
+ # The Match's head burns in FIRE over a shaft in STEEL.
+ own={3,4} if i==2 else {4}
+ eq(colours,own|{2} if ready else own,f'held blade {i}/{d} ready={ready}')
 
 def crowd(i,slots):
  g=equip(i);g.goto(HALL,100,144);g.clear();g.step()
@@ -296,7 +300,11 @@ if __name__=='__main__':
  with Pool(4) as p:p.map(busiest,range(16),1)
  if sys.argv[1:]==['speed']:sys.exit()
  with Pool(4) as p:rates=p.map(one_test,range(16),1)
- for name,group in [('blades',rates[:8]),('embers',rates[8:])]:
+ # The Match is the one for crowds, and may lead a single target by a third.
+ middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
+ print('the Match against the middle blade',max(rates[2])/middle)
+ assert max(rates[2])<=1.35*middle
+ for name,group in [('blades',rates[:2]+rates[3:8]),('embers',rates[8:])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)

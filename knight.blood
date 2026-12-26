@@ -1634,7 +1634,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     // Unpacks room `run_room` into work memory, turned round when `run_flip` says so, and wakes what lives there.
     // Nothing reaches the screen yet.
     p.label("load_room")
-    zero(mut p, "drain_page")
+    zero(mut p, "drain_page fire_age jump_left")
     p.op([0x0E, 0])
     p.call("power_reset")
     p.assign("room_flip", "run_flip")
@@ -3707,7 +3707,8 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
         p.op([0x78, 0xB7])
         p.when(.Z) { p => p.store("l_stop") }
     }
-    p.op([0x78])
+    call_far(mut p, "arm_feels")
+    p.load("event")
     p.cp(CLINK)
     p.when(.Z) { p => p.a(0) }
     p.cp(KILL)
@@ -5709,7 +5710,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
             }
             p.call("end_roll")
         }
-        zero(mut p, "cut_wait cut_spent stop_used glow_used finishing dash_time arrival")
+        zero(mut p, "cut_wait cut_spent stop_used glow_used finishing arrival")
         p.set("cut", 1)
         // On a wall he turns away from it to swing.
         p.load("grip")
@@ -5726,6 +5727,8 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
             p.test_a()
             p.when(.NZ) { p => zero(mut p, "cut_aim") }
         }
+        // A dash ends here, unless this blade has a strike of its own out of one.
+        p.call("arm_lunge")
         p.inc("cut_id")
         p.when(.Z) { p => p.op([0x34]) }
         // Each swing is the next in its blade's chain. A pause, or a swing up or down, starts it again.
@@ -6407,6 +6410,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.load("m_state")
     p.cp(FLUNG)
     p.when(.Z) { p =>
+        p.call("match_body")
         p.call("is_full")
         p.jump_if(.NC, "fling")
         p.op([0x0E, THROWN])
@@ -6435,7 +6439,9 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.when(.Z) { p => p.set("ready_ember", 1) }
         }
         p.load("blade")
-        p.cp(pepper.knight_weapons.SCISSORS)
+        p.cp(pepper.knight_weapons.MATCH)
+        // The Match's fires hold still while a stroke lands, so one frame never pays for both.
+        p.when(.Z) { p => p.load("hit_on"); p.cp(1); p.op([0x3F]) }
         p.when(.NC) { p => p.call("arm_watch") }
         p.load("m_i")
         p.op([0x47])
@@ -6466,6 +6472,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         more(mut p, M_BURNS)
         p.op([0x7E, 0xB7])
         p.when(.NZ) { p =>
+            p.call("match_glows")
             // Four frames after the slot before, or a whole room set alight would hurt on the same frame.
             p.load("m_i")
             p.op([0x0F, 0x0F])
@@ -6480,7 +6487,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
                 p.a(4)
                 p.call("wound")
                 p.call("gone")
-                p.ret_if(.Z)
+                p.jump_if(.Z, "match_ashes")
             }
         }
     }
@@ -6837,9 +6844,13 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.op([0x22, 0x23, 0x23, 0x36, FLASH, 0x23, 0x36, 5, 0x23])
     p.load("m_knock_dir")
     p.op([0x77, 0xE1, 0x7D, 0xC6, F_OPEN, 0x6F, 0x36, 18])
-    p.load("stop")
-    p.cp(3)
-    p.when(.C) { p => p.set("stop", 3) }
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.NZ) { p =>
+        p.load("stop")
+        p.cp(3)
+        p.when(.C) { p => p.set("stop", 3) }
+    }
     p.load("m_rest")
     p.cp(255)
     p.when(.Z) { p =>
@@ -9474,32 +9485,38 @@ priv fn emit_pictures(mut p: pepper.sm83.Asm) {
     p.op([0x7D, 0x02, 0x03, 0x7C, 0x02, 0x03, 0xE5, 0x23, 0x23, 0x23, 0x7E, 0x87, 0x02, 0x03, 0xE1])
     p.op([0xE5, 0x2A, 0x02, 0x03, 0x2A, 0x02, 0x03, 0x7E, 0x02, 0xE1])
     p.label("same_picture")
-    p.op([0x23, 0x23, 0x23, 0x2A])
-    p.store("count")
-    p.op([0x2A, 0x66, 0x6F])
+    p.op([0x23, 0x23, 0x23, 0x2A, 0x47, 0x2A, 0x66, 0x6F])
+    p.load("p_flip")
+    p.op([0x4F])
     p.load("oam_i")
     p.op([0x5F, 0x16, 0xC0])
+    // B sprites from HL into the list at DE, turned round when C says so. A full list takes none and leaves B alone.
     p.label("picture_loop")
-    p.op([0x7B])
-    p.cp(160)
-    p.jump_if(.NC, "picture_done")
-    p.load("p_y")
-    p.op([0x86, 0x23, 0x12, 0x1C, 0x46, 0x23])
-    p.load("p_flip")
-    p.op([0x4F, 0xB7])
-    p.when(.NZ) { p => p.op([0x3E, 248, 0x90, 0x47]) }
-    p.load("p_x")
-    p.op([0x80, 0x12, 0x1C])
-    p.load("p_tile")
-    p.op([0x86, 0x23, 0x12, 0x1C])
-    p.load("p_paint")
-    p.test_a()
-    p.when(.Z) { p => p.op([0x7E]) }
-    p.op([0x23, 0xB1, 0x12, 0x1C])
-    p.load("count")
-    p.op([0x3D])
-    p.store("count")
-    p.jump_if(.NZ, "picture_loop")
+    p.op([0x3E, 160, 0x93, 0x0F, 0x0F, 0xB8])
+    p.when(.C) { p => p.op([0xB7]); p.jump_if(.Z, "picture_done"); p.op([0x47]) }
+    let bare = p.fresh()
+    for painted in [true, false] {
+        if painted {
+            p.load("p_paint")
+            p.test_a()
+            p.jump_if(.Z, bare)
+        } else {
+            p.label(bare)
+        }
+        let next = p.fresh()
+        p.label(next)
+        p.load("p_y")
+        p.op([0x86, 0x23, 0x12, 0x1C, 0x79, 0xB7])
+        p.load("p_x")
+        p.when_else(.Z, { p => p.op([0x86]) }, { p => p.op([0xD6, 8, 0x96]) })
+        p.op([0x23, 0x12, 0x1C])
+        p.load("p_tile")
+        p.op([0x86, 0x23, 0x12, 0x1C])
+        if painted { p.load("p_paint") } else { p.op([0x7E]) }
+        p.op([0x23, 0xB1, 0x12, 0x1C, 0x05])
+        p.jump_if(.NZ, next)
+        if painted { p.jump("picture_done") }
+    }
     p.label("picture_done")
     p.op([0x7B])
     p.store("oam_i")
@@ -9944,6 +9961,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
         p.test_a()
         show_if(mut p, .NZ, state.1)
     }
+    pepper.knight_arms.lunge_pose(mut p)
     // In the air he flies flat. On the ground he goes low, with his feet on the floor.
     p.load("dash_time")
     p.test_a()
@@ -10313,6 +10331,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.when_else(.Z, { p =>
         // Even with a seven-sprite stroke there is room for at least part of two creatures.
         p.call("draw_actors")
+        p.call("match_yields")
         p.assign("arm_extras", "oam_i")
         p.call("draw_shots")
         p.call("draw_extras")
@@ -10333,6 +10352,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
             p.call("draw_fx")
         })
     })
+    p.call("match_floor")
     p.call("draw_beads")
     p.call("draw_sparks")
     p.call("power_draw")

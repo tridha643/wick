@@ -1,4 +1,34 @@
-# B4 weapons ready to join
+# Weapons
+
+## The Match spear and the dash strikes
+
+The Match was rebuilt after play on a console found it weak. The rest of this file is the first join, and its Match numbers are history.
+
+- **Art:** `work/art/draw/giant_match.py` draws every picture and, with `--write`, puts them into `knight_weapons.blood`. A picture may mix wood (STEEL, tinted) and fire (FIRE): `lit(n, ...)` makes its first n sprites fire. `weapon_arcs` has 120 strokes, then ten pictures only the Match uses, then four for each dash strike. `weapon_held` row 120 is the match's second picture at rest.
+- **Rules**, all in `blaze()` and `match_*` of `knight_arms.blood`: thrust 3 starts a fire that runs up to seven flames along the floor and stops at walls and edges. What it touches catches, burns three bites, and passes it on: 14 frames later, at each bite, and when it dies. Heat never kills by itself. A creature can't catch twice within 200 frames, so fire doesn't go round for ever.
+- **What's drawn is what hurts.** The box of each stroke is measured from its ink, and the floor counts the flames that are up. The one exception: side thrusts and the dash strike start at his middle. Before, nothing nearer than 12 pixels was ever hit.
+- **One strike is one event.** `ladder` asks `arm_feels` first. A strike of the Match stops the world once, by `STOPS`, however many it hits. Only the blast shakes the screen, once, one pixel less halfway. Bodies it throws and burns neither stop nor shake. Shots, clashes and finishers feel as ever. When more die at once than a frame has time for, the engine still holds single frames for the rest.
+- **Creatures before fire.** `arm_gives` marks where the part of a stroke begins that gives way: all but its first two sprites, which the art script puts at the head or the blast's middle. Next to one or two creatures `arm_lines` counts that part last, from either end in turn. Among three or more `match_yields` moves it behind them in the list. The floor fire comes last of all. `turns` counts drawings, not frames: slow motion only draws one frame in two.
+- **Memory:** CF1C-1F is the floor fire, CF2C-2E the jump, CF2F `arm_gives`. `jump_far` shares CF09 with `arm_dy`, which only Gob uses. `arm_drag` is the Hook's, or the Match's count since each creature caught. Bank 1 OBJ tiles 118-127 are the flames.
+- **Dash strikes:** add a row to `LUNGES`: the blade, its first of four pictures (two while driven, two for the stop) and a routine for its start. `test_dash` is the only place in the file that reads the engine's `dash_time`, and any value but 0 means he's dashing. `lunge.py` proves distance, length, cancel and chain.
+- **Held angles:** `arms_look` stepped by 14 rows a blade where there are 15, so every blade but the Pin was held at the wrong angle. Fixed for all.
+
+Numbers from `group4.py`, damage a second against a brute that stands still:
+
+| Blade | One | Four, 14 pixels apart | Four, 18 apart |
+|---|---|---|---|
+| Pin | 9.6 | 24 | 19.2 |
+| Twin needles | 11.6 | 35.5 | 23.6 |
+| Match spear | 12.75 | 73.95 | 62.5 |
+| Scissors | 9.8 | 29.4 | 23.8 |
+| Fishhook | 9.8 | 32.4 | 22.8 |
+| Thorn whip | 10 | 46.8 | 54.6 |
+| Bell hammer | 9.9 | 29.7 | 26.5 |
+| Snuffer's cap | 10 | 30 | 20 |
+
+Against one creature the Match has 1.29 times the middle of the other seven. The other seven stay within 1.21 of each other. `bosses.py` plays the five bosses with any blade.
+
+## B4 weapons ready to join
 
 Both files belong together. The candidate stays here until the engine worker joins it. The patch applies cleanly to knight.blood at SHA-256 `6839b21dc8bd8746cdafa016774c111abf24c419df7fc2804b221e4c4823a826` (commit `d7d1e0e`). It only changes knight.blood. Every hunk names its label or table.
 
