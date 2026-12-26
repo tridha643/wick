@@ -1572,23 +1572,21 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.call("send_palette_set")
     own_bank(mut p)
     p.call("arm_tint")
-    // Then what a boss wears over them.
+    // Boss colours. Select the slots directly so even the Snuffer's dark half,
+    // weapon tint and a new hero picture can all arrive in the same blank.
     for half in [("worn_bg", 0u64, 0x68u8), ("worn_obj", 64, 0x6A)] {
         p.load(half.0)
         p.test_a()
         p.when(.NZ) { p =>
-            p.op([0x47])
-            p.addr(0x21, "worn_now", half.1)
-            p.op([0x0E, 0x80])
-            let slot = p.fresh()
-            p.label(slot)
-            p.op([0xCB, 0x38])
-            p.when_else(.C, { p =>
-                p.op([0x79, 0xE0, half.2])
-                for _ in 0..8u64 { p.op([0x2A, 0xE0, half.2 + 1]) }
-            }, { p => p.op([0x7D, 0xC6, 8, 0x6F]) })
-            p.op([0x79, 0xC6, 8, 0x4F, 0x78, 0xB7])
-            p.jump_if(.NZ, slot)
+            p.op([0x47, 0x0E, half.2 + 1])
+            for slot in 0..8u64 {
+                p.op([0xCB, 0x38])
+                p.when(.C) { p =>
+                    p.addr(0x21, "worn_now", half.1 + slot * 8)
+                    p.io(half.2, 0x80 + slot.to_u8() * 8)
+                    for _ in 0..8u64 { p.op([0x2A, 0xE2]) }
+                }
+            }
         }
     }
     p.ret()

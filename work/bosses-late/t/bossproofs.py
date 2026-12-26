@@ -326,6 +326,11 @@ def clash_and_bounce():
     print('   clashes, and how many opened him within a second:',seen); assert seen and all(q[0]==q[1] for q in seen.values())
 
 @only('snuffer')
+def echo_uses_its_own_tiles():
+    g=B(b,x=165); until(g,lambda:g.c('snuf_echo')==84)
+    assert (g.c('throws',8),g.c('throws',9))==(124,17)
+    assert any(g.p.memory[0,0x87c0:0x8800])
+@only('snuffer')
 def echo_from_on_top():
     "an echo that starts right on top of him can be rolled through either way"
     for way in('left','right'):
@@ -407,6 +412,7 @@ def lamps_and_dark():
         g=B(b,flip,x=100); m=g.p.memory; g.step(300); g.w('boss_low',1); until(g,lambda:g.c('snuf_lamps')<3); until(g,lambda:g.c('snuf_row')==255 and g.c('snuf_shown')==g.c('snuf_lamps')); g.step(4)
         gone=3^g.c('snuf_lamps'); half=lambda k:[m[1,0x9800+y*32+x]&7 for y in range(24) for x in range(16*k,16*k+16) if m[1,0x9800+y*32+x]&5!=4]
         a,c=half(gone-1),half(2-gone); print('   flip',flip,'lamp',gone,'out: its half wears',sorted(set(a)),'the other',sorted(set(c))); assert a.count(1)>len(a)*.8 and c.count(1)==0
+        assert 7 in a and 7 not in c, 'dim edge on the unlit side'
         g.w('px',60 if gone==1 else 180); g.w('glow',6); g.step(1); n=0
         gone_at=[]
         while len(gone_at)<3 and n<400:

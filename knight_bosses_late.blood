@@ -13,7 +13,13 @@ const HIT: u8 = 4
 const MOTH_HITS: u64 = 72
 const SNUFFER_HITS: u64 = 100
 
+// A permanent crescent at the end of his sheet. The hero's own stroke is streamed
+// only while he swings, and the same tile numbers in bank 1 hold words.
+const ECHO_TILE: u8 = 102
 pub fn bosses() -> Vec<pepper.knight.Boss> {
+    let tiles = pepper.knight_rig.rig_tiles(snuffer_rig())
+    let arc = pepper.knight_art.arcs()
+    for i in 0..64u64 { tiles.items.set(ECHO_TILE.to_u64() * 16 + i, arc[32 + i]) }
     [
         pepper.knight.Boss {
             name: "great moth", area: 4, hits: MOTH_HITS, start: "moth_start", think: "moth_think", draw: "moth_draw", hit: "moth_hit",
@@ -21,7 +27,7 @@ pub fn bosses() -> Vec<pepper.knight.Boss> {
         },
         pepper.knight.Boss {
             name: "Snuffer", area: 5, hits: SNUFFER_HITS, start: "snuf_start", think: "snuf_think", draw: "snuf_draw", hit: "snuf_hit",
-            over: "snuf_over", song: pepper.knight_music.FINAL, tiles: pepper.knight_rig.rig_tiles(snuffer_rig()), art: SNUFFER.to_u8(), crowd: 0,
+            over: "snuf_over", song: pepper.knight_music.FINAL, tiles: move tiles, art: SNUFFER.to_u8(), crowd: 0,
         },
     ]
 }
@@ -1595,7 +1601,7 @@ priv fn snuffer_cues(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 
-    // The first picture of the slash of whatever blade the candle holds, along the floor at his height.
+    // A blue slash along the floor at his height.
     p.label("snuf_echoes")
     p.set("snuf_echo", 100)
     p.load_at("rig_parts", 33)
@@ -1607,8 +1613,8 @@ priv fn snuffer_cues(mut p: pepper.sm83.Asm) {
     p.call("throw")
     p.ret_if(.NZ)
     p.op([0x7D, 0xC6, 7, 0x6F, 0x36, 0, 0x2C])
-    p.load("w_arc")
-    p.op([0x22, 0x36, 8 | pepper.knight.PALE | pepper.knight.PAIR])
+    p.a(pepper.knight_rig.tile(0, ECHO_TILE))
+    p.op([0x22, 0x36, pepper.knight.PALE | pepper.knight.PAIR])
     p.ret()
 }
 
@@ -1898,6 +1904,9 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     for i in 0..2u64 { p.op([own[192 + 40 + i]]) }
     for c in [pepper.knight_boss_art.rgb(14, 9, 3), 0, pepper.knight_boss_art.rgb(31, 25, 13)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
 
+    // A dim edge on the two columns nearest the light.
+    for c in [pepper.knight_boss_art.rgb(3, 3, 5), 0, pepper.knight_boss_art.rgb(5, 5, 8), pepper.knight_boss_art.rgb(12, 12, 16)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
+
     // One frame's share.
     p.label("snuf_dusk")
     p.load("snuf_scan")
@@ -1917,7 +1926,7 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
         p.ret_if(.NZ)
         p.set("snuf_ready", 1)
         p.hl("snuf_colours")
-        for pal in [1u64, 3, 5] {
+        for pal in [1u64, 3, 5, 7] {
             p.addr(0x11, "worn", pal * 8)
             p.op([0x06, 8])
             p.label("snuf_wear_$pal")
@@ -1925,7 +1934,7 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
             p.jump_if(.NZ, "snuf_wear_$pal")
         }
         p.hl("worn_bg")
-        p.op([0x7E, 0xF6, 0x2A, 0x77])
+        p.op([0x7E, 0xF6, 0xAA, 0x77])
         p.set("palette_dirty", 1)
         p.jump("say_relight")
     }
@@ -2042,7 +2051,9 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     p.load("snuf_dim")
     p.test_a()
     p.when(.NZ) { p =>
-        p.op([0x78, 0xE6, 0xF8, 0xF6, 1, 0xC1])
+        p.op([0x7B, 0xD6, 14, 0xFE, 4, 0x0E, 1])
+        p.when(.C) { p => p.op([0x0E, 7]) }
+        p.op([0x78, 0xE6, 0xF8, 0xB1, 0xC1])
         p.ret()
     }
     p.op([0xE5, 0x69, 0x26, 0xDE, 0x4E, 0xE1, 0x79])
