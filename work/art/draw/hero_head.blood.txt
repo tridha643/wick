@@ -1,7 +1,10 @@
-/// Wick himself: every pose, his flame, the pin, the ember gun and the slashes, for the black suit (outfit 0).
+/// Wick himself: every pose, his flame, the pin, the ember gun and the slashes. The poses here wear the black suit (outfit 0).
 ///
 /// All positions count from the point between his feet: x to the right, y down, so up is negative. He faces right.
 /// His box is 10x22 standing and 12x14 rolling; put the point at the middle of its bottom edge.
+///
+/// THE OUTFITS. Every pose is drawn again for each of the others, in `knight_outfits`, on the same sprites: `hero_frames` gives the black suit's
+/// bank, and the same address `outfit * FRAME_BANKS` banks further on has that pose in that outfit. Nothing else changes but his palettes.
 ///
 /// To put art in the cartridge: `art(mut p, bank)` fills whole banks with tiles and returns how many it used, then
 /// `tables(mut p)` goes in any one switchable bank after it. `frame_id`, `animation_id`, `mood_id` give row numbers.
@@ -22,9 +25,9 @@
 /// `hero_animations` has 8 bytes a row: 0-1 address of its steps, 2 step count, 3 loops, 4 mood (255: none),
 /// 5 first `hero_arcs` row (255: none), 6 frame the arc starts on, 7 length in frames. A step is a frame row and how
 /// many screen frames to hold it. Each arc has three pictures of three frames; leave the blade out while one shows.
-/// HIS FLAME IS HIS HEALTH. `hero_moods` has 4 bytes a row: first `hero_flames` row, steps, frames to hold each, first `hero_flames_high` row.
-/// A flame's row is first + step * 3 + size: 0 small and guttering (one health left), 1 half, 2 tall (full health). At WICKED it's
-/// doubled: `hero_flames_high` row byte 3 + step instead, whatever his health. Each size keeps the same sprites a line; the doubled one is two sprites high.
+/// HIS FLAME IS HIS HEALTH. `hero_moods` has 4 bytes a row: first `hero_flames` row, steps, frames to hold each, 0.
+/// A flame's row is first + step * 3 + size: 0 small and guttering (one health left), 1 half, 2 tall (full health).
+/// Each size keeps the same sprites a line.
 /// The roll has its own mood, so its flame follows his health too: six steps of 4 frames, one for each roll frame.
 ///
 /// THE KICKS are what he leaves in the world: dust, the ring of his second jump, the wings of his third. `hero_kick_of` has one byte
@@ -41,6 +44,8 @@ pub const FIRE: u8 = 2
 pub const STEEL: u8 = 3
 /// 0 the black suit, 1 plain wax, 2 beeswax, 3 the bell ringer, 4 the moth cloak, 5 burnt out.
 pub const OUTFITS: u64 = 6
+/// How many banks one outfit's poses fill.
+pub const FRAME_BANKS: u64 = 2
 /// Nothing in this hand, no arc, no mood.
 pub const NONE: u8 = 255
 /// Added to a `hero_guns` row when a hand holds the gun.

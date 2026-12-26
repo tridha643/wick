@@ -1,10 +1,11 @@
 """Writes ../knight_hero.blood from the poses. After that the Blood text is the source; edit it by hand."""
-import sys
+import json, os, sys
 from fighter import *
 from hero_round import MOODS
-from wardrobe import OUTFITS
+from wardrobe import OUTFITS, DRESS, dressed
+import fit
 import flames as FLM
-SIZES = (1, 2, 3, 4)                                                  # nearly out, half, tall, and doubled at WICKED
+SIZES = (1, 2, 3, 4)                                                  # nearly out, half, tall, and doubled: not in the game, but every pose keeps room for it
 BODY, HEADP, FIREP, STEELP = 0, 1, 2, 3
 PALN = {'body': 'BODY', 'head': 'HEAD', 'fire': 'FIRE', 'flame': 'FIRE', 'blade': 'STEEL', 'gun': 'STEEL', 'iron': 'STEEL', 'arc': 'FIRE'}
 def pin(an, cut=0):
@@ -140,6 +141,13 @@ for k in list(arcs):                                                  # and the 
         if t[0] == 0: break
     pick_arc[k] = bestq[2]; frames.update(bestq[3]); print(k, bestq[:3])
 for n in order: frames[n] = best(n, 30)
+plain = dict(frames)                                                  # as the black suit alone would have it, which is what fit.py starts from
+FIT = json.load(open('hero_fit.json')) if os.path.exists('hero_fit.json') else {}
+for n in FIT:                                                         # then slid to make room for the other outfits: no more sprites, no more on a line
+    (most, count), ls = frames[n]; at = next(i for i, l in enumerate(ls) if l[0] == 'body'); spots_ = [tuple(q) for q in FIT[n]['spots']]
+    assert len(spots_) == len(ls[at][4]), n
+    ls = ls[:at] + [(*ls[at][:4], spots_)] + ls[at + 1:]; most_ = max(int((sum(line_of(l[4]) for l in ls) + r).max()) for r in others(n)); assert most_ <= most, (n, most_, most)
+    frames[n] = ((most_, count), ls)
 worst = {n: b[0] for n, b in frames.items() if b[0][0] > 5}
 print('over 5 a line:', worst)
 print('most sprites in a frame:', max(b[0][1] for b in frames.values()), 'sprites in all:', sum(b[0][1] for b in frames.values()))
@@ -172,7 +180,6 @@ for m in MOODS:
     for i in range(len(MOODS[m][0])):
         for s in SIZES[:3]:
             a, x, y, w = flames[m, i, s]; fb.append(f'        part(FIRE, {const(f"FLAME_{m.upper()}_{i + 1}_{s}", a)}, {x}, {y}, {spots(w)}),')
-fb += [f'        part(FIRE, {const(f"FLAME_{m.upper()}_{i + 1}_4", q[0])}, {q[1]}, {q[2]}, {spots(q[3])}),' for m in MOODS for i in range(len(MOODS[m][0])) for q in [flames[m, i, 4]]]
 bb = [f'        part(STEEL, {const(f"PIN_{k}", blades[an][0])}, {blades[an][1]}, {blades[an][2]}, {spots(blades[an][3][pick_blade[an]])}),' for k, an in enumerate(ANGLES)]
 gb = [f'        part(STEEL, {const(f"GUN_{k.upper()}", guns[k][0])}, {guns[k][1]}, {guns[k][2]}, {spots(guns[k][3][0])}),' for k in GUNN]
 ab = [f'        part(FIRE, {const(f"ARC_{k[0][-1].upper()}_{k[1] + 1}", v[0])}, {v[1]}, {v[2]}, {spots(v[3][pick_arc[k]])}),' for k, v in arcs.items()]
@@ -187,7 +194,7 @@ fn frames() -> Vec<Frame> {{
     ]
 }}
 
-/// Flame pictures: mood by mood, each step nearly out, half and tall. Then every step again, doubled. Offsets are from a frame's `flame` point.
+/// Flame pictures: mood by mood, each step nearly out, half and tall. Offsets are from a frame's `flame` point.
 fn flames() -> Vec<Part> {{
     [
 {nl.join(fb)}
@@ -264,3 +271,30 @@ pub fn palettes(outfit: u64) -> Vec<u8> {{
 ''')
 out.append(open('hero_tail.blood.txt').read())
 open('../knight_hero.blood', 'w').write('\n'.join(out))
+
+# --- the other five outfits, pose by pose, in a file of their own ---
+out = ["""/// The other five outfits: every pose of `knight_hero`'s `frames`, in the same order, drawn again in each.
+///
+/// An outfit has the black suit's sprites, in the same places, so only the pictures are here. `knight_hero.art` lays them out exactly as it
+/// lays out the black suit's, a fixed number of banks further on. A pixel outside a pose's sprites would be lost: a test in `knight_hero` looks for them.
+namespace pepper.knight_outfits
+
+/// His body and his head in one pose, and where the top left corner of each goes from the point between his feet. No head: the pose hides it.
+pub struct Look { pub body: str, pub x: i64, pub y: i64, pub head: str, pub head_x: i64, pub head_y: i64 }
+
+fn look(body: str, x: i64, y: i64, head: str, head_x: i64, head_y: i64) -> Look {
+    Look { body: body.clone(), x: x, y: y, head: head.clone(), head_x: head_x, head_y: head_y }
+}
+"""]
+names = {}; call = {o: o.replace(' ', '_') for o in DRESS}
+for k, v in HEAD.items(): const(f'HEAD_{k.upper()}', crop(v)[0])          # the heads nothing covers
+for o in DRESS:
+    out.append(f'// ---- {o} ----\n'); looks = []
+    for n in order:
+        body, (h, hx, hy) = dressed(n, o, FIT[n].get(o, (0, 1.)), fit.room_of(FIT[n]['spots'])); b, x, y = crop(body)
+        if n in SHELL: head = '"", 0, 0'
+        else: h, dx, dy = crop(h); head = f'{const(f"{call[o].upper()}_{n.upper()}_HEAD", h)}, {hx + dx}, {hy + dy}'
+        looks.append(f'        look({const(f"{call[o].upper()}_{n.upper()}", b)}, {x - CX}, {y - GY}, {head}),')
+    out.append(f'fn {call[o]}() -> Vec<Look> {{\n    [\n' + nl.join(looks) + '\n    ]\n}\n')
+out.append('/// By the number of the outfit; the black suit, 0, is in `knight_hero`.\npub fn looks(outfit: u64) -> Vec<Look> {\n    assert outfit > 0 && outfit <= 5\n    ' + ' else '.join(f'if outfit == {i + 1} {{ {call[o]}() }}' for i, o in enumerate(list(DRESS)[:-1])) + f' else {{ {call[list(DRESS)[-1]]}() }}\n}}\n')
+if FIT: open('../knight_outfits.blood', 'w').write('\n'.join(out))

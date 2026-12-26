@@ -28,7 +28,7 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write("build/hero.rom", p.rom)?
     std.sys.Fs.write("build/hero.pal", pepper.knight_hero.palettes(0))?
     let text = "banks $used tables ${p.rom.len() - begin}\n"
-    for name in ["hero_frames", "hero_flames", "hero_flames_high", "hero_blades", "hero_guns", "hero_arcs", "hero_moods", "hero_animations", "hero_kicks", "hero_kick_of"] {
+    for name in ["hero_frames", "hero_flames", "hero_blades", "hero_guns", "hero_arcs", "hero_moods", "hero_animations", "hero_kicks", "hero_kick_of"] {
         text.push("$name ${p.labels.get_cloned(name) ?? 0} ${p.banks.get_cloned(name) ?? 0}\n")
     }
     text.push("ids ${pepper.knight_hero.frame_id("melt_6")} ${pepper.knight_hero.animation_id("melted")} ${pepper.knight_hero.mood_id("dash")}\n")

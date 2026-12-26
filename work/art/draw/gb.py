@@ -33,7 +33,7 @@ class Hero:
             for hx, hy, h in ((w[8], w[9], w[10]), (w[11], w[12], w[13])):
                 if h != 255: put(s.row('hero_guns' if h >= 32 else 'hero_blades', h & 31)[1], sg(hx), sg(hy))
         put(fr, 0, 0)
-        if a[4] != 255 and w[7] != 128: at, _ = s.r.t['hero_moods']; m = s.r.rd(at + a[4] * 4, 4, b); i = t // m[2] % m[1]; put((s.row('hero_flames_high', m[3] + i) if size == 3 else s.row('hero_flames', m[0] + i * 3 + size))[1], sg(w[6]), sg(w[7]))
+        if a[4] != 255 and w[7] != 128: at, _ = s.r.t['hero_moods']; m = s.r.rd(at + a[4] * 4, 4, b); i = t // m[2] % m[1]; put(s.row('hero_flames', m[0] + i * 3 + min(size, 2))[1], sg(w[6]), sg(w[7]))
         return out
     def fx(s, i, x, y): return [(x + sx, y + sy, px, pal, False) for sx, sy, px, pal in s.row('weapon_effects', i, 8, s.w)[1]]
 class Screen:

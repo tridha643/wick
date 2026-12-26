@@ -31,7 +31,7 @@ class Fig:
         s.a = np.zeros((H, W), np.uint8); s.scarf = False
         s.Y, s.X = np.mgrid[0:H, 0:W]
         s.X, s.Y = s.X + .5 - CX, s.Y + .5 - GY
-        s.hand = s.palm = s.neck = (0, -7); s.head = ((0, -7), 0, None); s.aim = s.aim2 = s.look = None
+        s.hand = s.palm = s.neck = (0, -7); s.head = ((0, -7), 0, None); s.aim = s.aim2 = s.look = s.bones = None
 
     def limb(s, pts, r0, r1):
         """A chain of tapering capsules."""
@@ -201,6 +201,7 @@ class Rig:
         f.hand, f.palm, f.neck = r(grip(na)), r(grip(fa)), r(neck)
         f.head = (r(neck + up * g.neck + V(head * .05, 0)), head + torso * .35, 0)
         f.aim, f.aim2, f.look = aim, aim2, look
+        f.bones = dict(hip=P, up=up, fwd=fwd, neck=neck, far=fa, near=na, thigh=leg(legs[0], -.4, foot[0]), tail=tail)
         return f
 
 
