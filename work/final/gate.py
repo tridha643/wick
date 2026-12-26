@@ -207,7 +207,7 @@ if (logs / "replay.log").exists():
             print("FAIL 5", line)
             results.append(("5", "replay-gap", False))
 for name, digest in [
-    ("wickfall", "1f2aa3829615f30b24c818f9a04020903ecf97c6b0c3b9d593155a3b4eabc686"),
+    ("wickfall", "8233acfa2c29f8a98079835bfe922a4a08bfaf6973cd693bae4fa3ab64f74ca1"),
     ("pepper-pop", "27615d001982d95a878a96c6059644bd4c92b0dd75cf349e974f57176baae18f"),
 ]:
     results.append(("7", name, digests.get(name) == digest))

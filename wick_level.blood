@@ -29,6 +29,17 @@ const ROOMS: [str; 16] = [
     "#........# #========# #........# #.c....c.# #.##..##.# #........# #u.......# #........#",
     "#........# #m......m# #...##...# #u.......# #........# #...##...# #m......m# #........#",
 ]
+/// Joining from the second depth on in the bigger game, `program(true)`.
+const MORE_ROOMS: [str; 8] = [
+    "#........# #..c.....# #=####...# #........# #.....c..# #...####=# #.m......# #........#",
+    "#........# #........# ###=##=### #........# #..u..u..# #........# #...mm...# #........#",
+    "#........# #...c....# #..====..# #..====..# #..====..# #........# #u......u# #........#",
+    "#........# ##......## ###....### ####==#### #........# #.m....m.# #........# #........#",
+    "#........# ##.....c.# ##..=###.# #........# #.c.....## #.###=..## #........# #........#",
+    "#........# #.#.mm.#.# #.#....#.# #.=....=.# #........# #..u.....# #.....##.# #........#",
+    "#........# #........# #.c....c.# #========# #........# #...##...# #u..##..u# #........#",
+    "#........# #m.......# #........# #.......m# #........# #m..##...# #...##..m# #........#",
+]
 /// Pick one gift, and the gate opens.
 const CAMP: str = "#........# #........# #........# #........# #........# #........# ####||#### ####||####"
 /// The title screen: shoot through the crates to begin.
@@ -89,8 +100,8 @@ priv fn bake(mut out: Vec<u8>, room: str, mirror: bool) {
     }
 }
 
-/// Every room then its mirror image, then the camp, then the title room.
-pub fn rooms() -> Vec<u8> {
+/// Every room then its mirror image, then the camp, then the title room. Then, if asked for, more rooms the same way.
+pub fn rooms(more: bool) -> Vec<u8> {
     let out: Vec<u8> = []
     for room in ROOMS {
         bake(mut out, room, false)
@@ -98,21 +109,36 @@ pub fn rooms() -> Vec<u8> {
     }
     bake(mut out, CAMP, false)
     bake(mut out, START, false)
+    if more {
+        for room in MORE_ROOMS {
+            bake(mut out, room, false)
+            bake(mut out, room, true)
+        }
+    }
+    out
+}
+
+/// All the rooms he can fall through.
+priv fn every_room() -> Vec<str> {
+    let out: Vec<str> = []
+    for room in ROOMS { out.push(room.clone()) }
+    for room in MORE_ROOMS { out.push(room.clone()) }
     out
 }
 
 test "rooms are the right size and open at both ends" {
-    for room in ROOMS {
+    for room in every_room() {
         assert room.len() == 87
         for x in 1..9u64 { assert cell(room, x, 0, false) == '.' && cell(room, x, 7, false) == '.' }
         for y in 0..8u64 { assert is_block(cell(room, 0, y, false)) && is_block(cell(room, 9, y, false)) }
     }
-    assert rooms().len() == (ROOM_COUNT * 2 + 2) * ROOM_BYTES
+    assert rooms(false).len() == (ROOM_COUNT * 2 + 2) * ROOM_BYTES
+    assert rooms(true).len() == (every_room().len() * 2 + 2) * ROOM_BYTES
 }
 
 test "crawlers stand on something" {
     let floating: u64 = 0
-    for room in ROOMS {
+    for room in every_room() {
         for y in 0..7u64 {
             for x in 0..10u64 {
                 if cell(room, x, y, false) == 'c' && !is_block(cell(room, x, y + 1, false)) { floating += 1 }

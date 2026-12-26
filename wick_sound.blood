@@ -1,0 +1,1425 @@
+/// Everything Wickfall lets you hear: fifteen songs and the sound effects, in one 16 KB bank.
+///
+/// Call `ws_tick` once per picture with this bank selected. It may destroy every register.
+/// Talk to it only through `ws_song`, `ws_ask0`–`ws_ask2`, `ws_chain`, `ws_heat` and `ws_low`.
+/// How to change notes: `work/wickfall/sound/README.md`.
+namespace pepper.wick_sound
+
+// ---- songs: write the number + 1 to `ws_song` ----
+
+/// One candle at night, on the title screen.
+pub const SONG_TITLE: u8 = 0
+/// Depth 1, the well song.
+pub const SONG_WELL: u8 = 1
+/// Depth 2, heavy and creeping.
+pub const SONG_ROOTS: u8 = 2
+/// Depth 3, bells at dusk.
+pub const SONG_BELLS: u8 = 3
+/// Depth 4, drops and echoes.
+pub const SONG_CISTERN: u8 = 4
+/// Depth 5, fluttering.
+pub const SONG_SILK: u8 = 5
+/// Depth 6, the snuffer's hall.
+pub const SONG_HALL: u8 = 6
+/// The camp between two depths.
+pub const SONG_CAMP: u8 = 7
+/// A short phrase once, then almost nothing.
+pub const SONG_OVER: u8 = 8
+/// A proud tune once, then almost nothing, in major.
+pub const SONG_BEST: u8 = 9
+/// Depths 7 to 10: roots, bells, cistern and silk again, faster and in other keys.
+pub const SONG_ROOTS_DEEP: u8 = 10
+pub const SONG_BELLS_DEEP: u8 = 11
+pub const SONG_CISTERN_DEEP: u8 = 12
+pub const SONG_SILK_DEEP: u8 = 13
+/// Under the deepest place: out of the bottom of the well, into the night sky.
+pub const SONG_SKY: u8 = 14
+pub const SONGS: u64 = 15
+
+// ---- effects: set the bit in the picture where it happens ----
+// 0 to 7 are the bits of `ws_ask0`, 8 to 15 of `ws_ask1`, 16 to 23 of `ws_ask2`. Lower is more important.
+
+/// The candle dies.
+pub const DEATH: u8 = 0
+/// He is hurt.
+pub const OUCH: u8 = 1
+/// An eye fires.
+pub const SPIT: u8 = 2
+/// An eye is about to fire. Ask 24 pictures before the shot.
+pub const WARN: u8 = 3
+/// Landing on a monster. Rings like BOOM, so set `ws_chain`. No need to ask for both.
+pub const STOMP: u8 = 4
+/// A new best score.
+pub const BEST: u8 = 5
+/// A gift is taken.
+pub const GIFT: u8 = 6
+/// Six kills in a row give a heart back.
+pub const HEAL: u8 = 7
+/// A kill. Its bright note climbs with `ws_chain`.
+pub const BOOM: u8 = 8
+/// The floor of the title breaks.
+pub const START: u8 = 9
+/// The camp gate opens.
+pub const GATE: u8 = 10
+/// A crate breaks.
+pub const CRATE: u8 = 11
+/// A shot hits something hard.
+pub const CHIP: u8 = 12
+/// Landing after a long fall.
+pub const SLAM: u8 = 13
+/// One shot from the boots.
+pub const SHOT: u8 = 14
+/// Trying to shoot with an empty clip.
+pub const EMPTY: u8 = 15
+/// Landing refills the clip.
+pub const LOAD: u8 = 16
+/// Jumping off.
+pub const JUMP: u8 = 17
+/// Landing.
+pub const LAND: u8 = 18
+/// Stepping next to a gift. Ask once on arriving.
+pub const NEAR: u8 = 19
+/// A shot bounces off an anvil. Short and dry, so it can come every 8 pictures.
+pub const CLINK: u8 = 20
+/// Falling at full speed. Ask once or in every picture: it swells up, dies away after about a second, and stops at a landing.
+pub const WIND: u8 = 21
+
+/// Work RAM. Everything is zero at boot.
+pub fn declare(mut p: pepper.sm83.Asm) {
+    p.vars("ws_song ws_ask0 ws_ask1 ws_ask2 ws_chain ws_heat ws_low")
+    p.vars("ws_ready ws_speed ws_wait ws_row ws_trans ws_hot ws_row_now ws_clock")
+    p.vars("ws_ring ws_ring_age ws_turn ws_left ws_wind ws_wind_level ws_pulse_new ws_noise_new")
+    for pointer in ["order", "lead", "second", "bass", "drum", "chord"] { p.array("ws_$pointer", 2) }
+    // Lead duty, envelope, soft envelope; second duty, envelope, soft envelope; flags; bass level.
+    p.array("ws_voice", 8)
+    p.vars("ws_lead_on ws_lead_age")
+    p.array("ws_lead_pitch", 2)
+    p.vars("ws_second_env ws_second_beat ws_second_code ws_second_phase")
+    p.array("ws_second_pitch", 2)
+    p.vars("ws_bass_state ws_bass_age ws_drop")
+    p.array("ws_bass_pitch", 2)
+    // Priority, frames left, next step (little endian).
+    p.array("ws_pulse", 4)
+    p.array("ws_noise", 4)
+}
+
+// ---- notes ----
+
+/// MIDI number of a note name like "G#4". Middle C is C4 = 60.
+priv fn midi(name: str) -> u64 {
+    let step: u64 = match name.byte(0) { 'C' => 0, 'D' => 2, 'E' => 4, 'F' => 5, 'G' => 7, 'A' => 9, 'B' => 11, _ => 99 }
+    assert step < 12
+    let at: u64 = 1
+    if name.byte(1) == '#' {
+        step += 1
+        at = 2
+    } else if name.byte(1) == 'b' {
+        step -= 1
+        at = 2
+    }
+    step + 12 * ((name.byte(at) - '0').to_u64() + 1)
+}
+
+/// One bar: 16 steps, a byte each. Either note names with spaces between them, or one letter a step.
+/// 0 holds, 1 cuts. 2 to 9 are bass notes of the chord, 10 to 31 its notes from E3 up, 36 and more are MIDI.
+priv fn bar(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if text.contains(" ") {
+        for word in text.split(" ") {
+            if word == "." {
+                out.push(0)
+            } else if word == "-" {
+                out.push(1)
+            } else if word.starts_with("~") {
+                out.push(midi(word[1..word.len()].clone()).to_u8() | 0x80)
+            } else { out.push(midi(word).to_u8()) }
+        }
+    } else {
+        for i in 0..text.len() {
+            let c = text.byte(i)
+            let code: u8 = match c {
+                '.' => 0, '-' => 1,
+                'R' => 2, 'T' => 3, 'F' => 4, 'O' => 5, 'U' => 6, 'G' => 7, 'H' => 8, 'S' => 9,
+                _ => if c >= '0' && c <= '9' { c - '0' + 10 } else { c - 'a' + 20 },
+            }
+            assert code < 32
+            out.push(code)
+        }
+    }
+    assert out.len() == 16
+    out
+}
+
+/// One bar of drums. The last four are light and come and go with `ws_heat`.
+priv fn drum_bar(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..text.len() {
+        out.push(match text.byte(i) { '.' => 0, 'K' => 1, 'S' => 2, 'T' => 3, 't' => 4, 'c' => 5, 'h' => 6, 'o' => 7, 'g' => 8, 'r' => 9, _ => 99 })
+    }
+    assert out.len() == 16
+    out
+}
+
+/// "F#m7" to its root, 0 to 11, and "m7".
+priv fn chord_root(name: str) -> u64 {
+    let end: u64 = if name.len() > 1 && (name.byte(1) == '#' || name.byte(1) == 'b') { 2 } else { 1 }
+    midi("${name[0..end]}4") % 12
+}
+priv fn chord_kind(name: str) -> str {
+    let end: u64 = if name.len() > 1 && (name.byte(1) == '#' || name.byte(1) == 'b') { 2 } else { 1 }
+    name[end..name.len()].clone()
+}
+
+/// The 32 notes a chord offers, by step code.
+priv fn chord_notes(root: u64, kind: str) -> Vec<u8> {
+    let steps: Vec<u64> = if kind == "" { [0, 4, 7] } else if kind == "m" { [0, 3, 7] } else if kind == "7" { [0, 4, 7, 10] } else if kind == "m7" { [0, 3, 7, 10] } else if kind == "maj7" { [0, 4, 7, 11] } else if kind == "sus" { [0, 5, 7] } else { [0, 3, 6] }
+    let low = 36 + root
+    let seventh = if kind == "maj7" { low + 11 } else { low + 10 }
+    let out: Vec<u8> = []
+    for n in [0u64, 0, low, low + steps[1], low + steps[2], low + 12, low + 12 + steps[1], low + 12 + steps[2], low + 24, seventh] { out.push(n.to_u8()) }
+    for n in 52..128u64 {
+        if out.len() < 32 && steps.contains((n + 12 - root) % 12) { out.push(n.to_u8()) }
+    }
+    while out.len() < 32 { out.push(out[out.len() - 1]) }
+    out
+}
+
+/// Song data as it is collected. Equal bars, chords and voices are stored once.
+priv struct Book {
+    tunes: Vec<u8>,
+    backs: Vec<u8>,
+    beats: Vec<u8>,
+    chords: Vec<u8>,
+    voices: Vec<u8>,
+    order: Vec<u8>,
+    trans: u64,
+}
+
+/// The number of `item` in a table of equally long items, added if it is new.
+priv fn intern(mut table: Vec<u8>, item: [u8]) -> u8 {
+    let size = item.len()
+    for i in 0..table.len() / size {
+        if table[i * size..(i + 1) * size] == item { return i.to_u8() }
+    }
+    let n = table.len() / size
+    assert n < 256
+    for b in item { table.push(b) }
+    n.to_u8()
+}
+
+/// Adds one bar for each chord. The other lists repeat until the chords run out.
+/// `second` may be ["echo 3"]: the lead again, that many steps later.
+priv fn Book.part(mut b: Book, voice: [u8], chords: str, lead: [str], second: [str], bass: [str], drums: [str]) {
+    let tail: Vec<u8> = []
+    let i: u64 = 0
+    for name in chords.split(" ") {
+        let tune = bar(lead[i % lead.len()])
+        b.order.push(intern(mut b.chords, chord_notes((chord_root(name) + b.trans) % 12, chord_kind(name))))
+        b.order.push(intern(mut b.voices, voice))
+        b.order.push(intern(mut b.tunes, tune))
+        let follow = second[i % second.len()]
+        if follow.starts_with("echo") {
+            let late = (follow.byte(5) - '0').to_u64()
+            let echo: Vec<u8> = []
+            for step in 0..16u64 {
+                let n: u8 = if step >= late { tune[step - late] } else if tail.len() > 0 { tail[16 + step - late] } else { 0 }
+                echo.push(if n == 1 { 0 } else { n })
+            }
+            b.order.push(intern(mut b.backs, echo))
+        } else { b.order.push(intern(mut b.backs, bar(follow))) }
+        b.order.push(intern(mut b.backs, bar(bass[i % bass.len()])))
+        b.order.push(intern(mut b.beats, drum_bar(drums[i % drums.len()])))
+        tail = move tune
+        i += 1
+    }
+}
+
+/// Lead duty 0–3, lead envelope, soft lead envelope, second duty, envelope, flags, bass level.
+/// An envelope is volume × 16 + how slowly it fades. Bass level 0x40 is half, 0x60 a quarter.
+priv fn voice(lead: u8, env: u8, soft: u8, second: u8, second_env: u8, flags: u8, bass: u8) -> Vec<u8> {
+    [lead << 6, env, soft, second << 6, second_env, second_env, flags, bass]
+}
+/// The second voice flutters through three notes of the chord, starting at the one written.
+const FLUTTER: u8 = 1
+/// Held lead notes begin to sing.
+const VIBRATO: u8 = 2
+
+// ---- the songs ----
+
+/// Speed in frames a step, semitones up, wave, bar to return to.
+priv struct Song { speed: u8, trans: u8, wave: str, loop_to: u64, order: Vec<u8> }
+
+priv fn Book.close(mut b: Book, speed: u8, wave: str, loop_to: u64) -> Song {
+    let order = std.mem.take(mut b.order)
+    // Five semitones up or more means down instead.
+    let trans = if b.trans > 4 { (244 + b.trans).to_u8() } else { b.trans.to_u8() }
+    b.trans = 0
+    Song { speed: speed, trans: trans, wave: wave.clone(), loop_to: loop_to, order: move order }
+}
+
+priv fn title(mut b: Book) -> Song {
+    let still = voice(2, 0x86, 0x45, 0, 0x64, VIBRATO, 0x40)
+    let open = voice(2, 0x87, 0x45, 1, 0x54, VIBRATO, 0x40)
+    let deep = ["R.......F.......", "O.......F......."]
+    // The well song, half asleep: each of its bars takes two.
+    b.part(still, "Am Am F F Dm Dm E E", [
+        "A4 . . . C5 . . . E5 . . . C5 . . .", "A4 . . . D5 . C5 . . . . . G4 . . .",
+        "F4 . . . A4 . . . C5 . . . A4 . . .", "F4 . . . B4 . A4 . . . . . E4 . . .",
+        "D4 . . . F4 . . . A4 . . . D5 . . .", "C5 . . . A4 . F4 . . . . . D4 . . .",
+        "E4 . . . G#4 . . . B4 . . . E5 . . .", "D5 . C5 . B4 . . . G#4 . . . . . . .",
+    ], ["..1...3...2...3.", "..2...4.....3..."], deep, ["................", "............h...", "h...........h...", "............h.h."])
+    b.part(open, "F C Dm Am F G E E", [
+        "C5 . . . . . A4 . C5 . . . . . . .", "E5 . . . . . D5 . C5 . . . G4 . . .",
+        "A4 . . . . . F4 . A4 . . . . . . .", "C5 . . . . . B4 . A4 . . . E4 . . .",
+        "F4 . . . A4 . . . C5 . . . F5 . . .", "E5 . . . D5 . . . B4 . . . G4 . . .",
+        "G#4 . . . B4 . . . D5 . . . . . B4 .", "E4 . . . . . . . . . . . . . . .",
+    ], ["0.2.3.5.4.3.2.1.", "0.1.3.4.5.4.3.1."], ["R.......O...F...", "R.....F.O......."], ["K.......h.....h.", "K.......h...h..."])
+    b.close(8, "round", 0)
+}
+
+/// The melody and bass of the first Wickfall, step for step.
+const WELL_TUNE: [str; 4] = [
+    "A4 . C5 . E5 . C5 . A4 . D5 C5 . . G4 .",
+    "F4 . A4 . C5 . A4 . F4 . B4 A4 . . E4 .",
+    "D4 . F4 . A4 . D5 . C5 . A4 F4 . . D4 .",
+    "E4 . G#4 . B4 . E5 . D5 C5 B4 G#4 . . E4 .",
+]
+
+priv fn well(mut b: Book) -> Song {
+    let plain = voice(1, 0x93, 0x53, 0, 0x73, 0, 0x40)
+    let full = voice(1, 0x94, 0x53, 2, 0x62, 0, 0x40)
+    let sing = voice(2, 0x95, 0x54, 0, 0x73, VIBRATO, 0x40)
+    let step = ["R-O-R-O-R-O-R-O-"]
+    let walk = ["R-R-O-.RR-R-O-F-", "R-R-O-.RR-F-O-G-"]
+    let beat = ["K.h.S.h.K.hKS.h.", "K.h.S.h.K.K.S.hg"]
+    let fill = ["K.h.S.h.K.hKS.h.", "K.h.S.h.K.K.S.hg", "K.h.S.h.K.hKS.h.", "K.h.S.hKK.S.StSS"]
+    let answer = ["..2...3...2..435", "..2...3...2..324", "..2...3...4..435", "..1...3...4..531"]
+    b.part(plain, "Am F Dm E", WELL_TUNE, ["..2...3...2...3."], step, ["K.h.S.h.K.h.S.h."])
+    b.part(full, "Am F Dm E", WELL_TUNE, answer, step, fill)
+    b.part(sing, "F G C Am F G E E", [
+        "C5 . . A4 . C5 F5 . E5 . . C5 . . A4 .", "D5 . . B4 . D5 G5 . F5 . . D5 . . B4 .",
+        "E5 . . C5 . E5 G5 . E5 . D5 C5 . . G4 .", "A4 . C5 . E5 . . . D5 . C5 . B4 . A4 .",
+        "C5 . . A4 . C5 F5 . E5 . . C5 . . A4 .", "D5 . . B4 . D5 G5 . A5 . G5 F5 . . D5 .",
+        "E5 . . B4 . . G#4 . B4 . . E5 . . D5 .", "C5 . B4 . G#4 . . . E4 . . . G#4 . B4 .",
+    ], ["2.3.4.3.2.3.4.3.", "2.3.4.5.4.3.2.3."], walk, ["K.h.S.hKK.h.S.h.", "K.h.S.hKK.K.S.hg", "K.h.S.hKK.h.S.h.", "K.h.S.K.h.K.S.gS"])
+    b.part(full, "Am F Dm E", WELL_TUNE, answer, step, fill)
+    b.part(sing, "Dm Am Dm Am F C E E", [
+        "D5 . . . . . F5 . E5 . D5 . . . A4 .", "C5 . . . . . E5 . D5 . C5 . . . A4 .",
+        "F4 . A4 . D5 . . . C5 . A4 . F4 . . .", "E4 . A4 . C5 . . . B4 . A4 . E4 . . .",
+        "F5 . . . . . A5 . G5 . F5 . . . C5 .", "E5 . . . . . G5 . F5 . E5 . . . C5 .",
+        "D5 . B4 . G#4 . B4 . D5 . E5 . D5 . B4 .", "E5 . . . G#5 . . . B5 . . . . G#5 E5 D5",
+    ], ["..2.3.4...3.2...", "..2.3.4...4.3.2."], ["R.......O...F...", "R.....F.O...F...", "R...R...O...F...", "R...R...O.F.G.O."],
+        ["K...h...S...h...", "K...h...S...h.h.", "K...h...S...h...", "K...h.K.S...h.gg", "K.h.h.K.S.h.h...", "K.h.h.K.S.h.h.h.", "K.h.K.h.S.h.K.h.", "K.K.S.S.K.S.StSS"])
+    b.part(full, "Am F Dm E", WELL_TUNE, ["3.2.3.4.3.2.4.3.", "3.2.3.4.3.4.5.4."], walk, fill)
+    b.close(8, "old", 0)
+}
+
+priv fn roots(mut b: Book, deep: bool) -> Song {
+    b.trans = if deep { 2 } else { 0 }
+    let growl = if deep { voice(1, 0x94, 0x53, 0, 0x73, VIBRATO, 0x20) } else { voice(2, 0x94, 0x53, 0, 0x73, VIBRATO, 0x20) }
+    let high = voice(1, 0x95, 0x54, 2, 0x62, VIBRATO, 0x20)
+    let creep = ["R.-R..T-R.-S..O-", "R.-R..T-F.-G.F.-", "R.-R..F-R.-O..F-", "R.R.T.R.F.-F.G-."]
+    let run = ["R-RO-RR-O-RR-FO-", "R-RO-RR-O-F-G-O-"]
+    let stomp: Vec<str> = if deep { ["K.h.S.hKK.hKS.h.", "K.hKS.h.KKh.S.hg"] } else { ["K..hS..K.K.hS..h", "K..hS..K.K.hS.TT"] }
+    let march: Vec<str> = if deep { ["K.hKS.h.K.hKS.hg", "K.hKS.hKK.K.S.SS"] } else { ["K.h.S.hK.Kh.S.h.", "K.h.S.hK.Kh.S.hg", "K.h.S.hK.Kh.S.h.", "K.h.S.hKK.S.TTST"] }
+    let tune = [
+        "D4 . . D4 F4 . E4 . D4 . . A3 . . C4 .", "D4 . . D4 F4 . G4 . G#4 . G4 F4 . . D4 .",
+        "D4 . . D4 F4 . E4 . D4 . . Bb3 . . A3 .", "C#4 . E4 . G4 . A4 . Bb4 . A4 G4 E4 . C#4 .",
+    ]
+    let close = [
+        "D4 . . D4 F4 . E4 . D4 . . A3 . . C4 .", "D4 . . D4 F4 . G4 . G#4 . G4 F4 . . D4 .",
+        "F4 . . F4 A4 . G4 . F4 . . D4 . . F4 .", "E4 . . C#4 . . A3 . D4 . . . . . . .",
+    ]
+    b.part(growl, "Dm Dm Bb A7", tune, ["........3.....2.", "........4.3...2."], creep, stomp)
+    // The last bar comes home halfway: A in the first half, D minor in the second.
+    let home = ["R.-R..T-R.-S..O-", "R.-R..T-F.-G.F.-", "R.-R..F-R.-O..F-", "A2 . - A2 . . C#3 - D3 . - D3 . . F3 -"]
+    b.part(growl, "Dm Dm Bb Dm", close, ["..3...3...3...3.", "..3...4...3...2.", "..3...3...3...3.", "........2.3.4.3."], home, march)
+    b.part(high, "Gm Dm Gm A7 F C Bb A", [
+        "Bb4 . . G4 . . D5 . C5 . Bb4 . G4 . . .", "A4 . . F4 . . D5 . A4 . G4 . F4 . . .",
+        "Bb4 . . G4 . . D5 . Eb5 . D5 . Bb4 . . .", "A4 . C#5 . E5 . . . D5 . C#5 . A4 . G4 .",
+        "A4 . . F4 . . C5 . A4 . C5 . F5 . . .", "G4 . . E4 . . C5 . G4 . C5 . E5 . . .",
+        "F5 . . D5 . . Bb4 . D5 . . Bb4 . . F4 .", "E4 . . . G4 . . . A4 . C#5 . E5 . . .",
+    ], ["0.1.2.1.0.1.2.3.", "0.1.2.3.2.1.0.1."], run, march)
+    b.part(growl, "Dm Dm Bb Dm", close, ["2.3.4.3.2.3.4.5.", "2.3.4.5.4.3.2.1.", "2.3.4.3.2.3.4.5.", "........2.3.4.5."], home, march)
+    b.part(growl, "Dm Eb Dm A7 Dm Eb Gm A7", [
+        "D4 . . . . . . . A3 . C4 . D4 . . .", "Eb4 . . . . . . . Bb3 . Eb4 . G4 . . .",
+        "D4 . . F4 . . A4 . . . G4 . A4 . . .", "G4 . F4 . E4 . C#4 . . . . . A3 . C#4 .",
+        "D4 . . . . . F4 . A4 . . . D5 . . .", "Eb5 . . . . . D5 . Bb4 . . . G4 . . .",
+        "Bb4 . . G4 . . Bb4 . D5 . . . G5 . . .", "E5 . C#5 . A4 . G4 . E4 . G4 . A4 . C#5 .",
+    ], ["............543.", "............321.", "....4.3.....543.", "........5.4.3.2."], ["R...R...R.-RT.F.", "R...R...R.-RF.T."],
+        ["K..hT.hTK.KhT.T.", "K..hT.hTK.KhT.tt", "K..KS.hTK..KS.T.", "K..KS.hTS.S.SSSS"])
+    b.part(high, "Gm Dm Gm A7", [
+        "Bb4 . . G4 . . D5 . C5 . Bb4 . G4 . . .", "A4 . . F4 . . D5 . A4 . G4 . F4 . . .",
+        "Bb4 . . G4 . . D5 . Eb5 . D5 . Bb4 . . .", "A4 . C#5 . E5 . . . D5 . C#5 . A4 . G4 .",
+    ], ["0.1.2.1.0.1.2.3.", "0.1.2.3.2.1.0.1."], run, march)
+    b.close(if deep { 6 } else { 7 }, "growl", 0)
+}
+
+priv fn bells(mut b: Book, deep: bool) -> Song {
+    b.trans = if deep { 7 } else { 0 }
+    let bell = if deep { voice(1, 0x95, 0x54, 0, 0x73, 0, 0x40) } else { voice(0, 0xB5, 0x54, 2, 0x53, 0, 0x40) }
+    let warm = voice(2, 0x94, 0x53, 0, 0x73, VIBRATO, 0x40)
+    let swing = ["R..F..O.R.-F.O-.", "R..F..O.O.-G.F-."]
+    let beat: Vec<str> = if deep { ["K.h.S.hKK.h.S.h.", "K.h.S.hKK.K.S.hg", "K.h.S.hKK.h.S.h.", "K.h.S.hKK.S.S.tS"] } else { ["K..h..K.S..h..h.", "K..h..K.S..h..hg", "K..h..K.S..h..h.", "K..h..K.S..tS.tT"] }
+    let drive = ["K.h.S.h.KKh.S.h.", "K.h.S.hKK.h.S.hg", "K.h.S.h.KKh.S.h.", "K.h.S.hKK.S.StSS"]
+    let tune = [
+        "C5 . . F5 . . A5 . G5 . F5 . C5 . . .", "D5 . . G5 . . B5 . A5 . G5 . D5 . . .",
+        "B4 . . E5 . . G5 . A5 . G5 . E5 . . .", "C5 . . E5 . . A5 . G5 . E5 . C5 . B4 .",
+        "C5 . . F5 . . A5 . G5 . F5 . C5 . . .", "D5 . . G5 . . B5 . C6 . B5 . G5 . . .",
+        "B5 . . G#5 . . E5 . D5 . E5 . G#5 . . .", "A5 . . E5 . . C5 . A4 . . . . . . .",
+    ]
+    b.part(bell, "F G Em Am F G E7 Am", tune, ["..2..3....2..3..", "..2..3....3..4.."], swing, beat)
+    b.part(warm, "Dm Am Dm E7 F G C E", [
+        "A4 . D5 . F5 . D5 . E5 . F5 . A5 . . .", "G5 . E5 . C5 . E5 . D5 . C5 . A4 . . .",
+        "A4 . D5 . F5 . D5 . G5 . F5 . D5 . . .", "E5 . D5 . B4 . G#4 . B4 . D5 . E5 . . .",
+        "A5 . . F5 . . C5 . A5 . G5 . F5 . . .", "B5 . . G5 . . D5 . B5 . A5 . G5 . . .",
+        "C6 . . G5 . . E5 . C6 . B5 . G5 . . .", "B5 . G#5 . E5 . . . D5 . E5 . G#5 . B5 .",
+    ], ["2.3.4.3.2.3.4.3.", "1.2.3.4.3.2.1.2."], ["R-R-O-R-R-F-O-F-", "R-R-O-R-F-G-O-F-"], drive)
+    b.part(bell, "Am Em F C Dm Am E E7", [
+        "E5 . . . . . . . A5 . . . . . . .", "G5 . . . . . . . E5 . . . B4 . . .",
+        "C5 . . . . . . . F5 . . . A5 . . .", "G5 . . . . . . . E5 . . . . . . .",
+        "F5 . . . . . A5 . . . . . F5 . . .", "E5 . . . . . A5 . . . . . E5 . . .",
+        "G#5 . . . E5 . . . B4 . . . E5 . . .", "G#5 . A5 . B5 . . . . . . . . . . .",
+    ], ["..3.4.5...4.3.2.", "..2.3.4...5.4.3."], ["R.......O...F...", "R.....F.O......."],
+        ["K..h..K.S...h.h.", "K..h..K.S..h..h.", "K..h..K.S...h.h.", "K..h..K.S..hS.h.", "K.h.h.K.S.h.h.h.", "K.h.h.K.S.h.h.h.", "K.K.K.K.S.S.S.S.", "K.K.S.S.KSKSSSSS"])
+    b.part(bell, "F G Em Am F G E7 Am", tune, ["2.3.4.5.4.3.2.3.", "2.3.4.3.5.4.3.2."], swing, drive)
+    b.close(if deep { 6 } else { 7 }, "organ", 0)
+}
+
+priv fn cistern(mut b: Book, deep: bool) -> Song {
+    b.trans = if deep { 10 } else { 0 }
+    let drip = if deep { voice(1, 0x93, 0x53, 0, 0x73, 0, 0x40) } else { voice(2, 0xA2, 0x52, 2, 0x52, 0, 0x40) }
+    let sing = voice(1, 0x95, 0x54, 1, 0x54, VIBRATO, 0x40)
+    let pool = ["R.-.F-O-..R-F-O-", "R.-.F-O-..R-G-F-"]
+    let beat: Vec<str> = if deep { ["K.hhS.hKK.hhS.h.", "K.hhS.hKKKhhS.hg"] } else { ["K.h..hS..Kh.S.h.", "K.h..hS..Kh.S.hc", "K.h..hS..Kh.S.h.", "K.h..hS..KK.S.cc"] }
+    let flow = ["K.h.S.hKK.h.S.h.", "K.h.S.hK.KK.S.hg"]
+    let tune = [
+        "E5 . B4 . . G4 . . E5 . F#5 . G5 . . .", "E5 . C5 . . G4 . . E5 . D5 . C5 . . .",
+        "D5 . B4 . . G4 . . D5 . E5 . G5 . . .", "F#5 . D5 . . A4 . . F#5 . E5 . D5 . . .",
+        "E5 . B4 . . G4 . . E5 . F#5 . G5 . . .", "G5 . E5 . . C5 . . G5 . F#5 . E5 . . .",
+        "E5 . C5 . . A4 . . C5 . D5 . E5 . . .", "D#5 . B4 . . F#4 . . A4 . B4 . D#5 . . .",
+    ]
+    b.part(drip, "Em C G D Em C Am B7", tune, ["echo 3"], pool, beat)
+    b.part(sing, "Am Em Am Em C D B7 B7", [
+        "A4 . . . C5 . . . E5 . . D5 . . C5 .", "B4 . . . . . G4 . B4 . . . . . . .",
+        "A4 . . . C5 . . . E5 . . F#5 . . G5 .", "E5 . . . . . B4 . G4 . . . . . . .",
+        "G5 . . . E5 . . . C5 . . D5 . . E5 .", "A5 . . . F#5 . . . D5 . . E5 . . F#5 .",
+        "B5 . . . A5 . . . F#5 . . D#5 . . B4 .", "B4 . . B4 . . B4 . D#5 . . F#5 . . A5 .",
+    ], ["0.2.3.4.3.2.3.2.", "0.2.3.4.5.4.3.2."], ["R-R-O-R-R-F-O-F-", "R-R-O-R-R-O-G-F-"], flow)
+    b.part(drip, "Em Cmaj7 Am B7 Em Cmaj7 Am B7", [
+        "B5 . . . . . . B5 . . . . E5 . . .", "B5 . . . . . . B5 . . . . G5 . . .",
+        "A5 . . . . . . A5 . . . . E5 . . .", "F#5 . . . . . . F#5 . . . . D#5 . . .",
+        "B5 . . B5 . . G5 . . . F#5 . E5 . . .", "B5 . . B5 . . G5 . . . E5 . G5 . . .",
+        "A5 . . A5 . . E5 . . . C5 . E5 . . .", "F#5 . . D#5 . . B4 . D#5 . F#5 . A5 . B5 .",
+    ], ["echo 3"], ["R.......F.......", "R.......G......."], ["K..h.hK.S.c..h..", "K..h.hK.S.c..hc.", "K..h.hK.S.c..h..", "K..h.cK.S.c.cS..", "K.h.h.h.S.h.h.h.", "K.h.h.h.S.h.h.h.", "K.h.K.h.S.h.K.h.", "K.K.S.K.S.SSSSSS"])
+    b.part(drip, "Em C G D Em C Am B7", tune, ["echo 3"], ["R-RR-FO-R-RR-FO-", "R-RR-FO-R-RO-GF-"], flow)
+    b.close(if deep { 5 } else { 7 }, "deep", 0)
+}
+
+priv fn silk(mut b: Book, deep: bool) -> Song {
+    b.trans = if deep { 5 } else { 0 }
+    let wing = if deep { voice(1, 0x93, 0x53, 2, 0x43, 0, 0x40) } else { voice(2, 0x93, 0x53, 0, 0x73, 0, 0x40) }
+    let hush = voice(2, 0x96, 0x54, 0, 0x64, FLUTTER + VIBRATO, 0x40)
+    let skip = ["R-.O-.R-.O-.F-O-", "R-.O-.R-.O-.G-F-"]
+    let beat: Vec<str> = if deep { ["K.hKS.hKK.hKS.h.", "K.hKS.hKK.hKS.hg"] } else { ["K.hKhhS.hKhhS.h.", "K.hKhhS.hKhhS.hg", "K.hKhhS.hKhhS.h.", "K.hKhhS.hKS.S.tt"] }
+    let tune = [
+        "E5 F5 E5 . C5 . A4 . . C5 . E5 . . D5 .", "D5 F5 D5 . Bb4 . F4 . . Bb4 . D5 . . C5 .",
+        "E5 F5 E5 . C5 . A4 . . C5 . E5 . . A5 .", "G#5 . F5 . E5 . D5 . B4 . G#4 . E4 . . .",
+        "A5 Bb5 A5 . F5 . C5 . . F5 . A5 . . G5 .", "G5 A5 G5 . D5 . B4 . . D5 . G5 . . F5 .",
+        "E5 F5 E5 . B4 . G#4 . . B4 . D5 . . F5 .", "E5 . C5 . A4 . . . . . A5 . . . . .",
+    ]
+    b.part(wing, "Am Bb Am E7 F G E7 Am", tune, ["..2..3..2..3..2.", "..2..3..2..4..3."], skip, beat)
+    b.part(wing, "Dm Am E7 Am Dm Am F E7", [
+        "D5 . . D5 F5 . . D5 . . A4 . D5 . . .", "C5 . . C5 E5 . . C5 . . A4 . C5 . . .",
+        "B4 . . B4 D5 . . B4 . . G#4 . B4 . . .", "A4 . . A4 C5 . . E5 . . A5 . G5 . E5 .",
+        "F5 . . D5 F5 . A5 . . F5 . D5 . . A4 .", "E5 . . C5 E5 . A5 . . E5 . C5 . . A4 .",
+        "A4 . C5 . F5 . . . E5 . D5 . C5 . . .", "B4 . D5 . G#5 . . . F5 . E5 . D5 . B4 .",
+    ], if deep { ["2...3...2...4...", "2...4...3...2..."] } else { [".2.3.2.3.2.3.2.4", ".2.3.4.3.2.3.4.3"] }, ["R-R-O-R-R-R-O-F-", "R-R-O-R-R-G-O-F-"], ["K.h.S.h.K.hKS.h.", "K.h.S.hKK.h.S.gg"])
+    b.part(hush, "F C Dm Am F C Bb E", [
+        "C5 . . . . . . . . . A4 . C5 . D5 .", "E5 . . . . . . . . . C5 . E5 . G5 .",
+        "F5 . . . . . . . . . E5 . D5 . F5 .", "E5 . . . . . . . . . . . . . . .",
+        "A5 . . . . . . . . . G5 . F5 . A5 .", "G5 . . . . . . . . . E5 . C5 . G5 .",
+        "F5 . . . . . D5 . . . Bb4 . D5 . F5 .", "E5 . . . . . G#5 . . . B5 . . . . .",
+    ], ["2.......3.......", "3.......2......."], ["R.....R.O.....F.", "R.....R.O...F.O."],
+        ["K.....h.S.....h.", "K.....h.S...h.h.", "K.....h.S.....h.", "K.....h.S.K.h.gg", "K.h.h.h.S.h.h.h.", "K.h.h.h.S.h.h.h.", "K.h.K.h.S.h.K.h.", "K.K.K.K.SSSSSStT"])
+    b.part(wing, "Am Bb Am E7 F G E7 Am", tune, if deep { ["2.....3...4.....", "3.....4...2....."] } else { ["2.3.4.3.2.3.4.3.", "2.3.4.5.4.3.2.3."] }, ["R-RO-RR-O-RO-FO-"], ["K.hKS.hKK.hKS.h.", "K.hKS.hKK.hKS.hg", "K.hKS.hKK.hKS.h.", "K.hKS.hKK.S.SSSS"])
+    b.close(if deep { 5 } else { 6 }, "hollow", 0)
+}
+
+priv fn hall(mut b: Book) -> Song {
+    let blade = voice(1, 0x94, 0x53, 0, 0x73, 0, 0x20)
+    let cry = voice(2, 0x95, 0x54, 0, 0x73, VIBRATO, 0x20)
+    let dread = voice(2, 0x96, 0x54, 0, 0x56, FLUTTER + VIBRATO, 0x20)
+    let gallop = ["R-RRR-RRR-RRO-S-", "R-RRR-RRR-RRF-O-"]
+    let storm = ["K.h.S.h.K.K.S.h.", "K.h.S.hKK.K.S.hg", "K.h.S.h.K.K.S.h.", "K.h.S.hKK.S.SSSS"]
+    let tune = [
+        "A4 . . A4 . . C5 . B4 . A4 . E4 . . .", "A4 . . A4 . . C5 . D5 . C5 . B4 . . .",
+        "A4 . . A4 . . C5 . B4 . A4 . F4 . . .", "G#4 . . G#4 . . B4 . E5 . D5 . B4 . G#4 .",
+        "E5 . . E5 . . A5 . G5 . E5 . C5 . . .", "F5 . . F5 . . A5 . G5 . F5 . D5 . . .",
+        "E5 . . D5 . . B4 . G#4 . B4 . D5 . . .", "C5 . B4 . A4 . . . . . E5 . A5 . . .",
+    ]
+    let anthem = [
+        "C5 . . . . . A4 . C5 . F5 . E5 . C5 .", "D5 . . . . . B4 . D5 . G5 . F5 . D5 .",
+        "E5 . . . . . C5 . E5 . A5 . G5 . E5 .", "C5 . D5 . E5 . . . A4 . . . . . . .",
+        "A5 . . . . . F5 . A5 . . G5 . . F5 .", "B5 . . . . . G5 . B5 . . A5 . . G5 .",
+        "G#5 . . . . . E5 . G#5 . B5 . . . . .", "E5 . F5 . E5 . D5 . B4 . G#4 . E4 . . .",
+    ]
+    b.part(blade, "Am Am F E Am Dm E Am", tune, ["2..2..3.4..4..3.", "2..2..3.4..3..2."], gallop, storm)
+    b.part(cry, "F G Am Am F G E E7", anthem, ["2.3.4.3.2.3.4.3.", "2.3.4.5.4.3.2.3."], ["R-RO-RR-O-RR-FO-"], ["K.h.S.hKK.h.S.h.", "K.h.S.hKK.K.S.hg"])
+    b.part(blade, "Am Am F E Am Dm E Am", tune, ["2.23.2342.23.234", "2.23.2344.43.432"], gallop, storm)
+    b.part(dread, "Am Bb Am E Am Bb Dm E", [
+        "A4 . . . . . . . . . . . E4 . G#4 .", "Bb4 . . . . . . . . . . . F4 . A4 .",
+        "A4 . C5 . E5 . . . . . . . E5 . F5 .", "E5 . . . D5 . . . B4 . . . G#4 . . .",
+        "C5 . . . . . . . . . . . A4 . B4 .", "D5 . . . . . . . . . . . Bb4 . C5 .",
+        "F5 . D5 . F5 . A5 . . . F5 . A5 . . .", "G#5 . . . B5 . . . E5 . G#5 . B5 . . .",
+    ], ["1.......2......."], ["R.-.R.-.R.-.R.-.", "R.-.R.-.R.-.T.F."],
+        ["K...h...K...h...", "K...h...K...h.h.", "K...h...K...h...", "K...h.K.K.T.T.tt", "K.h.S.h.K.h.S.h.", "K.h.S.h.K.h.S.h.", "K.K.S.K.K.K.S.K.", "KKKKSSSSKSKSSSSS"])
+    b.part(cry, "F G Am Am F G E E7", anthem, ["2.3.4.3.2.3.4.3.", "2.3.4.5.4.3.2.3."], ["R-RO-RR-O-RR-FO-"], ["K.hKS.hKK.h.S.h.", "K.hKS.hKK.K.S.hg", "K.hKS.hKK.h.S.h.", "K.hKS.hKK.S.StSS"])
+    b.close(5, "growl", 0)
+}
+
+priv fn camp(mut b: Book) -> Song {
+    let hearth = voice(2, 0x85, 0x54, 0, 0x64, VIBRATO, 0x40)
+    let sway = ["R...F...O...F...", "R...F...O...G.F."]
+    b.part(hearth, "C Am F G C Am F G", [
+        "E4 . G4 . C5 . . . B4 . G4 . E4 . . .", "C5 . . B4 . . A4 . E4 . . . . . . .",
+        "A4 . C5 . F5 . . . E5 . C5 . A4 . . .", "B4 . . D5 . . G4 . . . . . . . . .",
+        "E4 . G4 . C5 . . . D5 . E5 . G5 . . .", "E5 . . C5 . . A4 . C5 . . . . . . .",
+        "A4 . C5 . F5 . E5 . D5 . C5 . A4 . . .", "B4 . . . D5 . . . G4 . . . . . . .",
+    ], ["0.2.3.2.1.2.3.2.", "0.2.3.4.3.2.1.2."], sway, ["K...h.h.c...h...", "K...h.h.c...h.h."])
+    b.close(8, "round", 0)
+}
+
+/// What both endings fall asleep to: a few soft notes and no bass. The best score sleeps in major.
+priv fn embers(mut b: Book, chords: str, tune: [str]) {
+    b.part(voice(2, 0x25, 0x25, 0, 0x15, 0, 0x60), chords, tune, ["................"], ["-..............."], ["................"])
+}
+
+priv fn game_over(mut b: Book) -> Song {
+    let sigh = voice(2, 0x85, 0x54, 0, 0x44, VIBRATO, 0x40)
+    b.part(sigh, "F E Am", [
+        "E5 . . C5 . . A4 . F4 . . . . . . .", "D5 . . B4 . . G#4 . E4 . . . G#4 . . .", "A4 . . . . . . . . . . . . . . .",
+    ], ["..3...2...1.....", "..3...2...1.....", "..2...1...0....."], ["R.......F.......", "R.......F.......", "R.............-."], ["................"])
+    embers(mut b, "Am F Dm E", [
+        "A4 . . . . . . . C5 . . . . . . .", "A4 . . . . . . . . . . . . . . .",
+        "F4 . . . . . . . A4 . . . . . . .", "G#4 . . . . . . . . . . . . . . .",
+    ])
+    b.close(8, "round", 3)
+}
+
+priv fn new_best(mut b: Book) -> Song {
+    let proud = voice(2, 0xA4, 0x54, 1, 0x53, VIBRATO, 0x40)
+    b.part(proud, "C F G C", [
+        "G4 . . G4 C5 . E5 . G5 . . E5 G5 . . .", "A5 . . F5 . . A5 . C6 . . . . . . .",
+        "B5 . . G5 . . D5 . B5 . A5 . G5 . . .", "C6 . . . G5 . E5 . C6 . . . . . . .",
+    ], ["2.3.4.3.2.3.4.5.", "2.3.4.5.4.3.4.5."], ["R-RO-RR-O-F-G-O-", "R-RO-RR-O-F-G-O-", "R-RO-RR-O-F-G-O-", "R...F...O.....-."],
+        ["K.h.S.hKK.h.S.h.", "K.h.S.hKK.K.S.hg", "K.h.S.hKK.h.SSSS", "K...S.S.K......."])
+    embers(mut b, "C Am F G", [
+        "G4 . . . . . . . E5 . . . . . . .", "C5 . . . . . . . . . . . . . . .",
+        "A4 . . . . . . . C5 . . . . . . .", "B4 . . . . . . . . . . . . . . .",
+    ])
+    b.close(7, "organ", 4)
+}
+
+priv fn sky(mut b: Book) -> Song {
+    let far = voice(1, 0x97, 0x55, 0, 0x64, VIBRATO, 0x40)
+    let star = voice(2, 0x67, 0x45, 2, 0x34, VIBRATO, 0x40)
+    let long = ["R...............", "........F......."]
+    let float = ["R.........F.....", "O.........F....."]
+    let breath = ["K.....h.....h...", "K.....h...h.h..."]
+    let fall = ["K..h..K.c..h..h.", "K..h..K.c..h..hh"]
+    // The well song's four bars, twice as slow and in major.
+    let tune = [
+        "A4 . . . C#5 . . . E5 . . . C#5 . . .", "A4 . . . D5 . C#5 . . . . . G#4 . . .",
+        "F#4 . . . A4 . . . C#5 . . . A4 . . .", "F#4 . . . B4 . A4 . . . . . E4 . . .",
+        "D4 . . . F#4 . . . A4 . . . D5 . . .", "C#5 . . . A4 . F#4 . . . . . D4 . . .",
+        "E4 . . . G#4 . . . B4 . . . E5 . . .", "D5 . C#5 . B4 . . . G#4 . . . E4 . . .",
+    ]
+    b.part(far, "A A F#m F#m D D E E", tune, ["0.2.4.5.4.2.4.2.", "1.2.4.5.6.5.4.2."], long, breath)
+    // Its B part, opened wide.
+    b.part(far, "D E A F#m D E A A", [
+        "F#5 . . . . . D5 . A5 . . . . . F#5 .", "G#5 . . . . . E5 . B5 . . . . . G#5 .",
+        "A5 . . . . . E5 . C#5 . . . E5 . . .", "F#5 . . . . . . . E5 . . . C#5 . . .",
+        "D5 . . . F#5 . . . A5 . . . F#5 . . .", "E5 . . . G#5 . . . B5 . . . . . A5 .",
+        "A5 . . . . . . . . . . . . . . .", "E5 . . . . . . . C#5 . . . . . . .",
+    ], ["0.2.3.5.3.2.3.2.", "0.2.4.5.6.5.4.2."], float, fall)
+    // The tune again among the stars, an octave up, with a shadow behind it.
+    b.part(star, "A A F#m F#m D D E E", [
+        "A5 . . . C#6 . . . E6 . . . C#6 . . .", "A5 . . . D6 . C#6 . . . . . G#5 . . .",
+        "F#5 . . . A5 . . . C#6 . . . A5 . . .", "F#5 . . . B5 . A5 . . . . . E5 . . .",
+        "D5 . . . F#5 . . . A5 . . . D6 . . .", "C#6 . . . A5 . F#5 . . . . . D5 . . .",
+        "E5 . . . G#5 . . . B5 . . . E6 . . .", "D6 . C#6 . B5 . . . G#5 . . . E5 . . .",
+    ], ["echo 3"], float, fall)
+    b.part(far, "D A Bm F#m D A E E", [
+        "D5 . . . . . . . F#5 . . . . . . .", "E5 . . . . . . . C#5 . . . . . . .",
+        "D5 . . . . . . . B4 . . . D5 . . .", "C#5 . . . . . . . . . . . . . . .",
+        "F#5 . . . . . . . A5 . . . . . . .", "C#5 . . . . . . . E5 . . . . . . .",
+        "B4 . . . . . . . E5 . . . . . . .", "G#4 . . . . . . . . . . . . . . .",
+    ], ["0.2.4.5.4.2.4.2.", "1.2.4.5.6.5.4.2."], long, breath)
+    b.close(7, "round", 0)
+}
+
+/// Every song by number.
+priv fn songs(mut b: Book) -> Vec<Song> {
+    [
+        title(mut b), well(mut b), roots(mut b, false), bells(mut b, false), cistern(mut b, false), silk(mut b, false), hall(mut b),
+        camp(mut b), game_over(mut b), new_best(mut b), roots(mut b, true), bells(mut b, true), cistern(mut b, true), silk(mut b, true), sky(mut b),
+    ]
+}
+
+/// One period of the bass, 32 samples from 0 to F.
+priv fn wave(name: str) -> str {
+    match name {
+        // The triangle with its two halves of each byte swapped on the way down, as Wickfall always had it.
+        "old" => "0123456789ABCDEFEFCDAB8967452301",
+        "round" => "9BDEFFFEDDCCBA987654332210001246",
+        "growl" => "AEFECBBBA99999887766666544431015",
+        "organ" => "AEEFFEDDEECA86569A97531122100115",
+        "hollow" => "AEFEDEDDDDEDEFEA5101212222121015",
+        _ => "9CEFFEDCBBAAA9987665554432100136",
+    }
+}
+priv fn hex(c: u8) -> u8 { if c <= '9' { c - '0' } else { c - 'A' + 10 } }
+
+// ---- effects ----
+
+/// Added to a pitch in hertz: change the pitch without striking again.
+const SLIDE: u64 = 0x10000
+/// Instead of hertz, a step code from the chord that sounds now: 10 is near E3, 15 near C5.
+const CHORD: u64 = 0x20000
+/// Added to CHORD: counted from the note the chain has climbed to. 65535 is one below it.
+const CLIMB: u64 = 0x40000
+
+/// The drums, by their number in a pattern: priority, then noise steps like an effect's.
+priv fn drum(n: u64) -> (u8, Vec<(u8, u8, u8)>) {
+    match n {
+        1 => (FRESH, [(1, 0xC1, 0x35), (2, 0xB1, 0x56), (3, 0x71, 0x66)]),
+        2 => (FRESH, [(1, 0xB1, 0x45), (2, 0x81, 0x33), (6, 0x61, 0x34)]),
+        3 => (FRESH, [(1, 0x91, 0x45), (2, 0x91, 0x55), (4, 0x61, 0x65)]),
+        4 => (FRESH, [(1, 0x91, 0x35), (2, 0x81, 0x45), (4, 0x51, 0x54)]),
+        5 => (FRESH, [(1, 0x81, 0x3B), (1, 0x41, 0x2A)]),
+        6 => (TAIL, [(2, 0x31, 0x11)]),
+        7 => (TAIL, [(6, 0x32, 0x12)]),
+        8 => (TAIL, [(3, 0x31, 0x34)]),
+        _ => (TAIL, [(1, 0x41, 0x19), (4, 0x21, 0x0A)]),
+    }
+}
+/// A drum's first step beats a shot, the rest of it gives way to anything.
+const FRESH: u8 = 4
+const TAIL: u8 = 1
+
+/// Pulse steps are (frames, duty, envelope, pitch), noise steps (frames, envelope, NR43).
+priv fn effect(mut p: pepper.sm83.Asm, name: str, priority: u8, pulse: [(u8, u8, u8, u64)], noise: [(u8, u8, u8)]) {
+    p.label("ws_fx_$name")
+    if name == "land" || name == "slam" || name == "stomp" {
+        p.a(0)
+        p.store("ws_wind")
+        p.store("ws_wind_level")
+    }
+    if pulse.len() > 0 {
+        p.de("ws_p_$name")
+        p.a(priority)
+        if noise.len() > 0 { p.call("ws_start_pulse") } else { p.jump("ws_start_pulse") }
+    }
+    if noise.len() > 0 {
+        p.de("ws_n_$name")
+        p.a(priority)
+        p.jump("ws_start_noise")
+    }
+    if pulse.len() > 0 { pulse_steps(mut p, name, pulse) }
+    if noise.len() > 0 { noise_steps(mut p, name, noise) }
+}
+
+priv fn pulse_steps(mut p: pepper.sm83.Asm, name: str, steps: [(u8, u8, u8, u64)]) {
+    p.label("ws_p_$name")
+    for step in steps {
+        let value = step.3 & 0xFFFF
+        // Bit 7 strikes, bit 6 takes the note from the chord, bit 5 from the chain.
+        let flags: u8 = if step.3 & SLIDE != 0 { 0 } else { 0x80 }
+        if step.3 & CHORD != 0 {
+            if step.3 & CLIMB != 0 { flags |= 0x20 }
+            p.op([step.0, step.1 << 6, step.2, value.to_u8(), flags | 0x40])
+        } else {
+            let period = 2048 - (131072 + value / 2) / value
+            p.op([step.0, step.1 << 6, step.2, (period & 255).to_u8(), (period >> 8).to_u8() | flags])
+        }
+    }
+    p.op([0])
+}
+
+priv fn noise_steps(mut p: pepper.sm83.Asm, name: str, steps: [(u8, u8, u8)]) {
+    p.label("ws_n_$name")
+    for step in steps { p.op([step.0, step.1, step.2]) }
+    p.op([0])
+}
+
+/// Priorities: hurt 10, danger 9, stomp 8, rewards 7, kill 6, hard and wood 5, heartbeat, anvil and a drum's
+/// strike 4, shot 3, small things 2.
+priv fn emit_effects(mut p: pepper.sm83.Asm) {
+    effect(mut p, "death", 10, [
+        (4, 2, 0xC2, 440), (4, 1, 0xB2, 294), (5, 2, 0xA2, 208), (5, 1, 0x92, 147),
+        (4, 2, 0x83, 110), (4, 2, 0, 98 + SLIDE), (4, 2, 0, 87 + SLIDE), (8, 2, 0, 73 + SLIDE),
+    ], [(2, 0xC1, 0x45), (4, 0x91, 0x63), (6, 0x71, 0x65), (6, 0x52, 0x66), (10, 0x33, 0x75)])
+    effect(mut p, "ouch", 10, [
+        (2, 2, 0xD2, 440), (1, 2, 0, 466 + SLIDE), (2, 2, 0xA1, 415), (4, 1, 0xC2, 247), (3, 1, 0x91, 208), (4, 1, 0, 185 + SLIDE),
+    ], [(1, 0xC1, 0x36), (3, 0x91, 0x53), (4, 0x51, 0x55)])
+    effect(mut p, "spit", 9, [
+        (2, 0, 0x51, 185), (2, 0, 0x71, 262), (2, 1, 0x91, 370), (2, 1, 0xA1, 554), (3, 0, 0x71, 523),
+    ], [(2, 0x51, 0x54), (2, 0x72, 0x44), (2, 0x92, 0x35), (2, 0xA1, 0x25), (5, 0x61, 0x14)])
+    // One quarter tone, which fits no chord, knocking faster and faster. No tune does that.
+    effect(mut p, "warn", 9, [
+        (3, 2, 0xB1, 1436), (5, 0, 0x08, 1436), (3, 2, 0xB1, 1436), (3, 0, 0x08, 1436),
+        (2, 2, 0xC1, 1436), (2, 0, 0x08, 1436), (2, 2, 0xC1, 1436), (1, 0, 0x08, 1436), (3, 2, 0xD1, 1436),
+    ], [(1, 0xA1, 0x29), (2, 0x51, 0x29)])
+    // A deep fall, then a little spring back up as he bounces off.
+    effect(mut p, "stomp", 8, [
+        (1, 2, 0xF1, 740), (1, 2, 0, 440 + SLIDE), (1, 2, 0xF2, 262), (1, 2, 0, 175 + SLIDE), (2, 2, 0xF3, 123),
+        (2, 2, 0, 92 + SLIDE), (3, 2, 0, 69 + SLIDE), (1, 1, 0xA1, 110), (1, 1, 0, 165 + SLIDE), (1, 1, 0x91, 247), (2, 1, 0, 370 + SLIDE),
+    ], [(1, 0xF1, 0x23), (1, 0xE1, 0x36), (2, 0xD1, 0x47), (1, 0xF1, 0x44), (2, 0xB1, 0x56), (3, 0x91, 0x65), (5, 0x51, 0x67)])
+    effect(mut p, "best", 7, [
+        (3, 2, 0xA1, 15 + CHORD), (3, 2, 0xA1, 16 + CHORD), (3, 2, 0xA1, 17 + CHORD), (3, 1, 0xA1, 18 + CHORD),
+        (3, 1, 0xA1, 19 + CHORD), (9, 1, 0xA2, 20 + CHORD), (3, 0, 0x71, 19 + CHORD), (10, 0, 0x72, 20 + CHORD),
+    ], [])
+    effect(mut p, "gift", 7, [
+        (3, 1, 0xB1, 16 + CHORD), (3, 1, 0xB1, 17 + CHORD), (3, 1, 0xA1, 18 + CHORD), (5, 2, 0x91, 19 + CHORD),
+        (6, 0, 0x81, 20 + CHORD), (3, 0, 0x41, 19 + CHORD), (6, 0, 0x41, 20 + CHORD),
+    ], [])
+    effect(mut p, "heal", 7, [
+        (5, 2, 0x93, 13 + CHORD), (5, 2, 0x93, 14 + CHORD), (5, 2, 0x93, 15 + CHORD), (12, 2, 0x93, 17 + CHORD), (8, 2, 0x42, 17 + CHORD),
+    ], [])
+    effect(mut p, "start", 7, [
+        (1, 2, 0xD1, 330), (1, 2, 0, 220 + SLIDE), (2, 2, 0xC1, 147), (2, 2, 0, 110 + SLIDE), (4, 2, 0x92, 82), (6, 2, 0, 65 + SLIDE),
+    ], [(1, 0xE1, 0x34), (2, 0xC1, 0x46), (2, 0x91, 0x54), (3, 0xB1, 0x57), (2, 0x71, 0x45), (4, 0x81, 0x65), (3, 0x51, 0x56), (8, 0x42, 0x67)])
+    // Iron grinds, then stone settles.
+    effect(mut p, "gate", 5, [
+        (3, 0, 0x71, 110), (5, 0, 0x71, 117), (3, 0, 0x71, 104), (5, 0, 0x71, 110), (4, 2, 0xB1, 87), (8, 2, 0, 69 + SLIDE),
+    ], [(4, 0x71, 0x5C), (4, 0x51, 0x4D), (4, 0x71, 0x5D), (4, 0x51, 0x5C), (2, 0xB1, 0x56), (3, 0x81, 0x66), (8, 0x51, 0x67)])
+    effect(mut p, "boom", 6, [
+        (1, 0, 0xC1, 554), (1, 1, 0xA1, 311), (1, 2, 0x91, 175), (2, 2, 0, 117 + SLIDE),
+    ], [(1, 0xD1, 0x34), (2, 0xB1, 0x4D), (1, 0xB1, 0x43), (2, 0x91, 0x56), (3, 0x61, 0x5B), (4, 0x41, 0x66)])
+    // Wood: a knock, then splinters.
+    effect(mut p, "crate", 5, [
+        (1, 2, 0xA1, 392), (1, 2, 0, 262 + SLIDE), (2, 2, 0x71, 196), (2, 1, 0x51, 294), (2, 2, 0x41, 165),
+    ], [(1, 0xB1, 0x34), (1, 0x71, 0x4B), (1, 0xA1, 0x47), (2, 0x51, 0x55), (1, 0x81, 0x46), (2, 0x41, 0x56), (1, 0x61, 0x45), (4, 0x31, 0x65)])
+    effect(mut p, "chip", 5, [(1, 0, 0xA1, 1661), (3, 0, 0x61, 1245)], [(1, 0xB1, 0x34), (1, 0x61, 0x4B), (1, 0x81, 0x47), (3, 0x41, 0x55)])
+    effect(mut p, "slam", 5, [
+        (1, 2, 0xB1, 165), (1, 2, 0, 117 + SLIDE), (3, 2, 0, 82 + SLIDE), (3, 2, 0, 65 + SLIDE),
+    ], [(1, 0xB1, 0x45), (2, 0x91, 0x56), (3, 0x71, 0x66), (6, 0x41, 0x67)])
+
+    // Four shots that differ a little, in turn. Pulse and noise take 16 bytes each, so 32 a shot.
+    for turn in [("0", 932u64, 587u64, 330u64, 0x35u8), ("1", 880, 554, 311, 0x34), ("2", 988, 622, 349, 0x35), ("3", 831, 523, 294, 0x36)] {
+        pulse_steps(mut p, "shot${turn.0}", [(1, 1, 0x91, turn.1), (1, 2, 0x71, turn.2), (1, 2, 0x51, turn.3)])
+        noise_steps(mut p, "shot${turn.0}", [(1, 0x91, turn.4), (1, 0x61, 0x44), (2, 0x41, 0x55)])
+        p.op([0, 0, 0, 0, 0, 0])
+    }
+    p.label("ws_fx_shot")
+    p.load("ws_turn")
+    p.add(32)
+    p.and(96)
+    p.store("ws_turn")
+    p.op([0x4F, 0x06, 0])
+    p.hl("ws_p_shot0")
+    p.op([0x09, 0x54, 0x5D, 0xC5])
+    p.a(3)
+    p.call("ws_start_pulse")
+    p.op([0xC1])
+    p.hl("ws_n_shot0")
+    p.op([0x09, 0x54, 0x5D])
+    p.a(3)
+    p.jump("ws_start_noise")
+
+    effect(mut p, "empty", 3, [(1, 0, 0xA1, 294), (2, 0, 0x08, 294), (1, 0, 0x71, 247)], [(1, 0xB1, 0x37), (1, 0x61, 0x52), (1, 0x08, 0x52), (1, 0x81, 0x37)])
+    effect(mut p, "load", 2, [(2, 0, 0x71, 16 + CHORD), (3, 1, 0x61, 18 + CHORD), (2, 0, 0x21, 18 + CHORD)], [(1, 0x51, 0x32), (2, 0x08, 0x32), (1, 0x51, 0x23)])
+    effect(mut p, "jump", 2, [
+        (1, 2, 0x81, 262), (1, 2, 0x91, 349), (1, 1, 0, 415 + SLIDE), (1, 1, 0x81, 466),
+        (2, 1, 0x61, 587), (2, 0, 0x51, 699), (2, 0, 0, 740 + SLIDE),
+    ], [(2, 0x31, 0x44)])
+    effect(mut p, "land", 2, [], [(1, 0x51, 0x55), (3, 0x41, 0x66)])
+    effect(mut p, "near", 2, [(1, 0, 0x51, 18 + CHORD), (2, 0, 0x31, 19 + CHORD)], [])
+    // Above the bass, or a fight would swallow it.
+    effect(mut p, "low", 4, [(1, 2, 0xD1, 440), (1, 2, 0, 294 + SLIDE), (3, 2, 0, 185 + SLIDE)], [(1, 0xB1, 0x45), (3, 0x71, 0x56)])
+
+    // An anvil shrugs: over the shot that hit it, falling, so it can't be taken for a kill's ring. Two in turn.
+    pulse_steps(mut p, "clink0", [(1, 0, 0xB1, 2637), (1, 0, 0, 2349 + SLIDE), (4, 0, 0x71, 1865)])
+    pulse_steps(mut p, "clink1", [(1, 0, 0xB1, 2489), (1, 0, 0, 2217 + SLIDE), (4, 0, 0x71, 1760)])
+    p.label("ws_fx_clink")
+    p.de("ws_p_clink0")
+    p.load("ws_turn")
+    p.and(32)
+    p.when(.Z) { p => p.de("ws_p_clink1") }
+    p.a(4)
+    p.call("ws_start_pulse")
+    p.de("ws_n_clink")
+    p.a(2)
+    p.jump("ws_start_noise")
+    noise_steps(mut p, "clink", [(1, 0x91, 0x2A), (3, 0x41, 0x19)])
+
+    p.label("ws_fx_wind")
+    p.set("ws_wind", 60)
+    p.ret()
+
+    // The ring of a kill, brighter the longer the chain.
+    pulse_steps(mut p, "ring0", [(2, 1, 0x91, CHORD + CLIMB), (6, 1, 0x71, CHORD + CLIMB)])
+    pulse_steps(mut p, "ring1", [(2, 1, 0x91, CHORD + CLIMB), (5, 0, 0x81, 1 + CHORD + CLIMB), (5, 0, 0x31, 1 + CHORD + CLIMB)])
+    pulse_steps(mut p, "ring2", [(2, 1, 0x71, 65535 + CHORD + CLIMB), (2, 1, 0x71, CHORD + CLIMB), (2, 1, 0x61, 65535 + CHORD + CLIMB), (5, 1, 0x71, CHORD + CLIMB), (6, 1, 0x31, CHORD + CLIMB)])
+}
+
+// ---- the player ----
+
+/// Silences pulse 1 (0x12) or 2 (0x17), or the noise (0x21), without switching its converter off: no pop.
+priv fn hush(mut p: pepper.sm83.Asm, envelope: u8) {
+    p.io(envelope, 0x08)
+    p.io(envelope + 2, 0x80)
+}
+
+/// A = step number, then A = what the pattern has there, with Z set for nothing. Overwrites B, HL.
+priv fn step_of(mut p: pepper.sm83.Asm, pattern: str) {
+    p.op([0x47])
+    p.hl(pattern)
+    p.op([0x2A, 0x80, 0x66, 0x6F, 0x7E, 0xB7])
+}
+
+priv fn emit_player(mut p: pepper.sm83.Asm) {
+    p.label("ws_tick")
+    p.load("ws_ready")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.set("ws_ready", 1)
+        p.io(0x26, 0x80)
+        p.io(0x25, 0xFF)
+        p.io(0x24, 0x55)
+        p.io(0x10, 0)
+        p.addr(0x21, "ws_chords", 0)
+        p.op([0x7D])
+        p.store("ws_chord")
+        p.op([0x7C])
+        p.store_at("ws_chord", 1)
+    }
+    p.inc("ws_clock")
+    p.a(0)
+    p.store("ws_row_now")
+    // An effect that starts now replaces what its voice was about to do, instead of adding to the work.
+    p.call("ws_asked")
+    p.call("ws_tick_pulse")
+    p.call("ws_tick_noise")
+    p.load("ws_song")
+    p.test_a()
+    p.when_else(.NZ, { p => p.call("ws_begin") }, { p =>
+        p.load("ws_speed")
+        p.test_a()
+        p.when(.NZ) { p => p.call("ws_play") }
+    })
+    p.call("ws_ring_out")
+    p.op([0xAF])
+    p.store("ws_pulse_new")
+    p.store("ws_noise_new")
+    p.jump("ws_blow")
+
+    // A = song + 1. Silences the old song, sets up the new one. Its first step sounds next picture.
+    p.label("ws_begin")
+    p.op([0x3D, 0x87, 0x87, 0x87, 0x5F, 0x16, 0])
+    p.hl("ws_songs")
+    p.op([0x19])
+    for name in ["ws_speed", "ws_trans"] {
+        p.op([0x2A])
+        p.store(name)
+    }
+    p.op([0x23, 0x2A])
+    p.store("ws_order")
+    p.op([0x2A])
+    p.store_at("ws_order", 1)
+    p.op([0x23, 0x5E, 0x23, 0x56])
+    p.a(1)
+    p.store("ws_wait")
+    p.op([0xAF])
+    for name in ["ws_song", "ws_row", "ws_lead_on", "ws_second_env", "ws_second_code", "ws_bass_state"] { p.store(name) }
+    // The wave memory may only be written while its channel is off.
+    p.op([0xE0, 0x1C, 0xE0, 0x1A, 0x01, 0x30, 16])
+    p.label("ws_begin_wave")
+    p.op([0x1A, 0x13, 0xE2, 0x0C, 0x05])
+    p.jump_if(.NZ, "ws_begin_wave")
+    p.io(0x1A, 0x80)
+    hush(mut p, 0x17)
+    p.load("ws_pulse")
+    p.test_a()
+    p.when(.Z) { p => hush(mut p, 0x12) }
+    p.jump("ws_bar")
+
+    p.label("ws_play")
+    p.call("ws_fade")
+    p.dec("ws_wait")
+    p.when(.NZ) { p =>
+        p.call("ws_sustain")
+        // The second voice comes in one picture after the tune. Nobody hears it, and it halves the work.
+        p.load("ws_speed")
+        p.op([0x3D])
+        p.cp_var("ws_wait")
+        p.jump_if(.Z, "ws_follow")
+        // A new bar is looked up one picture early, for the same reason.
+        p.op([0x7E])
+        p.cp(1)
+        p.ret_if(.NZ)
+        p.load("ws_row")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.jump("ws_bar")
+    }
+    p.assign("ws_wait", "ws_speed")
+    p.set("ws_row_now", 1)
+
+    // The tune.
+    p.load("ws_row")
+    step_of(mut p, "ws_lead")
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.when_else(.Z, { p =>
+            p.store("ws_lead_on")
+            hush(mut p, 0x17)
+        }, { p =>
+            p.op([0x3C, 0x47])
+            p.and(0x7F)
+            p.call("ws_note")
+            p.call("ws_pitch")
+            p.hl("ws_lead_pitch")
+            p.op([0x73, 0x23, 0x72])
+            p.load("ws_voice")
+            p.op([0xE0, 0x16])
+            p.addr(0x21, "ws_voice", 1)
+            p.op([0xCB, 0x78])
+            p.when(.NZ) { p => p.op([0x23]) }
+            p.op([0x7E, 0xE0, 0x17, 0x7B, 0xE0, 0x18, 0x7A, 0xF6, 0x80, 0xE0, 0x19])
+            p.a(1)
+            p.store("ws_lead_on")
+            p.op([0xAF])
+            p.store("ws_lead_age")
+        })
+    }
+
+    // The drums. `ws_drop` tells the bass that a kick lands with it.
+    p.load("ws_row")
+    step_of(mut p, "ws_drum")
+    p.op([0x4F])
+    p.op([0xFE, 1])
+    p.a(0)
+    p.when(.Z) { p => p.a(1) }
+    p.store("ws_drop")
+    p.load("ws_hot")
+    p.op([0x57])
+    p.cp(1)
+    // Calm: no light drums between the beats. A long chain: a hat in every other gap.
+    p.when(.C) { p =>
+        p.op([0x79])
+        p.cp(6)
+        p.when(.NC) { p =>
+            p.load("ws_row")
+            p.and(3)
+            p.when(.NZ) { p => p.op([0x0E, 0]) }
+        }
+    }
+    p.op([0x7A])
+    p.cp(2)
+    p.when(.NC) { p =>
+        p.op([0x79, 0xB7])
+        p.when(.Z) { p => p.op([0x0E, 6]) }
+    }
+    p.op([0x79, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x87, 0x87, 0x5F, 0x16, 0])
+        p.hl("ws_drums")
+        p.op([0x19, 0x2A, 0x47, 0x5E, 0x23, 0x56, 0x78])
+        p.call("ws_start_noise")
+    }
+
+    // The bass.
+    p.load("ws_row")
+    step_of(mut p, "ws_bass")
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.when_else(.Z, { p =>
+            p.io(0x1C, 0x60)
+            p.set("ws_bass_state", 2)
+        }, { p =>
+            // The wave channel sounds an octave lower than a pulse of the same period.
+            p.op([0x3C])
+            p.call("ws_note")
+            p.add(12)
+            p.op([0x4F])
+            p.call("ws_pitch")
+            p.hl("ws_bass_pitch")
+            p.op([0x73, 0x23, 0x72])
+            p.load("ws_drop")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.op([0x79])
+                p.add(12)
+                p.call("ws_pitch")
+            }
+            p.io(0x1C, 0x20)
+            p.op([0x7B, 0xE0, 0x1D, 0x7A, 0xF6, 0x80, 0xE0, 0x1E])
+            p.a(0)
+            p.store("ws_bass_age")
+            p.a(1)
+            p.store("ws_bass_state")
+        })
+    }
+
+    p.load("ws_row")
+    p.op([0x3C])
+    p.and(15)
+    p.store("ws_row")
+    p.ret()
+
+    // The second voice. It always keeps time, and is heard when no effect has its channel.
+    p.label("ws_follow")
+    // The heartbeat: two knocks right before every other beat, where the drums leave room.
+    p.load("ws_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("ws_row")
+        p.op([0x3D])
+        p.and(7)
+        p.cp(6)
+        p.when(.NC) { p => p.call("ws_fx_low") }
+    }
+
+    p.load("ws_row")
+    p.op([0x3D])
+    p.and(15)
+    step_of(mut p, "ws_second")
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.when_else(.Z, { p =>
+            p.store("ws_second_env")
+            p.load("ws_pulse")
+            p.test_a()
+            p.when(.Z) { p => hush(mut p, 0x12) }
+        }, { p =>
+            p.op([0x3C, 0x47])
+            p.and(0x7F)
+            p.op([0x57])
+            p.load_at("ws_voice", 6)
+            p.and(FLUTTER)
+            p.when(.NZ) { p => p.op([0x7A]) }
+            p.store("ws_second_code")
+            p.op([0xAF])
+            p.store("ws_second_phase")
+            p.op([0x7A])
+            p.call("ws_note")
+            p.call("ws_pitch")
+            p.hl("ws_second_pitch")
+            p.op([0x73, 0x23, 0x72])
+            p.addr(0x21, "ws_voice", 4)
+            p.op([0xCB, 0x78])
+            p.when(.NZ) { p => p.op([0x23]) }
+            p.op([0x7E])
+            p.store("ws_second_env")
+            p.and(7)
+            p.store("ws_second_beat")
+            p.load("ws_pulse")
+            p.test_a()
+            p.when(.Z) { p => p.call("ws_second_sound") }
+        })
+    }
+    p.ret()
+
+    // Reads the next bar: chord, voice, tune, second voice, bass, drums.
+    p.label("ws_bar")
+    p.assign("ws_hot", "ws_heat")
+    p.hl("ws_order")
+    p.op([0x2A, 0x66, 0x6F, 0x2A])
+    p.cp(0xFF)
+    p.when(.Z) { p => p.op([0x2A, 0x66, 0x6F, 0x2A]) }
+    // 32 bytes a chord.
+    p.de("ws_chords")
+    p.op([0x0F, 0x0F, 0x0F, 0x47])
+    p.and(0xE0)
+    p.store("ws_chord")
+    p.op([0x78, 0xE6, 0x1F, 0x82])
+    p.store_at("ws_chord", 1)
+    p.op([0x2A, 0xE5, 0x87, 0x87, 0x87])
+    p.hl("ws_voices")
+    p.op([0x6F])
+    p.de("ws_voice")
+    for _ in 0..8u64 { p.op([0x2A, 0x12, 0x13]) }
+    p.op([0xE1])
+    for pattern in [("ws_lead", "ws_tunes"), ("ws_second", "ws_backs"), ("ws_bass", "ws_backs"), ("ws_drum", "ws_beats")] {
+        p.de(pattern.1)
+        p.op([0x2A, 0xCB, 0x37, 0x47])
+        p.and(0xF0)
+        p.store(pattern.0)
+        p.op([0x78, 0xE6, 0x0F, 0x82])
+        p.store_at(pattern.0, 1)
+    }
+    p.op([0x7D])
+    p.store("ws_order")
+    p.op([0x7C])
+    p.store_at("ws_order", 1)
+    p.ret()
+
+    // What happens to notes between their steps.
+    p.label("ws_sustain")
+    p.load("ws_lead_on")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("ws_lead_age")
+        p.op([0x3C])
+        p.when(.NZ) { p => p.store("ws_lead_age") }
+        p.cp(14)
+        p.when(.NC) { p =>
+            p.op([0x4F])
+            p.load_at("ws_voice", 6)
+            p.and(VIBRATO)
+            p.when(.NZ) { p =>
+                p.op([0x79, 0xE6, 7, 0x5F, 0x16, 0])
+                p.hl("ws_vibrato")
+                p.op([0x19, 0x4E])
+                p.hl("ws_lead_pitch")
+                p.op([0x2A, 0x81, 0xE0, 0x18, 0x7E, 0xCE, 0, 0x3D, 0xE0, 0x19])
+            }
+        }
+    }
+
+    p.load("ws_bass_state")
+    p.op([0x3D])
+    p.when_else(.Z, { p =>
+        p.hl("ws_bass_age")
+        p.op([0x34, 0x7E])
+        p.cp(1)
+        p.when(.Z) { p =>
+            p.hl("ws_bass_pitch")
+            p.op([0x2A, 0xE0, 0x1D, 0x7E, 0xE0, 0x1E])
+        }
+        p.cp(3)
+        p.when(.Z) { p =>
+            p.load_at("ws_voice", 7)
+            p.op([0xE0, 0x1C])
+        }
+    }, { p =>
+        p.op([0x3D])
+        p.when(.Z) { p =>
+            p.store("ws_bass_state")
+            p.op([0xE0, 0x1C])
+        }
+    })
+    p.ret()
+
+    // The second voice's fading is counted along, so an effect can hand it back at the right loudness.
+    p.label("ws_fade")
+    p.load("ws_second_env")
+    p.and(0xF0)
+    p.when(.NZ) { p =>
+        p.load("ws_second_beat")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x3D])
+            p.when(.Z) { p =>
+                p.load("ws_second_env")
+                p.sub(0x10)
+                p.store("ws_second_env")
+                p.and(7)
+            }
+            p.store("ws_second_beat")
+        }
+        p.load("ws_second_code")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x4F])
+            p.load("ws_second_phase")
+            p.op([0x3C])
+            p.cp(6)
+            p.when(.Z) { p => p.op([0xAF]) }
+            p.store("ws_second_phase")
+            p.op([0xCB, 0x3F])
+            p.when(.NC) { p =>
+                p.op([0x81])
+                p.call("ws_note")
+                p.call("ws_pitch")
+                p.hl("ws_second_pitch")
+                p.op([0x73, 0x23, 0x72])
+                p.load("ws_pulse")
+                p.test_a()
+                p.when(.Z) { p => p.op([0x7B, 0xE0, 0x13, 0x7A, 0xE0, 0x14]) }
+            }
+        }
+    }
+    p.ret()
+
+    // A = step code, then A = MIDI number. Keeps B and D.
+    p.label("ws_note")
+    p.cp(36)
+    p.when_else(.C, { p =>
+        p.hl("ws_chord")
+        p.op([0x86, 0x23, 0x66, 0x6F, 0x7E])
+    }, { p => p.add_var("ws_trans") })
+    p.ret()
+
+    // A = MIDI number, then DE = its period. The table is page aligned.
+    p.label("ws_pitch")
+    p.op([0x87])
+    p.hl("ws_pitches")
+    p.op([0x6F, 0x5E, 0x23, 0x56])
+    p.ret()
+
+    p.label("ws_second_sound")
+    p.load_at("ws_voice", 3)
+    p.op([0xE0, 0x11])
+    p.load("ws_second_env")
+    p.op([0xE0, 0x12])
+    p.hl("ws_second_pitch")
+    p.op([0x2A, 0xE0, 0x13, 0x7E, 0xF6, 0x80, 0xE0, 0x14])
+    p.ret()
+
+    // Two voices for effects. A = priority, DE = script. A script's first step is heard at once.
+    p.label("ws_tick_pulse")
+    p.load("ws_pulse_new")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.hl("ws_pulse")
+    p.op([0x7E, 0xB7])
+    p.ret_if(.Z)
+    p.op([0x23, 0x35])
+    p.ret_if(.NZ)
+    p.op([0x23, 0x5E, 0x23, 0x56, 0x2B, 0x2B, 0x1A, 0xB7])
+    p.jump_if(.NZ, "ws_step_pulse")
+    p.op([0x2B, 0x77])
+    p.load("ws_second_env")
+    p.and(0xF0)
+    p.jump_if(.NZ, "ws_second_sound")
+    hush(mut p, 0x12)
+    p.ret()
+
+    p.label("ws_start_pulse")
+    p.hl("ws_pulse")
+    p.op([0xBE])
+    p.ret_if(.C)
+    p.op([0x22])
+    p.store("ws_pulse_new")
+    p.op([0x1A])
+    p.label("ws_step_pulse")
+    p.op([0x22, 0x13, 0x1A, 0x13, 0xE0, 0x11, 0x1A, 0x13, 0x47, 0x1A, 0x13, 0x4F, 0x1A, 0x13, 0x73, 0x23, 0x72, 0x57])
+    p.op([0xCB, 0x72])
+    p.when_else(.Z, { p => p.op([0xE6, 7, 0x67, 0x69]) }, { p =>
+        p.op([0x79, 0xCB, 0x6A])
+        p.when(.NZ) { p => p.add_var("ws_ring") }
+        p.op([0xD5])
+        p.call("ws_note")
+        p.call("ws_pitch")
+        p.op([0x62, 0x6B, 0xD1])
+    })
+    p.op([0xCB, 0x7A])
+    p.when(.NZ) { p => p.op([0x78, 0xE0, 0x12, 0xCB, 0xFC]) }
+    p.op([0x7D, 0xE0, 0x13, 0x7C, 0xE0, 0x14])
+    p.ret()
+
+    p.label("ws_tick_noise")
+    p.load("ws_noise_new")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.hl("ws_noise")
+    p.op([0x7E, 0xB7])
+    p.ret_if(.Z)
+    p.op([0x23, 0x35])
+    p.ret_if(.NZ)
+    p.cp(FRESH)
+    p.when(.Z) { p => p.op([0x2B, 0x36, TAIL, 0x23]) }
+    p.op([0x23, 0x5E, 0x23, 0x56, 0x2B, 0x2B, 0x1A, 0xB7])
+    p.jump_if(.NZ, "ws_step_noise")
+    p.op([0x2B, 0x77])
+    hush(mut p, 0x21)
+    p.ret()
+
+    p.label("ws_start_noise")
+    p.hl("ws_noise")
+    p.op([0xBE])
+    p.ret_if(.C)
+    p.op([0x22])
+    p.store("ws_noise_new")
+    p.op([0x1A])
+    p.label("ws_step_noise")
+    p.op([0x22, 0x13, 0x1A, 0x13, 0xE0, 0x21, 0x1A, 0x13, 0xE0, 0x22, 0x73, 0x23, 0x72])
+    p.io(0x23, 0x80)
+    p.ret()
+
+    // Starts what the game asked for, the most important first.
+    p.label("ws_asked")
+    p.hl("ws_ask0")
+    p.op([0x2A, 0xB6, 0x23, 0xB6])
+    p.ret_if(.Z)
+    p.load("ws_ask0")
+    p.and(1 << STOMP)
+    p.op([0x47])
+    p.load("ws_ask1")
+    p.and(1)
+    p.op([0xB0])
+    p.when(.NZ) { p =>
+        // Ten steps up the chord from about A4.
+        p.load("ws_chain")
+        p.cp(10)
+        p.when(.NC) { p => p.a(9) }
+        p.add(14)
+        p.store("ws_ring")
+        p.set("ws_ring_age", 1)
+    }
+    let names = [
+        "death", "ouch", "spit", "warn", "stomp", "best", "gift", "heal",
+        "boom", "start", "gate", "crate", "chip", "slam", "shot", "empty",
+        "load", "jump", "land", "near", "clink", "wind",
+    ]
+    // Two voices can play the two most important. The rest is dropped, which keeps the worst picture cheap.
+    p.set("ws_left", 2)
+    for group in 0..3u64 {
+        p.hl("ws_ask$group")
+        p.op([0x7E, 0x36, 0, 0xB7])
+        p.when(.NZ) { p =>
+            let done = p.fresh()
+            for i in group * 8..std.num.min(group * 8 + 8, names.len()) {
+                p.op([0xCB, 0x3F])
+                p.when(.C) { p =>
+                    p.op([0xF5])
+                    p.call("ws_fx_${names[i]}")
+                    p.dec("ws_left")
+                    p.op([0xC1, 0x78])
+                    p.jump_if(.Z, "ws_enough")
+                    p.test_a()
+                    p.jump_if(.Z, done)
+                }
+            }
+            p.label(done)
+        }
+    }
+    p.ret()
+    p.label("ws_enough")
+    p.op([0xAF])
+    for group in 0..3u64 { p.store("ws_ask$group") }
+    p.ret()
+
+    // A kill's ring waits for the next step of the song, and for anything more important.
+    p.label("ws_ring_out")
+    p.hl("ws_ring_age")
+    p.op([0x7E, 0xB7])
+    p.ret_if(.Z)
+    p.op([0x34, 0x7E])
+    p.cp(4)
+    p.ret_if(.C)
+    p.cp(32)
+    p.when(.NC) { p =>
+        p.op([0x36, 0])
+        p.ret()
+    }
+    p.load("ws_speed")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("ws_row_now")
+        p.test_a()
+        p.ret_if(.Z)
+    }
+    p.load("ws_pulse")
+    p.cp(7)
+    p.ret_if(.NC)
+    p.op([0xAF])
+    p.store("ws_ring_age")
+    p.de("ws_p_ring0")
+    p.load("ws_ring")
+    p.cp(17)
+    p.when(.NC) { p => p.de("ws_p_ring1") }
+    p.cp(20)
+    p.when(.NC) { p => p.de("ws_p_ring2") }
+    p.a(6)
+    p.jump("ws_start_pulse")
+
+    // Wind fills the noise channel only while nothing else has it.
+    p.label("ws_blow")
+    p.hl("ws_wind")
+    p.op([0x7E, 0xB7])
+    p.when(.NZ) { p => p.op([0x35]) }
+    p.op([0x47])
+    p.load("ws_clock")
+    p.and(7)
+    p.ret_if(.NZ)
+    p.hl("ws_wind_level")
+    p.op([0x78, 0xB7])
+    p.when_else(.NZ, { p =>
+        p.op([0x7E])
+        p.cp(3)
+        p.when(.C) { p => p.op([0x34]) }
+    }, { p =>
+        p.op([0x7E, 0xB7])
+        p.ret_if(.Z)
+        p.op([0x35])
+    })
+    p.load("ws_noise")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.op([0x7E, 0xCB, 0x37, 0xF6, 0x08, 0xE0, 0x21])
+    p.a(0x55)
+    p.op([0x96, 0xE0, 0x22])
+    p.io(0x23, 0x80)
+    p.ret()
+}
+
+/// Emits everything. The program must be at the start of a bank that nothing else goes into.
+pub fn code(mut p: pepper.sm83.Asm) {
+    emit_player(mut p)
+    emit_effects(mut p)
+
+    p.data("ws_vibrato", [1, 2, 3, 2, 1, 0, 255, 0])
+    // Drums by number, four bytes each: priority and the address of the steps.
+    p.label("ws_drums")
+    p.op([0, 0, 0, 0])
+    for n in 1..10u64 {
+        p.addr(drum(n).0, "ws_n_drum$n", 0)
+        p.op([0])
+    }
+    for n in 1..10u64 { noise_steps(mut p, "drum$n", drum(n).1) }
+    for name in ["old", "round", "growl", "organ", "hollow", "deep"] {
+        let samples = wave(name)
+        p.label("ws_wave_$name")
+        for i in 0..16u64 { p.op([hex(samples.byte(i * 2)) << 4 | hex(samples.byte(i * 2 + 1))]) }
+    }
+
+    let book = Book { tunes: [], backs: [], beats: [], chords: [], voices: [], order: [], trans: 0 }
+    let list = songs(mut book)
+    assert list.len() == SONGS
+    p.label("ws_songs")
+    for i in 0..list.len() {
+        p.op([list[i].speed, list[i].trans])
+        p.addr(0, "ws_order_$i", 0)
+        p.addr(0, "ws_wave_${list[i].wave}", 0)
+    }
+    for i in 0..list.len() {
+        p.label("ws_order_$i")
+        p.op(list[i].order)
+        p.addr(0xFF, "ws_order_$i", list[i].loop_to * 6)
+    }
+
+    // Notes start at MIDI 36, so the first 72 bytes of the pitch table are free.
+    p.align_page()
+    p.label("ws_pitches")
+    for _ in 0..72u64 { p.op([0]) }
+    for note in 36..128u64 {
+        let period = 2048 - (131072 * 1000 + MIDDLE[note % 12] * (1 << note / 12) / 64) / (MIDDLE[note % 12] * (1 << note / 12) / 32)
+        p.op([(period & 255).to_u8(), (period >> 8).to_u8()])
+    }
+    assert book.voices.len() <= 256
+    for table in [("ws_voices", book.voices.view_of()), ("ws_chords", book.chords.view_of()), ("ws_tunes", book.tunes.view_of()), ("ws_backs", book.backs.view_of()), ("ws_beats", book.beats.view_of())] {
+        p.align_page()
+        p.data(table.0, table.1)
+    }
+    assert (p.rom.len() - 1) % pepper.sm83.BANK_SIZE >= 256
+}
+
+/// The octave from middle C in thousandths of a hertz.
+const MIDDLE: [u64; 12] = [
+    261626, 277183, 293665, 311127, 329628, 349228, 369994, 391995, 415305, 440000, 466164, 493883,
+]
+
+test "it fits in one bank and in its memory" {
+    let p = pepper.sm83.Asm.new()
+    declare(mut p)
+    p.array("ws_end", 1)
+    assert (p.labels.get("ws_end")? - p.labels.get("ws_song")?) <= 96
+    p.bank(1)
+    code(mut p)
+    assert p.rom.len() <= 2 * pepper.sm83.BANK_SIZE
+    assert p.finish("SOUND")?.len() == pepper.sm83.ROM_SIZE
+}
