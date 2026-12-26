@@ -10,9 +10,7 @@ const FLOOR: i64 = 160
 // The engine turns a boss's `hits` into quarters itself. The blows these files deal out by themselves are counted in HIT, a plain
 // hit of one.
 const HIT: u8 = 4
-/// One and a half minutes of an ordinary weapon at the openings.
-const MOTH_HITS: u64 = 66
-/// Two minutes.
+const MOTH_HITS: u64 = 72
 const SNUFFER_HITS: u64 = 100
 
 pub fn bosses() -> Vec<pepper.knight.Boss> {
@@ -123,6 +121,20 @@ priv fn moth_move(name: str) -> Vec<pepper.knight_rig.Step> {
         let s = steps[0].clone()
         s.frames = s.frames + REAR_MORE
         steps.items.set(0, s)
+    }
+    // Dip between attacks. The wings are safe to cut, the diving body still bites.
+    for i in 0..steps.len() {
+        let s = steps[i].clone()
+        if s.hurts != 0 { s.hurts = BODY }
+        // As it pulls up the wings can still be parried, but its body is safe.
+        if name == "dive" && i == 4 { s.hurts = 0; s.vy = -38 }
+        // Two showers leave room to get back under a wing before the next dive.
+        if name == "dust" && i == 14 { s.cue = 0 }
+        if s.flags & pepper.knight_rig.OPEN != 0 { s.frames = 12 }
+        if name == "hover" || name == "gust" {
+            if s.vy < -58 { s.vy += 14 }
+        }
+        steps.items.set(i, s)
     }
     if name == "gust" {
         for i in 0..2u64 {
@@ -441,12 +453,15 @@ priv fn moth_plans(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.say(mut p, "moth_dive")
         p.ret()
     }
-    p.assign("late_twice", "boss_low")
+    // Only the first dive of a dark round comes straight back.
+    p.load("late_beat")
+    p.test_a()
+    p.when(.Z) { p => p.assign("late_twice", "boss_low") }
     pepper.knight_rig.play(mut p, moth_rig(), "dive")
     pepper.knight_rig.say(mut p, "moth_dive")
     p.ret()
     // How far from him each of them starts.
-    p.data("moth_reach", [50, 0, 42, 56, 33])
+    p.data("moth_reach", [46, 0, 36, 48, 33])
 }
 
 /// What its moves do to the room, and what a blow does to it.
@@ -468,7 +483,7 @@ priv fn moth_moves(mut p: pepper.sm83.Asm) {
         p.ret()
     }
     pepper.knight_rig.on(mut p, cue(MOTH, "gust")) { p =>
-        p.set("late_push_wait", 24)
+        p.set("late_push_wait", 16)
         // A streak of air each beat, high and low in turn: life, x and y.
         p.addr(0x21, "late_spare", 2)
         p.op([0x36, 32, 0x2C])

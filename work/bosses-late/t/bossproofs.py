@@ -231,6 +231,7 @@ def dust_expires():
     "a mote drifts into him just as it expires. Only one with time left can hurt"
     for life in (1,2):
         g=B(b); g.step(90); health=g.c('masks')
+        g.w("run_oil_mask",0)  # The first-hit ward would absorb the live mote.
         for j,v in enumerate((life,g.c('body_x')-7,0,144,0,16,0,28,86,6)): g.w('throws',v,j)
         g.step(3)
         assert health-g.c('masks')==life-1,(life,health,g.c('masks'))
