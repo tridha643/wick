@@ -383,7 +383,7 @@ Several on one frame share the longest freeze. A swing freezes once, whatever it
 A kill is seen and heard on its own frame too, but its bookkeeping (wax, combo, glow, its weapon) is done in the freeze by `pay_kill`. So `tell_kill` comes a frame after the body flies. A creature with its own `dies` still does everything at once. Something that runs out of hits without a blow, like the one a body is thrown at, dies in a freeze of its own a frame later. Burns hurt every 32 frames, each slot four frames after the one before.
 
 ## 7. A weapon
-All 16 are in `knight_arms.blood`, with their art in the hand, their shots and their rules. `work/engine/tools/arms.py` proves every one. A weapon is:
+The first 16 are in `knight_arms.blood`, with their art in the hand, their shots and their rules. `work/engine/tools/arms.py` proves every one. A weapon is:
 - A `Blade` row in `blades()`, or an `Ember` in `embers()`: damage, last-swing damage, steps in the chain, frames between swings, active frames, a near and a far box for a hero facing right, knock, stun, animation names. All data, no code. Write damage in plain hits.
 - One routine, `crit`, that leaves **NZ when the next hit is critical**. For a blade it's asked when a swing starts. For an ember it's asked about the creature in `m_`. It may overwrite everything.
 
@@ -399,6 +399,28 @@ p.ret()
 - **A place wraps at 256.** Before you add a shot, `call "past_edge"` with `shot_x` and `shot_y` set: `.C` means it would start past the edge of a whole room and come out on the far side. Don't add it.
 - **The Cap can't heal.** `call "make_whole"` fills his flames unless he holds it. Anything else that heals has to ask first.
 - **Sprite tiles:** in bank 0, 200-211 are the hands and 218-239 the stroke. In bank 1, 0-17 are power's, 18-81 the icons on the floor, 82-117 the shots.
+
+**The Dawn Bow** (weapon 16, `knight_bow.blood`) is a ninth gun that keeps to its own rules. `work/engine/tools/bow.py` proves them.
+- **Earning:** its cups in the Crossing are bits 1 to 4 of `lit`, the area bosses' lamps, so old saves have theirs. Bit 7 says he has seen it wake. It's in no pool, shop or drop, and `run_found` never gets its bit.
+- **Shots:** `bow_shoot` fires in place of the engine and takes no glow. Arrows are shots 0 to 4 and the burst is shot 5. Each frame checks the whole step an arrow makes, so nothing thin is jumped over.
+- **The sun arrow** is no shot. `bow_ray` hits what's in its row, and its picture is painted on the wall with map tiles 74 to 81 of bank 1. It borrows background colours 6 while it lasts, then sets `palette_dirty` to get them back.
+- **Feel:** `bow_calm` keeps every freeze and shake out of its hits. Only a sun arrow stops and shakes, once, as it leaves.
+- **Bosses:** `bow_tames` halves it until the boss is at half, so the first patterns still play.
+- **Ten sprites a line:** he takes three, the bow one, an arrow five and a ring one. Successive arrows fly in two rows that share no line. Creatures come before all of it. `bow_words` shows a word whole, a row or two higher if it must, or not at all.
+- **Sprite tiles:** its sheet takes 82-117 of bank 1 while he holds it. In the Crossing's first room, 32-53 of bank 0 are the bow on the wall and its cups.
+
+### Adding one after the sixteenth
+`knight_rack.blood` is the only list of weapons by number. Loops, sets, the save, the prizes, the names that pop up and the Weapons page all read it. `call "is_blade"` (A = weapon, carry = blade) tells the hands apart. Never compare with 8 or 16.
+1. **`knight_rack.blood`:** raise `WEAPONS`, set its bit in `BLADES` if it's a blade and in `APART` if nothing may give it, and add an `Extra` with its name in two words and the labels of its two pictures. Its test names what doesn't agree.
+2. **`knight_arms.blood`:** a row in `blades()` or `embers()`. The order doesn't matter.
+3. **A file of its own** for moves, art and rules, in a bank of its own like `knight_bow.data`. `knight_weapons` and `knight_arms` have pictures for the first sixteen only, so branch away before their tables: `arm_look`, `arm_start`, `arm_active` and `arm_pose`, `weapon_held`, `weapon_arcs`, `arm_tints`. `arm_watch`, `arm_contact` and `arm_condition` treat every blade from 3 up as one with a mark on its creature.
+4. **Pictures:** 32x32 on a slab (`big`) and off it (`shelf`), 256 bytes each. The icon is 64 bytes at `pepper.knight_rack.icon(id)`, written into `arc_data` as `knight_bow.data` does. Tiles 122-125 of bank 1 are free for 17, and nothing is after them. `pw_icon`, on the banner of supplies, has pictures for 16.
+5. **Sounds:** a swing or shot and a hit in `knight_sfx`, at the end of its `weapons`. The engine expects them in the order of the numbers, after `sun`.
+6. **The Weapons page** has room for two: the bow alone hangs in the middle, two hang side by side, and their tempers move up onto the board. In `work/pages/pages.py`, one more press to the right leads past them.
+
+What runs out: the run's memory has room for one more that can be found, icons for one more, and a third on the page needs a new layout. The save has room up to 23. The percent on the title counts the first sixteen, and first-time tips exist only for them.
+
+**Saves:** a set of weapons is three bytes. The third came with version 4, and is written after everything else, so a version 3 save loads as one cut short there. Whatever is saved next goes after it, the same way.
 
 **Modifiers.** Flares, tempers and oils all change the same few numbers. They'll live in one block of 16 bytes at 0xCA00, worked out again only when something changes. Never test for an oil or a flare in combat code.
 
@@ -463,10 +485,11 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 ## 10. Memory
 | Where | What |
 |---|---|
-| C100-C2F8 | variables. Room up to C3FB |
+| C100-C2F8 | variables. Room up to C3BF |
+| C3C0-C3FD | the Dawn Bow |
 | C400 | actors, 12 of 16 bytes. C4C0 parts, 8 of 8 |
 | C500-C7FF | redraw queue, the pause page's top rows, boss health, sparks, wax, shots, picture queue, cells |
-| **C800-C9FF** | `knight_run`. C800-C8A4 is what the battery keeps, with `masks` and `glow` |
+| **C800-C9FF** | `knight_run`. C800-C8AA is what the battery keeps, with `masks` and `glow` |
 | **CA00-CA0F** | kept for the modifiers |
 | CA10-CAFF, CF80-CFFF | free. Ask before you use it |
 | CF00-CF7F | weapons |

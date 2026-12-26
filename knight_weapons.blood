@@ -7285,7 +7285,7 @@ fn held() -> Vec<Part> {
 }
 
 fn guns() -> Vec<Part> {
-    [
+    let out = [
         part(STEEL, GUN_SPARK_RIGHT, 0, -3, [(0, -3)]),
         part(STEEL, GUN_SPARK_UP, -3, -7, [(-3, -7)]),
         part(STEEL, GUN_SPARK_DOWN, -1, 0, [(-1, 0)]),
@@ -7311,6 +7311,8 @@ fn guns() -> Vec<Part> {
         part(FIRE, OPEN_MOTHS, -4, -14, [(-4, -14), (4, -14)]),
         part(FIRE, ICON_MOTHS_EMBER, -6, -8, [(-6, -8), (2, -8)]),
     ]
+    for q in pepper.knight_bow.held() { out.push(part(FIRE, q.0, q.1, q.2, q.3.clone())) }
+    out
 }
 
 fn arcs() -> Vec<Part> {
@@ -7676,7 +7678,7 @@ test "every pixel is under a sprite" {
 test "every weapon has everything" {
     assert icons().len() == WEAPONS
     assert held().len() == BLADES * BLADE_ROWS + 1
-    assert guns().len() == (WEAPONS - BLADES) * 3
+    assert guns().len() == (WEAPONS - BLADES) * 3 + pepper.knight_bow.held().len()
     // The Match has ten more pictures of its own, and each strike out of a dash has four.
     assert arcs().len() == BLADES * MOVES * 3 + 10 + 4
     assert cuts().len() == BLADES * MOVES
@@ -7711,7 +7713,8 @@ test "a slash never needs more than five sprites on a line, and holds fit the he
     }
     // Only the hand that has no palm tiles beside it may need five.
     for q in held() { assert q.spots.len() <= 5 }
-    for q in guns() { assert q.spots.len() <= pepper.knight_hero.MOST_HELD }
+    // The bow has both hands' tiles.
+    for q in guns() { assert q.spots.len() <= if q.palette == FIRE { pepper.knight_hero.MOST_HELD * 2 } else { pepper.knight_hero.MOST_HELD } }
 }
 
 test "the tables and tiles land where the engine looks" {

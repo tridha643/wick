@@ -119,4 +119,6 @@ Use the names in `knight_weapons.blood`, never bare numbers. Everything ends up 
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | PIN | NEEDLES | MATCH | SCISSORS | HOOK | WHIP | HAMMER | CAP | SPARK | SCATTER | GOB | NEEDLE | MINES | HALO | JET | MOTHS |
 
-Below 8 is a blade, 8 and up an ember. `knight_run` moves to it first, then the engine. The old `knight_sfx` has its own order (Pin, Match, Needles, Spark, Scatter, Scissors, Hook, Whip, Hammer, Cap, Gob, Needle, Mines, Halo, Jet, Moths), so the engine turns numbers into it with a 16-byte table at its one weapon-sound call, until the new sounds land.
+16 is the Dawn Bow, earned in the Crossing and never found. From 16 up the list is `knight_rack.blood`, and a set of weapons is three bytes.
+
+Below 8 is a blade, 8 to 15 an ember, and `is_blade` knows the rest. `knight_run` moves to it first, then the engine. The old `knight_sfx` has its own order (Pin, Match, Needles, Spark, Scatter, Scissors, Hook, Whip, Hammer, Cap, Gob, Needle, Mines, Halo, Jet, Moths), so the engine turns numbers into it with a 16-byte table at its one weapon-sound call, until the new sounds land.

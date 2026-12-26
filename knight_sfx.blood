@@ -57,7 +57,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     // One hit per swing. Subsequent contacts this frame give its noise a second accent.
     let weapons = [
         "cut", "spear", "twins", "shot", "scatter", "scissors", "hook", "whip",
-        "hammer", "cap", "gob", "needle", "mines", "halo", "jet", "swarm",
+        "hammer", "cap", "gob", "needle", "mines", "halo", "jet", "swarm", "bow", "sun",
     ]
     p.label("fx_crit")
     p.jump("fx_ting")
@@ -822,6 +822,21 @@ priv fn scripts(mut p: pepper.sm83.Asm) {
         (1, 1, 0x51, 494), (1, 0, 0x31, 440), (1, 0, 8, 440),
         (1, 1, 0x41, 330), (TAIL + 3, 0, 0x31, 294),
     ], [(2, 0x41, 0x2B), (1, 8, 0x2B), (2, 0x31, 0x2D)])
+
+    // Dawn bow: a sharp crack as the arrow breaks away, and the boom it leaves behind, over before the next one. Its sun
+    // arrow rings all the way up over a longer boom.
+    effect(mut p, "bow", 2, [
+        (1, 1, 0xB1, 2349), (1, 2, 0x81, 1175), (3, 2, 0x71, 147),
+    ], [(1, 0xB1, 0x11), (1, 0x51, 0x33), (3, 0x71, 0x65)])
+    effect(mut p, "hit_bow", 4, [
+        (1, 2, 0x61, 1175), (1, 2, 0x51, 587), (1, 1, 0x31, 1568),
+    ], [(1, 0x71, 0x33), (2, 0x41, 0x24)])
+    effect(mut p, "sun", 5, [
+        (1, 2, 0xF1, 294), (1, 1, 0xF1, 587), (2, 2, 0xE1, 1175), (2, 1, 0xD1, 1760), (TAIL + 8, 1, 0xA2, 2349),
+    ], [(1, 0xF1, 0x34), (2, 0xE1, 0x45), (3, 0xB1, 0x56), (6, 0x82, 0x64)])
+    effect(mut p, "hit_sun", 4, [
+        (1, 2, 0x91, 196), (2, 2, 0x71, 1175), (TAIL + 3, 1, 0x51, 1760),
+    ], [(1, 0xA1, 0x44), (3, 0x61, 0x53)])
 
     effect(mut p, "clash", 6, [
         (1, 0, 0xD1, 1175), (2, 1, 0xB1, 2349), (2, 0, 0x81, 1760), (7, 0, 0x62, 2349),

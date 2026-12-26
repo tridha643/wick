@@ -205,12 +205,44 @@ const TOP: u64 = 0xD600
 const PICS: u64 = 0xD900
 const SKINS: [str; 9] = ["map","weapons","oils","controls","shop","cabinet","prizes","combos","card"]
 const ARCH_TILES: u64 = 37
+// Weapons from the seventeenth on come after the last upgrade in the tables of words, and hang under the board, the bow with
+// the four candles that earn it. There are no tiles to spare there: two of the marks are the icon of each.
+const RACK: u64 = pepper.knight_rack.FIRST_EXTRA
+const ALL: u8 = pepper.knight_rack.WEAPONS.to_u8()
+const EXTRA_WORDS: u8 = 41
+const EXTRA_Y: u64 = 11
+/// One in the middle, or two side by side.
+fn extra_x(id: u64) -> u64 {
+    let more = pepper.knight_rack.WEAPONS - RACK - 1
+    assert more < 2
+    15 - 2 * more + 4 * (id - RACK)
+}
+/// Two side by side take the place of the tempers, which move up onto the board.
+fn temper_y() -> u64 { if pepper.knight_rack.WEAPONS - RACK > 1 { EXTRA_Y - 2 } else { EXTRA_Y } }
+/// Copies the picture of the weapon in A, one after the sixteenth.
+fn extra_picture(mut p: pepper.sm83.Asm, bare: bool, dest: u64, weapon: u8) {
+    let all = pepper.knight_rack.extras()
+    let done = p.fresh()
+    for i in 0..all.len() {
+        let art = if bare { all[i].shelf.clone() } else { all[i].big.clone() }
+        if i + 1 == all.len() { copy(mut p,art,0,dest,16); continue }
+        p.cp(weapon + i.to_u8())
+        p.when(.Z) { p => copy(mut p,art,0,dest,16); p.jump(done) }
+    }
+    p.label(done)
+}
 
 fn word(mut p: pepper.sm83.Asm, op: u8, n: u64) { p.op([op,(n & 255).to_u8(),(n >> 8).to_u8()]) }
 fn pos(x: u64, y: u64) -> u64 { 0xD000 + 32 * y + x }
 fn glyph(c: u8) -> u8 {
     if c >= 'a' && c <= 'z' { return pepper.knight_ui.glyph(c - 32) }
     pepper.knight_ui.glyph(c)
+}
+/// A weapon's name and when it hits hardest.
+fn said(id: u8) -> (str, str) {
+    for w in pepper.knight_arms.blades() { if w.id == id { return (w.name.clone(), w.says.clone()) } }
+    for w in pepper.knight_arms.embers() { if w.id == id { return (w.name.clone(), w.says.clone()) } }
+    ("", "")
 }
 fn ink(mut p: pepper.sm83.Asm, s: str) { for i in 0..s.len() { p.op([glyph(s.byte(i))]) } }
 fn source(p: pepper.sm83.Asm, n: str) -> u64 { pepper.knight_rooms.place(p,n) }
@@ -601,7 +633,16 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     let goal = FEATS[5]
     half(mut p,[glyph(goal.byte(j)) for j in 0..goal.len()])
     p.label("pg_split_names")
-    for i in 0..16u64 {
+    for i in 0..ALL.to_u64() {
+        if i>=RACK {
+            let e = pepper.knight_rack.extras()[i-RACK]
+            for name in [e.first.clone(),e.last.clone()] {
+                p.op([name.len().to_u8()])
+                ink(mut p,name)
+                for _ in name.len()..15u64 { p.op([0]) }
+            }
+            continue
+        }
         let at = source(p,"ui_words_of")+32*i
         let length = p.rom[at+31].to_u64()
         let first = 0u64
@@ -649,11 +690,21 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         p.ret()
     }
     p.label("pg_bars")
-    for i in 0..16u64 { p.op([pepper.knight_arms.bars(i.to_u8())[0]]) }
+    for i in 0..ALL { p.op([pepper.knight_arms.bars(i)[0]]) }
     for pair in [("words_of",41*32u64),("slot_palettes",67u64),("book",864),("move_palettes",12)] {
         let from = source(p,"ui_${pair.0}")
         p.label("pg_${pair.0}")
         for j in 0..pair.1 { p.op([p.rom[from+j]]) }
+        if pair.0=="words_of" {
+            for id in RACK.to_u8()..ALL {
+                let words = said(id)
+                for part in [(words.0.clone(),13u64),(words.1.clone(),18)] {
+                    ink(mut p,part.0)
+                    for _ in part.0.len()..part.1 { p.op([0]) }
+                }
+                p.op([words.0.len().to_u8()])
+            }
+        }
     }
     for name in ["title","death","dawn","credits","mirror"] {
         p.label("pg_${name}_picture")
@@ -1522,7 +1573,7 @@ fn inputs(mut p: pepper.sm83.Asm) {
         p.when(.Z) { p => clear(mut p,"pw_delay") }
         p.set("pg_tabs",6)
         p.load("near_weapon")
-        p.op([0x3D,0xE6,15])
+        p.op([0x3D])
         p.store("pg_arg")
     }
     p.label("pg_begin")
@@ -1618,12 +1669,23 @@ fn inputs(mut p: pepper.sm83.Asm) {
         p.load("pg_keys")
         p.and(3)
         p.when(.NZ) { p =>
+            // Past the last guns come the weapons under the board, one by one.
             p.and(2)
             p.load("pg_choice")
-            p.when_else(.Z,{ p => p.add(4) },{ p => p.sub(4) })
-            p.cp(16)
-            p.jump_if(.C,"pg_moved")
-            p.jump("pg_turn")
+            p.when_else(.Z,{ p =>
+                p.cp(RACK.to_u8())
+                p.when(.NC) { p => p.op([0x3C]); p.cp(ALL); p.jump_if(.C,"pg_moved"); p.jump("pg_turn") }
+                p.add(4)
+                p.cp(RACK.to_u8())
+                p.jump_if(.C,"pg_moved")
+                p.a(RACK.to_u8())
+            },{ p =>
+                p.cp(RACK.to_u8()+1)
+                p.when(.NC) { p => p.op([0x3D]); p.jump("pg_moved") }
+                p.sub(4)
+                p.jump_if(.C,"pg_turn")
+            })
+            p.jump("pg_moved")
         }
         p.a(WEAPONS)
     }
@@ -1656,7 +1718,7 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.load("pg_keys")
         p.and(2)
-        p.when(.NZ) { p => p.set("pg_initial",12) }
+        p.when(.NZ) { p => p.set("pg_initial",ALL-1) }
         p.a(WEAPONS)
     }
     p.cp(OILS)
@@ -2045,7 +2107,16 @@ fn inputs(mut p: pepper.sm83.Asm) {
 
 fn pages(mut p: pepper.sm83.Asm) {
     p.label("pg_draw")
+    // Only the rack has more than six marks. The mirror and the pictures after it keep the room's tiles there.
     p.load("pg_id")
+    p.cp(MIRROR)
+    p.when(.C) { p =>
+        p.io(0x70,3)
+        p.op([0xAF])
+        for i in 6..10+2*(ALL.to_u64()-RACK) { word(mut p,0xEA,0xD000+4*i) }
+        p.io(0x70,2)
+        p.load("pg_id")
+    }
     for n in [(MAP,"chart"),(WEAPONS,"arms"),(OILS,"oils"),(BOOK,"book_page"),(CONTROLS,"controls"),(CARD,"card"),(SHOP,"stall"),(CABINET,"cabinet"),(PRIZES,"prizes"),(MIRROR,"mirror"),(TITLE,"title"),(DEATH,"death"),(ENDING,"ending"),(CREDITS,"credits_picture")] {
         p.cp(n.0)
         p.jump_if(.Z,"pg_${n.1}")
@@ -2473,6 +2544,7 @@ fn choices(mut p: pepper.sm83.Asm) {
         p.cp(FORGE)
         p.when(.Z) { p =>
             p.load(if i==0 { "blade" } else { "ember" })
+            p.call("pg_words_at")
             p.jump(found)
         }
         p.cp(TEMPER)
@@ -2494,10 +2566,14 @@ fn choices(mut p: pepper.sm83.Asm) {
         })
         p.label(found)
         p.store("pg_temp")
-        tile_set(mut p,"shelf",16,4+i*16)
+        p.cp(EXTRA_WORDS)
+        p.when_else(.NC,{ p => extra_picture(mut p,true,PICS+(4+i*16)*16,EXTRA_WORDS) },{ p => tile_set(mut p,"shelf",16,4+i*16) })
         p.load("pg_temp")
-        p.cp(33)
-        p.when_else(.Z,{ p => p.a(3) },{ p => get(mut p,"pg_slot_palettes") })
+        p.cp(EXTRA_WORDS)
+        p.when_else(.NC,{ p => p.sub(EXTRA_WORDS-RACK.to_u8()); p.call("pg_hand_color") },{ p =>
+            p.cp(33)
+            p.when_else(.Z,{ p => p.a(3) },{ p => get(mut p,"pg_slot_palettes") })
+        })
         p.store("pg_color")
         for n in i+1..4u64 {
             let x = if n==1 { 8u64 } else if n==2 { 4+i*8 } else { 2+i*6 }
@@ -2780,6 +2856,13 @@ fn goods(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 }
+/// NZ when he has had this one, which comes after the sixteenth. Bit 7 of `lit` says the bow is his.
+fn extra_found(mut p: pepper.sm83.Asm, id: u64) {
+    if id == pepper.knight_bow.BOW.to_u64() { p.load("lit"); p.and(128); return }
+    p.load_at("run_found",id/8)
+    p.and((1u64<<(id%8)).to_u8())
+}
+
 fn arms(mut p: pepper.sm83.Asm) {
     // B and C give the top left pixel. Extend just the far corners
     // for the big pictures on a shelf and the two prize doors.
@@ -2817,6 +2900,19 @@ fn arms(mut p: pepper.sm83.Asm) {
     for i in 0..16u64 {
         p.op([((RACK_LEFT+i/4*3)*8).to_u8(),(RACK_TOP+i%4*RACK_STEP).to_u8()])
     }
+    for id in RACK..ALL.to_u64() { p.op([(extra_x(id)*8).to_u8(),(EXTRA_Y*8).to_u8()]) }
+    // The row of weapon A in the tables of words.
+    p.label("pg_words_at")
+    p.cp(RACK.to_u8())
+    p.ret_if(.C)
+    p.add(EXTRA_WORDS-RACK.to_u8())
+    p.ret()
+    // The colours of weapon A's hand.
+    p.label("pg_hand_color")
+    p.call("is_blade")
+    p.a(1)
+    p.ret_if(.C)
+    p.op([0x3C,0xC9])
     p.label("pg_where")
     p.op([0x87])
     get(mut p,"pg_weapon_spots")
@@ -2824,7 +2920,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.label("pg_arms")
     p.call("pg_skin_weapons")
     p.load("pg_choice")
-    p.cp(8)
+    p.call("is_blade")
     p.when_else(.C,{ p =>
         text(mut p,1,1,1,"BLADE")
         text(mut p,16,1,3,"GUN")
@@ -2833,7 +2929,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         text(mut p,16,1,2,"GUN")
     })
     p.set("pg_extra",1)
-    p.set("pg_count",16)
+    p.set("pg_count",ALL)
     p.set("pg_marks",2)
     clear(mut p,"pg_frame")
     p.set("pg_item",255)
@@ -2860,6 +2956,22 @@ fn arms(mut p: pepper.sm83.Asm) {
         })
         tint(mut p,x,y,2,(n/2).to_u8())
     }
+    // One tile of a bare slab, turned four ways.
+    copy(mut p,"pg_bare",48,PICS+79*16,1)
+    for id in RACK..ALL.to_u64() {
+        extra_found(mut p,id)
+        p.when_else(.Z,{ p => p.a(8|LABEL) },{ p =>
+            selected(mut p,id)
+            p.when(.Z) { p => p.set("pg_item",id.to_u8()) }
+            p.a(8|if pepper.knight_rack.is_blade(id) { 1 } else { 2 })
+        })
+        p.op([0x47])
+        for k in 0..4u64 {
+            p.op([0x78,0xF6,(k*32).to_u8(),0x4F,0x3E,135])
+            word(mut p,0x11,pos(extra_x(id)+k%2,EXTRA_Y+k/2))
+            p.call("pg_cell")
+        }
+    }
     p.io(0x70,3)
     word(mut p,0x11,0xD000)
     p.load("pg_choice")
@@ -2870,13 +2982,36 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.call("pg_where")
         p.op([0x79,0xC6,24,0x12,0x13,0x78,0xC6,17,0x12,0x13,0x3E,130,0x12,0x13,0xAF,0x12,0x13])
     }
+    // A candle under the bow for each boss who fell.
+    let bow = (extra_x(pepper.knight_bow.BOW.to_u64())*8).to_u8()
+    p.load("lit")
+    p.op([0x47])
+    for i in 0..4u8 {
+        p.op([0xCB,0x48+i*8])
+        p.when(.NZ) { p => for v in [(EXTRA_Y*8+31).to_u8(),bow-2+i*9,130,0] { p.op([0x3E,v,0x12,0x13]) } }
+    }
+    for id in RACK..ALL.to_u64() {
+        extra_found(mut p,id)
+        let (x,tile) = ((extra_x(id)*8+8).to_u8(),pepper.knight_rack.icon(id))
+        let look = if pepper.knight_rack.is_blade(id) { 12u8 } else { 8 }
+        p.when(.NZ) { p =>
+            for i in 0..2u8 { for v in [(EXTRA_Y*8+16).to_u8(),x+i*8,tile+i*2,look] { p.op([0x3E,v,0x12,0x13]) } }
+        }
+    }
     p.io(0x70,2)
     p.load("pg_item")
-    p.cp(16)
+    p.cp(ALL)
     p.when(.NC) { p => text(mut p,LEFT,STRIP,LABEL,"NOT FOUND"); p.ret() }
-    tile_set(mut p,"big",16,80)
-    p.load("pg_item")
-    get(mut p,"pg_slot_palettes")
+    p.cp(RACK.to_u8())
+    p.when_else(.NC,{ p =>
+        extra_picture(mut p,false,PICS+80*16,RACK.to_u8())
+        p.load("pg_item")
+        p.call("pg_hand_color")
+    },{ p =>
+        tile_set(mut p,"big",16,80)
+        p.load("pg_item")
+        get(mut p,"pg_slot_palettes")
+    })
     p.op([0xF5])
     tint(mut p,BOARD_X,BOARD_Y,6,8)
     p.op([0xF1])
@@ -2884,6 +3019,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.store("pg_color")
     picture(mut p,BOARD_X+1,BOARD_Y+2,4,4,8)
     p.load("pg_item")
+    p.call("pg_words_at")
     p.call("pg_word")
     word(mut p,0x11,pos(LEFT,STRIP))
     p.op([6,13,14,VALUE])
@@ -2925,10 +3061,10 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.load("pg_i")
         p.when_else(.Z,{ p =>
             tile_set(mut p,"tempers",4,96)
-            picture(mut p,13,11,2,2,24)
+            picture(mut p,13,temper_y(),2,2,24)
         },{ p =>
             tile_set(mut p,"tempers",4,100)
-            picture(mut p,17,11,2,2,28)
+            picture(mut p,17,temper_y(),2,2,28)
             p.ret()
         })
         p.inc("pg_n")
@@ -2964,7 +3100,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when_else(.Z,{ p => picture(mut p,9,2,2,1,6) },{ p => picture(mut p,8,2,4,1,20) })
     p.load("pg_arg")
-    p.cp(8)
+    p.call("is_blade")
     p.when_else(.C,{ p =>
         p.assign("pg_now","blade")
         p.assign("pg_n","run_blade_level")
@@ -2984,12 +3120,15 @@ fn arms(mut p: pepper.sm83.Asm) {
         let weapon = if i==0 { "pg_now" } else { "pg_arg" }
         let level = if i==0 { "pg_n" } else { "pg_level" }
         p.load(weapon)
-        p.op([0x67,0x2E,0])
-        p.de("ui_big")
-        p.op([0x19,6,16])
-        word(mut p,0x11,TOP+(9+i*16)*16)
-        p.bank_of("ui_big")
-        p.call("pg_copy")
+        p.cp(RACK.to_u8())
+        p.when_else(.NC,{ p => extra_picture(mut p,false,TOP+(9+i*16)*16,RACK.to_u8()) },{ p =>
+            p.op([0x67,0x2E,0])
+            p.de("ui_big")
+            p.op([0x19,6,16])
+            word(mut p,0x11,TOP+(9+i*16)*16)
+            p.bank_of("ui_big")
+            p.call("pg_copy")
+        })
         p.load(weapon)
         p.de("pg_split_names")
         p.call("pg_index_word")

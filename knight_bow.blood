@@ -1,0 +1,4270 @@
+/// The Dawn Bow: a ninth gun that never spends glow. Hold for a stream of arrows faster than sound, each aimed at the nearest
+/// creature as it leaves and going through everything. Every fifth is a sun arrow: a beam painted on the wall from him to the
+/// first rock. The bow flashes once a draw, and letting go in that moment looses a sun arrow at once. Out of a dash the
+/// first shot is five.
+///
+/// Arrows are the engine's shots 0 to 4. Byte 5 of each says what it is: 1 for the lower row, 2 and 4 for the way it goes,
+/// 8 for a fan's, and from 16 up how much of it has gone into the rock that stopped it, in fours. Shot 5 is the burst where
+/// one hits. The beam is `bow_ray`, which looks like a shot to whoever it hits. `bow_tick` runs each live frame, `bow_shoot`
+/// in place of the ordinary shot.
+///
+/// A line shows ten sprites. He is three wide and his bow one, so an arrow's five and a ring still fit. One arrow after
+/// another flies in the row above the middle of the bow and the row below, which share no line. Creatures come first.
+namespace pepper.knight_bow
+
+pub const BOW: u8 = 16
+/// Its sounds, by weapon number: an arrow, and a sun arrow.
+pub const SUN_SOUND: u8 = pepper.knight_rack.WEAPONS.to_u8()
+/// Its first row in `weapon_guns`, and the icon's tiles in the second bank.
+const FIRST_ROW: u8 = 24
+pub const ICON: u8 = 118
+/// The guns' shot pictures in the second tile bank. While he holds the bow its own are there.
+const SHEET: u8 = 82
+const SHEET_TILES: u64 = 36
+/// Free tiles behind the status bar's, for the beam: four of its edge, then four of its middle. The first two of each are
+/// where it leaves the bow. The map only names them, and it moves by new pictures.
+const BEAM: u8 = 74
+const BEAM_TILES: u64 = 8
+
+const PACE: u8 = 12
+/// Between two of a fan's.
+const FAN_LEAN: u8 = 3
+/// Frames an arrow lasts, which is a whole screen and its tail. Then those of a burst, which waits for the arrow to be gone.
+const FLIES: u8 = 18
+const BOOM: u8 = 6
+const BOOM_WAITS: u8 = 5
+/// How far around it a burst reaches.
+const BURST_WIDE: u8 = 14
+/// What a sun arrow does above an arrow, before it is doubled.
+const SUN_MORE: u8 = 4
+/// Frames between arrows, and the longer draw before a sun arrow.
+const EVERY: u8 = 6
+const SUN_DRAW: u8 = 11
+const SUN_EACH: u8 = 5
+const BRIGHT_EACH: u8 = 4
+/// Frames into a draw: when it flashes, how long that shows, and which releases count.
+const FLASH: u8 = 8
+const FLASH_FOR: u8 = 4
+const EARLY: u8 = 7
+const WINDOW: u8 = 10
+/// After a dash the fan is still his for this long.
+const FAN_AFTER: u8 = 10
+/// Frames he holds the pose when he has let go.
+const POSE: u8 = 10
+/// How much an arrow may lean, how far off its line it looks, and how far off something may be for a straight one to hit it.
+const LEAN: u8 = 4
+const LOOKS: u8 = 56
+const STRAIGHT: u8 = 9
+/// From this lean its line has a slanted picture.
+const STEEP: u8 = 3
+/// The shock wave under an arrow hurts too: how far down, and how much further off below him that lets something be.
+const SHOCK: u8 = 6
+const DEEPER: u8 = 9
+/// Bits of byte 5.
+const LOWER: u8 = 1
+const TALL: u8 = 4
+const FAN: u8 = 8
+/// Creatures in view from which both rows are higher by one, over what crawls: a crowd's own sprites fill its lines.
+const CROWD: u8 = 3
+const ROW: u8 = 7
+/// Rings of pressure: how many, how long an arrow's stands and a sun arrow's, and what kind each is.
+const RINGS: u64 = 3
+const RING_FOR: u8 = 6
+const SUN_RING_FOR: u8 = 9
+const LYING: u8 = 0
+const STANDS: u8 = 1
+const GREAT: u8 = 2
+/// A creature shares most of his lines from this far above him to twice that below. Then the engine's step from one slot to the fifth after it.
+const LEVEL: u8 = 16
+const NOT_FIVE: u8 = 112
+const ALL_SLOTS: u8 = 192
+/// Frames his flame is blown back by a shot.
+const GUST: u8 = 8
+/// The beam: frames it hurts, starts to thin out, leaves the tiles beside its middle, and is gone.
+const RAY_FOR: u8 = 8
+const RAY_FADES: u8 = 10
+const RAY_THIN: u8 = 11
+const RAY_GONE: u8 = 15
+const GROWS: u8 = 7
+/// Where the pieces of an arrow are behind its head.
+const BEHIND: [u8; 8] = [0, 8, 16, 24, 35, 0, 16, 32]
+/// Which way it goes.
+const RIGHT: u8 = 0
+const LEFT: u8 = 1
+const UP: u8 = 2
+const DOWN: u8 = 3
+/// The beam and the arrows are told apart by their page.
+const RAY_PAGE: u8 = 0xC3
+const BURST_AT: u8 = 0xA8
+
+/// The engine's.
+const KEY_A: u8 = 0x10
+const KEY_B: u8 = 0x20
+const SHOT_WIDE: u8 = 8
+const SHOT_TALL: u8 = 14
+const SOLID: u8 = pepper.knight_rooms.SOLID
+/// Colours: sprites from the second tile bank in fire's. On the wall the beam borrows what an area's lit lanterns wear, which
+/// starts with the dark of its air, and lends them its own heat while it lasts.
+const FIRE: u8 = 0x0B
+const SHINE: u8 = 6
+const HEAT: [u8; 6] = [0xFD, 0x09, 0x5F, 0x23, 0xFF, 0x7F]
+const STEEL: u8 = 4
+/// In the Crossing's first room it hangs on the wall over four cups, one for each of the first four bosses. Nothing else
+/// there needs these tiles: the bow lit and dark, then a cup out and burning.
+pub const HANGS: u8 = 32
+const HANGS_X: u8 = 56
+const HANGS_Y: u8 = 58
+const CUPS: [u8; 8] = [36, 74, 45, 56, 75, 56, 84, 74]
+/// Where it waits for him from then on.
+const WAITS_X: u8 = 56
+const WAITS_Y: u8 = 112
+/// Frames before the first cup catches, between two of them, and of its waking: it shakes, wakes, goes to him, goes to its place.
+const CALM: u8 = 40
+const NEXT_CUP: u8 = 18
+const WAKES: u8 = 24
+const COMES: u8 = 60
+const SETTLES: u8 = 150
+/// In `lit`, beside the lamps: he has seen it wake.
+const WOKEN: u8 = 0x80
+const FOUR: u8 = 0x1E
+const HANDS: u8 = pepper.knight_art.HERO_TILES[0]
+
+pub fn memory(mut p: pepper.sm83.Asm) {
+    // Past the last of `vars`. `pepper.knight.program` checks that they stay apart.
+    let at: u64 = 0xC3C0
+    for name in "bow_base bow_draw bow_count bow_pose bow_aim bow_flash bow_fan bow_dash bow_next bow_sheet bow_have bow_paint bow_sun bow_way bow_row bow_col bow_full bow_len bow_x bow_w bow_y bow_h bow_done bow_hue bow_turn bow_cell bow_art bow_i bow_attr bow_step bow_sent bow_clock bow_seen bow_rite bow_ax bow_ay bow_side bow_ring bow_gust bow_kind".split(" ") {
+        p.place(name, at)
+        at += 1
+    }
+    assert at <= 0xC3E8
+    p.place("bow_ray", 0xC3E8)
+    // Each: frames left, the middle, and its kind.
+    for i in 0..RINGS { p.place("bow_ring$i", 0xC3F0 + i * 4) }
+    p.place("bow_hush", 0xC3FC)
+    p.place("bow_perch", 0xC3FD)
+}
+
+fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
+
+/// The part with a bank of its own. `far` leads here.
+pub fn data(mut p: pepper.sm83.Asm) {
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("bow_tiles")
+    let sheet = sprites()
+    assert sheet.len() <= SHEET_TILES * 16
+    p.op(sheet)
+    while p.rom.len() % 16 != 0 || p.rom.len() < pepper.knight_rooms.place(p, "bow_tiles") + SHEET_TILES * 16 { p.op([0]) }
+    // The guns' own pictures, to put back.
+    p.label("bow_guns")
+    let from = pepper.knight_rooms.place(p, "arc_data") + SHEET.to_u64() * 16
+    for i in 0..SHEET_TILES * 16 { p.op([p.rom[from + i]]) }
+    p.label("bow_beam")
+    for tall in [false, true] {
+        for step in 0..8u64 { p.op(beam(step, tall)) }
+    }
+    p.label("bow_hangs")
+    for text in [HANGS_LIT, HANGS_DARK] { p.op(blocks(text, 32)) }
+    for text in [CUP_DARK, CUP_LIT, CUP_LIT2] { p.op(pixels(text)) }
+    // On the floor of any other room it is as small as the other weapons, and those have the tiles before the shots.
+    let icon = pepper.knight_rooms.place(p, "arc_data") + ICON.to_u64() * 16
+    let small = blocks(ICON_BOW, 16)
+    for i in 0..small.len() { p.rom.items.set(icon + i, small[i]) }
+    // For the pages: on its slab, and without it for the forge.
+    p.label("bow_big")
+    let big = pepper.art.pixels(BIG_BOW)
+    for bare in [false, true] {
+        if bare { p.label("bow_shelf") }
+        for tile in 0..16u64 {
+            let bytes = pepper.art.tile(big, 32, tile % 4 * 8, tile / 4 * 8)
+            for i in 0..8u64 {
+                let (low, high) = (bytes[i * 2], bytes[i * 2 + 1])
+                p.op([if bare { low | 255 - high } else { low }, high])
+            }
+        }
+    }
+    ready(mut p)
+    shoot(mut p)
+    ray(mut p)
+    send(mut p)
+    show(mut p)
+}
+
+/// Picking it up or putting it down, and what every frame with it does.
+fn ready(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; An ember was put in his hand.
+        bow_equip:
+            ld a,[ember]
+            cp $BOW
+            jp nz,.other
+            ld a,[e_damage]
+            ld [bow_base],a
+            ld a,1
+            ld [bow_sheet],a
+            ld [bow_have],a
+            ld hl,bow_draw
+            ld b,8
+            xor a
+        .clean:
+            ld [hl+],a
+            dec b
+            jp nz,.clean
+            ld [bow_ring0],a
+            ld [bow_ring1],a
+            ld [bow_ring2],a
+            ld [bow_gust],a
+            ret
+        .other:
+            ld a,[bow_have]
+            or a
+            ret z
+            clr bow_have
+            ld a,2
+            ld [bow_sheet],a
+            ret
+
+        ; Each frame he is up and about, before the trigger is asked.
+        bow_tick:
+            call bow_ray_step
+            ld a,[ember]
+            cp $BOW
+            ret nz
+            ld a,[pw_life]
+            or a
+            jp nz,.word
+            ld [bow_perch],a
+        .word:
+            ; A dash that starts gives one fan, good until a moment after it ends.
+            ld hl,bow_dash
+            ld a,[dash_time]
+            ld b,[hl]
+            ld [hl],a
+            ld hl,bow_fan
+            cp b
+            jp z,.same
+            jp c,.same
+            ld [hl],255
+        .same:
+            or a
+            jp nz,.fanned
+            ld a,[hl]
+            or a
+            jp z,.fanned
+            dec [hl]
+            cp 255
+            jp nz,.fanned
+            ld [hl],$FAN_AFTER
+        .fanned:
+            ld hl,bow_flash
+            ld a,[hl]
+            or a
+            jp z,.dull
+            dec [hl]
+        .dull:
+            ld hl,bow_gust
+            ld a,[hl]
+            or a
+            jp z,.still
+            dec [hl]
+        .still:
+            ld a,[want_gun]
+            or a
+            jp z,.loose
+            ; Drawn, and on.
+            ld a,[gun_aim]
+            ld [bow_aim],a
+            ld hl,bow_draw
+            ld a,[hl]
+            inc a
+            jp z,.posed
+            ld [hl],a
+            cp 1
+            jp nz,.begun
+            ; A page may have had the pictures' place.
+            ld [bow_sheet],a
+        .begun:
+            cp $FLASH
+            jp nz,.posed
+            ld a,$FLASH_FOR
+            ld [bow_flash],a
+            jp .posed
+        .loose:
+            ld hl,bow_draw
+            ld a,[hl]
+            ld [hl],0
+            sub $EARLY
+            cp $WINDOW
+            jp nc,.posed
+            ; Let go by hand, not by a blow or a roll.
+            ld a,[layout]
+            or a
+            ld b,$KEY_A
+            jp z,.key
+            ld b,$KEY_B
+        .key:
+            ld a,[keys]
+            and b
+            jp nz,.posed
+            ld a,[stagger]
+            ld b,a
+            ld a,[roll_time]
+            or b
+            ld b,a
+            ld a,[wet]
+            or b
+            ld b,a
+            ld a,[bow_sun]
+            or b
+            jp nz,.posed
+            ld a,[bow_aim]
+            ld [gun_aim],a
+            ld a,$POSE
+            ld [bow_pose],a
+            clr bow_count
+            call bow_loose_sun
+            ld a,${POSE + 1}
+            ld [gun_wait],a
+        .posed:
+            ld hl,bow_pose
+            ld a,[hl]
+            or a
+            jp z,.look
+            dec [hl]
+            ld a,1
+            ld [want_gun],a
+            ld a,[bow_aim]
+            ld [gun_aim],a
+        .look:
+            ; Which drawing: loosed, nocked, half drawn, full, and full with the sun on it.
+            ld a,[bow_count]
+            inc a
+            ld b,a
+            call bow_each
+            cp b
+            ld a,[gun_wait]
+            jp z,.sunny
+            cp ${EVERY - 1}
+            ld b,3
+            jp nc,.row
+            cp ${EVERY - 2}
+            ld b,0
+            jp nc,.row
+            cp ${EVERY - 3}
+            ld b,1
+            jp z,.row
+            ld b,2
+            jp .row
+        .sunny:
+            cp ${SUN_DRAW - 1}
+            ld b,3
+            jp nc,.row
+            cp 8
+            ld b,0
+            jp nc,.row
+            cp 6
+            ld b,1
+            jp nc,.row
+            ld b,4
+            and 2
+            jp nz,.row
+            ld b,2
+        .row:
+            ld a,b
+            add a
+            add b
+            add $FIRST_ROW
+            ld [arm_gun],a
+            ret
+
+        ; A = which arrow is the sun's.
+        bow_each:
+            ld a,[power_ember]
+            and 16
+            ld a,$SUN_EACH
+            ret z
+            ld a,$BRIGHT_EACH
+            ret
+    ")
+}
+
+fn shoot(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; The trigger, once `gun` has found nothing against it.
+        bow_shoot:
+            xor a
+            ld [cut],a
+            ld [arrival],a
+            ld a,[bow_fan]
+            or a
+            jp nz,.fan
+            ld a,[bow_count]
+            inc a
+            ld b,a
+            call bow_each
+            cp b
+            jp z,.sun
+            jp c,.sun
+        .arrow:
+            ld a,b
+            ld [bow_count],a
+            call .again
+            ld hl,pw_trigger
+            inc [hl]
+            ld a,$BOW
+            call say_attack
+            ; Above, below, above.
+            ld a,[bow_side]
+            xor $LOWER
+            ld [bow_side],a
+            call bow_muzzle
+            ret c
+            call bow_aims
+            call bow_breaks
+            jp bow_add
+        .sun:
+            ld a,[bow_sun]
+            or a
+            jp nz,.arrow
+            clr bow_count
+            call .again
+            jp bow_loose_sun
+            ; The next one may be the sun's: that draw takes longer.
+        .again:
+            ld a,[bow_count]
+            inc a
+            ld b,a
+            call bow_each
+            cp b
+            ld c,$EVERY
+            jp nz,.wait
+            ld c,$SUN_DRAW
+        .wait:
+            call power_shot
+            ld [gun_wait],a
+            ret
+
+        .fan:
+            clr bow_fan
+            ld a,${EVERY + 2}
+            ld [gun_wait],a
+            ld a,4
+            ld [bow_pose],a
+            ld hl,pw_trigger
+            inc [hl]
+            ld a,$SUN_SOUND
+            call say_attack
+            clr bow_side
+            call bow_muzzle
+            ret c
+            call bow_breaks
+            ld hl,bow_kind
+            ld a,[hl]
+            or $FAN
+            ld [hl],a
+            ; Five, each leaning a little more, along whichever way the first stands still.
+            ld b,${256 - FAN_LEAN.to_u64() * 2}
+        .each:
+            ld a,[gun_aim]
+            or a
+            ld a,b
+            jp nz,.across
+            ld [shot_vy],a
+            jp .leans
+        .across:
+            ld [shot_vx],a
+        .leans:
+            ; Those that lean down have the lower row.
+            ld a,b
+            dec a
+            bit 7,a
+            jp nz,.upper
+            ld hl,bow_kind
+            ld a,[hl]
+            or $LOWER
+            ld [hl],a
+        .upper:
+            push bc
+            call bow_add
+            pop bc
+            ld a,b
+            add $FAN_LEAN
+            ld b,a
+            cp ${FAN_LEAN * 3}
+            jp nz,.each
+            ret
+
+        ; Where an arrow starts and how it flies. Carry: past the edge of the room.
+        bow_muzzle:
+            xor a
+            ld [shot_back],a
+            ld [shot_vx],a
+            ld [shot_vy],a
+            ld a,$FLIES
+            ld [shot_life],a
+            ld a,[gun_aim]
+            cp 1
+            jp z,.up
+            jp nc,.down
+            ld a,[bow_side]
+            ld e,a
+            ld a,[face]
+            add a
+            or e
+            ld [bow_kind],a
+            ; The two rows are seven apart.
+            bit 0,a
+            ld e,245
+            jp z,.upper
+            ld e,${245 + ROW}
+        .upper:
+            ld b,a
+            ld a,[arm_count]
+            cp $CROWD
+            jp c,.alone
+            ld a,e
+            sub $ROW
+            ld e,a
+        .alone:
+            ld a,b
+            bit 1,a
+            ld a,$PACE
+            ld d,14
+            jp z,.side
+            ld a,${256 - PACE.to_u64()}
+            ld d,250
+        .side:
+            ld [shot_vx],a
+            jp .put
+        .up:
+            ld a,$TALL
+            ld [bow_kind],a
+            ld a,${256 - PACE.to_u64()}
+            ld de,0x04E0
+            jp .tall
+        .down:
+            ld a,${TALL + 2}
+            ld [bow_kind],a
+            ld a,$PACE
+            ld de,0x040C
+        .tall:
+            ld [shot_vy],a
+        .put:
+            ; A carry that doesn't go with the sign has gone round the edge.
+            ld a,[px]
+            add d
+            ld [shot_x],a
+            sbc a
+            xor d
+            ld b,a
+            ld a,[py]
+            add e
+            ld [shot_y],a
+            sbc a
+            xor e
+            or b
+            add a
+            ret
+
+        ; The next of the five places. The oldest arrow makes room.
+        bow_add:
+            ld hl,bow_next
+            ld a,[hl]
+            inc a
+            cp 5
+            jp c,.fits
+            xor a
+        .fits:
+            ld [hl],a
+            add a
+            add a
+            add a
+            add 0x80
+            ld l,a
+            ld h,0xC6
+            ld a,[shot_life]
+            ld [hl+],a
+            ld a,[shot_x]
+            ld [hl+],a
+            ld a,[shot_y]
+            ld [hl+],a
+            ld a,[shot_vx]
+            ld [hl+],a
+            ld a,[shot_vy]
+            ld [hl+],a
+            ld a,[bow_kind]
+            ld [hl+],a
+            xor a
+            ld [hl+],a
+            ld [hl],a
+            jp power_pellet
+
+        ; Leans the next one towards the nearest creature, if that is ahead. From there on it flies straight.
+        bow_aims:
+            ld a,[near_id]
+            cp 192
+            jp nc,.boss
+            ld l,a
+            ld h,0xC4
+            ld a,[hl+]
+            or a
+            ret z
+            ld a,[hl+]
+            add 4
+            ld d,a
+            ld e,[hl]
+            jp .there
+        .boss:
+            ld a,[boss_phase]
+            or a
+            ret z
+            ld a,[parts+1]
+            ld d,a
+            ld a,[parts+2]
+            ld e,a
+        .there:
+            ; D = how far along, E = how far aside, HL = the pace that leans.
+            ld a,[shot_x]
+            ld b,a
+            ld a,[shot_y]
+            ld c,a
+            ld hl,shot_vy
+            ld a,[bow_kind]
+            bit 2,a
+            jp z,.lies
+            ld a,d
+            ld d,e
+            ld e,a
+            ld a,b
+            ld b,c
+            ld c,a
+            ld hl,shot_vx
+            ; Up is back.
+            ld a,[bow_kind]
+            xor 2
+            jp .way
+        .lies:
+            ld a,[bow_kind]
+        .way:
+            bit 1,a
+            ld a,d
+            jp nz,.back
+            sub b
+            jp .along
+        .back:
+            ld a,b
+            sub d
+        .along:
+            ret c
+            ld d,a
+            ld a,e
+            sub c
+            ld e,a
+            bit 7,a
+            jp z,.under
+            cpl
+            inc a
+            jp .far
+        .under:
+            ; The shock reaches further down.
+            sub $DEEPER
+            jp nc,.far
+            xor a
+        .far:
+            ld c,a
+            cp ${STRAIGHT + 1}
+            ret c
+            cp $LOOKS
+            ret nc
+            ; B = the frames it takes. Half of them are added, which rounds.
+            ld a,d
+            ld b,0
+        .frames:
+            inc b
+            sub $PACE
+            jp nc,.frames
+            ; Just enough to touch it.
+            ld a,b
+            srl a
+            add c
+            sub ${STRAIGHT - 4}
+            ld c,0
+        .steps:
+            sub b
+            jp c,.told
+            inc c
+            jp .steps
+        .told:
+            ld a,c
+            cp $LEAN
+            jp c,.little
+            ld a,$LEAN
+        .little:
+            bit 7,e
+            jp z,.set
+            cpl
+            inc a
+        .set:
+            ld [hl],a
+            ret
+
+        ; It breaks the barrier: a ring where it leaves the bow, and a gust over him.
+        bow_breaks:
+            ld a,$GUST
+            ld [bow_gust],a
+            ; He takes up the shot from its first drawing.
+            ld a,[speed]
+            cp 12
+            jp nc,.runs
+            ld a,1
+            ld [anim_left],a
+            ld [anim_steps],a
+        .runs:
+            ; Around the head as it is first seen, clear of the bow.
+            ld a,[shot_vx]
+            ld b,a
+            ld a,[shot_x]
+            add 4
+            add b
+            ld b,a
+            ld a,[shot_vy]
+            ld c,a
+            ld a,[shot_y]
+            add 7
+            add c
+            ld c,a
+            ld a,[bow_kind]
+            and $TALL
+            ld a,$LYING
+            jp z,.ring
+            ld a,$STANDS
+        .ring:
+            jp bow_rings
+    ")
+    ring(mut p, "bow_rings")
+}
+
+/// Drawing, from `draw_sprites` through `far`.
+fn show(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Everything of the bow's that flies. In place of the ordinary shots.
+        bow_show:
+            ld a,[bow_sun]
+            or a
+            call nz,bow_show_sun
+            ld a,[bow_flash]
+            or a
+            call nz,bow_show_glint
+            ld hl,shots
+        .each:
+            ld a,[hl]
+            or a
+            call nz,bow_show_one
+            ld a,l
+            and 0xF8
+            add 8
+            ld l,a
+            cp $BURST_AT
+            jp nz,.each
+            ld hl,bow_ring0
+            call bow_show_ring
+            ld hl,bow_ring1
+            call bow_show_ring
+            ld hl,bow_ring2
+            call bow_show_ring
+            ld hl,shots+40
+            ld a,[hl]
+            or a
+            ret z
+            cp $BOOM_WAITS
+            ret nc
+            jp bow_show_burst
+        ; HL = its life. Its pieces from the head back, straight into the picture. Keeps HL.
+        bow_show_one:
+            push hl
+            inc l
+            ld b,[hl]
+            inc l
+            ld c,[hl]
+            inc l
+            ld d,[hl]
+            inc l
+            ld e,[hl]
+            inc l
+            ld a,[hl]
+            ld [bow_kind],a
+            push de
+            call bow_on_screen
+            pop de
+            ld a,b
+            add 8
+            ld b,a
+            ld a,c
+            add 16
+            ld c,a
+            ld a,[bow_kind]
+            ld h,a
+            bit 2,a
+            jp nz,.stands
+            ld d,$FIRE
+            bit 1,h
+            jp z,.right
+            ld d,${FIRE + 0x20}
+        .right:
+            ; E = its lean. In the lower row the picture is upside down, at the other end of its tiles. A steep one is drawn
+            ; rising, so that is how it falls too.
+            ld a,e
+            add ${STEEP - 1}
+            cp ${STEEP * 2 - 1}
+            ld a,h
+            jp c,.gentle
+            ld a,e
+            cpl
+            rlca
+        .gentle:
+            bit 0,a
+            ld a,251
+            jp z,.upper
+            ld a,d
+            or 0x40
+            ld d,a
+            ld a,4
+        .upper:
+            add c
+            ld c,a
+            dec a
+            cp 159
+            jp nc,.out
+            ld a,h
+            and $FAN
+            ld a,5
+            jp z,.pieces
+            ld a,3
+            jp .pieces
+        .stands:
+            ld e,d
+            ld d,$FIRE
+            bit 1,a
+            jp z,.upward
+            ld d,${FIRE + 0x40}
+        .upward:
+            and $FAN
+            ld a,3
+            jp z,.pieces
+            ld a,2
+        .pieces:
+            ld [bow_hue],a
+            ld a,d
+            ld [bow_attr],a
+            ; Its row: thirteen leans for each of the four ways, 16 bytes each.
+            ld a,[bow_kind]
+            and 6
+            srl a
+            ld d,a
+            add a
+            add d
+            add a
+            add a
+            add d
+            add e
+            add ${FAN_LEAN * 2}
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,bow_pieces
+            add hl,de
+            ; What has run into the rock is gone, and the rest runs up to it.
+            ld a,[bow_kind]
+            and 0xF0
+            call nz,.into_rock
+            ld a,[oam_i]
+            ld e,a
+            ld d,0xC0
+        .piece:
+            ld a,e
+            cp 160
+            jp z,.full
+            ld a,[hl+]
+            add b
+            dec a
+            cp 167
+            jp nc,.aside
+            inc a
+            inc e
+            ld [de],a
+            dec e
+            ld a,[hl+]
+            add c
+            ld [de],a
+            inc e
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[bow_attr]
+            ld [de],a
+            inc e
+        .next:
+            ld a,[bow_hue]
+            dec a
+            ld [bow_hue],a
+            jp nz,.piece
+        .full:
+            ld a,e
+            ld [oam_i],a
+        .out:
+            pop hl
+            ret
+        .aside:
+            inc hl
+            inc hl
+            jp .next
+        .into_rock:
+            ; Fours to pixels.
+            srl a
+            srl a
+            ld d,a
+            ; Its head's corner goes on as if there were no rock.
+            ld a,[bow_kind]
+            bit 2,a
+            jp nz,.rises
+            bit 1,a
+            ld a,d
+            jp z,.forth
+            cpl
+            inc a
+        .forth:
+            add b
+            ld b,a
+            jp .skips
+        .rises:
+            bit 1,a
+            ld a,d
+            jp nz,.falls
+            cpl
+            inc a
+        .falls:
+            add c
+            ld c,a
+        .skips:
+            push bc
+            ld bc,bow_offs
+            ld a,[bow_kind]
+            and $TALL
+            jp z,.skip
+            ld bc,bow_offs+5
+        .skip:
+            ld a,[bc]
+            cp d
+            jp nc,.kept
+            inc bc
+            inc hl
+            inc hl
+            inc hl
+            ld a,[bow_hue]
+            dec a
+            ld [bow_hue],a
+            jp nz,.skip
+            ; All of it: nothing to draw.
+            pop bc
+            pop af
+            jp .out
+        .kept:
+            pop bc
+            ret
+
+        ; HL = a ring's frames left. It opens in his fire's colours and goes off as smoke.
+        bow_show_ring:
+            ld a,[hl]
+            or a
+            ret z
+            dec [hl]
+            ret z
+            ld a,[hl+]
+            ld d,a
+            ld b,[hl]
+            inc l
+            ld c,[hl]
+            inc l
+            ld e,[hl]
+            push de
+            call bow_on_screen
+            pop de
+            ld a,d
+            cp 3
+            ld l,$FIRE
+            jp nc,.lit
+            ld l,${STEEL + 8}
+        .lit:
+            ld a,e
+            cp $STANDS
+            jp z,.stands
+            jp nc,.great
+            ld a,b
+            sub 4
+            ld b,a
+            ld a,c
+            sub 8
+            ld c,a
+            ld a,d
+            cp ${RING_FOR - 1}
+            ld d,${SHEET + 24}
+            jp z,.one
+            ld d,${SHEET + 18}
+        .one:
+            ld e,l
+            jp bow_dot
+        ; Lying flat, its halves drift apart.
+        .stands:
+            ld a,c
+            sub 8
+            ld c,a
+            ld a,${RING_FOR + 7}
+            sub d
+            ld h,a
+        .halves:
+            ld a,b
+            sub h
+            ld b,a
+            ld d,${SHEET + 20}
+            ld e,l
+            push hl
+            push bc
+            call bow_dot
+            pop bc
+            pop hl
+            ld a,h
+            add h
+            sub 8
+            add b
+            ld b,a
+            ld a,l
+            or 0x20
+            ld e,a
+            ld d,${SHEET + 20}
+            jp bow_dot
+        .great:
+            cp $GREAT
+            jp nz,.wide
+            ld a,b
+            sub 4
+            ld b,a
+            ld a,c
+            sub 16
+            ld c,a
+            ld d,${SHEET + 22}
+            ld e,l
+            push hl
+            push bc
+            call bow_dot
+            pop bc
+            pop hl
+            ld a,c
+            add 16
+            ld c,a
+            ld a,l
+            or 0x40
+            ld e,a
+            ld d,${SHEET + 22}
+            jp bow_dot
+        .wide:
+            ld a,c
+            sub 8
+            ld c,a
+            ld a,${SUN_RING_FOR + 11}
+            sub d
+            ld h,a
+            jp .halves
+
+        ; HL = the burst's life: a star, then two arcs that fly apart.
+        bow_show_burst:
+            ld a,[hl+]
+            ld b,[hl]
+            inc l
+            ld c,[hl]
+            push af
+            call bow_on_screen
+            pop af
+            ld d,${SHEET + 24}
+            ld e,$FIRE
+            cp 4
+            jp nc,bow_dot
+            cpl
+            add 13
+            ld h,a
+            ld a,b
+            sub h
+            ld b,a
+            ld d,${SHEET + 26}
+            push bc
+            push hl
+            call bow_dot
+            pop hl
+            pop bc
+            ld a,h
+            add a
+            add b
+            ld b,a
+            ld e,${FIRE + 0x20}
+            jp bow_dot
+
+        ; Where the bow is, the moment to let go.
+        bow_show_glint:
+            ld a,[px]
+            ld b,a
+            ld a,[gun_aim]
+            or a
+            jp nz,.tall
+            ld a,[face]
+            or a
+            ld d,18
+            jp z,.side
+            ld d,246
+        .side:
+            ld a,b
+            add d
+            ld b,a
+            ld a,[py]
+            sub 9
+            jp .put
+        .tall:
+            ld a,b
+            add 4
+            ld b,a
+            ld a,[gun_aim]
+            cp 1
+            ld a,[py]
+            jp nz,.down
+            sub 32
+            jp .put
+        .down:
+            add 14
+        .put:
+            ld c,a
+            call bow_on_screen
+            ld de,${(SHEET.to_u64() + 24) * 256 + FIRE.to_u64()}
+            jp bow_dot
+
+        ; The head at the end of the beam, for as long as it hurts.
+        bow_show_sun:
+            cp $RAY_FADES
+            ret nc
+            ld a,[bow_len]
+            or a
+            ret z
+            add a
+            add a
+            add a
+            ld h,a
+            ld a,[bow_col]
+            add a
+            add a
+            add a
+            ld b,a
+            ld a,[bow_row]
+            add a
+            add a
+            add a
+            ld c,a
+            ld a,[bow_way]
+            cp $LEFT
+            jp z,.left
+            jp c,.right
+            cp $UP
+            jp z,.up
+            ld a,c
+            add h
+            sub 8
+            ld c,a
+            ld a,${FIRE + 0x40}
+            jp .stands
+        .up:
+            ld a,c
+            sub h
+            ld c,a
+            ld a,$FIRE
+        .stands:
+            ld [bow_attr],a
+            ld a,b
+            add 4
+            ld b,a
+            call bow_on_screen
+            ld a,b
+            sub 16
+            ld b,a
+            ld a,[bow_attr]
+            or 0x20
+            ld e,a
+            ld d,${SHEET + 34}
+            call .next
+            ld d,${SHEET + 32}
+            call .next
+            ld a,[bow_attr]
+            ld e,a
+            call .next
+            ld d,${SHEET + 34}
+            jp bow_dot
+        .right:
+            ld a,b
+            add h
+            sub 8
+            ld b,a
+            ld a,$FIRE
+            ld de,${(SHEET.to_u64() + 28) * 256 + SHEET.to_u64() + 30}
+            jp .lies
+        .left:
+            ld a,b
+            sub h
+            ld b,a
+            ld a,${FIRE + 0x20}
+            ld de,${(SHEET.to_u64() + 30) * 256 + SHEET.to_u64() + 28}
+        .lies:
+            ld [bow_attr],a
+            ld a,c
+            sub 12
+            ld c,a
+            push de
+            call bow_on_screen
+            pop de
+            call .pair
+            ld a,[bow_attr]
+            or 0x40
+            ld [bow_attr],a
+            ld a,c
+            add 16
+            ld c,a
+        .pair:
+            push bc
+            push de
+            ld a,[bow_attr]
+            ld e,a
+            call .next
+            pop de
+            push de
+            ld d,e
+            ld a,[bow_attr]
+            ld e,a
+            call bow_dot
+            pop de
+            pop bc
+            ret
+        .next:
+            push bc
+            call bow_dot
+            pop bc
+            ld a,b
+            add 8
+            ld b,a
+            ret
+
+        ; The engine's `to_screen` and `dot`, in this bank.
+        bow_on_screen:
+            ld hl,cam_x
+            ld a,b
+            sub [hl]
+            ld b,a
+            inc hl
+            ld a,c
+            sub [hl]
+            ld c,a
+            ret
+        ; One sprite at (B, C) on the screen, tile D, colours E.
+        bow_dot:
+            ld a,c
+            add 16
+            ld c,a
+            dec a
+            cp 159
+            ret nc
+            ld a,b
+            add 8
+            ld b,a
+            dec a
+            cp 167
+            ret nc
+            ld a,[oam_i]
+            cp 160
+            ret z
+            ld l,a
+            ld h,0xC0
+            ld [hl],c
+            inc l
+            ld [hl],b
+            inc l
+            ld [hl],d
+            inc l
+            ld [hl],e
+            inc l
+            ld a,l
+            ld [oam_i],a
+            ret
+    ")
+    // How far behind the head each piece is: five lying, three standing. Then how far aside, a row for each lean.
+    p.label("bow_offs")
+    p.op(BEHIND)
+    // Each piece from the head's corner: across, down, and its tile. By way, then by lean from the furthest up or left.
+    p.label("bow_pieces")
+    for way in [RIGHT, LEFT, UP, DOWN] {
+        for lean in 0..FAN_LEAN.to_u64() * 4 + 1 {
+            let most = FAN_LEAN.to_u64() * 2
+            let slope = if lean < most { most - lean } else { lean - most }
+            let tall = way >= UP
+            for i in 0..5u64 {
+                let piece = if tall { 5 + i } else { i }
+                if piece >= BEHIND.len() { p.op([0, 0, 0]); continue }
+                let back = BEHIND[piece].to_u64()
+                let steep = !tall && slope >= STEEP.to_u64() && i >= 1 && i <= 3
+                // It trails the way it came from, off to the side it leans away from.
+                let along = if way == RIGHT || way == DOWN { 256 - back } else { back }
+                let aside = (back * slope + PACE.to_u64() / 2) / PACE.to_u64()
+                if lean > most { aside = 256 - aside }
+                let spot = if tall { [aside, along] } else { [along, aside] }
+                p.op([(spot[0] % 256).to_u8(), (spot[1] % 256).to_u8(), SHEET + 2 * if steep { 8 } else { piece.to_u8() }])
+            }
+            p.op([0])
+        }
+    }
+}
+
+/// (B, C) = the middle of a new ring and A its kind. The oldest makes room.
+fn ring(mut p: pepper.sm83.Asm, name: str) {
+    code(mut p, "
+        $name:
+            ld d,a
+            ld hl,bow_ring
+            ld a,[hl]
+            inc a
+            cp $RINGS
+            jp c,.fits
+            xor a
+        .fits:
+            ld [hl],a
+            add a
+            add a
+            add 0xF0
+            ld l,a
+            ld h,0xC3
+            ld a,d
+            cp $GREAT
+            ld a,$RING_FOR
+            jp c,.short
+            ld a,$SUN_RING_FOR
+        .short:
+            ld [hl+],a
+            ld a,b
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            ld [hl],d
+            ret
+    ")
+}
+
+/// The sun arrow: where it reaches, what it touches, and its pictures frame by frame.
+fn ray(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Looses one from `gun_aim`. The caller has seen to `bow_sun` being 0.
+        bow_loose_sun:
+            ld hl,pw_trigger
+            inc [hl]
+            ld a,$SUN_SOUND
+            call say_attack
+            ; The one shake and the one freeze of this gun. Neither starts over.
+            ld a,[shake]
+            or a
+            jp nz,.shaken
+            ld a,8
+            ld [shake],a
+            ld a,3
+            ld [stop],a
+        .shaken:
+            clr bow_done
+            ld a,[gun_aim]
+            or a
+            jp nz,.tall
+            ld a,[face]
+            jp .way
+        .tall:
+            inc a
+        .way:
+            ld [bow_way],a
+            cp $UP
+            jp nc,.stands
+            ; Lying: the middle row of tiles is the bow's, and the first column just in front of it.
+            ld a,[py]
+            dec a
+            call bow_tile
+            ld [bow_row],a
+            ld a,[bow_way]
+            or a
+            ld a,[px]
+            jp nz,.leftward
+            add 15
+            jp .column
+        .leftward:
+            dec a
+        .column:
+            call bow_tile
+            ld [bow_col],a
+            jp .placed
+        .stands:
+            ld a,[px]
+            add 8
+            call bow_tile
+            ld [bow_col],a
+            ld a,[bow_way]
+            cp $UP
+            ld a,[py]
+            jp nz,.downward
+            sub 17
+            jp .line
+        .downward:
+            add 17
+        .line:
+            call bow_tile
+            ld [bow_row],a
+        .placed:
+            ; How far to the first rock or the edge of the view.
+            ld a,[bow_col]
+            ld d,a
+            ld a,[bow_row]
+            ld e,a
+            ld c,0
+        .walk:
+            call bow_in_view
+            jp nc,.walked
+            ld a,e
+            add a
+            add a
+            add a
+            and 0xF0
+            ld l,a
+            ld a,d
+            srl a
+            or l
+            ld l,a
+            ld h,0xC7
+            ld a,[hl]
+            cp $SOLID
+            jp nc,.walked
+            inc c
+            ld a,[bow_way]
+            cp $LEFT
+            jp z,.west
+            jp c,.east
+            cp $UP
+            jp z,.north
+            inc e
+            jp .walk
+        .north:
+            dec e
+            jp .walk
+        .west:
+            dec d
+            jp .walk
+        .east:
+            inc d
+            jp .walk
+        .walked:
+            ld a,c
+            ld [bow_full],a
+            call bow_reach
+            ; It meets creatures as a shot does.
+            ld hl,bow_ray
+            ld a,1
+            ld [hl+],a
+            inc l
+            inc l
+            ld a,[bow_way]
+            cp $LEFT
+            ld bc,0x0A00
+            jp c,.pushes
+            ld bc,0xF600
+            jp z,.pushes
+            cp $UP
+            ld bc,0x00F6
+            jp z,.pushes
+            ld bc,0x000A
+        .pushes:
+            ld a,b
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            xor a
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl],a
+            call power_pellet
+            ld a,1
+            ld [bow_sun],a
+            ld a,$GUST
+            ld [bow_gust],a
+            xor a
+            call bow_halo
+            ld a,$GROWS
+            jp bow_grow
+
+        ; A ring as wide as the beam, A tiles along it.
+        bow_halo:
+            add a
+            add a
+            add a
+            ld e,a
+            ld a,[bow_col]
+            add a
+            add a
+            add a
+            add 4
+            ld b,a
+            ld a,[bow_row]
+            add a
+            add a
+            add a
+            add 4
+            ld c,a
+            ld a,[bow_way]
+            cp $LEFT
+            jp z,.left
+            jp c,.right
+            cp $UP
+            ld d,${GREAT + 1}
+            ld a,c
+            jp z,.up
+            add e
+            jp .stands
+        .up:
+            sub e
+        .stands:
+            ld c,a
+            ld a,d
+            jp bow_rings
+        .left:
+            ld a,b
+            sub e
+            jp .lies
+        .right:
+            ld a,b
+            add e
+        .lies:
+            ld b,a
+            ld a,$GREAT
+            jp bow_rings
+
+        ; A = the tile that pixel A is in, never the first or last of the map.
+        bow_tile:
+            srl a
+            srl a
+            srl a
+            or a
+            jp nz,.low
+            inc a
+        .low:
+            cp 31
+            ret c
+            ld a,30
+            ret
+
+        ; Carry when tile (D, E) is in the room and in view.
+        bow_in_view:
+            ld a,[room_w]
+            add a
+            ld b,a
+            ld a,d
+            cp b
+            ret nc
+            ld a,[room_h]
+            add a
+            ld b,a
+            ld a,e
+            cp b
+            ret nc
+            ld a,[cam_x]
+            srl a
+            srl a
+            srl a
+            ld b,a
+            ld a,d
+            sub b
+            cp 21
+            ret nc
+            ld a,[cam_y]
+            srl a
+            srl a
+            srl a
+            ld b,a
+            ld a,e
+            sub b
+            cp 19
+            ret
+
+        ; The room it hurts in, in pixels: from him to its end, and a little wider than it looks.
+        bow_reach:
+            ld a,[bow_full]
+            add a
+            add a
+            add a
+            ld c,a
+            ld a,[bow_way]
+            cp $UP
+            jp nc,.stands
+            or a
+            ld a,[bow_row]
+            call bow_edge
+            ld [bow_y],a
+            ld a,28
+            ld [bow_h],a
+            ld a,[bow_way]
+            or a
+            jp nz,.left
+            ld a,[px]
+            add 4
+            ld [bow_x],a
+            ld b,a
+            ld a,[bow_col]
+            add a
+            add a
+            add a
+            sub b
+            jp .long
+        .left:
+            ld a,[bow_col]
+            inc a
+            add a
+            add a
+            add a
+            sub c
+            ld [bow_x],a
+            ld b,a
+            ld a,[px]
+            add 12
+            sub b
+            ld [bow_w],a
+            ret
+        .long:
+            add c
+            jp nc,.fits
+            ld a,255
+        .fits:
+            ld [bow_w],a
+            ret
+        .stands:
+            ld a,[bow_col]
+            call bow_edge
+            ld [bow_x],a
+            ld a,28
+            ld [bow_w],a
+            ld a,[bow_way]
+            cp $UP
+            jp nz,.down
+            ld a,[bow_row]
+            inc a
+            add a
+            add a
+            add a
+            sub c
+            ld [bow_y],a
+            ld b,a
+            ld a,[py]
+            add 8
+            sub b
+            ld [bow_h],a
+            ret
+        .down:
+            ld a,[py]
+            add 4
+            ld [bow_y],a
+            ld b,a
+            ld a,[bow_row]
+            add a
+            add a
+            add a
+            sub b
+            add c
+            ld [bow_h],a
+            ret
+
+        ; Two pixels outside the tile before A.
+        bow_edge:
+            dec a
+            add a
+            add a
+            add a
+            sub 2
+            ret
+
+        ; A = how much of it shows now.
+        bow_grow:
+            ld hl,bow_full
+            cp [hl]
+            jp c,.short
+            ld a,[hl]
+        .short:
+            ld [bow_len],a
+            or a
+            ret z
+            ld a,1
+            ld [bow_paint],a
+            ret
+
+        ; One frame of it.
+        bow_ray_step:
+            ld hl,bow_sun
+            ld a,[hl]
+            or a
+            ret z
+            cp $RAY_FOR
+            jp nc,.weak
+            inc [hl]
+            push af
+            ; The shake dies down.
+            ld a,[shake]
+            cp 5
+            jp nc,.shakes
+            ld a,1
+            ld [shake_by],a
+        .shakes:
+            pop af
+            push af
+            ; The ring opens again on the way, and at the end.
+            cp 3
+            jp nz,.half
+            ld a,[bow_full]
+            srl a
+            call bow_halo
+        .half:
+            pop af
+            push af
+            cp 6
+            jp nz,.end
+            ld a,[bow_full]
+            or a
+            jp z,.end
+            dec a
+            call bow_halo
+        .end:
+            call bow_wipe
+            pop af
+            inc a
+            ld b,a
+            xor a
+        .length:
+            add $GROWS
+            dec b
+            jp nz,.length
+            jp bow_grow
+        .weak:
+            jp nz,.fading
+            clr bow_ray
+        .fading:
+            ld a,[hl]
+            cp $RAY_GONE
+            jp nc,.goes
+            inc [hl]
+            ld a,[bow_full]
+            jp bow_grow
+        .goes:
+            ; The wall comes back from the copy of the map, half a tall one at a time.
+            ld a,[send_rows]
+            ld b,a
+            ld a,[send_map]
+            or b
+            ret nz
+            ld [bow_paint],a
+            ; The lanterns get their colours back.
+            inc a
+            ld [palette_dirty],a
+            ld a,[bow_way]
+            cp $UP
+            jp nc,.tall
+            ld [hl],0
+            ld a,[bow_row]
+            dec a
+            ld [send_row],a
+            ld a,3
+            ld [send_rows],a
+            ret
+        .tall:
+            ld a,[hl]
+            cp $RAY_GONE
+            jp z,.first
+            ld [hl],0
+            call bow_top
+            ld a,[bow_full]
+            srl a
+            ld c,a
+            add b
+            ld [send_row],a
+            ld a,[bow_full]
+            sub c
+            jp .rows
+        .first:
+            inc [hl]
+            call bow_top
+            ld [send_row],a
+            ld a,[bow_full]
+            srl a
+        .rows:
+            ld [send_rows],a
+            ret
+
+        ; A and B = the first row of a tall one of `bow_full`.
+        bow_top:
+            ld a,[bow_full]
+            jp bow_top_of
+        bow_top_of:
+            ld b,a
+            ld a,[bow_way]
+            cp $UP
+            ld a,[bow_row]
+            jp nz,.down
+            sub b
+            inc a
+        .down:
+            ld b,a
+            ret
+
+        ; Whatever creatures threw into it is gone. What boils up through walls isn't.
+        bow_wipe:
+            ld a,[throws_n]
+            or a
+            ret z
+            ld hl,throws
+        .each:
+            ld a,[hl]
+            or a
+            jp z,.next
+            inc l
+            ld b,[hl]
+            inc l
+            inc l
+            ld c,[hl]
+            ld a,[bow_x]
+            sub 8
+            ld d,a
+            ld a,b
+            sub d
+            ld d,a
+            ld a,[bow_w]
+            add 8
+            jp nc,.wide
+            ld a,255
+        .wide:
+            cp d
+            jp c,.next
+            ld a,[bow_y]
+            sub 12
+            ld d,a
+            ld a,c
+            sub d
+            ld d,a
+            ld a,[bow_h]
+            add 12
+            cp d
+            jp c,.next
+            ld a,l
+            and 0xF0
+            ld l,a
+            ld [hl],0
+            push hl
+            ld a,b
+            ld [qx],a
+            ld a,c
+            ld [qy],a
+            call burst
+            pop hl
+        .next:
+            ld a,l
+            and 0xF0
+            add 16
+            ld l,a
+            jp nz,.each
+            ret
+    ")
+}
+
+/// Its pictures on their way to video memory, straight after the engine's.
+fn send(mut p: pepper.sm83.Asm) {
+    let sheet = 0x8000 + SHEET.to_u64() * 16
+    let beam = 0x9000 + BEAM.to_u64() * 16
+    code(mut p, "
+        bow_send:
+            ld a,[0xFF44]
+            cp 148
+            ret nc
+            ld hl,bow_sheet
+            ld a,[hl]
+            or a
+            jp z,.beam
+            ld [hl],0
+            ld hl,bow_tiles
+            dec a
+            jp z,.sheet
+            ld hl,bow_guns
+        .sheet:
+            ld a,1
+            ld [0xFF4F],a
+            ld de,$sheet
+            ld b,${SHEET_TILES - 1}
+            call .copy
+            xor a
+            ld [0xFF4F],a
+            ret
+        .copy:
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,d
+            ld [0xFF53],a
+            ld a,e
+            ld [0xFF54],a
+            ld a,b
+            ld [0xFF55],a
+            ret
+        .beam:
+            clr bow_paint
+            ; Its pictures for this frame.
+            ld a,[bow_sun]
+            ld c,a
+            cp $RAY_FADES
+            jp nc,.thins
+            and 3
+            jp .step
+        .thins:
+            sub ${RAY_FADES - 4}
+            cp 8
+            jp c,.step
+            ld a,7
+        .step:
+            ld b,a
+            ld a,[bow_way]
+            cp $UP
+            ld a,b
+            jp c,.lies
+            add 8
+        .lies:
+            ld h,0
+            ld l,a
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,bow_beam
+            add hl,de
+            ld de,$beam
+            ld b,${BEAM_TILES - 1}
+            call .copy
+            ld a,${0x80 + SHINE * 8 + 2}
+            ld [0xFF68],a
+            ld a,${HEAT[0]}
+            ld [0xFF69],a
+            ld a,${HEAT[1]}
+            ld [0xFF69],a
+            ld a,${HEAT[2]}
+            ld [0xFF69],a
+            ld a,${HEAT[3]}
+            ld [0xFF69],a
+            ld a,${HEAT[4]}
+            ld [0xFF69],a
+            ld a,${HEAT[5]}
+            ld [0xFF69],a
+            call bow_lay
+            ld a,[bow_sun]
+            cp $RAY_THIN
+            ret c
+            ld b,a
+            ld a,[bow_way]
+            cp $UP
+            jp nc,bow_clear_tall
+            ; Thin: the rows above and below come back from the copy of the map.
+            ld a,[bow_row]
+            dec a
+            call .back
+            ld a,[bow_row]
+            inc a
+        .back:
+            call bow_line
+            call .half
+            ld a,1
+            ld [0xFF4F],a
+            ld a,h
+            add 4
+            ld h,a
+            call .half
+            xor a
+            ld [0xFF4F],a
+            ret
+        .half:
+            ld a,h
+            add 0x38
+            ld [0xFF51],a
+            ld a,h
+            and 0x1B
+            ld [0xFF53],a
+            ld a,l
+            ld [0xFF52],a
+            ld [0xFF54],a
+            ld a,1
+            ld [0xFF55],a
+            ret
+        ; HL = where row A of the map starts. Keeps the rest.
+        bow_line:
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,h
+            add 0x98
+            ld h,a
+            ret
+
+        ; What has grown since the last frame, up to eight tiles of it, each with its edges.
+        bow_lay:
+            ld hl,bow_done
+            ld a,[bow_len]
+            sub [hl]
+            ret z
+            cp 9
+            jp c,.few
+            ld a,8
+        .few:
+            ld [bow_cell],a
+            ld c,[hl]
+            ; HL = its first tile's near edge, DE = across it, BC = from its far edge to the next one's near edge.
+            ld a,[bow_way]
+            cp $LEFT
+            jp z,.left
+            jp c,.right
+            cp $UP
+            jp z,.up
+            ld a,[bow_row]
+            add c
+            ld de,${SHINE.to_u64() * 256 + 0x4000 + 0x20}
+            ld bc,30
+            jp .stands
+        .up:
+            ld a,[bow_row]
+            sub c
+            ld de,${SHINE.to_u64() * 256 + 0x20}
+            ld bc,65502
+        .stands:
+            call bow_line
+            ld a,[bow_col]
+            dec a
+            add l
+            ld l,a
+            call .hues
+            ld de,1
+            jp .laid
+        .right:
+            ld de,${SHINE.to_u64() * 256 + 0x40}
+            ld a,[bow_col]
+            add c
+            ld bc,65473
+            jp .lying
+        .left:
+            ld de,${SHINE.to_u64() * 256 + 0x2000 + 0x40}
+            ld a,[bow_col]
+            sub c
+            ld bc,65471
+        .lying:
+            call .hues
+            ld d,a
+            ld a,[bow_row]
+            dec a
+            call bow_line
+            ld a,d
+            add l
+            ld l,a
+            ld de,32
+        .laid:
+            push hl
+            ld a,[bow_cell]
+            push af
+            ld a,[bow_done]
+        .tiles:
+            push af
+            cp 2
+            jp c,.first
+            and 1
+            add 2
+        .first:
+            add $BEAM
+            ld [hl],a
+            add hl,de
+            add 4
+            ld [hl],a
+            add hl,de
+            ; Its two edges are never the same.
+            sub 4
+            cp ${BEAM + 2}
+            jp c,.far
+            xor 1
+        .far:
+            ld [hl],a
+            add hl,bc
+            ld a,[bow_cell]
+            dec a
+            ld [bow_cell],a
+            jp z,.told
+            pop af
+            inc a
+            jp .tiles
+        .told:
+            pop af
+            inc a
+            ld [bow_done],a
+            pop af
+            ld [bow_cell],a
+            pop hl
+            ld a,1
+            ld [0xFF4F],a
+        .colours:
+            ld a,[bow_hue]
+            ld [hl],a
+            add hl,de
+            ld [hl],a
+            add hl,de
+            ld a,[bow_turn]
+            ld [hl],a
+            add hl,bc
+            ld a,[bow_cell]
+            dec a
+            ld [bow_cell],a
+            jp nz,.colours
+            xor a
+            ld [0xFF4F],a
+            ret
+        ; D = the colours of its near edge and middle, E = what turns them into the far edge's. Keeps A.
+        .hues:
+            push af
+            ld a,d
+            ld [bow_hue],a
+            xor e
+            ld [bow_turn],a
+            pop af
+            ret
+
+        ; Thin and standing: the columns to its left and right come back in turn, the upper half and then the lower.
+        bow_clear_tall:
+            ld a,[bow_full]
+            ld b,a
+            srl a
+            ld c,a
+            ld a,b
+            sub c
+            ld [bow_cell],a
+            ld a,b
+            call bow_top_of
+            ld b,a
+            ld a,[bow_sun]
+            cp ${RAY_THIN + 2}
+            ld a,b
+            jp c,.upper
+            add c
+        .upper:
+            call bow_line
+            ld a,[bow_sun]
+            and 1
+            add a
+            ld b,a
+            ld a,[bow_col]
+            dec a
+            add b
+            add l
+            ld l,a
+            push hl
+            ld b,0x38
+            call .column
+            pop hl
+            ld a,1
+            ld [0xFF4F],a
+            ld b,0x3C
+            call .column
+            xor a
+            ld [0xFF4F],a
+            ret
+        .column:
+            ld a,[bow_cell]
+            ld c,a
+        .cell:
+            ld a,h
+            add b
+            ld d,a
+            ld e,l
+            ld a,[de]
+            ld [hl],a
+            ld a,l
+            add 32
+            ld l,a
+            jp nc,.on
+            inc h
+        .on:
+            dec c
+            jp nz,.cell
+            ret
+    ")
+}
+
+/// Flying, in the bank with the other guns' `arm_fly`. HL = an arrow's life. It keeps its pace and its line.
+pub fn flight(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        bow_fly:
+            ld a,l
+            cp $BURST_AT
+            ret z
+            push hl
+            ld a,l
+            add 5
+            ld l,a
+            ld a,[hl]
+            cp 16
+            jp c,.flies
+            ; Stopped: the rest of it runs into the rock.
+            add ${PACE * 4}
+            ld [hl],a
+            pop hl
+            cp ${PACE * 12 + 16}
+            ret c
+            ld [hl],1
+            ret
+        .flies:
+            ; Out of sight, it hurts nobody.
+            inc l
+            ld d,h
+            ld e,l
+            pop hl
+            inc l
+            ld a,[cam_x]
+            ld b,a
+            ld a,[hl]
+            sub b
+            add 8
+            cp 176
+            jp nc,.blunt
+            inc l
+            ld a,[cam_y]
+            ld b,a
+            ld a,[hl]
+            sub b
+            add 14
+            cp 168
+            jp nc,.blunted
+            dec l
+            jp .edge
+        .blunted:
+            dec l
+        .blunt:
+            ld a,255
+            ld [de],a
+            inc e
+            ld [de],a
+        .edge:
+            ; HL = its x. At the edge of a whole room it stops as it does at rock.
+            ld b,[hl]
+            inc l
+            inc l
+            ld a,[hl]
+            dec l
+            ld c,a
+            add b
+            sbc a
+            xor c
+            and 128
+            jp nz,.past
+            ld b,[hl]
+            inc l
+            inc l
+            ld a,[hl]
+            dec l
+            dec l
+            ld c,a
+            add b
+            sbc a
+            xor c
+            and 128
+            ret z
+        .past:
+            dec l
+            dec l
+            ld b,3
+        ; HL = the life of one that is stopped, B = how much of it is gone already, in fours.
+        bow_stop:
+            ld [hl],4
+            inc l
+            inc l
+            inc l
+            xor a
+            ld [hl+],a
+            ld [hl+],a
+            ld a,b
+            swap a
+            or [hl]
+            ld [hl],a
+            ret
+
+        ; One that leans into the floor or the ceiling runs along it. Against a wall it only sparks: ten sounds a second would
+        ; drown everything else. The burst stands where it likes.
+        bow_ground:
+            ld a,l
+            cp $BURST_AT
+            ret z
+            ld a,l
+            add 5
+            ld e,a
+            ld d,h
+            ld a,[de]
+            cp 16
+            ret nc
+            ld [bow_kind],a
+            bit 2,a
+            jp nz,.stands
+            dec e
+            ld a,[de]
+            or a
+            jp z,.wall
+            ; Would it be free without its lean?
+            ld b,a
+            ld a,[qy]
+            sub b
+            ld [qy],a
+            call .free
+            jp nc,.wall
+            ld c,2
+            jp .runs
+        .stands:
+            dec e
+            dec e
+            ld a,[de]
+            or a
+            jp z,.wall
+            ld b,a
+            ld a,[qx]
+            sub b
+            ld [qx],a
+            call .free
+            jp nc,.wall
+            ld c,1
+        .runs:
+            xor a
+            ld [de],a
+            ld a,l
+            add c
+            ld l,a
+            ld a,[hl]
+            sub b
+            ld [hl],a
+            ret
+        .free:
+            push bc
+            push de
+            push hl
+            call probe
+            pop hl
+            pop de
+            pop bc
+            cp $SOLID
+            ret
+        .wall:
+            ; Up to the rock and no further. What went past is how much of it is gone.
+            push hl
+            inc l
+            ld a,[bow_kind]
+            and 6
+            jp z,.right
+            cp 2
+            jp z,.left
+            inc l
+            cp 4
+            jp z,.up
+            ld a,[qy]
+            and 0xF0
+            ld [qy],a
+            sub 16
+            jp .before
+        .right:
+            ld a,[qx]
+            and 0xF0
+            ld [qx],a
+            sub 8
+        .before:
+            ld b,a
+            ld a,[hl]
+            ld [hl],b
+            sub b
+            jp .gone
+        .left:
+            ld a,[qx]
+            or 15
+            ld [qx],a
+            inc a
+            jp .after
+        .up:
+            ld a,[qy]
+            or 15
+            ld [qy],a
+            inc a
+        .after:
+            ld b,[hl]
+            ld [hl],a
+            sub b
+        .gone:
+            add 4
+            srl a
+            srl a
+            and 15
+            jp nz,.some
+            inc a
+        .some:
+            ld b,a
+            pop hl
+            call bow_stop
+            jp burst
+    ")
+}
+
+/// Beside the names of combos, in their bank.
+pub fn words(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; A word over his head, B and C = its corner and `pw_wide` its letters. Carry: show it. With the bow it goes up by a
+        ; row, clear of the arrows, and shows whole or not at all: where its line is full it waits a few frames, at half its
+        ; pace, and tries `bow_perch` higher.
+        bow_words:
+            ld a,[ember]
+            cp $BOW
+            scf
+            ret nz
+            ld hl,bow_perch
+            ld a,c
+            sub [hl]
+            jp c,.top
+            sub ${ROW + 16}
+            jp nc,.high
+        .top:
+            xor a
+        .high:
+            add 16
+            ld c,a
+            ld hl,bow_hush
+            ld a,[hl]
+            or a
+            jp nz,.waits
+            ld a,[pw_wide]
+            ld d,a
+            ld a,[oam_i]
+            ld e,a
+            ld hl,0xC000
+        .each:
+            ld a,l
+            cp e
+            jp nc,.fits
+            ld a,[hl]
+            sub c
+            add 15
+            cp 31
+            jp nc,.next
+            inc d
+        .next:
+            ld a,l
+            add 4
+            ld l,a
+            jp .each
+        .fits:
+            ld a,d
+            cp 11
+            ret c
+            ld hl,bow_perch
+            ld a,[hl]
+            add 16
+            cp 48
+            jp c,.higher
+            xor a
+        .higher:
+            ld [hl],a
+            ld hl,bow_hush
+            ld [hl],4
+        .waits:
+            dec [hl]
+            ld a,[frame]
+            and 1
+            ret z
+            ld hl,pw_life
+            inc [hl]
+            ret
+    ")
+}
+
+/// In the bank that is always there: for the feedback ladder and the bosses.
+pub fn calm(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Carry: this hit is the bow's, or a body's it threw, and it freezes and shakes nothing. It hits all the time, so only
+        ; its sun arrow does, once, as it leaves. Keeps everything but A.
+        bow_calm:
+            ld a,[cut]
+            or a
+            ret nz
+            ld a,[ember]
+            xor $BOW
+            ret nz
+            ld [l_stop],a
+            ld [l_shake],a
+            ld [l_slow],a
+            scf
+            ret
+
+        ; B = what a shot does to a boss. The bow does half until he's at half, or his first patterns would never play.
+        bow_tames:
+            ld a,[ember]
+            cp $BOW
+            ret nz
+            ld a,[boss_low]
+            or a
+            ret nz
+            srl b
+            ret
+    ")
+}
+
+/// Landing and drawing, in the bank with the creatures.
+pub fn fight(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; In place of the rest of `meet_shots`: B and C, D and E = the corners a shot can have and touch.
+        bow_meet:
+            ld a,[bow_ray]
+            or a
+            jp z,.arrows
+            ld a,[bow_w]
+            ld l,a
+            ld a,[bow_x]
+            ld h,a
+            ld a,b
+            add ${SHOT_WIDE - 1}
+            sub h
+            jp c,.before
+            cp l
+            jp nc,.arrows
+            jp .across
+        .before:
+            cpl
+            inc a
+            ld h,a
+            ld a,c
+            sub ${SHOT_WIDE - 1}
+            ld l,a
+            ld a,h
+            cp l
+            jp nc,.arrows
+        .across:
+            ld a,[bow_h]
+            ld l,a
+            ld a,[bow_y]
+            ld h,a
+            ld a,d
+            add ${SHOT_TALL + 3}
+            sub h
+            jp c,.above
+            cp l
+            jp nc,.arrows
+            jp .shone
+        .above:
+            cpl
+            inc a
+            ld h,a
+            ld a,e
+            sub ${SHOT_TALL - 1}
+            ld l,a
+            ld a,h
+            cp l
+            jp nc,.arrows
+        .shone:
+            ld hl,bow_ray
+            call bow_lands
+            ret z
+        .arrows:
+            ld a,d
+            sub $SHOCK
+            ld d,a
+            ld a,e
+            add $SHOCK
+            ld e,a
+            ld hl,shots
+        .each:
+            ld a,[hl+]
+            or a
+            jp z,.next
+            push bc
+            push de
+            push hl
+            inc l
+            inc l
+            inc l
+            inc l
+            ld h,[hl]
+            ; The whole way it came this frame counts.
+            bit 2,h
+            jp nz,.stands
+            ld a,c
+            add $PACE
+            ld c,a
+            bit 1,h
+            jp z,.swept
+            ld a,b
+            sub $PACE
+            ld b,a
+            jp .swept
+        .stands:
+            ld a,e
+            add $PACE
+            ld e,a
+            bit 1,h
+            jp nz,.swept
+            ld a,d
+            sub $PACE
+            ld d,a
+        .swept:
+            pop hl
+            ld a,[hl+]
+            sub b
+            cp c
+            jp nc,.missed
+            ld a,[hl]
+            sub d
+            cp e
+        .missed:
+            pop de
+            pop bc
+            jp nc,.next
+            dec l
+            dec l
+            call bow_lands
+            ret z
+        .next:
+            ld a,l
+            and 0xF8
+            add 8
+            ld l,a
+            cp $BURST_AT
+            jp nz,.each
+            ld a,[hl+]
+            or a
+            ret z
+            cp $BOOM_WAITS
+            ret nc
+            ld a,c
+            add ${BURST_WIDE * 2}
+            ld c,a
+            ld a,[hl+]
+            sub b
+            add $BURST_WIDE
+            cp c
+            ret nc
+            ld a,e
+            add ${BURST_WIDE * 2}
+            ld e,a
+            ld a,[hl]
+            sub d
+            add $BURST_WIDE
+            cp e
+            ret nc
+            dec l
+            dec l
+
+        ; HL = the life of what touches whoever is in `m_`. Once each: bytes 6 and 7 remember who. Goes on as any shot does.
+        bow_lands:
+            push bc
+            push de
+            push hl
+            ld a,l
+            add 6
+            ld l,a
+            ld a,[m_i]
+            bit 7,a
+            jp z,.low
+            inc l
+        .low:
+            swap a
+            and 7
+            inc a
+            ld b,a
+            ld a,128
+        .bit:
+            rlca
+            dec b
+            jp nz,.bit
+            ld b,a
+            and [hl]
+            jp nz,.no
+            call shot_waits
+            jp c,.no
+            ld a,b
+            or [hl]
+            ld [hl],a
+            pop hl
+            ld a,[bow_base]
+            ld b,a
+            ld a,h
+            cp $RAY_PAGE
+            jp z,.sun
+            ld a,l
+            cp $BURST_AT
+            jp z,.burst
+            ld a,b
+            ld c,0
+            ld d,2
+            jp .told
+        .sun:
+            ; Always critical, and it throws them back.
+            ld a,b
+            add $SUN_MORE
+            ld c,1
+            ld d,14
+            jp .told
+        .burst:
+            ld a,b
+            srl a
+            jp nz,.some
+            inc a
+        .some:
+            ld c,0
+            ld d,6
+        .told:
+            ld [e_damage],a
+            ld a,c
+            ld [arm_second],a
+            ld a,d
+            ld [e_knock],a
+            ld a,l
+            cp $BURST_AT
+            call nz,bow_bursts
+            ld a,l
+            add 3
+            ld l,a
+            ld a,[hl]
+            pop de
+            pop bc
+            or a
+            jp shot_direction
+        .no:
+            pop hl
+            pop de
+            pop bc
+            scf
+            jp shot_direction
+
+        ; An arrow doesn't stop where it hits: the ring opens again. The burst comes when it has gone by, for whoever stands
+        ; beside and not for those it went through. One burst at a time.
+        bow_bursts:
+            ld a,h
+            cp $RAY_PAGE
+            ret z
+            push hl
+            inc l
+            inc l
+            ld a,[hl+]
+            add 7
+            ld c,a
+            inc l
+            inc l
+            ld a,[m_x]
+            add 4
+            ld b,a
+            ld a,[hl]
+            bit 2,a
+            ld a,$LYING
+            jp z,.ring
+            dec l
+            dec l
+            dec l
+            dec l
+            ld a,[hl]
+            add 4
+            ld b,a
+            ld a,[m_y]
+            ld c,a
+            ld a,$STANDS
+        .ring:
+            call bow_ripple
+            pop hl
+            ld a,[shots+40]
+            or a
+            ret nz
+            ld a,[m_x]
+            add 4
+            ld b,a
+            ld a,[m_y]
+            ld c,a
+            push hl
+            ld de,shots+40
+            ld a,$BOOM
+            ld [de],a
+            inc e
+            ld a,b
+            ld [de],a
+            inc e
+            ld a,c
+            ld [de],a
+            inc e
+            ld a,l
+            add 3
+            ld l,a
+            ld a,[hl]
+            and 128
+            jp z,.right
+            ld a,254
+        .right:
+            inc a
+            ld [de],a
+            inc e
+            xor a
+            ld [de],a
+            inc e
+            ld [de],a
+            inc e
+            ld a,l
+            add 3
+            ld l,a
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl]
+            ld [de],a
+            pop hl
+            ret
+
+        ; Whether the creature in slot `draw_i` takes a turn at being drawn first. With the bow only those beside him do: the
+        ; rest aren't on his lines. Carry when it does, as it always does with another gun.
+        bow_beside:
+            ld a,[ember]
+            cp $BOW
+            scf
+            ret nz
+            ld a,[draw_i]
+            add 2
+            ld l,a
+            ld h,0xC4
+            ld a,[py]
+            ld b,a
+            ld a,[hl]
+            sub b
+            add $LEVEL
+            cp ${LEVEL * 3}
+            ld a,[draw_i]
+            ld l,a
+            ret
+
+        ; After two have had their turn. In a dash he is so wide himself that one at a time has to do.
+        bow_turns:
+            ld a,[ember]
+            cp $BOW
+            ret nz
+            ld a,[dash_time]
+            or a
+            ret z
+            ld a,[drawn_1]
+            sub $NOT_FIVE
+            jp nc,.on
+            add $ALL_SLOTS
+        .on:
+            ld [draw_first],a
+            ret
+    ")
+    ring(mut p, "bow_ripple")
+}
+
+/// The Crossing's first room, with the creatures' bank: the bow on the wall, its cups, and the moment it wakes.
+pub fn altar(mut p: pepper.sm83.Asm) {
+    p.data("bow_cups", CUPS)
+    code(mut p, "
+        bow_altar:
+            ld a,[bow_sent]
+            cp 3
+            jp c,.sends
+            ld a,[frozen]
+            or a
+            call z,.lives
+            ; The cups.
+            ld a,[bow_seen]
+            srl a
+            ld [bow_i],a
+            ld hl,bow_cups
+            ld a,4
+        .cup:
+            ld [bow_step],a
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            ld c,a
+            push hl
+            call to_screen
+            ld de,${(HANGS.to_u64() + 16) * 256 + STEEL.to_u64()}
+            ld a,[bow_i]
+            srl a
+            ld [bow_i],a
+            jp nc,.out
+            ld a,[bow_step]
+            add a
+            add a
+            ld h,a
+            ld a,[frame]
+            add h
+            srl a
+            srl a
+            and 2
+            add ${HANGS + 18}
+            ld d,a
+            ld e,3
+        .out:
+            call dot
+            pop hl
+            ld a,[bow_step]
+            dec a
+            jp nz,.cup
+            ; Once it has come down it is a weapon like any other.
+            ld a,[lit]
+            and $WOKEN
+            ret nz
+            ld a,[bow_rite]
+            cp $WAKES
+            ld de,${(HANGS.to_u64() + 8) * 256 + STEEL.to_u64()}
+            jp c,.dark
+            ld de,${HANGS.to_u64() * 256 + 3}
+            cp ${WAKES + 8}
+            jp nc,.lit
+            ld e,2
+            jp .lit
+        .dark:
+            ; It shakes before it wakes.
+            or a
+            ld a,$HANGS_X
+            jp z,.still
+            ld a,[frame]
+            and 2
+            add ${HANGS_X - 1}
+        .still:
+            ld b,a
+            ld c,$HANGS_Y
+            jp .show
+        .lit:
+            ld a,[bow_ax]
+            ld b,a
+            ld a,[bow_ay]
+            ld c,a
+        .show:
+            call to_screen
+            call .two
+            ld a,c
+            add 16
+            ld c,a
+        .two:
+            call .one
+            call .one
+            ld a,b
+            sub 16
+            ld b,a
+            ret
+        .one:
+            push bc
+            push de
+            call dot
+            pop de
+            pop bc
+            inc d
+            inc d
+            ld a,b
+            add 8
+            ld b,a
+            ret
+
+        ; Its pictures, eight tiles at a time.
+        .sends:
+            swap a
+            srl a
+            ld b,a
+            add $HANGS
+            ld e,a
+            ld a,b
+            ld h,0
+            ld l,a
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld bc,bow_hangs
+            add hl,bc
+            ld a,[bow_sent]
+            cp 2
+            ld b,8
+            jp c,.many
+            ld b,6
+        .many:
+            call bow_asks
+            ret nc
+            ld hl,bow_sent
+            inc [hl]
+            ret
+
+        .lives:
+            ld hl,bow_seen
+            ld a,[lit]
+            ld b,a
+            and [hl]
+            ld [hl],a
+            ld a,b
+            and $WOKEN
+            jp z,.asleep
+            ld a,b
+            and $FOUR
+            ld [hl],a
+            ret
+        .asleep:
+            ld a,[bow_clock]
+            inc a
+            ld [bow_clock],a
+            cp $CALM
+            ret c
+            ld a,${CALM - NEXT_CUP}
+            ld [bow_clock],a
+            ; The first that burns and isn't seen to.
+            ld a,[hl]
+            cpl
+            and b
+            and $FOUR
+            jp z,.all
+            ld c,a
+            cpl
+            inc a
+            and c
+            ld c,a
+            or [hl]
+            ld [hl],a
+            ld hl,bow_cups
+            srl c
+        .which:
+            srl c
+            jp z,.found
+            inc hl
+            inc hl
+            jp .which
+        .found:
+            call .star
+            jp say_kindle
+        .star:
+            ld a,[hl+]
+            sub 4
+            ld [fx_x],a
+            ld a,[hl]
+            sub 3
+            ld [fx_y],a
+            ld a,4
+            ld [fx_kind],a
+            jp add_fx
+        .all:
+            ld a,[hl]
+            cp $FOUR
+            ret nz
+            ld a,${CALM - 1}
+            ld [bow_clock],a
+            ld hl,bow_rite
+            inc [hl]
+            ld a,[hl]
+            cp $WAKES
+            ret c
+            jp z,.wakes
+            cp $COMES
+            jp nc,.comes
+            ; Awake: light pours off it.
+            and 3
+            ret nz
+        .sparks:
+            ld a,[bow_ax]
+            add 7
+            ld [qx],a
+            ld a,[bow_ay]
+            add 14
+            ld [qy],a
+            jp burst
+        .wakes:
+            ld a,$HANGS_X
+            ld [bow_ax],a
+            ld a,$HANGS_Y
+            ld [bow_ay],a
+            ld a,4
+            ld [white],a
+            ld [fx_kind],a
+            ld a,16
+            ld [shake],a
+            ld a,10
+            ld [stop],a
+            ld a,$HANGS_X
+            ld [fx_x],a
+            ld a,${HANGS_Y + 8}
+            ld [fx_y],a
+            call add_fx
+            ; And every cup with it.
+            ld hl,bow_cups
+            ld b,4
+        .flares:
+            push bc
+            push hl
+            call .star
+            pop hl
+            pop bc
+            inc hl
+            inc hl
+            dec b
+            jp nz,.flares
+            ld a,$SUN_SOUND
+            call say_attack
+            jp .sparks
+        .comes:
+            cp $SETTLES
+            jp nc,.settles
+            ; Over his head, wherever he goes.
+            and 3
+            call z,.sparks
+            ld a,[px]
+            ld b,a
+            ld a,[py]
+            sub 52
+            jp nc,.under
+            xor a
+        .under:
+            ld c,a
+            jp .towards
+        .settles:
+            ld [hl],$SETTLES
+            ld a,[frame]
+            and 3
+            call z,.sparks
+            ld bc,${WAITS_X.to_u64() * 256 + WAITS_Y.to_u64() - 16}
+            call .towards
+            ld a,[bow_ax]
+            cp b
+            ret nz
+            ld a,[bow_ay]
+            cp c
+            ret nz
+            ; There. Saved in both copies, as a coat is.
+            ld hl,lit
+            ld a,[hl]
+            or $WOKEN
+            ld [hl],a
+            ld [run_new_outfit],a
+            ld a,8
+            ld [shake],a
+            ld a,4
+            ld [fx_kind],a
+            ld a,$WAITS_X
+            ld [fx_x],a
+            ld a,${WAITS_Y - 8}
+            ld [fx_y],a
+            call add_fx
+            call bow_set_down
+            jp say_ability
+        ; Two pixels a frame each way to (B, C).
+        .towards:
+            ld hl,bow_ax
+            ld a,b
+            call .nearer
+            inc hl
+            ld a,c
+        .nearer:
+            cp [hl]
+            ret z
+            jp c,.less
+            inc [hl]
+            cp [hl]
+            ret z
+            inc [hl]
+            ret
+        .less:
+            dec [hl]
+            cp [hl]
+            ret z
+            dec [hl]
+            ret
+
+        ; It waits for him by the well, unless he has it.
+        bow_set_down:
+            ld a,[lit]
+            and $WOKEN
+            ret z
+            ld a,[ember]
+            cp $BOW
+            ret z
+            ld a,$WAITS_X
+            ld [new_x],a
+            ld a,$WAITS_Y
+            ld [new_y],a
+            ld a,[run_level]
+            ld b,a
+            ld c,0
+            ld a,$BOW
+            jp put_weapon
+    ")
+    p.label("bow_asks")
+    p.bank_of("bow_hangs")
+    p.jump("send_soon")
+}
+
+/// Beside `draw_held`: the whole bow in both hands' tiles. It goes where the pose holds a gun, or in front of him.
+pub fn hands(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Carry: it is out, and drawn.
+        bow_held:
+            ld a,[ember]
+            cp $BOW
+            jp nz,.no
+            ld a,[want_gun]
+            or a
+            jp z,.no
+            ld de,0x0AF2
+            ld hl,body+8
+            ld a,[body+10]
+            bit 5,a
+            jp z,.other
+            inc a
+            jp nz,.here
+        .other:
+            ld hl,body+11
+            ld a,[body+13]
+            bit 5,a
+            jp z,.placed
+            inc a
+            jp z,.placed
+        .here:
+            ld d,[hl]
+            inc hl
+            ld e,[hl]
+        .placed:
+            call attach
+            ; White only for the moment to let go, whatever else he glows for.
+            ld a,[bow_flash]
+            or a
+            jp z,.plain
+            ld a,2
+        .plain:
+            ld [p_paint],a
+            ; What was in the other hand has lost its tiles.
+            xor a
+            ld [pictures+8],a
+            dec a
+            ld [pictures+6],a
+            ld a,[gun_aim]
+            ld b,a
+            ld a,[arm_gun]
+            add b
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,weapon_guns
+            add hl,de
+            ld bc,pictures
+            ld a,$HANDS
+            ld [p_tile],a
+            call show_picture
+            scf
+            ret
+        .no:
+            or a
+            ret
+    ")
+}
+
+// ---- pictures ----
+
+/// Each drawing of the bow for `weapon_guns`: its picture, its corner from the hand, and its sprites. Right, up and down of
+/// nocked, half drawn, full, loosed, and full with the sun on it.
+pub fn held() -> Vec<(str, i64, i64, Vec<(i64, i64)>)> {
+    [
+        (NOCK_RIGHT, 1, -14, [(1, -14), (1, 2)]),
+        (NOCK_UP, -14, -11, [(-16, -6), (-8, -10), (0, -11), (8, -7)]),
+        (NOCK_DOWN, -14, -1, [(-16, -1), (-8, 1), (0, 1), (8, -1)]),
+        (HALF_RIGHT, 1, -14, [(1, -14), (1, 2)]),
+        (HALF_UP, -14, -13, [(-14, -7), (-6, -13), (-6, 3), (2, -11), (10, -4)]),
+        (HALF_DOWN, -14, -4, [(-14, -2), (-6, -4), (-6, 12), (2, -4), (10, -2)]),
+        (FULL_RIGHT, 1, -14, [(1, -14), (1, 2)]),
+        (FULL_UP, -13, -10, [(-14, -7), (-6, -10), (-6, 6), (2, -9), (10, -4)]),
+        (FULL_DOWN, -13, -8, [(-13, -3), (-5, -8), (-5, 8), (3, -5), (11, -3)]),
+        (LOOSE_RIGHT, 1, -14, [(1, -14), (1, 2)]),
+        (LOOSE_UP, -15, -14, [(-16, -8), (-8, -14), (0, -14), (8, -8)]),
+        (LOOSE_DOWN, -15, 1, [(-16, 1), (-8, 3), (0, 3), (8, 1)]),
+        (SUN_RIGHT, 1, -14, [(1, -14), (1, 2)]),
+        (SUN_UP, -13, -15, [(-16, -5), (-8, -13), (-8, 3), (0, -15), (0, 1), (8, -6)]),
+        (SUN_DOWN, -13, -8, [(-16, -3), (-8, -8), (-8, 8), (0, -8), (0, 8), (8, -3)]),
+    ]
+}
+
+fn sprites() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for text in [AR_HEAD, AR_SHAFT, AR_LINE, AR_THIN, AR_TAIL, AR_UP, AR_UP_LINE, AR_UP_TAIL, AR_SLANT, AR_RING2, AR_RING_UP, AR_HALO, AR_STAR, AR_ARC, AR_SUN, AR_SUN2, AR_SUN_UP, AR_SUN_UP2] {
+        for b in pixels(text) { out.push(b) }
+    }
+    out
+}
+
+/// A picture sixteen across, as pairs of sprites from the top.
+fn blocks(text: str, tall: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let px = pepper.art.pixels(text)
+    for row in 0..tall / 16 {
+        for x in [0u64, 8] {
+            for y in [0u64, 8] { for b in pepper.art.tile(px, 16, x, row * 16 + y) { out.push(b) } }
+        }
+    }
+    out
+}
+
+/// A picture eight across, as tiles.
+fn pixels(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let (low, high) = (0u8, 0u8)
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '.' || c >= '1' && c <= '3' {
+            let ink: u8 = if c == '.' { 0 } else { c - '0' }
+            low = low << 1 | ink & 1
+            high = high << 1 | ink >> 1
+            n += 1
+            if n % 8 == 0 { out.push(low); out.push(high) }
+        }
+    }
+    assert n % 64 == 0
+    out
+}
+
+const NOCK_RIGHT: str = """
+    ...11...
+    ..131...
+    .3131...
+    .31231..
+    .31231..
+    .3.1231.
+    .3.1231.
+    .3.1231.
+    .3.1231.
+    .3..1231
+    .3..1231
+    .3..1231
+    .3..1231
+    .3..1231
+    33333333
+    .3..1231
+    .3..1231
+    .3..1231
+    .3..1231
+    .3..1231
+    .3.1231.
+    .3.1231.
+    .3.1231.
+    .3.1231.
+    .31231..
+    .31231..
+    .3131...
+    ..131...
+    ...11...
+    """
+
+const NOCK_UP: str = """
+    ..............3..............
+    .............333.............
+    ...........13.3.31...........
+    .......111133131331111.......
+    ......13333232323233331......
+    .....1332221223221222331.....
+    ....1232111.11311.1112321....
+    .1.12221......3......12221.1.
+    1211221.......3.......1221121
+    131221........3........122131
+    .123333333333232333333333321.
+    .121.....................121.
+    ..1.......................1..
+    """
+
+const NOCK_DOWN: str = """
+    ..1.......................1..
+    .121.....................121.
+    .123333333333232333333333321.
+    131221........3........122131
+    1211221.......3.......1221121
+    .1.12221......3......12221.1.
+    ....1232111.11311.1112321....
+    .....1332221223221222331.....
+    ......13333232323233331......
+    .......111133131331111.......
+    ...........13.3.31...........
+    .............333.............
+    ..............3..............
+    """
+
+const HALF_RIGHT: str = """
+    ..11....
+    ..131...
+    3131....
+    3.1231..
+    3.1231..
+    3.1231..
+    3..1231.
+    3..1231.
+    3..1231.
+    3..1231.
+    3...1231
+    3...1231
+    3...1231
+    3...2231
+    33333333
+    3...2231
+    3...1231
+    3...1231
+    3...1231
+    3..1231.
+    3..1231.
+    3..1231.
+    3..1231.
+    3.1231..
+    3.1231..
+    3.1231..
+    3131....
+    ..131...
+    ..11....
+    """
+
+const HALF_UP: str = """
+    ..............3..............
+    .............333.............
+    ............3.3.3............
+    ..............3..............
+    ...........1..3..1...........
+    ........1113313133111........
+    ......11333232323233311......
+    .....1332221223221222331.....
+    .....132111.11311.111231.....
+    ....1221......3......1221....
+    .1.1221.......3.......1221.1.
+    121221........3........122121
+    132221........3........122231
+    .1233.........3.........3321.
+    .121.3333.....3.....3333.121.
+    ..1......3333.3.3333......1..
+    .............232.............
+    ............2...2............
+    """
+
+const HALF_DOWN: str = """
+    ............2...2............
+    .............232.............
+    ..1......3333.3.3333......1..
+    .121.3333.....3.....3333.121.
+    .1233.........3.........3321.
+    132221........3........122231
+    121221........3........122121
+    .1.1221.......3.......1221.1.
+    ....1221......3......1221....
+    .....132111.11311.111231.....
+    .....1332221223221222331.....
+    ......11333232323233311......
+    ........1113313133111........
+    ...........1..3..1...........
+    ..............3..............
+    ............3.3.3............
+    .............333.............
+    ..............3..............
+    """
+
+const FULL_RIGHT: str = """
+    ..11....
+    .131....
+    3131....
+    31231...
+    3.1231..
+    3.1231..
+    ...1231.
+    ...1231.
+    ...1231.
+    ...1231.
+    ....1231
+    ....1231
+    ....1231
+    22223322
+    33333333
+    22223322
+    ....1231
+    ....1231
+    ....1231
+    ...1231.
+    ...1231.
+    ...1231.
+    ...1231.
+    3.1231..
+    3.1231..
+    31231...
+    3131....
+    .131....
+    ..11....
+    """
+
+const FULL_UP: str = """
+    .............3.............
+    ..........1.333.1..........
+    .......1113313133111.......
+    ......133323232323331......
+    .....13222122322122231.....
+    ....132111.11311.111231....
+    ...1221......3......1221...
+    ...121.......3.......121...
+    .11221.......3.......12211.
+    12121........3........12121
+    13221........3........12231
+    .1231........3........1321.
+    .12133.......3.......33121.
+    ..1...33.....3.....33...1..
+    ........3....3....3........
+    .........33..3..33.........
+    ...........33333...........
+    ............232............
+    """
+
+const FULL_DOWN: str = """
+    ...........2...2...........
+    ............232............
+    ...........33333...........
+    .........33..3..33.........
+    ........3....3....3........
+    ..1...33.....3.....33...1..
+    .12133.......3.......33121.
+    .1231........3........1321.
+    13221........3........12231
+    12121........3........12121
+    .11221.......3.......12211.
+    ...121.......3.......121...
+    ...1221......3......1221...
+    ....132111.11311.111231....
+    .....13222122322122231.....
+    ......133323232323331......
+    .......1113313133111.......
+    ..........1.333.1..........
+    .............3.............
+    """
+
+const LOOSE_RIGHT: str = """
+    ....11..
+    ....131.
+    ..3131..
+    ..31231.
+    ..31231.
+    .3.1231.
+    .3.1231.
+    ..3.1231
+    ..3.1231
+    .3..1231
+    .3..1231
+    ..3.1231
+    ..3.1231
+    .3..1221
+    .3..1231
+    .3..1221
+    ..3.1231
+    ..3.1231
+    .3..1231
+    .3..1231
+    ..3.1231
+    ..3.1231
+    .3.1231.
+    .3.1231.
+    ..31231.
+    ..31231.
+    ..3131..
+    ....131.
+    ....11..
+    """
+
+const LOOSE_UP: str = """
+    ..........2....3....2..........
+    ...............3...............
+    ............2.....2............
+    ...............3...............
+    ...............................
+    .........11111...11111.........
+    ......1113333311133333111......
+    .....133322222222222223331.....
+    .1..12222111112221111122221..1.
+    121122211.....111.....112221121
+    1312211..3333333333333..1122131
+    .12333333.............33333321.
+    .121.......................121.
+    ..1.........................1..
+    """
+
+const LOOSE_DOWN: str = """
+    ..1.........................1..
+    .121.......................121.
+    .12333333.............33333321.
+    1312211..3333333333333..1122131
+    121122211.....111.....112221121
+    .1..12222111112221111122221..1.
+    .....133322222222222223331.....
+    ......1113333311133333111......
+    .........11111...11111.........
+    ...............................
+    ...............3...............
+    ............2.....2............
+    ...............3...............
+    ..........2....3....2..........
+    """
+
+const SUN_RIGHT: str = """
+    ..11....
+    .131....
+    3131....
+    31231...
+    3.1231..
+    3.1231..
+    ...1231.
+    ...1231.
+    ...1231.
+    ...1231.
+    ....1231
+    ....2231
+    .2223332
+    33333333
+    33333333
+    33333333
+    .2223332
+    ....2231
+    ....1231
+    ...1231.
+    ...1231.
+    ...1231.
+    ...1231.
+    3.1231..
+    3.1231..
+    31231...
+    3131....
+    .131....
+    ..11....
+    """
+
+const SUN_UP: str = """
+    .............2.............
+    .............3.............
+    ..........2..3..2..........
+    .............3.............
+    .............3.............
+    .........223333322.........
+    ..........1323231..........
+    .......1113323233111.......
+    ......133323232323331......
+    .....13222122322122231.....
+    ....132111.12321.111231....
+    ...1221.....232.....1221...
+    ...121......232......121...
+    .11221......232......12211.
+    12121.......232.......12121
+    13221.......232.......12231
+    .1231.......232.......1321.
+    .12133......232......33121.
+    ..1...33....232....33...1..
+    ........3...232...3........
+    .........33.232.33.........
+    ...........33333...........
+    ............232............
+    """
+
+const SUN_DOWN: str = """
+    ...........2...2...........
+    ............232............
+    ...........33333...........
+    .........33.232.33.........
+    ........3...232...3........
+    ..1...33....232....33...1..
+    .12133......232......33121.
+    .1231.......232.......1321.
+    13221.......232.......12231
+    12121.......232.......12121
+    .11221......232......12211.
+    ...121......232......121...
+    ...1221.....232.....1221...
+    ....132111.12321.111231....
+    .....13222122322122231.....
+    ......133323232323331......
+    .......1113323233111.......
+    ..........1323231..........
+    .........223333322.........
+    .............3.............
+    .............3.............
+    ..........2..3..2..........
+    .............3.............
+    .............2.............
+    """
+
+/// Half the beam's width in half pixels, along sixteen: its white, its yellow, and the teeth of its fire. The teeth race along
+/// it by four a frame and the white by eight. It narrows to the bow.
+const BEAM_WHITE: [u64; 16] = [9, 10, 10, 11, 11, 10, 9, 8, 7, 7, 8, 8, 9, 9, 8, 8]
+const BEAM_GOLD: [u64; 16] = [14, 15, 16, 17, 17, 16, 14, 13, 14, 15, 15, 14, 13, 13, 14, 14]
+const BEAM_FIRE: [u64; 16] = [16, 18, 21, 23, 23, 20, 17, 16, 17, 19, 17, 16, 18, 20, 18, 16]
+const BEAM_NARROW: [u64; 16] = [2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13, 14, 15, 15, 16]
+/// How wide each step is, in sixteenths: four that stream along at full width, and four that thin out.
+const BEAM_STEPS: [u64; 8] = [16, 16, 16, 16, 11, 5, 4, 2]
+
+/// The beam's tiles for a step, lying to the right or standing upward.
+fn beam(step: u64, tall: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for tile in 0..BEAM_TILES {
+        for y in 0..8u64 {
+            let (low, high) = (0u8, 0u8)
+            for x in 0..8u64 {
+                let along = tile % 4 * 8 + (if tall { 7 - y } else { x })
+                let across = tile / 4 * 8 + (if tall { x } else { y })
+                // From the middle, in half pixels.
+                let from = if across < 12 { 23 - across * 2 } else { across * 2 - 23 }
+                let wide = (if along < 16 { BEAM_NARROW[along] } else { 16 }) * BEAM_STEPS[step]
+                let race = (along + 64 - step * 4) % 16
+                let white = BEAM_WHITE[(along + 64 - step * 8) % 16] * wide / 256
+                let gold = BEAM_GOLD[race] * wide / 256
+                let fire = BEAM_FIRE[race] * wide / 256
+                // Every other dot past a colour's edge still has it.
+                let more = (along + across) % 2 * 2
+                let ink: u8 = if from <= white + more || from == 1 { 3 } else if from <= gold + more { 2 } else if from <= fire { 1 } else { 0 }
+                low = low << 1 | ink & 1
+                high = high << 1 | ink >> 1
+            }
+            out.push(low)
+            out.push(high)
+        }
+    }
+    out
+}
+
+const AR_HEAD: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    12......
+    .232....
+    ..23333.
+    33333333
+    ..23333.
+    .232....
+    12......
+    """
+
+const AR_SHAFT: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ..122222
+    33333333
+    ..122222
+    ........
+    ........
+    """
+
+const AR_UP: str = """
+    ...3....
+    ...3....
+    ..333...
+    ..333...
+    .23332..
+    2.333.2.
+    1.333.1.
+    ..232...
+    ..232...
+    ..232...
+    ..232...
+    ..232...
+    ..232...
+    ..232...
+    ..232...
+    ..232...
+    """
+
+const AR_LINE: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ......12
+    33333333
+    ......12
+    ........
+    ........
+    """
+
+const AR_THIN: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    22222333
+    ........
+    ........
+    ........
+    """
+
+const AR_TAIL: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    1..12.22
+    ........
+    ........
+    ........
+    """
+
+const AR_UP_LINE: str = """
+    ..232...
+    ..232...
+    ..23....
+    ...3....
+    ...3....
+    ...3....
+    ...3....
+    ...3....
+    ...3....
+    ...3....
+    ...3....
+    ...3....
+    ...2....
+    ...2....
+    ...2....
+    ...2....
+    """
+
+const AR_UP_TAIL: str = """
+    ...3....
+    ...2....
+    ...2....
+    ...2....
+    ........
+    ...2....
+    ...2....
+    ........
+    ...1....
+    ........
+    ...1....
+    ........
+    ........
+    ...1....
+    ........
+    ........
+    """
+
+const AR_SLANT: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ......22
+    ....3333
+    .33333..
+    333.....
+    2.......
+    ........
+    """
+
+const AR_RING2: str = """
+    ...22...
+    ..3..2..
+    .3....3.
+    .2....3.
+    2.....3.
+    2......3
+    2......3
+    1......3
+    2......3
+    2......3
+    2.....3.
+    .2....3.
+    .3....3.
+    ..3..2..
+    ...22...
+    ........
+    """
+
+const AR_RING_UP: str = """
+    ........
+    ........
+    ........
+    ........
+    .....223
+    ...32...
+    ..2.....
+    .2......
+    .2......
+    ..3.....
+    ...33...
+    .....333
+    ........
+    ........
+    ........
+    ........
+    """
+
+const AR_HALO: str = """
+    ...33...
+    ..3333..
+    ..3233..
+    .32..33.
+    .2...33.
+    .2...23.
+    .2...33.
+    2.....23
+    2.....33
+    2.....23
+    2.....33
+    2.....23
+    2.....33
+    2.....23
+    2.....33
+    2.....23
+    """
+
+const AR_STAR: str = """
+    ........
+    ...3....
+    ...3....
+    ...3....
+    .2.3.2..
+    ..333...
+    .23332..
+    33333333
+    .23332..
+    ..333...
+    .2.3.2..
+    ...3....
+    ...3....
+    ...3....
+    ........
+    ........
+    """
+
+const AR_ARC: str = """
+    .....22.
+    ...2233.
+    ..2333..
+    ..233...
+    .233....
+    .233....
+    .23.....
+    .23.....
+    .23.....
+    .233....
+    .233....
+    ..233...
+    ..2333..
+    ...2233.
+    .....22.
+    ........
+    """
+
+const AR_SUN: str = """
+    2.......
+    2.......
+    22......
+    222.....
+    222.....
+    3222....
+    33222...
+    33222...
+    333222..
+    3333222.
+    33333223
+    33333322
+    33333332
+    33333333
+    33333333
+    33333333
+    """
+
+const AR_SUN2: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    3.......
+    23......
+    223.....
+    33223...
+    33333223
+    """
+
+const AR_SUN_UP: str = """
+    3.......
+    33......
+    332.....
+    3322....
+    33322...
+    333322..
+    3333322.
+    33333322
+    33333332
+    33333333
+    33333333
+    33333333
+    33333333
+    33333333
+    33333333
+    33333332
+    """
+
+const AR_SUN_UP2: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    2.......
+    22......
+    322.....
+    3322....
+    33322...
+    333322..
+    3333322.
+    22222222
+    """
+
+const HANGS_LIT: str = """
+    ................
+    ................
+    ...11...........
+    .11321..........
+    13211...........
+    .13211..........
+    ..33321.........
+    ..313321........
+    ..3.13331.......
+    ..3..13331......
+    ..3...1331......
+    ..3...1331......
+    ..3...1331......
+    ..3....1331.....
+    ..3...13333.....
+    ..2...1321.3....
+    ..33333333333...
+    ..2...1321.3....
+    ..3...13333.....
+    ..3....1331.....
+    ..3...1331......
+    ..3...1331......
+    ..3...1331......
+    ..3..13331......
+    ..3.13331.......
+    ..313321........
+    ..33321.........
+    .13211..........
+    13211...........
+    .11321..........
+    ...11...........
+    ................
+    """
+
+const HANGS_DARK: str = """
+    ................
+    ................
+    ...11...........
+    .11211..........
+    11111...........
+    .12111..........
+    ..21111.........
+    ..211111........
+    ..2.11221.......
+    ..2..11221......
+    ..2...1121......
+    ..2...1121......
+    ..2...1121......
+    ..2....1121.....
+    ..2...11222.....
+    ..1...1111.2....
+    ..22222222222...
+    ..1...1111.2....
+    ..2...11222.....
+    ..2....1121.....
+    ..2...1121......
+    ..2...1121......
+    ..2...1121......
+    ..2..11221......
+    ..2.11221.......
+    ..211111........
+    ..21111.........
+    .12111..........
+    11111...........
+    .11211..........
+    ...11...........
+    ................
+    """
+
+const CUP_DARK: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ...1....
+    ...1....
+    .111111.
+    .122221.
+    ..1221..
+    ...11...
+    ..1111..
+    .112211.
+    """
+
+const CUP_LIT: str = """
+    ........
+    ...3....
+    ...3....
+    ..32....
+    ..332...
+    .23332..
+    .233332.
+    .2333.2.
+    ..2332..
+    ...33...
+    .133331.
+    .122221.
+    ..1221..
+    ...11...
+    ..1331..
+    .112211.
+    """
+
+const CUP_LIT2: str = """
+    ....2...
+    ........
+    ....3...
+    ...233..
+    ..2333..
+    ..33332.
+    .233332.
+    .23333..
+    ..2333..
+    ...33...
+    .133331.
+    .122221.
+    ..1221..
+    ...11...
+    ..1331..
+    .112211.
+    """
+
+const ICON_BOW: str = """
+    ......1111......
+    .....133321.....
+    .....132222.....
+    ......1.12221...
+    .....13..12331..
+    ....13....12331.
+    .11.13.....1231.
+    1331311111112331
+    1333333333333333
+    1331311111112331
+    .11.13.....1231.
+    ....13....12331.
+    .....13..12331..
+    ......1.12221...
+    .....132222.....
+    .....133321.....
+    """
+
+const BIG_BOW: str = """
+    1.1.1.1.1.1.11111.1.1.1.1.1.1.1.
+    .....1...1.1133311.1.1.1.1.1.1.1
+    1.1.1.1.1.113333111.1.1.1.1.1.1.
+    ...........133332111...1.1.1.1.1
+    1.1.1.1.1.11322333111.1.1.1.111.
+    .1...1...1133112333211.1.1.1.1.1
+    1.1.1.1.1113111122332111111.1.1.
+    .......111311..1122332113111.1.1
+    1.1.1.1.13311.1.11123331131.111.
+    .1...1.11311.1.1.111233211111111
+    1.1.1.11311.1.1.1.11123321113311
+    ...1..1131.1...1.1.1122331111311
+    11111113111.1.1.1.1.11233311111.
+    .122223311.1.1.1.1.11123333311.1
+    11122221111111111111122233333111
+    ..112222333333333333333333333311
+    1.112222333333333333333333333311
+    .1122221111111111111122333333111
+    112222331.1.1.1.1.1.112333331111
+    .111111311.1.1.1.1.1112333111111
+    1.1.1.11311.111.111.122331111311
+    .1.1.1.13111.1.1.1.1123321.13311
+    1.1.1.1113111.1.1.11233211111111
+    ...1.1.11331.1.1111233311311.1.1
+    1.1.1.1.113111111223321131111111
+    .1.1.1.1.11311112233211111.1.1.1
+    1.1.1.1.1.133112333211111.111111
+    .1.1.1.1.1113223331111.1.1.1.1.1
+    1.1.111.111133332111111111111111
+    .1.1.1.1.1.1333311.1.1.1.1.1.1.1
+    1.1.1.1.1.1113331.111.1111111111
+    .1.1.1.1.1.1111111.1.1.1.1.1.1.1
+    """

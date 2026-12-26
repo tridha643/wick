@@ -1,0 +1,67 @@
+/// Every weapon by its number, in one place. The first sixteen are `knight_weapons`', and those from 16 up each have a file of
+/// their own. Counts, masks, loops, the save, the prizes and the pages all follow from here. What else a new weapon needs is
+/// in `design/ENGINE.md`, section 7.
+namespace pepper.knight_rack
+
+/// How many there are. Numbers up to 23 fit the sets and the save.
+pub const WEAPONS: u64 = 17
+/// A bit for each that goes in the blade hand. The rest are guns.
+pub const BLADES: u64 = 0xFF
+/// A bit for each that no prize, shop or creature gives, and that never counts as found.
+pub const APART: u64 = 1 << pepper.knight_bow.BOW.to_u64()
+/// Bytes in a set of weapons.
+pub const SET: u64 = 3
+
+/// Those after the sixteenth, in order. `big` is the label of its 32x32 picture on a slab, `shelf` of the same without one.
+/// The name is in two words, for a card.
+pub struct Extra { first: str, last: str, big: str, shelf: str }
+pub fn extras() -> Vec<Extra> {
+    [
+        Extra { first: "DAWN", last: "BOW", big: "bow_big", shelf: "bow_shelf" },
+    ]
+}
+pub const FIRST_EXTRA: u64 = 16
+
+pub fn is_blade(id: u64) -> bool { BLADES >> id & 1 == 1 }
+pub fn is_apart(id: u64) -> bool { APART >> id & 1 == 1 }
+/// The first of its icon's four tiles in the second bank of sprites.
+pub fn icon(id: u64) -> u8 {
+    if id < FIRST_EXTRA { pepper.knight_arms.ICON + 4 * id.to_u8() } else { pepper.knight_bow.ICON + 4 * (id - FIRST_EXTRA).to_u8() }
+}
+/// Those that prizes, shops and creatures may give.
+pub fn findable() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for id in 0..WEAPONS { if !is_apart(id) { out.push(id.to_u8()) } }
+    out
+}
+
+/// In the bank that is always there.
+pub fn fixed(mut p: pepper.sm83.Asm) {
+    // Carry when weapon A goes in the blade hand. Keeps every register.
+    p.label("is_blade")
+    p.cp(FIRST_EXTRA.to_u8())
+    p.when(.C) { p =>
+        p.cp(8)
+        p.ret()
+    }
+    for id in FIRST_EXTRA..WEAPONS {
+        if is_blade(id) {
+            p.cp(id.to_u8())
+            p.when(.Z) { p => p.op([0x37]); p.ret() }
+        }
+    }
+    p.op([0xB7])
+    p.ret()
+}
+
+test "the list of weapons agrees with itself" {
+    assert WEAPONS <= SET * 8 && WEAPONS - FIRST_EXTRA == extras().len()
+    // The first sixteen are eight blades and eight guns.
+    assert BLADES & 0xFFFF == 0xFF && BLADES >> WEAPONS == 0 && APART >> WEAPONS == 0
+    assert icon(WEAPONS - 1) + 4 <= 128
+    let blades = 0u64
+    for b in pepper.knight_arms.blades() { blades |= 1 << b.id.to_u64() }
+    let guns = 0u64
+    for e in pepper.knight_arms.embers() { guns |= 1 << e.id.to_u64() }
+    assert blades == BLADES && blades | guns == (1 << WEAPONS) - 1
+}

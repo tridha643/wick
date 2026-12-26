@@ -1475,6 +1475,11 @@ priv fn words() -> Vec<str> {
     for mark in ["^","v","NEW"] {
         for i in 15..23u64 { rows.push("$mark ${BOOK[i].0}") }
         for word in ["SPARK","SCATTER","GOB","LONG NEEDLE","WAX MINES","HALO","DRAIN JET","MOTH SWARM"] { rows.push("$mark $word") }
+        for i in 0..pepper.knight_rack.extras().len() {
+            let e = pepper.knight_rack.extras()[i]
+            // One there is only one of is neither new nor better than his.
+            rows.push(if pepper.knight_rack.is_apart(16+i) { "${e.first} ${e.last}" } else { "$mark ${e.first} ${e.last}" })
+        }
     }
     rows
 }
@@ -1706,26 +1711,51 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     }
 
     // m_hits is the ground weapon. Leave a full sprite row for the layout prompt.
-    p.label("pw_weapon")
-    p.load("m_hits")
-    p.op([0x4F,0xE6,7])
-    lookup(mut p,"pw_masks")
-    p.op([0x47,0x79])
-    p.hl("run_found")
-    p.cp(8)
-    p.when(.NC) { p => p.op([0x2C]) }
-    p.op([0x7E,0xA0,0x06,2])
-    p.when(.NZ) { p =>
-        p.op([0x79])
-        p.cp(8)
-        p.load("run_blade_level")
-        p.when(.NC) { p => p.load("run_ember_level") }
-        p.cp_var("near_level")
-        p.op([0x06,0])
-        p.when(.NC) { p => p.op([0x04]) }
-    }
-    p.op([0x78,0xCB,0x37,0x81])
-    p.cp(48)
+    pepper.knight_run.code(mut p, "
+        pw_weapon:
+            ld a,[m_hits]
+            ld c,a
+            ld hl,run_found
+        .byte:
+            cp 8
+            jp c,.bit
+            sub 8
+            inc hl
+            jp .byte
+        .bit:
+            push hl
+            ld e,a
+            ld d,0
+            ld hl,pw_masks
+            add hl,de
+            ld a,[hl]
+            pop hl
+            and [hl]
+            ; New to him, or no better than what he holds, or better.
+            ld b,2
+            jp z,.told
+            ld a,c
+            call is_blade
+            ld a,[run_blade_level]
+            jp c,.level
+            ld a,[run_ember_level]
+        .level:
+            ld hl,near_level
+            ld b,0
+            cp [hl]
+            jp c,.told
+            inc b
+        .told:
+            ld a,c
+            inc b
+        .row:
+            dec b
+            jp z,.shows
+            add ${pepper.knight_rack.WEAPONS}
+            jp .row
+        .shows:
+    ")
+    p.cp((pepper.knight_rack.WEAPONS*3).to_u8())
     p.ret_if(.NC)
     p.cp_var("pw_shop")
     p.ret_if(.Z)
@@ -2027,6 +2057,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.store("oam_i")
     p.ret()
 
+    pepper.knight_bow.words(mut p)
     p.label("pw_draw")
     p.load("pw_drop_left")
     p.test_a()
@@ -2108,6 +2139,12 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.op([0x79,0x92])
     p.when(.C) { p => p.a(0) }
     p.op([0xC6,16,0x4F])
+    p.load("power_pop")
+    p.cp(3)
+    p.when(.Z) { p =>
+        p.call("bow_words")
+        p.ret_if(.NC)
+    }
     // Allow only a complete glow row. Count every earlier sprite that
     // overlaps its 16 lines, conservatively including transparent pixels.
     p.load("power_pop")

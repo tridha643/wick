@@ -523,7 +523,7 @@ def repeat(g, expected, keys, n=50):
 def rooms():
     g = game(1)
     g.step(3)
-    for n,keys in enumerate([[],['right'],['right']*5,['left','left'],['left']]):
+    for n,keys in enumerate([[],['right'],['right']*6,['left','left'],['left']]):
         repeat(g,n,['start']+keys)
     weapon(g)
     repeat(g,CARD,['start'])
@@ -552,7 +552,7 @@ def fight():
         g.w('inv',255)
         g.step(3)
         assert g.r('boss_phase') == 2 and g.r('split')
-        ordinary(g,['start']+['right']*7,CONTROLS,'start' if i%2 else 'b')
+        ordinary(g,['start']+['right']*8,CONTROLS,'start' if i%2 else 'b')
         assert g.closed == i+2 and not g.errors, g.errors[:3]
     finish(g)
     g = game(1)
@@ -963,7 +963,7 @@ def oil_rack():
         g.w('run_oils',v,i)
     g.step(3)
     tap(g,'start')
-    for _ in range(5):
+    for _ in range(6):
         turn(g,'right')
     turn(g,'down')
     art_match(g,'oils.png')
@@ -973,7 +973,7 @@ def oil_rack():
     for i in range(3):
         g.w('run_oils',255,i)
     tap(g,'start')
-    for _ in range(5):
+    for _ in range(6):
         turn(g,'right')
     shot(g,OILS,'Empty oil slot')
     assert line(g,12).strip()=='EMPTY SLOT' and not line(g,14).strip()
@@ -1116,7 +1116,7 @@ def rack():
     turn(g,'right')
     for ref in ('weapons_2.png','weapons.png'):
         turn(g,'down')
-        art_match(g,ref)
+        art_match(g,ref,omit=[(120,88,136,104)])  # the bow's place
     shot(g,ARMS,'In hand')
     marks = []
     for _ in range(32):
@@ -1140,6 +1140,7 @@ def menus():
     g.w('run_version',0xf0|read(g,'run_version'))                         # the last four combos
     for i in range(3):
         g.w('run_oils',i,i)
+    g.w('lit',g.r('lit')|0x80)  # the bow is his
     g.step(3)
     tap(g,'start')
     shot(g,MAP,'Map')
@@ -1148,9 +1149,9 @@ def menus():
     assert line(g,16)[2]=='9' and line(g,16)[13:19]=='000000'
     turn(g,'right')
     shot(g,ARMS,'Weapons')
-    for i in range(16):
+    for i in range(17):
         assert read(g,'pg_choice') == read(g,'pg_item') == i
-        x,y = 8+24*(i//4),28+20*(i%4)
+        x,y = (8+24*(i//4),28+20*(i%4)) if i<16 else (120,88)
         brackets(g.p.screen.image.convert("RGB"),x,y)
         for j in range(4):
             assert g.p.memory[0xfe00+4*j:0xfe04+4*j]==[y+13+6*(j//2),x+5+14*(j%2),128,32*j]
@@ -1171,14 +1172,14 @@ def menus():
             turn(g,'down')
     turn(g,'left')
     shot(g,MAP)
-    for _ in range(5):
+    for _ in range(6):
         turn(g,'right')
     shot(g,OILS)
-    for col in (3,2,1,0):
+    for col in (4,3,2,1,0):
         turn(g,'left')
         assert page(g)==ARMS and read(g,'pg_choice')==col*4
     turn(g,'up')
-    assert read(g,'pg_choice')==15
+    assert read(g,'pg_choice')==16
     turn(g,'right')
     shot(g,OILS,'Oils')
     turn(g,'up')
@@ -1273,10 +1274,10 @@ def hints():
     assert read(g,'pg_choice')==1
     tap(g,'a',60)
     tap(g,'start')
-    for _ in range(5):
+    for _ in range(6):
         turn(g,'right')
     shot(g,BOOK)
-    for _ in range(7):
+    for _ in range(8):
         turn(g,'right')
         alignment(g,page(g),'Four tabs')
     shot(g,BOOK)
@@ -1642,7 +1643,7 @@ def take():
         before = g.p.screen.image.convert('RGB')
         # The rolled power and the side arrows are dynamic.
         art_match(g,('compare.png','compare_2.png')[layout],(0,8,160,128))
-        for _ in range(9):
+        for _ in range(10):
             turn(g,'right')
         assert page(g)==CARD and before.tobytes()==g.p.screen.image.convert('RGB').tobytes()
         if layout:

@@ -177,10 +177,9 @@ const FIRST_POOL: u64 = 1 << pepper.knight_weapons.PIN.to_u64() | 1 << pepper.kn
 const FIRST_FOUND: u64 = 1 << FIRST_BLADE.to_u64() | 1 << FIRST_EMBER.to_u64()
 const FIRST_BLADE: u8 = pepper.knight_weapons.PIN
 const FIRST_EMBER: u8 = pepper.knight_weapons.SPARK_EMBER
+const BOW: u8 = pepper.knight_bow.BOW
 const LONG_NEEDLE: u8 = pepper.knight_weapons.NEEDLE_EMBER
 const WAX_MINES: u8 = pepper.knight_weapons.MINES
-/// Bits of the weapons that go in the blade hand: the first eight.
-const BLADE_BITS: u64 = (1 << pepper.knight_weapons.BLADES) - 1
 
 pub const HEALTH_FIRST: u8 = 6
 const HEALTH_STEPS: u8 = 3
@@ -276,7 +275,9 @@ const POINTS_LAST: u64 = SHELF * 3 - 4
 const POINTS_END: u64 = SHELF * 3 - 1
 /// On the shelf in place of a killer, for a candle that beat the Snuffer.
 pub const WON: u8 = 0xFE
-const SAVE_VERSION: u8 = 3
+const SAVE_VERSION: u8 = 4
+/// This one had no third byte in its two sets of weapons. It still loads.
+const OLD_VERSION: u8 = 3
 const SAVE_MARK: u8 = 'W'
 /// The two copies start 512 bytes apart.
 const SAVE_ROOM: u64 = 512
@@ -293,13 +294,13 @@ pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
         ("run_been", 1), ("run_up", UPGRADES),
         ("run_bank", 4), ("run_banked", 4), ("smoke_wax", 4), ("run_smoke_area", 1), ("smoke_blade", 1), ("run_smoke_blade_level", 1),
         ("run_smoke_blade_temper", 1), ("run_smoke_blade_kills", 1), ("run_smoke_ember", 1), ("run_smoke_ember_level", 1),
-        ("run_smoke_ember_temper", 1), ("run_smoke_ember_kills", 1), ("run_found", 2), ("run_shelf", SHELF * 2),
+        ("run_smoke_ember_temper", 1), ("run_smoke_ember_kills", 1), ("run_found", pepper.knight_rack.SET), ("run_shelf", SHELF * 2),
         ("run_shelf_points", POINTS_BYTES), ("run_shelf_best", 1), ("run_best_points", 3), ("run_runs", 2),
         ("run_wins", 1), ("run_kills", 3), ("run_total", 3), ("run_last_time", 2), ("run_best", 2), ("run_seed", 2),
         ("power_book", 3), // 23 discoveries, low bit first. The next four are the top half of `run_version`, so old saves still load.
         // This run.
         ("run_fresh", 0), ("power_best", 1), ("run_area", 1), ("run_step", 1), ("run_visited", 1), ("run_node", 1), ("run_arrive", 1), ("run_branch", 1),
-        ("run_sold", 1), ("run_had", 1), ("run_knew", 1), ("run_held", 2), ("run_pool", 2), ("blade", 1), ("run_blade_level", 1),
+        ("run_sold", 1), ("run_had", 1), ("run_knew", 1), ("run_held", 2), ("run_pool", pepper.knight_rack.SET), ("blade", 1), ("run_blade_level", 1),
         ("run_blade_temper", 1), ("run_blade_kills", 1), ("ember", 1), ("run_ember_level", 1), ("run_ember_temper", 1),
         ("run_ember_kills", 1), ("run_flare", 1), ("run_flare_time", 1), ("run_flare_hits", 1), ("run_flare_kills", 1),
         ("run_points", 3), ("run_area_points", 3), ("wax", 4), ("run_oils", 3), ("run_spent", 1), ("run_fifth", 1), ("run_streak", 1), ("run_prize", 1),
@@ -317,7 +318,7 @@ pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
         ("run_setup", 2), ("run_plan", 3), ("run_pays", 3), ("run_mask_t", 1), ("run_mask_r", 1), ("run_loose", 1),
         ("run_slot", 1), ("run_first", 1), ("run_many", 1), ("run_want", 1), ("run_deny", 1), ("run_ask", 1), ("run_match", 1),
         ("run_left", 1), ("run_row", 1), ("run_cursor", 1), ("run_keep", 1), ("run_canned", 1), ("run_came", 1), ("run_index", 1), ("run_swap", 1),
-        ("run_digits", 4), ("run_list_fresh", 1), ("run_list_all", 1), ("run_list", 16), ("run_used", MOST_ROOMS),
+        ("run_digits", 4), ("run_list_fresh", 1), ("run_list_all", 1), ("run_list", pepper.knight_rack.findable().len()), ("run_used", MOST_ROOMS),
         ("run_order", MOST_ROWS), ("run_nodes", MOST_NODES * 8), ("run_memory_end", 0),
     ] {
         p.place(item.0, next)
@@ -681,7 +682,7 @@ priv fn address(mut p: pepper.sm83.Asm, opcode: u8, text: str, scope: str) {
 /// Assembles lines of ordinary SM83 assembly. `;` starts a comment, `name:` is a label and `.name:` one local to the
 /// routine. Three shorthands: `at list` points HL at entry A of a list of bytes, `get list` then loads it, both
 /// overwriting only A, H and L. `clr name` stores zero.
-priv fn code(mut p: pepper.sm83.Asm, text: str) {
+pub fn code(mut p: pepper.sm83.Asm, text: str) {
     let scope = ""
     for whole in text.lines() {
         let line = whole.split(";")[0].trim()
@@ -848,7 +849,7 @@ pub fn data(mut p: pepper.sm83.Asm, places: [Place], ready: u64, kept: [(str, u6
     assert bank > 0
     // Two in hand, and three more for the chandler's shelf.
     let choices: u64 = 0
-    for i in 0..16u64 { choices += (FIRST_POOL & ready) >> i & 1 }
+    for i in 0..pepper.knight_rack.WEAPONS { choices += (FIRST_POOL & ready) >> i & 1 }
     assert choices >= 5
     p.label("run_far_data")
     emit_dice(mut p)
@@ -997,6 +998,7 @@ priv fn emit_dice(mut p: pepper.sm83.Asm) {
 /// Fills `run_nodes` from the seed, the area and what was held at its door. Eight bytes a node: kind, room, flip, then the
 /// sides to enter, leave and turn off by, the room's number within the area, and how far the search got.
 priv fn emit_builder(mut p: pepper.sm83.Asm) {
+    let findable = pepper.knight_rack.findable().len()
     code(mut p, "
         ; HL = node A.
         rx_node:
@@ -1690,19 +1692,16 @@ priv fn emit_builder(mut p: pepper.sm83.Asm) {
             ld a,$PAYS_WAX
         .old:
             ld [run_pays+2],a
+            ld hl,run_findable
+            ld de,run_list
+            ld b,$findable
+            call rx_copy
             ld hl,run_list
-            xor a
-        .each:
-            ld [hl+],a
-            inc a
-            cp 16
-            jp nz,.each
-            ld hl,run_list
-            ld e,16
+            ld e,$findable
             call rx_shuffle
             ld de,run_list
             ld bc,run_list
-            ld a,16
+            ld a,$findable
             ld [run_index],a
         .keep:
             ld a,[de]
@@ -1738,12 +1737,16 @@ priv fn emit_builder(mut p: pepper.sm83.Asm) {
             ld [run_list_fresh],a
             ret
 
-        ; NZ when number A is in the two bytes of bits at HL. Overwrites A and HL.
-        rx_in_set:
+        ; HL = the byte with number A's bit, in the bytes of bits at HL. The low three bits of A stay.
+        rx_set_byte:
             cp 8
-            jp c,.low
+            ret c
+            sub 8
             inc hl
-        .low:
+            jp rx_set_byte
+        ; NZ when number A is in the set at HL. Overwrites A and HL.
+        rx_in_set:
+            call rx_set_byte
             push de
             ld d,[hl]
             call rx_bit
@@ -1752,10 +1755,7 @@ priv fn emit_builder(mut p: pepper.sm83.Asm) {
             ret
         ; Puts number A in the set at HL.
         rx_add_to_set:
-            cp 8
-            jp c,.low
-            inc hl
-        .low:
+            call rx_set_byte
             push hl
             call rx_bit
             pop hl
@@ -2460,6 +2460,11 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
 
 /// Walking: through a door, into an area, and what happens on the far side.
 priv fn emit_doors(mut p: pepper.sm83.Asm) {
+    // DE = those anyone may find. With those he has found, and only what works.
+    let pool = ""
+    for i in 0..pepper.knight_rack.SET {
+        pool.push("ld a,[de]\ninc de\nld hl,run_found+$i\nor [hl]\nld hl,run_ready+$i\nand [hl]\nld [run_pool+$i],a\n")
+    }
     code(mut p, "
         ; Through side A. Carry: moved, and every answer is about the new node. No carry: A is the lock, or 0 for shut.
         rx_go:
@@ -2657,6 +2662,11 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             ld a,[blade]
             ld [run_held],a
             ld a,[ember]
+            cp $BOW
+            jp nz,.known
+            ; The sets of weapons don't know the bow.
+            ld a,$FIRST_EMBER
+        .known:
             ld [run_held+1],a
             ld de,run_first_pool
             ld a,[run_area]
@@ -2664,22 +2674,7 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             jp nz,.pool
             ld de,run_no_pool
         .pool:
-            ld hl,run_found
-            ld a,[de]
-            or [hl]
-            ld b,a
-            inc de
-            inc hl
-            ld a,[de]
-            or [hl]
-            ld c,a
-            ld hl,run_ready
-            ld a,[hl+]
-            and b
-            ld [run_pool],a
-            ld a,[hl]
-            and c
-            ld [run_pool+1],a
+$pool
             call rx_build
 
         ; Everything that comes with setting foot in `run_node`, having come from `run_came`.
@@ -3138,8 +3133,10 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
         rx_take:
             ld d,a
             ld e,b
+            ; The Dawn Bow is never found: it is his by the lights in the Crossing alone.
+            cp $BOW
             ld hl,run_found
-            call rx_add_to_set
+            call nz,rx_add_to_set
             ld a,d
             ld hl,run_blades
             call rx_in_set
@@ -3500,6 +3497,7 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
 
 /// Things that happen in a fight.
 priv fn emit_events(mut p: pepper.sm83.Asm) {
+    let weapons = pepper.knight_rack.WEAPONS
     p.data("run_grades", [0, 0, 0, 0, 3, 3, 6, 6, 10, 15])
     code(mut p, "
         ; Discover row A. Carry only on the first payment, even across runs.
@@ -3867,7 +3865,7 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             cp $OPENING_AREA
             jp z,rx_no
             ld a,d
-            cp 16
+            cp $weapons
             jp nc,rx_no
             ld hl,run_ready
             call rx_in_set
@@ -4472,23 +4470,36 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
     ")
 }
 
+/// Marks where the bytes of version 4 begin in the list of what is saved.
+const LATE: u8 = 255
+
 /// Two copies take turns. A copy's first byte is wiped before anything else is written and restored after everything
 /// else, so a copy cut short by a dead battery never passes for a good one and the other copy still stands.
 /// A copy is: the mark, the version, the count, the rest of `run_saved`, the engine's own bytes, and a checksum.
 priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
-    let spans: Vec<(u64, u64)> = [(where_is(p, "run_saved"), where_is(p, "run_saved_end") - where_is(p, "run_saved"))]
+    // The third byte of each set came with version 4. They are written last, so an old save is a new one cut short.
+    let late = [where_is(p, "run_found") + 2, where_is(p, "run_pool") + 2]
+    let spans: Vec<(u64, u64)> = []
+    let from = where_is(p, "run_saved")
+    for at in late { spans.push((from, at - from)); from = at + 1 }
+    spans.push((from, where_is(p, "run_saved_end") - from))
     for k in kept { spans.push((where_is(p, k.0), k.1)) }
     let total: u64 = 0
     p.label("run_spans")
     for s in spans {
-        assert s.1 > 0 && s.1 < 256
+        assert s.1 > 0 && s.1 < LATE.to_u64()
         p.op([(s.0 & 0xFF).to_u8(), (s.0 >> 8).to_u8(), s.1.to_u8()])
         total += s.1
     }
+    p.op([0, 0, LATE])
+    for at in late { p.op([(at & 0xFF).to_u8(), (at >> 8).to_u8(), 1]) }
+    let old = total
+    total += late.len()
     p.op([0, 0, 0])
     assert total + 3 <= SAVE_ROOM
     p.place("run_save_bytes", total + 3)
-    let saved = spans[0].1
+    let saved = where_is(p, "run_saved_end") - where_is(p, "run_saved")
+    assert saved < 256
     let first_low = FIRST_FOUND & 0xFF
     let first_high = FIRST_FOUND >> 8
     code(mut p, "
@@ -4514,6 +4525,8 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             ld a,[hl+]
             ld b,a
             ld a,[hl+]
+            cp $LATE
+            jp z,.span
             or a
             jp z,.sum
             push hl
@@ -4530,6 +4543,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
         .sum:
             pop hl
             push hl
+            ld bc,$total
             call rx_sum
             ld a,d
             ld b,e
@@ -4554,11 +4568,10 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             ld [0x0000],a
             ret
 
-        ; D and E = sums over the copy at HL, not counting its mark. HL ends at the stored ones.
+        ; D and E = sums over the BC bytes of the copy at HL, not counting its mark. HL ends at the stored ones.
         rx_sum:
             inc hl
             ld de,0xA55A
-            ld bc,$total
         .byte:
             ld a,[hl]
             add d
@@ -4582,8 +4595,13 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             ret nz
             ld a,[hl-]
             and 0x0F
+            ld bc,$total
             cp $SAVE_VERSION
+            jp z,.adds
+            ld bc,$old
+            cp $OLD_VERSION
             ret nz
+        .adds:
             call rx_sum
             ld a,[hl+]
             cp d
@@ -4642,6 +4660,8 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             ld a,[hl+]
             ld b,a
             ld a,[hl+]
+            cp $LATE
+            jp z,.late
             or a
             jp z,.loaded
             push hl
@@ -4656,6 +4676,21 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             jp nz,.byte
             pop hl
             jp .span
+        .late:
+            ; Its version is in memory by now. The next save is a new one.
+            ; Its top half is the last four discoveries.
+            ld a,[run_version]
+            ld b,a
+            and 0x0F
+            cp $SAVE_VERSION
+            jp z,.span
+            ld a,b
+            and 0xF0
+            or $SAVE_VERSION
+            ld [run_version],a
+            xor a
+            ld [run_found+2],a
+            ld [run_pool+2],a
         .loaded:
             call rx_battery_off
             call rx_vessels
@@ -4734,14 +4769,11 @@ priv fn word(mut p: pepper.sm83.Asm, n: u64) { p.op([(n & 0xFF).to_u8(), (n >> 8
 priv fn price(mut p: pepper.sm83.Asm, n: u64) { p.op([(n / 1000 * 16 + n / 100 % 10).to_u8(), (n / 10 % 10 * 16 + n % 10).to_u8()]) }
 
 priv fn emit_tables(mut p: pepper.sm83.Asm, places: [Place], ready: u64) {
-    p.label("run_ready")
-    word(mut p, ready)
-    p.label("run_blades")
-    word(mut p, BLADE_BITS)
-    p.label("run_first_pool")
-    word(mut p, FIRST_POOL)
-    p.label("run_no_pool")
-    word(mut p, 0)
+    for set in [("ready", ready), ("blades", pepper.knight_rack.BLADES), ("first_pool", FIRST_POOL), ("no_pool", 0)] {
+        p.label("run_${set.0}")
+        for i in 0..pepper.knight_rack.SET { p.op([(set.1 >> (8 * i) & 0xFF).to_u8()]) }
+    }
+    p.data("run_findable", pepper.knight_rack.findable())
     let opening: u8 = 0
     for r in places { if r.kind == OPENING { opening = 1 } }
     p.data("run_has_opening", [opening])
