@@ -4,7 +4,7 @@ from kit import *
 
 AREAS = ['crossing', 'rootwell', 'belfry', 'cistern', 'mothwood', 'snuffer']
 PALS = ['BACK', 'PROP', 'ROCK', 'SLICK', 'DANGER', 'LAMP', 'GLOW']
-NOTE = dict(keyhole='A lock plate as tall as a tower. The hole blazes once the area is lit.', candelabra='Dead candles, five of them. Their flames are colour 3.',
+NOTE = dict(night='A tall arched window with the night outside. Its foot is a sill: keep it a tile or more off the floor.', candelabra='Dead candles, five of them. Their flames are colour 3.',
             chain='Repeats downward.', capital='Top of a far column.', shaft='Repeats down below the capital.', husk='The shed skin of something enormous.',
             root='Repeats downward every 8 tiles.', bulb='Hang it from the ceiling.', bell='A bell the size of a house, its lip torn open.', window='A louvred arch with the sky behind it.',
             wheel='The bell wheel.', rope='Repeats downward, one tile wide.', knot='The end of a rope.', outfall='A drain mouth wide enough to swallow a house.',
