@@ -12,14 +12,15 @@ Open `build/wick-knight.gbc` in a Game Boy Color emulator, or open `build/arcade
 
 | Move | Default buttons | Keyboard |
 | --- | --- | --- |
-| Move | D-pad | Arrows |
-| Jump, then jump again in the air | B | Z or Space |
-| Slash | A | X |
-| Shoot | Hold A | Hold X |
-| Roll | Down + B | ↓ + Z |
-| Heal | Hold Down + A | Hold ↓ + X |
-| Dash | Double-tap left or right | Double-tap ← or → |
-| Grip a wall and kick off | Hold toward the wall, then press B | Hold toward the wall, then press Z |
+| Move | D-pad | A and D, or arrows |
+| Jump, then jump again in the air | B | K, Z or Space |
+| Slash | A | J or X |
+| Shoot | Hold A | Hold J |
+| Roll | Down + B | S + K |
+| Heal | Hold Down + A | Hold S + J |
+| Dash | Double-tap left or right | Double-tap A or D |
+| Grip a wall and kick off | Hold toward the wall, then press B | Hold toward the wall, then press K |
+| Take or use | Up | W or ↑ |
 | Map | Select | Shift |
 | Menu | Start | Enter |
 
