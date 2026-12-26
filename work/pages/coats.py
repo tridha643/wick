@@ -372,7 +372,7 @@ def notices():
     g.step(18)
     p.shot(g,p.ENDING,'Dawn')
     colours(g,4)
-    assert 'NEW: BURNT OUT' in p.line(g,16), p.line(g,16)
+    assert p.line(g,14).strip()=='NEW      BURNT OUT', p.line(g,14)
     p.tap(g,'a',20)
     p.shot(g,p.CREDITS)
     p.tap(g,'start',120)

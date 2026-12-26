@@ -81,7 +81,7 @@ def alignment(g, n, name):
 
     if n!=CREDITS:
         assert bounds(17) is None, (name,'bottom margin')
-    start = {SHOP:6, TITLE:13, MIRROR:13, DEATH:11, ENDING:11,
+    start = {SHOP:6, TITLE:13, MIRROR:13, DEATH:11, ENDING:12,
              PRIZES:3}.get(n,3)
     if n!=CREDITS:
         for y in range(start,17):
@@ -203,9 +203,14 @@ def alignment(g, n, name):
         gap(img,80,96)
         assert gap(img,96,112,8,48)==gap(img,112,128,8,48)
     if n==ENDING:
-        for r in (11,12,13):
+        for r in (12,14,16):
             edges(r)
-        centered(16)
+        gap(img,88,96)
+        assert gap(img,96,112)==gap(img,112,128)
+    if n==CREDITS:
+        # Between the animated lamps, below the last pixel of the logo.
+        gap(img,48,56,48,112)
+        assert {gap(img,y,y+16,48,112) for y in range(56,120,16)}=={9}
 
 
 def tap(g, key, frames=7):
@@ -569,22 +574,32 @@ def fight():
 
 def check_ending():
     g = win()
+    state = save_state(g)
+    wait_for(g,ENDING,3000)
+    g.step(18)
+    shot(g,ENDING,'New coat at dawn')
+    art_match(g,'dawn_2.png',(0,0,160,144))
+    # Replay the last blow with the coat already acknowledged.
+    load_state(g,state)
+    g.p.memory[SYM['run_opened']] |= 32
     wait_for(g,ENDING,3000)
     g.step(18)
     shot(g,ENDING,'Dawn')
+    # This run earns 32%, the design shows 31%.
+    art_match(g,'dawn.png',(0,0,160,144),[(136,112,144,120)])
     elapsed = read(g,'run_last_time') + 256*read(g,'run_last_time',1)
     assert elapsed>=754 and f'{elapsed//60}:{elapsed%60:02}' in line(g,12), (elapsed,line(g,12))
     pct = (5*((read(g,'lit') & 30).bit_count() + (read(g,'abilities') & 15).bit_count())
            + 2*sum(read(g,'run_found',i).bit_count() for i in range(2))
            + (read(g,'run_outfits') & 62).bit_count() + sum(read(g,'run_up',i) for i in range(8))
            + 2 + read(g,'run_nights')*3)
-    assert f'{pct}%' in line(g,13), (pct,line(g,13))
-    print(line(g,11),line(g,12),line(g,13))
+    assert f'{pct}%' in line(g,14), (pct,line(g,14))
+    print(line(g,12),line(g,14),line(g,16))
     tap(g,'a',16)
     shot(g,CREDITS,'Credits')
     for i,word in enumerate(('EVERY LAMP BURNS','MADE IN BLOOD','FOR THE','GAME BOY COLOR')):
         centered_text(g,7+2*i,word)
-    centered_text(g,16,'PRESS START')
+    centered_text(g,15,'PRESS START')
     tap(g,'start',120)
     assert g.r('run_area') == 0 and g.r('boss_phase') == 0
     finish(g)
