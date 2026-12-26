@@ -2312,8 +2312,7 @@ fn goods(mut p: pepper.sm83.Asm) {
         copy(mut p,"ui_slots",(33+i)*64,PICS+i*64,4)
         picture(mut p,x,y,2,2,(i*4).to_u8())
         p.load_at("run_up",i)
-        if i == 0 { p.add(10) }
-        if i == 1 { p.add(5) }
+        if i < 2 { p.add(5) }
         tile_set(mut p,"steps",2,32+i*2)
         p.set("pg_color",4)
         picture(mut p,x,y+2,2,1,(32+i*2).to_u8())

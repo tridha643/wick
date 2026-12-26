@@ -182,8 +182,8 @@ const WAX_MINES: u8 = pepper.knight_weapons.MINES
 /// Bits of the weapons that go in the blade hand: the first eight.
 const BLADE_BITS: u64 = (1 << pepper.knight_weapons.BLADES) - 1
 
-/// One more in the first run ever.
-pub const HEALTH_FIRST: u8 = 5
+pub const HEALTH_FIRST: u8 = 6
+const HEALTH_STEPS: u8 = 3
 pub const GLOW_FIRST: u8 = 9
 const GLOW_STEP: u8 = 2
 const SHARDS_A_STEP: u8 = 4
@@ -203,10 +203,10 @@ pub const UNHURT_KILLS: u8 = 15
 
 /// A shop plan gives the fight before the fork one cache. Any item costs that much.
 const SHOP_PRICE: u64 = WAX_CACHE.to_u64()
-/// The very first death banks half of what was carried, and at least this many tens: the price of the first step of health.
+/// The very first death banks half of what was carried, and at least this many tens: enough for Keep half or Deeper glow.
 const FIRST_GIFT_TENS: u8 = 6
 const UPGRADE_PRICES: [[u64; 4]; 8] = [
-    [60, 140, 220, 320], [60, 120, 180, 0], [120, 0, 0, 0], [100, 0, 0, 0], [60, 0, 0, 0],
+    [140, 220, 320, 0], [60, 120, 180, 0], [120, 0, 0, 0], [100, 0, 0, 0], [60, 0, 0, 0],
     [140, 0, 0, 0], [150, 0, 0, 0], [200, 0, 0, 0],
 ]
 
@@ -3017,8 +3017,8 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
             ld [hl],0
             ld hl,run_up+$TALLER_CANDLE
             ld a,[hl]
-            cp 4
-            jp z,.wax
+            cp $HEALTH_STEPS
+            jp nc,.wax
             inc [hl]
             jp rx_vessels
         .wax:
@@ -3039,8 +3039,13 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
             ld a,b
             ld [run_novice],a
             ld a,[run_up+$TALLER_CANDLE]
+            ; Saves with all four old steps still give nine flames.
+            cp $HEALTH_STEPS
+            jp c,.tall
+            ld a,$HEALTH_STEPS
+            ld [run_up+$TALLER_CANDLE],a
+        .tall:
             add $HEALTH_FIRST
-            add b
             ld [masks_max],a
             ld a,[run_up+$DEEPER_GLOW]
             ld b,a
@@ -4384,6 +4389,8 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             ld a,[run_wins]
             or a
             jp z,.nights
+            ; Twelve cabinet steps and two for the first win.
+            inc b
             inc b
         .nights:
             ; Three for each Colder night opened.
@@ -4921,8 +4928,9 @@ test "the cache buys any item, and the cabinet and nights follow FULL.md" {
     let shop = where_is(p, "run_shop_prices")
     for i in 0..5u64 { assert rom[shop+i*2] == 0 && rom[shop+i*2+1] == 0x10 }
     let upgrades = where_is(p, "run_upgrade_prices")
-    assert rom[upgrades] == 0 && rom[upgrades + 1] == 0x60 && FIRST_GIFT_TENS == 6
-    assert rom[upgrades + 6] == 0x03 && rom[upgrades + 7] == 0x20
+    assert rom[upgrades] == 1 && rom[upgrades + 1] == 0x40 && FIRST_GIFT_TENS == 6
+    assert rom[upgrades + 4] == 0x03 && rom[upgrades + 5] == 0x20
+    assert rom[upgrades + 6] == 0 && rom[upgrades + 7] == 0
     // Keep half is affordable before the first rest, even on a poor run.
     assert rom[upgrades + 32] == 0 && rom[upgrades + 33] == 0x60
     // Longer flares, a third card and the first oil, one step each.

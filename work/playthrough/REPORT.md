@@ -1,99 +1,107 @@
-# Wick on the final rooms
+# Wick on the 100 rooms
 
-**Three clean wins in three recorded routes. Nine of ten slower players reached Rootwell. One reached the Worm.** All started on empty cartridges. Every recorded win replayed through credits and back into the Crossing with physical inputs alone. No health, position, timing or progression edits. These are selected winning routes and a separate ten-seed navigation test.
+**Three controller wins from empty cartridges. On one ordinary save the fourth area lamp came on attempt 6. The player died in the Hall ten times and never reached the Snuffer.** All ten slow starts reached the Worm.
 
-Game `89386f4`, Blood 0.0.23, PyBoy CGB with rendering and sound. ROM SHA-256 `e505831eb4551c610eca5f12cff9f93eba29a26825bf235f9f952e947275dc02`.
+Game `834452d`, Blood 0.0.23, PyBoy CGB with sound and rendering. ROM SHA-256 `ef3a490b4efe848af0a4f90b20197d1f9cd1d2f588d254809a598d5ec5576c68`. Every recording starts blank except the five post-win death suffixes. No state loads or memory writes in the counted runs. I used room snapshots to debug the controller, then played from New and checked the physical tapes on blank batteries.
 
 ## What I'd change first
 
-| Where | Change to try | Evidence |
+| Priority | Trial adjustment | Why |
 |---|---|---|
-| Under the Stair 1 and Low Burrow 9 | Put the first stair closer to the approach and mark the middle drop with a descending trail of wax. | Three slow runs kept jumping under the high exit. Three more ran to the far wall above the exit. |
-| Needle Pit 95 | Widen the centre island by one cell. Test before changing enemy damage. | All ten crossed but lost 37 masks here, 35 to terrain. The three precise routes lost none. |
-| Great Hall 96 and Quiet Hollow 14 | Mark the drop through the thin shelf and show Up directly over an unused healing lamp. | Three players paused at the same ledge in 96. The only slow player to reach 14 passed its lamp with two masks and died to the Worm. |
-| Shops | Put the first stall after a paying encounter, or show its prices in the fork picture. | On c4cd the player arrived with 7 against a minimum of 27. Walking back one room after the ambush made the Hammer affordable. |
-| Permanent health | Let the first purchase happen in the Crossing after a death. | The Worm death banked 82, enough for the 60 step, but the first cabinet came after beating the Worm. |
+| 1 | Try one gunner instead of two in the second wave of Checkpoint 79 and the last wave of Under the Cap 80. | The player reached these ambushes seven times and died seven times. Four final hits came from gunners. See `knight_pool.blood:1417,1433`. |
+| 2 | Separately, try three starting glow on a direct Hall restart. | One heal costs three. The nine shortcut attempts started with zero. Six of seven ambush entries had four masks or fewer. Gun Line 74 alone took 22 masks in six visits. Test one change at a time. |
+| 3 | Leave smoke speed and the 10-wax price alone for now. | The chase wall landed no hits on this moving player. All four shops it visited sold it a weapon. The first purchase used exactly the cache's 10 wax. |
 
-These are playtest suggestions. The slow player knows local openings and reacts to enemies. It lacks a human's ability to recognize a staircase or plan several landings ahead. Confirm the navigation changes with people before retuning combat.
+One save and one fighting style. The player knows the jumps and boss patterns, spends most of its glow on scripted heals and heads straight back to the Hall after unlocking it. It skips the starting weapon choice and optional side rooms. People who carry a build through the earlier areas may do better.
 
-## Timings, damage and wax
+## One save, 15 attempts
 
-Each cell gives **minutes / masks lost / wax gained**. Boss fights are included. Timing starts on area entry and ends on entering rest or credits, at 59.73 Hz. Totals include title, opening and rests. Damage counts the actual loss at `knight_power.blood:700–701` before any simultaneous healing. Wax sums positive purse changes. The bank also gets point conversions.
+[Continuous tape](replays/ordinary.keys) from Start after 90 frames. I used the precise opening, then dropped one in eight A and B presses at random during frame-by-frame play, including rolls and jumps. Held sequences such as healing, menu input and a few planned crossings stay intact. The random stream is seeded with the title wait. The player walks to the nearest weapon on its floor after fights, tries the shop route, buys the first weapon and spends the bank at cabinets. After two losses it tries the Cistern when its smoke is in the Belfry. It takes the Hall shortcut when open.
 
-| Route | [b4cd](replays/b4cd.keys) | [c4cd](replays/c4cd.keys) | [94cd](replays/94cd.keys) |
+The Worm fell at frame 13985 on attempt 1. Rootwell's lamp was lit by 14675. On attempt 6 the Belfry, Mothwood and Cistern lamps were lit by 93881, 105019 and 127284. These are the bot's checks after the victory scenes. The Hall stayed dark through attempt 15. The ordinary player missed 574 of 4,579 A presses and 134 of 1,130 B presses. It made 63 dashes and 399 rolls.
+
+| Attempt | Seed | Last room | Killer | Tape frame | Purchases in order |
+|---|---|---|---|---:|---|
+| 1 | c4cd | 21 Hanging Stair | Diver | 17331 | Health I, deeper glow I, keep half |
+| 2 | be44 | 21 Hanging Stair | Shield bearer | 31447 | Starting choice in 85, deeper glow II |
+| 3 | df65 | 42 Tank | Hopper | 45749 | Health II, Spark in 90 |
+| 4 | fb77 | 24 Scaffold | Ringer | 59359 | Third shop item |
+| 5 | aecd | 43 Pump Block | Hopper | 75138 | Scatter in 89, third card |
+| 6 | 3b01 | 75 Board | Tough acolyte | 128523 | Deeper glow III, Needles in 91, health III, first oil, Scatter in 90 |
+| 7 | 0b4c | 80 Under the Cap | Acolyte | 132807 | Longer flares in 85 |
+| 8 | f06f | 80 | Gunner | 137548 | — |
+| 9 | 987e | 80 | Tough acolyte | 141842 | — |
+| 10 | 3640 | 77 Plank | Thorns | 145095 | — |
+| 11 | 02d3 | 79 Checkpoint | Gunner | 149282 | — |
+| 12 | 80ad | 74 Gun Line | Tough acolyte | 152308 | — |
+| 13 | 9139 | 79 | Acolyte | 155904 | — |
+| 14 | c387 | 79 | Gunner | 159552 | — |
+| 15 | 7956 | 80 | Gunner | 164003 | — |
+
+I measured 92–93 frames from the lethal hit to moving right in the Crossing on 13 attempts. The others took 104 and 120 frames, including the player's delay on the death page. The 120-frame case includes the end of a held heal. The bot spent over 340 frames retrying the climb in 85 on every Hall shortcut (first retry at 130185). It recovered by aiming for an intermediate shelf. It also retried Scaffold 24 twice and Board 75 once. These delays reflect the controller's route.
+
+The cabinet took 1,550 wax for 12 steps. The four shops took 40. There were 12 floor pickups, including Whip, Match spear, Halo, Scatter and Needles. Attempt 6 beat the previous candle's smoke in Dry Dock 47 at 110349 with one mask left. It returned three wax and the Match spear. **The pursuing smoke and a dead candle's smoke are separate.** The chase wall is charged to the Snuffer by the game at `knight.blood:7842`. The bot distinguishes it by room kind.
+
+## Precise runs
+
+Each cell gives minutes / masks lost. Area time runs from entry through the boss to rest or credits. Total time includes opening and rests at 59.73 Hz.
+
+| Route | [90 · c4cd](replays/c4cd.keys) | [91 · 94cd](replays/94cd.keys) | [93 · 04cd](replays/04cd.keys) |
 |---|---:|---:|---:|
-| Opening to Crossing | 0.76 / 5 / 71 | 0.76 / 5 / 71 | 0.76 / 5 / 71 |
-| Rootwell | 2.09 / 5 / 141 | 2.18 / 7 / 150 | 2.04 / 7 / 127 |
-| Belfry | 2.95 / 10 / 137 | 2.51 / 7 / 158 | 2.54 / 11 / 161 |
-| Mothwood | 3.24 / 12 / 211 | 3.15 / 3 / 268 | 3.28 / 7 / 218 |
-| Cistern | 2.90 / 11 / 163 | 2.73 / 5 / 110 | 2.81 / 9 / 99 |
-| Hall | 3.28 / 10 / 44 | 3.04 / 8 / 48 | 2.95 / 12 / 50 |
-| Total | 15.49 / 53 / 767 | 14.68 / 35 / 805 | 14.64 / 51 / 726 |
-| Credits frame | 55501 | 52609 | 52452 |
-| Return frame | 55598 | 52706 | 52549 |
-| Final bank | 1134 | 1170 | 1089 |
+| Rootwell | 2.31 / 7 | 2.19 / 7 | 2.25 / 10 |
+| Belfry | 2.31 / 7 | 2.76 / 11 | 2.16 / 1 |
+| Mothwood | 3.07 / 0 | 2.93 / 10 | 3.10 / 1 |
+| Cistern | 2.75 / 3 | 2.49 / 12 | 2.58 / 4 |
+| Hall | 3.14 / 9 | 3.18 / 9 | 3.15 / 4 |
+| Total | 14.57 / 31 | 14.54 / 54 | 14.22 / 25 |
+| Credits frame | 52224 | 52115 | 50973 |
+| Return frame | 52433 | 52324 | 51182 |
+| Wax gained / spent in shops | 837 / 0 | 714 / 0 | 852 / 10 |
 
-Zero deaths in every room on the three winning routes. Mask losses below are in the same seed order. A dash means the route skipped that room. Rooms without damage on any route are omitted.
+The three winning tapes covered 74 distinct rooms. All five bosses, all four abilities, dawn, credits and the return to the Crossing on each tape. No deaths, observed combat update gaps, unexpected exits or sampled background discrepancies. Boss music waited for the doors, stopped on victory and gave way to the brief lamp cue. The observer excludes the chase overlay from tile comparisons. It does not prove correct sprites, audible mixing, timing in every frame or hardware behavior. I also built `e44fa78` separately and made a fresh c4cd win at frame 53972 on its changed timing.
 
-- Opening **92** (1/1/1) · **94** (1/1/1) · **96** (3/3/3)
-- Rootwell **0** (1/1/1) · **1** (0/1/–) · **2** (–/1/–) · **3** (0/–/1) · **6** (–/–/2) · **9** (1/0/–) · **10** (–/3/–) · **11** (1/–/2) · **13** (1/1/1) · **15** (1/0/0)
-- Belfry **19** (1/1/1) · **20** (1/1/1) · **24** (1/–/2) · **26** (1/0/–) · **27** (–/–/1) · **28** (1/2/2) · **29** (1/0/–) · **32** (4/3/4)
-- Mothwood **51** (1/0/0) · **53** (1/–/–) · **54** (–/–/1) · **60** (2/0/3) · **61** (5/1/2) · **62** (2/2/1) · **64** (1/0/0)
-- Cistern **35** (1/0/1) · **36** (1/0/2) · **37** (1/0/0) · **39** (1/0/–) · **42** (–/–/3) · **43** (3/3/–) · **44** (2/1/2) · **46** (2/1/1)
-- Hall **70** (–/0/2) · **72** (–/0/4) · **73** (2/–/–) · **74** (–/2/–) · **76** (–/–/2) · **78** (2/–/–) · **79** (–/–/4) · **80** (6/6/–)
+A fourth precise start [95 · b4cd](replays/b4cd.keys) passed Low Burrow, beat three bosses and died to a hopper in Pump Block 43 at frame 33104. This is the first attempt with no automatic retry. The table above covers wins only.
 
-## Spending and progression
+## Slow starts
 
-All three clean runs spent **0** at shops and bought **0 permanent upgrades at each of the five bosses**. They used Pin and Spark, took free oils and gained shrine abilities. The cabinet requires a previous death. Only c4cd saw a shop on the direct path.
+All ten reached the Worm. Two one-second pauses before the Worm, in Quiet Hollow 14 at frame 4670 on [110](replays/slow110.keys) and the Pit 10 at frame 3954 on [126](replays/slow126.keys). Both recovered. Needle Pit 95 cost 11 masks in total, nine to terrain. There were no dashes and 219 missed jumps out of 659. The controller updates its aim every 12 frames and drops one press per group of three.
 
-- [The Loft 91](replays/shop.keys) on c4cd at 21024 had 497 banked and 7 spendable. Prices were Hammer 44, Whip 71, health 27 and oil 89. The third weapon slot was empty. The first purchase failed cleanly. After clearing 60 the bot returned at 23090 carrying 62, bought Hammer at 23319 and had 18 left.
-- [A death followed by a win](replays/retry.keys) starts with the full slow 97cd attempt. The Worm killed Wick at 6102 with 165 wax. I switched to the precise player on the reroll, 4f88. He banked 82 and recovered 83 in 14. His permanent upgrade counts on reaching the Worm, Bell, Moth, Drain and Snuffer were **0, 2, 2, 2, 2**. He bought two health steps in 87 at the first opportunity, 60 then 240. The bank fell from 324 to 24 by 14099. In 90 at 36398 he carried 4 against prices 59, 95, 36 and 119. He bought nothing else. Credits at 57085. This is a measured purchase path, not an estimate of what most humans buy.
-- The first death unlocks the cabinet flag in `knight_run.blood:3994–4001`. The Crossing offers the mirror at `knight.blood:7931–7947`. The cabinet shares the last rest stand with the forge at `knight.blood:8057–8070`. This delays the first health purchase beyond the wake-up described in `design/LEARN.md:42`.
+- The Worm killed [91](replays/slow91.keys), [93](replays/slow93.keys), [95](replays/slow95.keys), [102](replays/slow102.keys), [104](replays/slow104.keys) and [110](replays/slow110.keys).
+- [90](replays/slow90.keys), [94](replays/slow94.keys), [118](replays/slow118.keys) and [126](replays/slow126.keys) were alive at the 2,400-frame room limit. That limit is shorter than the precise Worm fights. Six tapes also logged pauses during combat in 15 (93, 94, 102, 110, 118, 126). Those are poor boss targeting by this controller. No navigation softlock was demonstrated.
 
-## Ten slow attempts
+## Finish checks
 
-Ten distinct title waits and seeds. The player updates its aim every 12 frames (201 ms), drops one random press from each group of three planned jumps, and never dashes. **231 of 697** jump presses missed, with incomplete groups at the ends. The dash timer stayed off in all ten replays. It tries the first open non-entry passage, drops through shelves or backs up when blocked, and stops on death, four seconds stationary or about 40 seconds in one room. It uses a few opening landmarks and gets no room-by-room route for Rootwell.
+`work/final/check --points 1` passed. Both point 1 and point 4 independently made the same new tape (SHA-256 `1d5554c4c0d7ab672904fec75597bfec100ecc336d4abf607850300493f3e805`). Both replay checks passed all 83 cold boots across 58 visits.
 
-I counted one second standing still outside combat as a navigation fault, even if the player recovered. The last column lists each affected room and the frame of its first such pause. Eight routes also looped or stalled until the room timeout. These are faults in the navigation test, not proven game softlocks.
+**Point 4 fails in an independent fixture on this revision.** Reproduce with `work/final/check --points 4`. All five synthetic deaths return to room 84 with purse / bank / smoke of 0 / 60 / 43. The fixture sets the bank to 7 at `work/final/battery.py:147` and expects it to stay 7 at line 174. The cabinet now covers the 53-wax gap at `knight_run.blood:4090,4125–4167`. In scratch, changing only the expected 7 to 60 made the complete point 4 command pass, including another fresh tape and all five death fixtures at 89 frames each. The shared fixture is unchanged. It uses synthetic game state and has no controller seed or tape.
 
-| Start / replay | Seed | Furthest room and outcome | First pause per room |
+## Deaths and power cycles
+
+The save monitor captured 84 battery states on the c4cd run. All booted with the expected bytes, room, boss silence and movement. The finish checker has its own filter for the first battery write. [Three power cycles](replays/cycle.keys) in the Crossing, Quiet Hollow and Thorn Bed still led to credits at 53835. [Layout two](replays/layout2.keys) cleared Rootwell and entered rest 87 at 9645.
+
+The five independent branches below all start from the won c4cd battery, seed 501e, and use the next night. Wick regained control in 91 frames each, including a 12-frame pause before accepting the death page. All kept lamps, abilities and bank, cleared the purse and oils, restarted with Pin and Spark, and saved the old gear in smoke. Continue after power-off kept that state. These five purses were empty. Attempt 6 above tests a nonempty return. In the Hall branch the chase smoke took two masks at frame 760. After death the bot spent 740 banked wax for all four steps of health at the cabinet before trying the Hall again.
+
+| Suffix | Death room / frame | Next seed | Smoke room / frame |
 |---|---|---|---|
-| [90](replays/slow90.keys) | c4cd | 1 Under the Stair, stalled 4890 | 96 at 2238 |
-| [91](replays/slow91.keys) | 94cd | 4 Sinkhole, stalled 4759 | — |
-| [93](replays/slow93.keys) | 04cd | 96 Great Hall, crawler killed him 2255 | — |
-| [94](replays/slow94.keys) | b7cd | 1 Under the Stair, stalled 5158 | 1 at 4078 |
-| [95](replays/slow95.keys) | b4cd | 9 Low Burrow, stalled 5147 | 96 at 2471, 9 at 4055 |
-| [102](replays/slow102.keys) | b5cd | 9 Low Burrow, stalled 4950 | 9 at 2778 |
-| [104](replays/slow104.keys) | d4cd | 9 Low Burrow, stalled 4700 | 9 at 2696 |
-| [110](replays/slow110.keys) | 03cd | 7 Round the Trunk, stalled 4898 | — |
-| [118](replays/slow118.keys) | d5cd | 1 Under the Stair, stalled 4990 | 1 at 4498 |
-| [126](replays/slow126.keys) | 97cd | 15 Thorn Bed, Worm killed him 6102 | 96 at 2490, 6 at 3798 |
-
-The pauses in Great Hall were all at (163,144), on the shelf above the exit floor. The Woodpile 6 pause was at (147,48). In Sinkhole the bot tried to descend through the central block. In Round the Trunk it jumped repeatedly beside the column.
-
-- Opening, one death. Masks lost across the ten runs were Waking 4, Broken Hall 4, Needle Pit 37 and Great Hall 10.
-- Rootwell, one death. Under the Stair 1, Rotten Floor 1, The Woodpile 2, Low Burrow 7, The Pit 3 and Thorn Bed 2. No later area reached.
-
-## Other checks
-
-- **Flare passed the exact overlap test.** [Hollow Tree 62](replays/shrine.keys) on c4cd. At 23550 Needles landed at (16,144), exactly on the gift. At 23564 Wick touched it at (17,144), the ability mask changed from 3 to 11 and Needles stayed put. He kept Pin and exited to 64 at 23618. See `knight.blood:3846–3856,3897–3898`.
-- [Layout two](replays/layout2.keys) reached rest 88 after the Worm. [Three power cycles](replays/cycle.keys) in 84, 14 and 15 still led to credits at 54701. All 77 b4cd saves across 58 visits booted with matching bytes, rooms, quiet boss entries and movement. [Prize page](replays/prize.keys) on c4cd gave Whip in 88.
-- Deliberate deaths on separate branches of the won b4cd battery returned control after 91 frames including a 12-frame pause on the death page. Each continued after power-off and recovered smoke. The deaths were [0 crawler](replays/death1.keys) at 685, [18 fly](replays/death2.keys) at 910, [35 lunger](replays/death3.keys) at 1046, [51 dropper](replays/death4.keys) at 1067 and [70 acolyte](replays/death5.keys) at 1074. Frames here start at each branch's boot.
-- The three clean routes visited 71 distinct rooms. No crash, irrecoverable lock, wrong exit or sampled background mismatch. The Hall still played song 5 on this build, including b4cd room 69 at 43771 (`knight.blood:9704–9716`). The only gaps in monitored combat updates were three video frames each in 82 during relight, resuming at 54486, 51593 and 51437 in table order (`knight_bosses_late.blood:2210–2253`). Other seeds, every orientation, all frame timings and hardware remain unproven.
+| [Rootwell](replays/death1.keys) | 0 / 685 | 9428 | 14 / 3808 |
+| [Belfry](replays/death2.keys) | 18 / 920 | 7945 | 31 / 8559 |
+| [Cistern](replays/death3.keys) | 35 / 1168 | 6549 | 47 / 5963 |
+| [Mothwood](replays/death4.keys) | 51 / 1134 | 8d97 | 65 / 7951 |
+| [Hall](replays/death5.keys) | 73 / 851 | 948a | 81 / 4369 |
 
 ## Run from the repo root
 
 ```sh
-work/playthrough/run --start 95 --record /tmp/wick.keys --saves --deaths
-work/playthrough/run --start 90
-work/playthrough/run --start 91
+work/playthrough/run --start 90 --record /tmp/wick.keys
+work/playthrough/run --ordinary 15 --start 90 --record /tmp/ordinary.keys
+work/playthrough/run --start 90 --saves --deaths --record /tmp/wick.keys
 work/playthrough/run --cycle
 work/playthrough/run --layout2
 for n in 90 91 93 94 95 102 104 110 118 126; do
     work/playthrough/run --slow --start "$n" --record "/tmp/slow$n.keys"
 done
-work/playthrough/run --replay work/playthrough/replays/shrine.keys
-work/playthrough/run --replay work/playthrough/replays/b4cd.keys work/playthrough/replays/death5.keys
+work/playthrough/run --replay work/playthrough/replays/ordinary.keys
+work/playthrough/run --replay work/playthrough/replays/c4cd.keys work/playthrough/replays/death5.keys
 ```
 
-The runner builds in a scratch directory. Set `ROM="$PWD/build/wick-knight"` for a matching .gbc and .sym pair. Regenerate on changed builds. The three campaign routes are tuned to the listed waits. Each tape holds physical buttons and durations, so `rb12` means Right and B for 12 frames, `5` releases everything, `s` means Start and `t` Select. On layout one, A slashes and B jumps. A `!` or a file boundary restarts from the cartridge battery. Only the five death suffixes need a preceding b4cd tape.
+The runner builds in scratch. To reuse a matching .gbc and .sym pair, set `ROM` to their common path without the extension. Tapes contain physical inputs and durations. For example, `rb12` holds Right and B for 12 frames and `5` releases everything. A `!` or file boundary restarts on battery alone. To make a new tape after timing changes, the precise recorder can retry a failed landing or fight from a blank cartridge up to six times, adding five frames of waiting in the failed room each time. It prints every restart. The three recorded routes needed none. Ordinary and slow play never retry from blank. The routes still use room-specific tactics and the opening uses fixed timing. New seeds and future builds may need changes.

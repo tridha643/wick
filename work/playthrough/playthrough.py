@@ -11,7 +11,8 @@ os.environ['WORK'] = str(ROOT)
 sys.path[:0] = [str(ROOT / 'work/engine/tools'), str(ROOT / 'tools')]
 import klib
 import solve_rooms
-from route import Route
+from ordinary import Ordinary
+from route import Route, RouteMiss
 
 ROOMS = solve_rooms.load()
 BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
@@ -25,7 +26,8 @@ class Player(Route):
         self.previous_page = None
         self.damage = Counter()
         self.deaths = Counter()
-        self.dashes = 0
+        self.rolls = self.dashes = 0
+        self.rolling = False
         self.dashing = False
         self.gains = Counter()
         self.spent = Counter()
@@ -66,11 +68,12 @@ class Player(Route):
         if killer == 0:
             who = 'terrain'
         elif killer & 64:
-            who = 'boss'
+            who = 'chase smoke' if self.r('run_kind') == klib.CHASE else 'boss'
         room = self.r('room')
         self.damage[room] += loss
         if not hp:
             self.deaths[room] += 1
+            self.lethal_frame = self.frames
         self.log('hit' if hp else 'killed by', who, 'lost', loss, 'remaining', hp)
 
     def battery(self):
@@ -111,6 +114,9 @@ class Player(Route):
         if r('dash_time') and not self.dashing:
             self.dashes += 1
         self.dashing = bool(r('dash_time'))
+        if r('roll_time') and not self.rolling:
+            self.rolls += 1
+        self.rolling = bool(r('roll_time'))
         if r('abilities') != self.abilities:
             self.abilities = r('abilities')
             self.log('ability mask', self.abilities, self.pos(), 'weapons', self.actors(klib.WEAPON))
@@ -156,18 +162,27 @@ class Player(Route):
                 self.log('boss phase', phase, 'music', song)
             if phase == 2 and song != self.p.memory[klib.SYM['bk_song']] and r('run_area') != 5:
                 self.warn('unexpected boss music', song)
-            if phase != 2 and song is not None and r('run_area') != 0:
+            # Song 8 is the brief lamp cue after victory.
+            if phase != 2 and song is not None and r('run_area') and not (phase == 0 and song == 8):
                 self.warn('music outside fight', song)
 
     def check_map(self):
         """Compare visible room tiles and CGB attributes with the engine's drawing."""
         m = self.p.memory
         width = self.r('room_w') * 2
+        start, end = 0, width
+        if self.r('smoke'):
+            # smoke_column paints the door side and two cells ahead in VRAM.
+            obscured = self.r('smoke_col') + 2
+            if self.r('smoke_side'):
+                end = max(0, width-obscured)
+            else:
+                start = min(width, obscured)
         for bank, name in enumerate(('map_tiles', 'map_colours')):
             for y in range(2 * self.r('room_h')):
                 src = klib.SYM[name] + y * 32
                 dst = 0x9800 + y * 32
-                if m[bank, dst:dst+width] != m[src:src+width]:
+                if m[bank, dst+start:dst+end] != m[src+start:src+end]:
                     self.warn('background differs', name, 'row', y)
                     break
 
@@ -265,10 +280,16 @@ class Player(Route):
         self.log('Crossing')
 
 
+class Regular(Ordinary, Player):
+    """The same cartridge and observers, with a fallible controller."""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--ordinary', type=int, choices=range(1, 16), metavar='N',
+                        help='try up to N times on one save (1 to 15), missing some presses')
     parser.add_argument('--slow', action='store_true', help='slow reactions, miss a third of jumps, never dash')
-    parser.add_argument("--start", type=int, default=95, help="frames to wait before Start on New")
+    parser.add_argument("--start", type=int, default=90, help="frames to wait before Start on New")
     parser.add_argument('--record', type=Path)
     parser.add_argument('--replay', type=Path, nargs='+', help='play physical tapes, power cycling between files')
     parser.add_argument('--deaths', action='store_true', help='branch from won battery in all five areas')
@@ -276,13 +297,17 @@ def main():
     parser.add_argument('--layout2', action='store_true', help='switch in the Crossing and play Rootwell')
     parser.add_argument('--cycle', action='store_true', help='switch off and resume in the Crossing, lamp room and Worm arena')
     args = parser.parse_args()
-    g = Player()
+    if args.ordinary and any((args.slow, args.replay, args.cycle, args.layout2, args.deaths, args.saves)):
+        parser.error('--ordinary takes only --start and --record')
+    g = Regular() if args.ordinary else Player()
     g.cycles = args.cycle
     if args.saves:
         from saves import Saves
         g.checks = Saves(g)
     try:
-        if args.slow:
+        if args.ordinary:
+            g.attempts(args.start, args.ordinary)
+        elif args.slow:
             from sloppy import play
             play(g, args.start)
         elif args.replay:
@@ -300,7 +325,24 @@ def main():
                 assert g.r('layout') == 1 and g.page() is None
                 g.second = True
                 g.log('layout two')
-            g.campaign()
+            # The finish check needs a newly recorded route even after timing
+            # changes. On a failed fight or jump, vary the approach and play
+            # again from New. Never rewind a cartridge or retry a game assertion.
+            delays = {}
+            for retry in range(7):
+                try:
+                    g.campaign(delays)
+                    break
+                except AssertionError as error:
+                    failed = g.r('room')
+                    if (retry == 6 or not args.record or args.layout2 or args.deaths or
+                            args.saves or args.cycle or (g.r('masks') and not isinstance(error, RouteMiss))):
+                        raise
+                    delays[failed] = delays.get(failed, 0) + 5
+                    g.log('retry from blank cartridge, waits', delays, error)
+                    g.p.stop(False)
+                    g = Player()
+                    g.opening(args.start)
         if args.deaths:
             assert g.r('run_wins')
             ram = g.battery()
