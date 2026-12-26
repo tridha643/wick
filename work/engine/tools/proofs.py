@@ -184,9 +184,10 @@ def rootwell(node=0,**k):
 def node_of(g,kind): return next(n for n,(k,_) in g.nodes().items() if k==kind)
 def beat(g,s):
     "slashes the smoke in slot `s` until it's gone"
+    # Space hits beyond the combo window so JUGGLE wax cannot mask a smoke payout error.
     for n in range(40):
         if g.a(s,'kind')!=SMOKE: return
-        g.a(s,'x',g.r('px')+20); g.a(s,'y',g.r('py')-2); g.a(s,'state',0); g.a(s,'rest',200); g.w('inv',200); g.w('dir',0); g.press('b',n=3); g.step(16)
+        g.a(s,'x',g.r('px')+20); g.a(s,'y',g.r('py')-2); g.a(s,'state',0); g.a(s,'rest',200); g.w('inv',200); g.w('dir',0); g.press('b',n=3); g.step(55)
     raise AssertionError('the smoke is still there')
 @proof
 def death_leaves_wax_and_weapon_with_the_smoke():
@@ -302,7 +303,8 @@ def video_memory_only_in_vblank():
         # PyBoy copies blocks in no time at all. The console takes 8 microseconds each, 32 of a line's 456 dots.
         v=lambda n:m[SYM[n]]
         area=v('send_map') or v('send_tiles'); sent=sum(m[SYM['sends']+i*5+4]+1 for i in range(v('send_n'))); most[0]=max(most[0],sent); blocks[0]=(2 if v('split') else 4 if v('page_up') else 0)+(0 if area else sent+sum(m[SYM['pictures']+i*6+2] for i in range(5))+v('bgq_n'))+(v('send_rows')*4 if v('send_rows') and not v('palette_dirty') and not area else 0)+(32 if v('send_page') else 0 if v('palette_dirty') else 64 if v('send_map') or v('send_tiles') else 0)
-        kind[0]=[n for n in ('split','send_map','send_tiles','palette_dirty','send_page','bgq_n','send_rows','send_n','worn_bg') if v(n)]
+        if v('pw_dirty'): blocks[0]+=2*v('pw_wide')  # two tiles per power sprite
+        kind[0]=[n for n in ('split','pw_dirty','send_map','send_tiles','palette_dirty','send_page','bgq_n','send_rows','send_n','worn_bg') if v(n)]
         if at[0]<144: bad.append(('start',at[0]))
     def end(_):
         if at[0] is None: return
@@ -467,7 +469,7 @@ def a_crowd_is_drawn_once_each_and_takes_turns():
     for n,(i,x) in enumerate(((0,40),(1,58),(3,76),(6,126),(9,144),(11,162))): g.put(i,CRAWLER,x,144,50,1,rest=250); g.a(i,'open',250); g.q.append((0xDC00+i*16+4,n*8))
     g.step(20); shown={}; frames=48
     for f in range(frames):
-        g.w('inv',255); g.step(1); o=[tuple(g.p.memory[0xFE00+i*4+k] for k in range(4)) for i in range(40)]; o=[s for s in o if 0<s[0]<160 and 0<s[1]<168 and s[2]<56]
+        g.w('inv',255); g.step(1); o=[tuple(g.p.memory[0xFE00+i*4+k] for k in range(4)) for i in range(40)]; o=[s for s in o if 0<s[0]<160 and 0<s[1]<168 and s[2]<56 and not s[3]&8]  # actor tiles are in OBJ bank zero
         eq(len(o),len(set(o)),f'nobody twice, frame {f}'); line=[tuple(g.p.memory[0xFE00+i*4+k] for k in range(4)) for i in range(40)]; line=[s for s in line if s[0]-16<=108<s[0]][:10]
         for s in o:
             shown.setdefault(s[1],[0,0]); shown[s[1]][0]+=1; shown[s[1]][1]+=s in line
