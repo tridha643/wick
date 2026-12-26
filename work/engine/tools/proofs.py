@@ -1,6 +1,7 @@
 """Proofs on the real ROM. ./py proofs.py [name...]"""
 from klib import *
-import io,re,traceback,ledge,poolview
+import io,itertools,re,traceback,ledge,poolview
+from collections import Counter
 from ledge import LAST
 WAKING,LAMP_ROOM,HALL,PIT,GREAT_HALL=range(92,97)
 YARD=len(poolview.names()); STANDS=YARD+1; ARENA=YARD+7 # rooms of their own, so no real room has to stay as it is for these
@@ -1307,6 +1308,65 @@ def a_big_swing_ends_in_the_freeze():
         eq(first,at,'on the same frame'); eq(six[first][0].count(hits)>0,True,'some wait'); late=max(f for f in range(1,40) if six[f][0]!=six[f-1][0]); end=freeze(six,first)
         print('   first on',first,'last on',late,'the freeze ends',end,'alone',freeze(one,at)); assert six[first][1] and late<=end==freeze(one,at),(late,end)
         eq(six[late][0],[one[-1][0][0]]*6,'each once'); eq(six[late][2] if hits>1 else 0,six[first][2] if hits>1 else 0,'nobody moved'); eq(kills,[] if hits>1 else [0]*6,'six kills, each by the slash')
+@proof
+def every_kill_is_paid_for_what_did_it():
+    "a tall creature and a short one, killed in each of the ten ways: `power_kill` hears which"
+    def kill(kind,how):
+        g=arena(x=60); m=g.p.memory; paid=[]; g.p.hook_register(BANK['pw_kill'],SYM['pw_kill'],lambda _:paid.append(g.p.register_file.B),None)
+        g.w('layout',1); g.w('face',0); g.w('dir',0); g.w('inv',255); g.w('glow',9); x,y=dict(up=(62,50),down=(62,80),shot=(110,80),body=(120,80)).get(how,(80,80))
+        if how=='wall': g.w('px',122); x=142
+        g.put(0,kind,x,y,200,1,rest=250); keep=lambda:(g.a(0,'x',x),g.a(0,'y',y),g.a(0,'rest',250),g.w('inv',255),g.w('px',122 if how=='wall' else 60)); [(keep(),g.step(1)) for _ in range(12)]; last=lambda:g.a(0,'hits',1)
+        if how=='bell': g.put(5,K['bell'],78,64,1,0); g.step(2); g.press('a',n=3); g.step(24); assert g.a(0,'open') and m[SYM['why']]==5,'it rang'
+        if how=='wall':
+            g.press('a',n=3); g.step(8); assert g.a(0,'open') and m[SYM['why']]==6,'knocked against the wall'; g.a(0,'open',60)
+        if how=='finish': g.a(0,'state',4); g.a(0,'open',60)
+        if how=='body': g.put(1,CRAWLER,80,80,1,1,rest=250)
+        if how=='burn': g.q.append((0xDC0E,2))
+        if how=='back': g.q+=[(SYM['shots']+o,v) for o,v in enumerate((20,x+8,y+4,252,0,1,0,0))]
+        keep(); last()
+        if how=='down': g.w('py',57); g.w('vy',0); g.w('ground',0); g.hold('down','a')
+        elif how=='up': g.hold('up','a')
+        elif how=='shot': g.hold('b')
+        elif how not in('burn','back'): g.hold('a')
+        for f in range(70):
+            g.step(1); f==3 and g.hold()
+            if paid and (how!='body' or len(paid)>1): break
+            if how not in('wall','bell','body') and g.a(0,'state')<5: keep()
+        g.p.stop(False); return paid
+    names='slash up down shot body bell wall finish burn back'.split()
+    for kind in (K['needle_fly'],K['fly']):
+        got={how:kill(kind,how) for how in names}; print('  ',got); eq({h:(v or [None])[-1] for h,v in got.items()},{h:i for i,h in enumerate(names)})
+    # any two, or all, on the same frame, on one creature or a full frame of six where most have to wait: counted, paid and scored once each
+    once=('pw_kill','pw_run_kill','pw_drop'); waited=0; row=0
+    for some in [c for n in (2,3,4) for c in itertools.combinations(('slash','shot','body','burn'),n)]:
+        for n in (1,6):
+            for thrower in (0,7):
+                g=arena(x=60); m=g.p.memory; got=Counter(); [g.p.hook_register(BANK[l],SYM[l],lambda l:m[SYM['m_i']]<192 and got.update([l]),l) for l in once] # a combo's wax falls later, from no slot
+                [g.w(k,v) for k,v in dict(layout=1,face=0,dir=0,inv=255,glow=9,blade=6,ember=11,power_pierce=1).items()]; who=range(1,n+1); kills=g.r('run_kills')+256*g.r('run_kills',1)
+                for i in who: g.put(i,(K['needle_fly'],K['fly'])[i%2],78+i*2,80,200,1,rest=250)
+                g.step(12); g.hold(*(['a'] if 'slash' in some else [])); t=0
+                while t<12 and 'slash' in some and not any(g.a(i,'hits')<200 for i in who): g.step(1); t+=1
+                # that swing has begun, and has yet to meet these
+                g.w('cut_id',g.r('cut_id')+1); g.hold()
+                for i in who: g.a(i,'hits',1); g.a(i,'x',78+i*2); g.a(i,'y',80); g.a(i,'open',30); g.a(i,'knock',0); g.a(i,'state',0); g.a(i,'timer',(30-4*i)&31 if 'burn' in some else 1); g.q.append((0xDC0E+i*16,2 if 'burn' in some else 0))
+                if 'shot' in some: g.q+=[(SYM['shots']+j*8+o,v) for j in range(6) for o,v in enumerate((20,80+j,84,4,0,0,0,0))]
+                if 'body' in some: g.put(thrower,CRAWLER,72,80,1,0,rest=255); g.a(thrower,'state',5); g.a(thrower,'wait',1)
+                for f in range(80): g.step(1); g.w('inv',255); waited+=bool(g.r('owing'))
+                dead=sum(not g.a(i,'kind') or g.a(i,'state') in(5,6) for i in who); eq([got[l] for l in once]+[g.r('run_kills')+256*g.r('run_kills',1)-kills],[dead]*4,(some,n,thrower)); assert dead or n>1,(some,n,'nobody died'); row+=dead; g.p.stop(False)
+    print('   two or more at once: dead',row,'frames on which some waited',waited); assert row>60 and waited>20
+@proof
+def many_shots_end_in_the_freeze():
+    "six shots that go through six at once: the first is hurt on the same frame as one alone, everyone by as much as one alone, and no frame is lost"
+    def volley(who,hits):
+        g=arena(); g.w('ember',13); g.w('power_pierce',1); g.w('inv',250); [g.put(i,CRAWLER,80+i*2,80,hits,1,rest=250) for i in who]; g.step(2); kills=[]; g.p.hook_register(BANK['pw_kill'],SYM['pw_kill'],lambda _:kills.append(g.p.memory[SYM['blow']]),None)
+        for i in range(6): g.q+=[(SYM['shots']+i*8+o,v) for o,v in enumerate((20,84+i,84,32,0,0,0,0))]
+        l,t=g.logic,g.t; film=[]
+        for f in range(40): g.step(1); film.append(([g.a(i,'hits') if g.a(i,'state')!=5 else 0 for i in who],g.r('owing')))
+        eq(g.logic-l,g.t-t,'no frame lost'); return film,next(f for f,(h,*_) in enumerate(film) if h[0]!=hits),kills
+    for hits in (200,1):
+        alone=[volley([i],hits) for i in range(6)]; at=alone[0][1]; six,first,kills=volley(range(6),hits); waits=[f for f in range(40) if six[f][1]]
+        print('   first on',first,'alone',at,'some wait on',waits,'left',six[-1][0]); eq(first,at,'on the same frame'); assert waits,'some wait'
+        eq(six[-1][0],[film[-1][0][0] for film,*_ in alone],'each by as much as alone'); eq(len(kills),0 if hits>1 else 6)
 @proof
 def six_on_one_line_take_turns():
     "a line shows ten sprites. Two creatures go first each frame, so none of six is gone for more than two"

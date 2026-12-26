@@ -408,6 +408,11 @@ def main():
                     if (g.map_failure or retry == 6 or not args.record or args.layout2 or args.deaths or
                             args.saves or args.cycle or (g.r('masks') and not isinstance(error, RouteMiss))):
                         raise
+                    # If the approach cost half a health bar, change how we
+                    # cross it instead of repeating the same near-lethal hits.
+                    approach = max(g.visited[-3:-1], key=g.damage.__getitem__, default=failed)
+                    if not g.r('masks') and 2*g.damage[approach] >= g.r('masks_max'):
+                        failed = approach
                     delays[failed] = delays.get(failed, 0) + 5
                     g.log('retry from blank cartridge, waits', delays, error)
                     g.p.stop(False)

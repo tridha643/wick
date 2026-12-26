@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 import klib as k
+import crossfire
 
 WORK = Path(os.environ['WORK']) / 'work'
 sys.path.extend([str(WORK / 'bosses-early/tests'), str(WORK / 'bosses-late/t')])
@@ -73,7 +74,7 @@ class Route:
     def slash(self):
         room = self.r('room')
         period = 8 if room == 42 else 12
-        if room == 79 and not self.r('room_flip'):
+        if self.progress and room == 79 and not self.r('room_flip'):
             period = 14
         return 'a' if self.frames % period < 4 else ''
 
@@ -205,6 +206,9 @@ class Route:
             return self.pit_fight()
         r = self.r
         start = self.frames
+        hall = not self.progress and r('run_area') == 5 and r('run_kind') == k.AMBUSH
+        if hall:
+            crossfire.heal(self)
         for i in count() if self.progress else range(3000):
             living = self.actors(*range(1, k.SMOKE))
             if not living and not r('waves') and not r('ambush'):
@@ -212,7 +216,14 @@ class Route:
                 if r('run_kind') == k.AMBUSH and not self.seen_enemies:
                     self.warn('ambush without enemies')
                 self.log('clear', self.frames-start, 'frames, offer', r('run_reward'))
+                if hall:
+                    crossfire.heal(self)
                 return
+            if hall:
+                if not r('masks'):
+                    break
+                self.step(crossfire.defend(self, living))
+                continue
             x, y = self.pos()
             d = self.steer(r('room_right')//2, 14)
             if living:
@@ -328,6 +339,8 @@ class Route:
         cells = self.grid().door(side)
         x = int(sum(x for x, y in cells)*16 / len(cells))
         y = max(y for x, y in cells)*16
+        gun_line = (not self.progress and side < 2 and r('run_kind') == k.FIGHT
+                    and self.actors(crossfire.GUN) and self.actors(*crossfire.MELEE))
         for i in count() if self.progress else range(500):
             if r('leave') or r('room') != room:
                 break
@@ -336,6 +349,9 @@ class Route:
                 continue
             px, py = self.pos()
             d = 'lr'[side] if side < 2 else self.steer(x)
+            if gun_line and py == y:
+                self.step(crossfire.defend(self, self.actors(*crossfire.MELEE), d))
+                continue
             if i > 180 and side < 2 and py < y-16 and r('on_ledge'):
                 self.play('2 db3 10')
                 continue
@@ -475,7 +491,7 @@ class Route:
                 d = self.steer(100)
                 self.step(d+'db', 5)
                 self.step(d, 20)
-            if room == 79:
+            if self.progress and room == 79:
                 self.play("da179 7" if r("room_flip") else "da165 10")
             if room == 27:
                 self.step("", 24)
@@ -488,7 +504,7 @@ class Route:
                 bit = 1 << (r('run_area') - 1)
                 if not r('abilities') & bit:
                     _, x, y, *_ = self.actors(k.K['gift'])[0]
-                    if self.cycles and room == 28 and r('py') < 113:
+                    if room == 28 and r('py') < 113:
                         self.land(8, 9, attack=False)
                     self.move(x, y, False)
                     self.step('', 8)
@@ -496,7 +512,7 @@ class Route:
                 self.log('touch gift', bit, 'abilities', r('abilities'))
             if room in (43, 44) and r("masks") <= 3:
                 self.play("6 da145 6")
-        if room == 79:
+        if self.progress and room == 79:
             self.play("25 da150 5")
         if room == 80:
             self.play('30 da152 10')
