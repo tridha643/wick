@@ -1,4 +1,4 @@
-fixed music, banked music, banked SFX, audio WRAM: 864 11596 11671 53
+fixed music, banked music, banked SFX, audio WRAM: 864 11632 11671 53
 0 Crossing False 0 24 loop + stop
 0 Crossing False 1 24 loop + stop
 0 Crossing False 2 24 loop + stop
@@ -29,7 +29,7 @@ fixed music, banked music, banked SFX, audio WRAM: 864 11596 11671 53
 peak T music / both ticks 2224 3272
 900 ordered warning pairs under finisher/kill/crit/attack plus 23-frame blackout OK
 incl stress, peak T music / both ticks / ticks + events 2224 4096 6372
-warning minus music dB RMS by ID [ 9.43  5.24  6.63  9.27  7.97 20.48 10.37 21.95  9.33  6.9   9.85  4.71
+warning minus music dB RMS by ID [ 9.43  5.24  6.63  9.27  7.97 20.48 10.37 21.95  9.33  6.9  10.29  4.47
  10.92  8.14  6.8   2.68  8.16 10.4   5.99  9.93  7.47  6.64 10.95  7.6
  11.42  5.87  4.16  2.32  4.47  6.43]
 min / median / max [ 2.32  7.79 21.95]

@@ -1,0 +1,32 @@
+Album before the last Hall revision (006be07). Every 200 ms RMS window below -50 dBFS, merged into spans in seconds.
+48 kHz Ogg decode. One sample stride. Loop joins included for 01–20 and 23. End times beyond the track length wrap.
+
+01-title.ogg none
+02-crossing-0.ogg 5.445–5.91, 11.498–11.803, 17.232–17.696, 23.125–23.59, 29.178–29.483, 34.911–35.377
+03-crossing-4.ogg none
+04-crossing-1.ogg 5.445–5.725, 17.232–17.512, 23.125–23.406, 34.911–35.193
+05-crossing-2.ogg 5.445–5.725, 17.232–17.512, 23.125–23.406, 34.911–35.193
+06-crossing-3.ogg 5.445–5.725, 17.232–17.512, 23.125–23.406, 34.911–35.193
+07-rootwell-dark.ogg 25.135–25.733
+08-rootwell-lit.ogg 25.135–25.733
+09-belfry-dark.ogg 20.949–21.447, 42.552–42.877
+10-belfry-lit.ogg 20.949–21.447
+11-cistern-dark.ogg 6.146–6.445, 19.005–19.304, 25.234–25.733, 44.722–45.02
+12-cistern-lit.ogg 25.234–25.733
+13-mothwood-dark.ogg 4.539–4.838, 9.361–9.66, 14.183–14.482, 15.458–15.687, 16.596–16.893, 21.485–21.715, 26.325–26.537, 33.471–33.769, 34.745–34.975, 35.884–36.18, 38.071–38.44
+14-mothwood-lit.ogg 26.324–26.537, 38.071–38.441
+15-snuffers-hall.ogg 36.487–37.386
+16-thorn-worm.ogg none
+17-great-bell.ogg none
+18-drain.ogg none
+19-great-moth.ogg none
+20-snuffer.ogg none
+21-blackout.ogg 0.0–1.624, 2.331–2.695, 3.401–3.767, 4.479–4.838, 6.351–6.597
+22-ending.ogg 12.579–12.874, 19.007–19.304, 25.536–25.851
+23-credits.ogg 25.135–25.733
+24-rest.ogg 2.832–3.349
+25-great-lamp.ogg 2.029–2.277
+26-ability.ogg 0.951–1.205
+27-death.ogg none
+
+15-snuffers-hall.ogg after revision: none. Quietest 200 ms -34.69 dBFS at 6.245 s.
