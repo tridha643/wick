@@ -10274,9 +10274,6 @@ pub fn program() -> pepper.sm83.Asm {
     for a in art { p.op(pepper.knight_art.area_palettes(a)) }
     p.label("sprite_palettes")
     for outfit in 0..pepper.knight_hero.OUTFITS { for n in 0..AREAS { p.op(pepper.knight_art.sprite_palettes(outfit, n)) } }
-    p.data("common_tiles", pepper.knight_art.common_tiles())
-    p.data("hud_data", pepper.knight_art.hud_tiles())
-    p.data("arc_data", pepper.knight_art.arcs())
     p.bank(SHEET_BANK.to_u64())
     for n in 0..bosses.len() + 1 {
         let tiles = pepper.knight_art.creature_tiles()
@@ -10314,6 +10311,12 @@ pub fn program() -> pepper.sm83.Asm {
         }
         p.op(room)
     }
+
+    // `start_video` copies these three in one go, so they share a bank.
+    p.bank(next_bank(mut p))
+    p.data("common_tiles", pepper.knight_art.common_tiles())
+    p.data("hud_data", pepper.knight_art.hud_tiles())
+    p.data("arc_data", pepper.knight_art.arcs())
 
     // The hero: pictures, then tables and everything that moves him.
     let wb = next_bank(mut p)

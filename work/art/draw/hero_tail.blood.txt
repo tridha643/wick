@@ -313,5 +313,5 @@ test "the tables and tiles land where the engine looks" {
     let row = (p.banks.get_cloned("hero_frames") ?? 0) * 0x4000 + (p.labels.get_cloned("hero_frames") ?? 0) % 0x4000 + last * 16
     assert rom[row].to_u64() == (p.banks.get_cloned("hero_tiles_frame$last") ?? 0)
     assert rom[row + 1].to_u64() + rom[row + 2].to_u64() * 256 == (p.labels.get_cloned("hero_tiles_frame$last") ?? 0)
-    assert palettes(0).len() == 32
+    for outfit in 0..OUTFITS { assert palettes(outfit).len() == 32 }
 }
