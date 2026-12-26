@@ -11,9 +11,9 @@ const FLOOR: i64 = 160
 // hit of one.
 const HIT: u8 = 4
 /// One and a half minutes of an ordinary weapon at the openings.
-const MOTH_HITS: u64 = 125
+const MOTH_HITS: u64 = 66
 /// Two minutes.
-const SNUFFER_HITS: u64 = 260
+const SNUFFER_HITS: u64 = 100
 
 pub fn bosses() -> Vec<pepper.knight.Boss> {
     [

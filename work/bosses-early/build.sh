@@ -7,5 +7,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$WORK"
 [ -z "$1" ] || cp "$1"/*.blood "$WORK/"
 "$PY" "$HERE/src/join.py"
-cd "$WORK" && blood check 2>&1 | head -40 && blood run 2>&1 | tail -5
-"$PY" "$HERE/tests/banks.py" "$WORK" | tail -12
+cd "$WORK"
+blood check
+blood run
+"$PY" "$HERE/../engine/tools/banks.py" "$WORK"

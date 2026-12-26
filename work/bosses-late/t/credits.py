@@ -3,7 +3,7 @@ from fight import *
 def to_credits(flip=0,x=100):
     "A fight taken to its last tenth, then to the credits page."
     g=B('snuffer',flip,x=x); h=SnufferHero(g); h.clash=True; g.step(300)
-    g.w('boss_hp',40); g.w('boss_hp',0,1); g.w('boss_low',1)
+    hp_is(g,40*Q); g.w('boss_low',1)
     for i in range(6000):
         if g.c('page_up'): return g,h
         h.frame() if g.c('boss_phase')==2 else g.hold(); g.step(1)
