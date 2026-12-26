@@ -222,9 +222,10 @@ def locked(layout):
     glass(g)
     for i in range(1,6):
         change(g,'right')
-        assert p.line(g,14)[1:1+len(NAMES[i])]==NAMES[i]
-        assert p.line(g,16).strip()==HINTS[i] and p.line(g,14)[18]==' '
-        assert g.p.memory[1,0x9c00+14*32+1]==3
+        p.centered_text(g,14,NAMES[i])
+        p.centered_text(g,16,HINTS[i])
+        assert p.line(g,11)[15:19]=='    '
+        assert g.p.memory[1,0x9c00+14*32+(20-len(NAMES[i]))//2]==3
         if i==2:
             # The actual locked coat is dimmed in the glass.
             p.art_match(g,'mirror_2.png',(0,0,160,144),[(48,8,120,96)])
@@ -269,10 +270,10 @@ def unlocked(layout):
         if i:
             change(g,'right')
         assert p.read(g,'pg_choice')==i and p.read(g,'pg_can_wear')==1<<i
-        assert p.line(g,14)[1:1+len(NAMES[i])]==NAMES[i]
+        p.centered_text(g,14,NAMES[i])
         assert not p.line(g,16).strip()
-        assert p.line(g,14)[18]==('_' if i else ' ')
-        assert g.p.memory[1,0x9c00+14*32+1]==1
+        assert p.line(g,11)[15:19]==('WEAR' if i else '    ')
+        assert g.p.memory[1,0x9c00+14*32+(20-len(NAMES[i]))//2]==1
         p.shot(g,p.MIRROR,NAMES[i])
         p.tap(g,'a',32)
         p.shot(g,None)
@@ -353,7 +354,8 @@ def notices():
     p.shot(g,None,'Crossing')
     glass(g)
     p.shot(g,p.MIRROR,'New')
-    assert p.line(g,14)[1:12]=='BELL RINGER' and g.p.memory[1,0x9c00+14*32+1]==2
+    p.centered_text(g,14,'BELL RINGER')
+    assert g.p.memory[1,0x9c00+14*32+4]==2
     p.tap(g,'b',24)
     assert g.r('run_opened')==9 and g.r('outfit')==0
     data = ram(g)

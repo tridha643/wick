@@ -229,6 +229,58 @@ fn half(mut p: pepper.sm83.Asm, row: [u8]) {
         }
     }
 }
+// The three direction keys are silhouettes, with a visible shaft and head.
+fn buttons(mut p: pepper.sm83.Asm) {
+    p.label("pg_divider")
+    for row in 0..8u64 { p.op([if row%2==0 { 239u8 } else { 255u8 },0]) }
+    let base = source(p,"ui_base")
+    let old = source(p,"ui_keys")
+    let start = p.rom.len()
+    p.label("pg_buttons")
+    for i in 0..14u64 {
+        if i>=2 && i<=4 {
+            let up = [16u8,56,124,254,56,56,56,0]
+            let side = [8u8,12,254,254,254,12,8,0]
+            for y in 0..8u64 {
+                let bits = if i==2 { up[y] } else if i==3 { up[7-y] } else { side[y] }
+                p.op([255,bits])
+            }
+        } else {
+            for j in 0..16u64 { p.op([p.rom[old+i*16+j]]) }
+        }
+    }
+    // The up arrow on Compare is centred between two cells.
+    p.label("pg_take_arrow")
+    for side in 0..2u64 {
+        for y in 0..8u64 {
+            let bits = p.rom[start+32+y*2+1]
+            p.op([255,if side==0 { bits>>4 } else { bits<<4 }])
+        }
+    }
+    // Centre each button over its four-letter mirror prompt.
+    p.label("pg_mirror_keys")
+    for i in 0..2u64 {
+        for side in 0..2u64 {
+            for k in 0..16u64 {
+                let bits = p.rom[old+i*16+k]
+                let blank = if k%2==0 { 255u8 } else { 0u8 }
+                p.op([if side==0 { (blank<<4)|(bits>>4) } else { (bits<<4)|(blank>>4) }])
+            }
+        }
+    }
+    // The first two moves sit halfway between the setting and row six.
+    p.label("pg_first_moves")
+    for i in 0..12u64 {
+        let at = if i<9 { base+16*glyph("JUMPSLASH".byte(i)).to_u64() } else { start+(i-9)*16 }
+        for y in 0..16u64 {
+            if y>=4 && y<12 {
+                let k = at+2*(y-4)
+                p.op([p.rom[k],p.rom[k+1]])
+            } else { p.op([255,0]) }
+        }
+    }
+}
+
 fn skin(mut p: pepper.sm83.Asm, i: u64) {
     // The tab strip and the two frame strips are also bank-local reads.
     let name = SKINS[i]
@@ -440,6 +492,11 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
             seen+=1
         }
         assert seen==32
+        // A one-pixel rule in the aisle between blade and gun columns.
+        for y in 4..12u64 {
+            plane.items.set(y*32+6,134)
+            plane.items.set(y*32+6+0x300,8)
+        }
         p.data("pg_frame_edge",frame)
         // The first slot is wholly above line 96. The other fifteen
         // use tiles 4 to 77 in the two picture banks.
@@ -533,6 +590,16 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             }
         }}
     }
+    buttons(mut p)
+    for i in 0..COATS.len() {
+        let name = COATS[i]
+        if name.len()%2==0 { continue }
+        p.label("pg_name_$i")
+        half(mut p,[glyph(name.byte(j)) for j in 0..name.len()])
+    }
+    p.label("pg_goal")
+    let goal = FEATS[5]
+    half(mut p,[glyph(goal.byte(j)) for j in 0..goal.len()])
     p.label("pg_split_names")
     for i in 0..16u64 {
         let at = source(p,"ui_words_of")+32*i
@@ -569,12 +636,14 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         }
         copy(mut p,"pg_${n}_top",0,TOP,if n=="card" { 8u64 } else { 41u64 })
         if n=="controls" {
-            copy(mut p,"ui_keys",0,PICS,14)
+            copy(mut p,"pg_buttons",0,PICS,14)
+            copy(mut p,"pg_first_moves",0,PICS+14*16,24)
         } else if n=="weapons" {
             copy(mut p,"pg_frame_edge",0,FRAME_A,8)
             copy(mut p,"pg_frame_edge",128,FRAME_B,8)
             copy(mut p,"ui_marks",0,PICS,2)
             copy(mut p,"ui_lit",0,PICS+32,2)
+            copy(mut p,"pg_divider",0,PICS+78*16,1)
         } else if n=="prizes" {
             copy(mut p,"pg_prizes_rest",0,PICS+48,ARCH_TILES)
         }
@@ -1543,7 +1612,22 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.load("pg_keys")
     p.and(64)
     p.jump_if(.NZ,"pg_close")
+    // The rack is column-major. Only a step off its edge turns a page.
     p.load("pg_id")
+    p.cp(WEAPONS)
+    p.when(.Z) { p =>
+        p.load("pg_keys")
+        p.and(3)
+        p.when(.NZ) { p =>
+            p.and(2)
+            p.load("pg_choice")
+            p.when_else(.Z,{ p => p.add(4) },{ p => p.sub(4) })
+            p.cp(16)
+            p.jump_if(.C,"pg_moved")
+            p.jump("pg_turn")
+        }
+        p.a(WEAPONS)
+    }
     p.cp(CONTROLS+1)
     p.when(.C) { p =>
         p.load("pg_keys")
@@ -1569,6 +1653,13 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.load("pg_id")
     p.call("pg_cycle")
     p.store("pg_id")
+    p.cp(WEAPONS)
+    p.when(.Z) { p =>
+        p.load("pg_keys")
+        p.and(2)
+        p.when(.NZ) { p => p.set("pg_initial",12) }
+        p.a(WEAPONS)
+    }
     p.cp(OILS)
     p.when(.Z) { p =>
         p.load("run_met")
@@ -1965,7 +2056,6 @@ fn pages(mut p: pepper.sm83.Asm) {
     // Each key digit is one tile of ui_keys, including the three
     // contiguous parts of START (89A) and SELECT (BCD).
     let moves = [
-        ("JUMP","1","2"), ("SLASH","0","0"),
         ("HIGHER","11","22"), ("SHOOT","05","1"),
         ("BOUNCE","30","30"), ("HEAL","305","305"),
         ("ROLL","31","31"), ("TAKE","2","BCD"),
@@ -1973,14 +2063,29 @@ fn pages(mut p: pepper.sm83.Asm) {
         ("SLIDE","645","645"), ("DROP","731","731"),
         ("KICK","61","62"), ("HOLD","5","5")
     ]
-    keys(mut p,15,1,"0")
     p.load("layout")
-    p.add(2)
-    cell(mut p,16,1,1)
-    text(mut p,17,1,1,"/2")
+    p.test_a()
+    p.when_else(.Z,{ p => text(mut p,1,3,4,"STANDARD") },{ p => text(mut p,1,3,4,"CLASSIC") })
+    keys(mut p,11,3,"0")
+    text(mut p,13,3,1,"SWITCH")
+    for j in 0..9u64 {
+        let x = if j<4 { 1+j } else { 7+j }
+        for row in 0..2u64 {
+            p.a((142+2*j+row).to_u8())
+            cell(mut p,x,4+row,1)
+        }
+    }
+    for row in 0..2u64 {
+        p.load("layout")
+        p.test_a()
+        p.when_else(.Z,{ p => p.a(162+row.to_u8()); cell(mut p,9,4+row,7) },
+            { p => p.a(164+row.to_u8()); cell(mut p,9,4+row,1) })
+        p.a(160+row.to_u8())
+        cell(mut p,18,4+row,2)
+    }
     for i in 0..moves.len() {
         let m = moves[i]
-        let y = 3+i/2*2
+        let y = 6+i/2*2
         let end = if i%2==0 { 9u64 } else { RIGHT }
         text(mut p,LEFT+10*(i%2),y,if m.0=="HOLD" { 0u8 } else { 1u8 },m.0)
         if m.1==m.2 { keys(mut p,end,y,m.1) }
@@ -2021,6 +2126,9 @@ fn map_art(mut p: pepper.sm83.Asm) {
         let at = source(p,"ui_base")+pepper.knight_ui.piece(icon).to_u64()*16
         for k in 0..16u64 { p.op([p.rom[at+k]]) }
     }
+    // Outside the Crossing the bank icon gives its slot to the best chain.
+    p.label("pg_chain_link")
+    for bits in [14u8,17,21,42,84,168,136,112] { p.op([255,bits]) }
     p.label("ui_pg_flare")
     for i in 0..5u64 {
         let at = source(p,"ui_flares")+i*192
@@ -2264,20 +2372,23 @@ fn chart(mut p: pepper.sm83.Asm) {
     p.op([14,MAP_TEXT])
     p.call("pg_number_a")
     p.a(195)
-    cell(mut p,12,STRIP,4)
+    cell(mut p,14,STRIP,4)
     draw_digits(mut p,"wax",15,STRIP,4)
     p.load("run_area")
     p.test_a()
     p.when(.Z) { p =>
         p.a(193)
-        cell(mut p,8,FOOT,4)
-        text(mut p,10,FOOT,LABEL,"BANK")
+        cell(mut p,14,FOOT,4)
+        text(mut p,9,FOOT,LABEL,"BANK")
         draw_digits(mut p,"run_bank",15,FOOT,4)
         p.ret()
     }
     p.a(192)
     cell(mut p,12,FOOT,4)
     draw_score(mut p,"run_points",13,FOOT)
+    copy(mut p,"pg_chain_link",0,PICS+65*16,1)
+    p.a(193)
+    cell(mut p,7,STRIP,1)
     p.a(pepper.knight_ui.glyph('x'))
     cell(mut p,8,STRIP,MAP_TEXT)
     p.load("power_best")
@@ -2289,9 +2400,9 @@ fn chart(mut p: pepper.sm83.Asm) {
     tile_set(mut p,"pg_flare",4,68)
     p.io(0x70,3)
     word(mut p,0x21,0xD004)
-    for v in [138u8,62,196,1,138,70,198,1] { p.op([0x36,v,0x23]) }
+    for v in [138u8,56,196,1,138,64,198,1] { p.op([0x36,v,0x23]) }
     p.io(0x70,2)
-    word(mut p,0x11,pos(9,FOOT))
+    word(mut p,0x11,pos(8,FOOT))
     p.load("run_flare_time")
     p.op([6,0,14,MAP_TEXT,0x3D])
     p.label("pg_flare_seconds")
@@ -2722,6 +2833,15 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.op([0x47,0x23,0x4E,0xC9])
     p.label("pg_arms")
     p.call("pg_skin_weapons")
+    p.load("pg_choice")
+    p.cp(8)
+    p.when_else(.C,{ p =>
+        text(mut p,1,1,1,"BLADE")
+        text(mut p,16,1,3,"GUN")
+    },{ p =>
+        text(mut p,1,1,3,"BLADE")
+        text(mut p,16,1,2,"GUN")
+    })
     p.set("pg_extra",1)
     p.set("pg_count",16)
     p.set("pg_marks",2)
@@ -2842,6 +2962,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     copy(mut p,"pg_slab_edges",0,PICS+60*16,12)
     copy(mut p,"ui_lit",0,PICS,2)
     copy(mut p,"ui_compare_words",0,PICS+32,22)
+    copy(mut p,"pg_take_arrow",0,PICS+6*16,2)
     p.set("pg_marks",3)
     p.io(0x70,3)
     word(mut p,0x21,0xD000)
@@ -2994,21 +3115,59 @@ fn keys(mut p: pepper.sm83.Asm, end: u64, y: u64, keys: str) {
 
 fn book(mut p: pepper.sm83.Asm) {
     p.label("pg_book_page")
-    p.set("pg_count",8)
+    p.set("pg_count",10)
     p.call("pg_skin_combos")
+    copy(mut p,"pg_buttons",2*16,TOP+39*16,2)
+    p.a(91)
+    cell(mut p,1,1,1)
+    p.a(92)
+    cell(mut p,2,1,1)
+    text(mut p,16,1,1,"/10")
+    selected(mut p,9)
+    p.when(.Z) { p =>
+        text(mut p,14,1,1,"10")
+        text(mut p,1,3,1,"STYLE KILLS")
+        p.a(pepper.knight_ui.glyph('x'))
+        cell(mut p,17,3,4)
+        text(mut p,18,3,4,"2")
+        let kills = [("FLUNG","THROWN FOE"),("BELL","BELL STUN"),("WALL","WALL STUN"),("CLASH","FINISHER"),("BACK","RETURN SHOT")]
+        for i in 0..kills.len() {
+            let row = 5+2*i
+            text(mut p,1,row,4,kills[i].0)
+            text(mut p,19-kills[i].1.len(),row,1,kills[i].1)
+        }
+        text(mut p,1,15,0,"DOUBLE THE POINTS")
+        p.ret()
+    }
+    p.load("pg_choice")
+    p.add(2)
+    cell(mut p,15,1,1)
+    selected(mut p,8)
+    p.when(.Z) { p =>
+        text(mut p,1,3,1,"CHAIN")
+        text(mut p,12,3,1,"BEST")
+        p.a(pepper.knight_ui.glyph('x'))
+        cell(mut p,17,3,4)
+        p.load("power_best")
+        p.add(1)
+        cell(mut p,18,3,4)
+        let ranks = [("WARM","2"),("LIT","4"),("BURNING","6"),("BLAZING","8"),("WICKED","9")]
+        for i in 0..ranks.len() {
+            let row = 5+2*i
+            text(mut p,1,row,4,ranks[i].0)
+            p.a(pepper.knight_ui.glyph('x'))
+            cell(mut p,17,row,1)
+            text(mut p,18,row,1,ranks[i].1)
+        }
+        text(mut p,1,15,0,"2 KILLS OR A COMBO")
+        p.ret()
+    }
     p.set("pg_extra",1)
     copy(mut p,"ui_moves_low",0,PICS,72)
     copy(mut p,"ui_rack",48*16,PICS+72*16,6)
-    copy(mut p,"ui_keys",3*16,TOP+40*16,1)
-    p.a(92)
-    cell(mut p,15,1,1)
     p.load("pg_choice")
     p.op([0x47,0x87,0x80])
     p.store("pg_i")
-    p.load("pg_choice")
-    p.add(2)
-    cell(mut p,16,1,1)
-    text(mut p,17,1,1,"/8")
     p.set("pg_row",3)
     p.label("pg_entry")
     p.load("pg_i")
@@ -3094,6 +3253,18 @@ fn book(mut p: pepper.sm83.Asm) {
     p.data("pg_masks",[1,2,4,8,16,32,64,128])
 }
 
+// Half-cell starts keep odd-length words on the axis of the mirror.
+fn caption(mut p: pepper.sm83.Asm, y: u64, color: u8, name: str, first: u8) {
+    if name.len()%2==0 {
+        center(mut p,y,color,name)
+    } else {
+        p.set("pg_color",color)
+        word(mut p,0x11,pos((19-name.len())/2,y))
+        p.op([6,(name.len()+1).to_u8(),14,1,0x3E,first])
+        p.call("pg_picture")
+    }
+}
+
 fn portraits(mut p: pepper.sm83.Asm) {
     p.label("pg_title")
     p.call("pg_title_picture")
@@ -3136,18 +3307,26 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.set("pg_count",COATS.len().to_u8())
     text(mut p,1,6,4,"<")
     text(mut p,18,6,4,">")
+    p.a(54)
+    cell(mut p,2,9,1)
+    p.a(55)
+    cell(mut p,3,9,1)
+    text(mut p,1,11,1,"BACK")
     for i in 0..COATS.len() {
         selected(mut p,i)
         p.when(.Z) { p =>
             let mask = 1u8<<i.to_u8()
             copy(mut p,"pg_trim_$i",0,TOP,64)
+            if COATS[i].len()%2==1 {
+                copy(mut p,"pg_name_$i",0,PICS+36*16,COATS[i].len()+1)
+            }
             p.load("run_outfits")
             p.and(mask)
             p.store("pg_can_wear")
             p.when(.Z) { p =>
                 copy(mut p,"pg_mirror_${i}_dim",0,0xDEE0,6)
-                text(mut p,1,14,3,COATS[i])
-                if i!=0 { text(mut p,1,16,1,FEATS[i]) }
+                caption(mut p,14,3,COATS[i],56)
+                if i!=0 { caption(mut p,16,1,FEATS[i],68) }
                 p.ret()
             }
             copy(mut p,"pg_mirror_${i}_lit",0,0xDEE0,6)
@@ -3156,11 +3335,17 @@ fn portraits(mut p: pepper.sm83.Asm) {
             p.when_else(.NZ,{ p =>
                 p.hl("pg_seen")
                 p.op([0xB6,0x77])
-                text(mut p,1,14,2,COATS[i])
-            },{ p => text(mut p,1,14,1,COATS[i]) })
+                caption(mut p,14,2,COATS[i],56)
+            },{ p => caption(mut p,14,1,COATS[i],56) })
             p.load("outfit")
             p.cp(i.to_u8())
-            p.when(.NZ) { p => p.a(52); cell(mut p,18,14,2) }
+            p.when(.NZ) { p =>
+                p.a(52)
+                cell(mut p,16,9,2)
+                p.a(53)
+                cell(mut p,17,9,2)
+                text(mut p,15,11,1,"WEAR")
+            }
             p.ret()
         }
     }
@@ -3421,16 +3606,21 @@ fn films(mut p: pepper.sm83.Asm) {
     p.load("pg_first")
     p.test_a()
     p.when(.Z) { p =>
-        // The mirror turns in one VBlank: four text rows, the embroidery
-        // and just the two background and two sprite palettes it uses.
+        // Turn the mirror in one VBlank, including its prompts and caption.
         p.load("pg_id")
         p.cp(MIRROR)
         p.when(.Z) { p =>
             p.call("pg_wait")
             p.label("pg_reflect")
-            dma(mut p,0xD1C0,0x9DC0,8,false)
-            p.io(0x4F,1)
-            dma(mut p,0xD4C0,0x9DC0,8,false)
+            dma(mut p,PICS+36*16,0x9380,12,false)
+            for plane in 0..2u64 {
+                if plane==1 { p.io(0x4F,1) }
+                // Only the right prompt and the two lines below the glass change.
+                let from = 0xD000+plane*0x300
+                dma(mut p,from+0x130,0x9D30,1,false)
+                dma(mut p,from+0x160,0x9D60,2,false)
+                dma(mut p,from+0x1C0,0x9DC0,6,false)
+            }
             dma(mut p,TOP,0x8300,64,false)
             p.io(0x4F,0)
             word(mut p,0x21,0xDF08)
@@ -3555,9 +3745,10 @@ fn films(mut p: pepper.sm83.Asm) {
     p.load("pg_id")
     p.cp(MIRROR)
     p.when(.Z) { p =>
-        copy(mut p,"ui_keys",0,PICS+32*16,1)
+        copy(mut p,"pg_mirror_keys",0,PICS+32*16,4)
+        copy(mut p,"pg_goal",0,PICS+48*16,18)
         p.call("pg_wait")
-        dma(mut p,PICS+32*16,0x9340,1,false)
+        dma(mut p,PICS+32*16,0x9340,34,false)
         p.call("pg_read")
     }
     p.load("pg_id")

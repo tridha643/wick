@@ -4,12 +4,9 @@ The module is at the repository root. The labelled sheet in [pages.png](pages.pn
 
 ## Run
 
-All the page work through dawn is in main at `323401b`. After picking up the signs and tips commit, apply [engine.patch](engine.patch) once from the repository root. It adds one call at `take_it` after a successful floor swap and extends the power suite’s `quiet` check to measure the two successive notices separately. The page changes alone will build, but a floor swap will lack its explanation until the hook is in place.
+The floor pickup hook and the matching power proof are already in main. The old [engine.patch](engine.patch) is for reference only.
 
-```sh
-git apply --check work/pages/engine.patch
-git apply work/pages/engine.patch
-```
+[Before](before.png) and [after](after.png) show the second playtest changes at console resolution. Left and Right move along a weapon row until the cursor reaches an edge. The next press turns the page. A switches Standard and Classic on Controls. Combos 9 and 10 explain chain ranks and style kills. From the first spread, Up goes straight to the last.
 
 Run the checks on the joined tree.
 
@@ -43,7 +40,7 @@ The first floor name is followed by START TO COMPARE if he stays beside the weap
 
 Twenty-two independent hint flags use battery bank zero at A400–A415, after both run copies. A byte of 5A means seen. Continue keeps them. New and Erase clear them. They change no checked run data. Interrupting the hint write or the reset can affect which tips appear again.
 
-`play` checks the tile and palette bytes of all 17 wall lines in both layouts. It checks the prompt transfers against ROM, counts sprites across every line of the hints, measures the VBlank work including DMA and checks for lost updates. The speed script exits nonzero for the existing room 22 failures on `323401b`. Compare the entire output with the same test before the patch.
+`play` checks the tile and palette bytes of all 17 wall lines in both layouts. It checks the prompt transfers against ROM, counts sprites across every line of the hints, measures the VBlank work including DMA and checks for lost updates. The pixel checks use the original drawings with the revised labels, spacing and arrow masks in `pages.py`. They check the map readout separately from the generated rooms and skip the animated portrait and rolled damage where those differ from the drawing.
 
 ## Mirror
 
