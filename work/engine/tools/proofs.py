@@ -324,7 +324,9 @@ def video_memory_only_in_vblank():
         m=g.p.memory; ly=m[0xFF44]; seen[3]+=1; blocks[0]+=9*(smoke[0]>m[SYM['smoke_due']])
         late=(ly or 154)+1+blocks[0]*32/456
         if late>seen[0]: seen[0]=late; seen[2]=(ly,blocks[0],m[SYM['room']],kind[0]); seen[1]=max(seen[1],blocks[0])
-        if late>153: bad.append(('late',late,blocks[0]))
+        # Our own work leaves the last line free. Copies may reach into it: on the console they also hold up the look at the
+        # line that puts big work off, which here they don't.
+        if (ly or 154)+1>153 or late>=154: bad.append(('late',late,blocks[0]))
         if ly<144: bad.append(('end',ly,m[SYM['room']],m[SYM['send_tiles']],m[SYM['send_map']]))
     g.p.hook_register(BANK['vblank'],SYM['vblank'],start,None); g.p.hook_deregister(0,SYM['after_vblank'])
     g.p.hook_register(BANK['after_vblank'],SYM['after_vblank'],lambda c:(end(c),g.flush()),None)

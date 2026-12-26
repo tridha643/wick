@@ -1365,9 +1365,9 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.load("palette_dirty")
     p.test_a()
     p.when(.NZ) { p =>
-        // With all a boss wears, this takes nearly six lines.
+        // With all a boss wears, this takes nearly six lines, so it begins early enough to leave one to spare.
         p.op([0x78])
-        p.cp(LATE - 1)
+        p.cp(LATE - 2)
         p.jump_if(.C, "send_palettes")
         p.ret()
     }
