@@ -71,6 +71,15 @@ def a_wall_does_not_shake_the_landing():
     for y in range(1,12):
         for x in range(16): g.w('cells',0x80 if x>=4 else 0,y*16+x)
     g.w('vy',0); g.step(6); s=runs(play(g,[RA]*18+[R]*60)); print('   ',s); k=[a for a in s if a in ('skim','steady','land','skip','dip')]; assert k and len(k)==len(set(k)),s
+TAP=[R]*3+[N]*3
+def the_dash_goes_low_on_the_ground_and_flat_in_the_air():
+    g=yard((13,40,160),1); play(g,TAP); log=[]
+    for f in range(30): g.hold('right'); g.clear(); g.step(1); log.append((AN[g.r('anim_now')],g.r('dash_time'),g.r('kick_left'),g.r('kick_x'),g.r('px'),g.r('ground')))
+    on=[i for i,l in enumerate(log) if l[0]=='bolt']; print('   ground',len(on),[l[0] for l in log if l[0]!='bolt'][:1]); assert len(on)>=11 and on==list(range(on[0],on[-1]+1)) and all(log[i][5] for i in on)
+    assert log[on[0]][2] and all(log[i][3]==log[on[0]][3] for i in on),'the dust stays where he left'; assert not any(l[0]=='dash' for l in log) and log[on[-1]+1][0]=='run',log[on[-1]+1]
+    for then,want in ((('right','a'),'take_off'),(('right','b'),'slash')):
+        g=yard((13,40,160)); play(g,TAP+[R]*5); assert any(a.startswith(want) for a,*_ in play(g,[then]*4)),want
+    g=yard((13,40,160),1); play(g,[A]*14); s=play(g,TAP+[R]*30); print('   air',runs(s)); assert [a for a,*_ in s].count('dash')>=11 and 'bolt' not in runs(s)
 def slash_roll_and_shot_cut_in_at_once():
     JUMPS=[A]*20+[N]*2+[A]*22+[N]*30; shots=0
     for at in range(2,64,4):                                                     # a slash anywhere in both jumps, and the button held on until he shoots
@@ -103,7 +112,7 @@ def odd_joins():
     s=runs(play(g,[A]*8+[N]*2+[A]*20+[N]*40)); print('   and a second jump there',s); assert s.count('flip')<=1 and s[-1]=='idle',s
 def sprites_on_a_line():
     worst={}
-    for name,room,ab,keys in (('double',(13,20,160),4,[R]*20+[RA]*20+[R]*2+[RA]*20+[R]*2+[RA]*22+[R]*70),('drop',(13,140,64),0,[N]*90),('left',(13,200,160),4,[('left',)]*14+[('left','a')]*20+[('left',)]*2+[('left','a')]*20+[('left',)]*2+[('left','a')]*22+[('left',)]*70)):
+    for name,room,ab,keys in (('double',(13,20,160),4,[R]*20+[RA]*20+[R]*2+[RA]*20+[R]*2+[RA]*22+[R]*70),('drop',(13,140,64),0,[N]*90),('dash',(13,40,160),1,TAP+[R]*20+[N]*14+[RA]*14+TAP+[R]*50),('left',(13,200,160),4,[('left',)]*14+[('left','a')]*20+[('left',)]*2+[('left','a')]*20+[('left',)]*2+[('left','a')]*22+[('left',)]*70)):
         for masks in (1,2,None):
             g=yard(room,ab)
             for k in keys:
@@ -113,13 +122,13 @@ def sprites_on_a_line():
                     if 0<y<160 and 0<x<168:
                         for q in range(max(0,y-16),min(144,y)): l[q]+=1
                 a=AN[g.r('anim_now')]; worst[a]=max(worst.get(a,0),max(l))
-    print('   most sprites on a line',dict(sorted(worst.items(),key=lambda t:-t[1])[:8])); assert max(worst.values())<=8,worst
+    print('   most sprites on a line',dict(sorted(worst.items(),key=lambda t:-t[1])[:12])); assert max(worst.values())<=8,worst
 def trace(a):
     "the physics after every frame of 700 on random buttons, played on one ROM in a process of its own"
     seed,out=a; names='px py vy vfrac speed hfrac face ground coyote bounce winged cut roll_time dash_time jump_wait hang stagger seed'.split()
     rnd=random.Random(seed); keys=[]
-    while len(keys)<700: keys+=[tuple(k for k,c in (('a',.45),('b',.12),(rnd.choice(('left','right','right')),.8),('down',.1),('up',.06)) if rnd.random()<c)]*rnd.randint(1,18)
-    g=yard(*(((26,60,128),7) if seed%2==0 else (FREE,0))); o=[]
+    while len(keys)<700: keys+=TAP if rnd.random()<.12 else [tuple(k for k,c in (('a',.45),('b',.12),(rnd.choice(('left','right','right')),.8),('down',.1),('up',.06)) if rnd.random()<c)]*rnd.randint(1,18)
+    g=yard(*(((26,60,128),7) if seed%2==0 else (FREE,1))); o=[]
     for k in keys: g.hold(*k); g.step(1); o.append([g.r(n) for n in names])
     json.dump(o,open(out,'w'))
 def physics_unchanged(old):
@@ -129,7 +138,7 @@ def physics_unchanged(old):
         for rom in (old,W+'/build/wick-knight'): t.append(f'{d}/{seed}{len(t)}'); subprocess.run([sys.executable,__file__,'--trace',str(seed),t[-1]],env={**os.environ,'ROM':rom},check=True)
         x,y=(json.load(open(f)) for f in t); bad=[i for i,(p,q) in enumerate(zip(x,y)) if p!=q]; assert not bad and len(x)==len(y),(seed,bad[0],x[bad[0]],y[bad[0]]); total+=len(x)
     print('   frames compared',total)
-T=[one_line_of_motion,second_jump_turns_from_the_frame_it_starts,the_fall_never_freezes,the_landing_shows,a_small_landing_dips,a_wall_does_not_shake_the_landing,slash_roll_and_shot_cut_in_at_once,odd_joins,sprites_on_a_line]
+T=[one_line_of_motion,second_jump_turns_from_the_frame_it_starts,the_fall_never_freezes,the_landing_shows,a_small_landing_dips,a_wall_does_not_shake_the_landing,the_dash_goes_low_on_the_ground_and_flat_in_the_air,slash_roll_and_shot_cut_in_at_once,odd_joins,sprites_on_a_line]
 def go(i):
     import io,contextlib,traceback; o=io.StringIO(); f=T[i] if i<len(T) else (lambda: physics_unchanged(sys.argv[1]))
     with contextlib.redirect_stdout(o):

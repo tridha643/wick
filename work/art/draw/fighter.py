@@ -210,6 +210,9 @@ f('fire_down_2', torso=30, near=(54, -62), far=(82, -46), arm=(22, 8), off=(4, -
 # Air dash: flat out, one arm ahead of him.
 f('dash_1', torso=44, near=(-20, -70), far=(56, -60), arm=(-60, -30), off=(80, 96), y=11, tail=((-88, 5), (-90, 5), (-92, 4)), look='mean', foot=(20, 20))
 f('dash_2', torso=78, near=(-72, -86), far=(-56, -80), arm=(-80, -84), off=(94, 96), y=11, tail=((-96, 5), (-92, 5), (-90, 4)), look='mean', foot=(-30, -30))
+# The same on the ground: he drives off the back foot, then skates, low and long, with both feet on the floor.
+f('bolt_1', torso=52, near=(-52, -66), far=(84, 4), arm=(-70, -84), off=(66, 86), tail=((-88, 5), (-94, 5), (-90, 4)), look='mean', foot=(-20, 10))
+f('bolt_2', torso=68, near=(-72, -80), far=(88, 26), arm=(-84, -92), off=(-70, -84), tail=((-92, 5), (-96, 5), (-90, 5)), look='mean', foot=(-10, 0))
 f('dash_3', torso=48, near=(-40, -74), far=(48, -30), arm=(-50, -20), off=(70, 84), y=11, tail=((-90, 4), (-84, 4), (-78, 4)), foot=(20, 10))
 # On a wall, which is in front of him.
 f('cling_1', torso=-8, near=(58, -30), far=(86, 0), arm=(-20, 20), off=(120, 150), y=12, x=-1, tail=((-20, 4), (-34, 4), (-44, 4)), head=-6, foot=(-60, -70))
@@ -269,7 +272,7 @@ A = dict(
     quick_a=('swing', 0, held_for('quick', 1, 5, 2, 6)), quick_b=('swing', 0, held_for('quick', 3, 5, 4, 6)), thrust=('swing', 0, held_for('thrust', 1, 5, 2, 9, 3, 6)),
     execute=('flare', 0, held_for('thrust', 1, 4, 2, 6) + held_for('fire', 1, 4, 2, 12)),
     fire=('spit', 1, held_for('fire', 1, 3, 2, 5)), fire_up=('spit_up', 1, held_for('fire_up', 1, 3, 2, 5)), fire_air=('spit', 1, held_for('fire_air', 1, 3, 2, 5)), fire_down=('spit_up', 1, held_for('fire_down', 1, 3, 2, 5)),
-    dash=('dash', 0, held_for('dash', 1, 2, 2, 8, 3, 3)), cling=('fall', 1, held_for('cling', 1, 8, 2, 8)), wings=('rise', 0, held_for('wings', 1, 3, 2, 4, 3, 6)),
+    dash=('streak', 0, held_for('dash', 1, 2, 2, 8, 3, 3)), bolt=('streak', 0, [('bolt_1', 3), ('bolt_2', 7), ('skim_4', 3)]), cling=('fall', 1, held_for('cling', 1, 8, 2, 8)), wings=('rise', 0, held_for('wings', 1, 3, 2, 4, 3, 6)),
     heal=('duck', 0, held_for('heal', 1, 6, 2, 10, 3, 10, 2, 9, 3, 9)), healed=('flare', 0, [('heal_4', 10)]), hurt=('duck', 0, held_for('hurt', 1, 8, 2, 8)),
     coil=('duck', 0, [('coil', 5)]), through=('dash', 0, [('through', 9)]), no_look=('swing', 0, [('no_look_2', 3), ('no_look', 7)]), settle=('calm', 0, [('settle', 8)]),
     drive=('trail', 1, [('drive', 8)]), tuck=('lift', 1, [('tuck', 8)]), over=('float', 1, [('over', 8)]), open=('fall', 1, [('open', 8)]), flip=('flip', 0, held_for('flip', 1, 4, 2, 4, 3, 4, 4, 4)), unfurl=('float', 1, [('unfurl', 8)]), plunge=('plunge', 1, held_for('plunge', 1, 4, 2, 4)),
@@ -447,6 +450,11 @@ LINES = dict(kick=[((0, -1), (-4, -4), (-8, -1), (-10, 5)), ((0, -1), (-5, -4), 
              lift=[((0, -1), (-3, -7), (-8, -9), (-13, -6)), ((0, -1), (-3, -6), (-9, -7), (-13, -9))],
              float=[((0, -1), (-1, -7), (-4, -11), (-7, -12)), ((0, -1), (0, -7), (2, -11), (5, -14))],
              plunge=[((0, 0), (1, -8), (-1, -15), (1, -23)), ((0, 0), (-1, -8), (1, -15), (-1, -23))])
+def streak(i, size):
+    """The dash's flame: a long lick straight behind him, with pieces of it left hanging in the air he has already gone through."""
+    a, x, y = tongue([((0, -1), (-5, -5), (-10, -5), (-15, -3)), ((0, -1), (-5, -4), (-10, -6), (-14, -7))][i], 3., min(size, 3), .4 if size < 4 else .6); b = np.zeros((40, 40), np.uint8); b[y + 30:y + 30 + a.shape[0], x + 34:x + 34 + a.shape[1]] = a
+    for px, py, w in ((-19, -5, 3), (-17, -8, 2), (-20, -9, 1))[:size] if i == 0 else ((-17, -4, 2), (-20, -7, 2), (-15, -10, 1))[:size]: b[py + 30, px + 34:px + 34 + w] = 2 if w > 1 else 1; b[py + 31, px + 34:px + 34 + max(1, w - 1)] = 1
+    ys, xs = np.nonzero(b); return b[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()) - 34, int(ys.min()) - 30
 def wheel(i, size):
     """The flip's flame: his head goes round and it follows along the same circle."""
     hx, hy = F[f'flip_{i + 1}'].head[0]; fx, fy = flame_root(f'flip_{i + 1}'); a0 = np.arctan2(hy - HUB[1], hx - HUB[0]); R0 = np.hypot(hx - HUB[0], hy - HUB[1]) + 3
@@ -459,10 +467,10 @@ def flame_root(n):
     if g.look and g.look.startswith('spin'): return g.head[0]
     _, hx, hy = head_of(g); return hx + (5 if g.head[1] > 9 else 4), hy + (3 if g.look == 'out' else 0)
 GIRTH = dict(kick=3.1, trail=3., lift=3.1, float=3.2, plunge=3.1)
-LAG = {m: (lambda i, size, m=m: tongue(LINES[m][i], GIRTH[m], size)) for m in LINES} | {'flip': wheel}
+LAG = {m: (lambda i, size, m=m: tongue(LINES[m][i], GIRTH[m], size)) for m in LINES} | {'flip': wheel, 'streak': streak}
 for _m, _hold in dict(kick=2, trail=4, lift=4, float=4, plunge=3).items(): MOODS[_m] = ([0] * len(LINES[_m]), _hold)
 MOODS['splash'] = ([(0, .45, 1.6, 0), (0, .7, 1.3, 0), (-1, 1.3, .85, .3), (.6, 1.12, .95, 0), (0, .96, 1, 0)], 4)     # squashed flat, then it springs up past its height
-MOODS['flip'] = ([0] * 4, 4)
+MOODS['flip'] = ([0] * 4, 4); MOODS['streak'] = ([0] * 2, 2)
 
 def parts(name, fl, look='plain', arc_=None):
     """Every sprite layer of a frame, front to back: (what, pixels, x, y from the feet, palette)."""

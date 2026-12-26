@@ -5,7 +5,7 @@ import flames as FLM
 from PIL import ImageDraw
 CW,CH,Z=52,60,4; BG=(3,6,8); FI=LOOKS['suit'][2]
 ROWS=[('Up, by speed',['take_off','drive','rise','tuck']),('The turn, and down',['top','over','open','fall','stream','plunge']),('Second jump: the somersault, then he opens out',['flip','unfurl']),('Third jump, with the wings',['wings']),
-    ('Landing at a run',['skim','steady']),('Landing after a long drop',['slam']),('Landing',['land']),('Hopping onto a ledge, standing and at a run',['dip','skip'])]
+    ('Landing at a run',['skim','steady']),('Landing after a long drop',['slam']),('Landing',['land']),('Hopping onto a ledge, standing and at a run',['dip','skip']),('Dash on the ground, and in the air',['bolt','dash'])]
 def flame_of(n,mood,i):
     fx,fy=flame_root(n)
     if mood in LAG: a,x,y=LAG[mood](i,3); return a,fx+x,fy+y

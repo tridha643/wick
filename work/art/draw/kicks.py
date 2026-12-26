@@ -43,9 +43,10 @@ KICKS = dict(
     land=('STEEL', 4, False, [dust((-7, 1.4, 2.2), (7, 1.4, 2.2)), dust((-11, 2, 2.1), (11, 2, 2.1), (-7, 1, 1.3), (7, 1, 1.3)), dust((-15, 3, 1.4), (15, 3, 1.4))]),
     skim=('STEEL', 4, False, [dust((-6, 1.6, 2.6), (5, 1, 1.6)), dust((-8, 2.4, 2.6), (-3, 1.2, 1.7)), dust((-9, 4, 1.7), (-4, 2, 1.1))]),
     slam=('STEEL', 5, False, [dust((-9, 1.8, 3), (9, 1.8, 3), (-13, 1, 1.8), (13, 1, 1.8)), dust((-14, 3, 3), (14, 3, 3), (-9, 1.4, 1.9), (9, 1.4, 1.9)), dust((-18, 4.6, 2.2), (18, 4.6, 2.2), (-12, 2.6, 1.3), (12, 2.6, 1.3))]),
+    bolt=('STEEL', 4, False, [dust((-7, 1.8, 2.8), (-12, 1, 1.8)), dust((-11, 2.8, 2.7), (-17, 1.4, 1.8), (-5, 1, 1.4)), dust((-14, 4.4, 1.8), (-20, 2.2, 1.2), (-8, 1.8, 1))]),
     plough=('STEEL', 5, False, [dust((-7, 2, 3.2), (-13, 1.2, 2)), dust((-10, 3.2, 3.2), (-16, 1.6, 2), (-4, 1.2, 1.7)), dust((-12, 5, 2.2), (-18, 2.6, 1.3), (-5, 2, 1.1))]))
 # animation: the kick its first frame sets off
-KICK_OF = dict(take_off='take_off', flip='ring', wings='beat', land='land', skim='skim', slam='slam')
+KICK_OF = dict(take_off='take_off', flip='ring', wings='beat', land='land', skim='skim', slam='slam', bolt='bolt')
 def risen(kick, t):
     """How far above a kick he is at least, t frames after it, for counting sprites on a line."""
     v = dict(take_off=56, ring=45).get(kick, 0); return max(0, (v * (t + 1) - 2.5 * t * (t + 1)) // 16) if v else 0

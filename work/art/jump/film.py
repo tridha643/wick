@@ -9,6 +9,7 @@ ROOMS=dict(ledge=10)                                                            
 MOVES=dict(run_jump=(20,160,0,[R]*34+[RA]*24+[R]*46),double=(20,160,0,[R]*30+[RA]*20+[R]*2+[RA]*22+[R]*60),hop=(20,160,0,[R]*24+[RA]*3+[R]*40),
     stand_double=(130,160,0,[N]*14+[A]*20+[N]*2+[A]*24+[N]*64),drop=(140,64,0,[('left',)]+[N]*110),run_land=(20,160,0,[R]*30+[RA]*8+[R]*46),
     triple=(130,160,4,[N]*14+[A]*20+[N]*2+[A]*20+[N]*2+[A]*24+[N]*70),
+    dash=(60,160,1,[N]*10+[R]*3+[N]*3+[R]*40+[N]*6+[('left',)]*3+[N]*3+[('left',)]*22+[N]*10+[A]*20+[R]*3+[N]*3+[R]*50),
     ledge=(100,144,0,[R]*38+[RA]*14+[R]*30))
 def film(x,y,wings,keys,room=ROOM):
     g=G(boot=150); g.goto(room,x,y,exits=(255,255,255,255)); g.clear(); g.w('waves',0); g.w('ambush',0); g.w('abilities',wings); g.w('masks',g.r('masks_max')); g.w('inv',0); g.w('vy',0); g.step(12)

@@ -8106,7 +8106,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.store("kick_flags")
     p.ret()
 
-    // Animation A starts: what does it kick up? A landing only does on the frame he lands.
+    // Animation A starts: what does it kick up? Off the ground anything may, on it a dash, and a landing on the frame he lands.
     p.label("kick_off")
     p.op([0x5F, 0x16, 0])
     p.hl("hero_kick_of")
@@ -8115,6 +8115,8 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.op([0x0D])
     p.load("ground")
     p.test_a()
+    p.op([0x7B])
+    p.when(.NZ) { p => p.cp(animation("bolt")) }
     p.when(.NZ) { p =>
         p.load("landed")
         p.cp(13)
@@ -8324,10 +8326,20 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
         p.a(animation("melt"))
         p.ret()
     }
-    for state in [("resting", "sit"), ("kindle", "heal"), ("stagger", "hurt"), ("roll_time", "roll"), ("dash_time", "dash")] {
+    for state in [("resting", "sit"), ("kindle", "heal"), ("stagger", "hurt"), ("roll_time", "roll")] {
         p.load(state.0)
         p.test_a()
         show_if(mut p, .NZ, state.1)
+    }
+    // In the air he flies flat. On the ground he goes low, with his feet on the floor.
+    p.load("dash_time")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("dashed")
+        p.test_a()
+        show_if(mut p, .NZ, "dash")
+        p.a(animation("bolt"))
+        p.ret()
     }
     // An execution plays out unless the hero is told to do something else.
     p.load("finishing")
