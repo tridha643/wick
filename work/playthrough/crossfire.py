@@ -108,7 +108,7 @@ def defend(g, living, travel=''):
         if r('ground') or r('vy') >= 128 and 'b' in g.held:
             jump = 'b' if not r('ground') or 'b' not in g.held else ''
             return g.steer(tx, 8) + jump + ('u' if d < 20 else '') + g.slash()
-    if kind != k.K['shield_bearer'] and d > 23 and abs(dy) < 16 and (r('glow') or r('embers')):
+    if g.preferred_blade != 0 and kind != k.K['shield_bearer'] and d > 23 and abs(dy) < 16 and (r('glow') or r('embers')):
         # Hold A to fire from outside their reach.
         return (aim if d > 110 or turn else '') + 'a'
     if dy > 20 and d < 14 and not r('ground'):

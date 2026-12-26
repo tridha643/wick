@@ -18,7 +18,7 @@ from collections import Counter
 from multiprocessing import Pool
 from unittest.mock import patch
 
-from klib import BANK, SMOKE, SYM, G, K, PyBoy
+from klib import BANK, FISTS, SMOKE, SYM, G, K, PyBoy
 from proofs import ARENA
 from solve_rooms import CREATURES, load
 
@@ -395,7 +395,7 @@ def main(quick):
             return pool.imap(call, [(name, job) for job in jobs], chunksize=1)
 
         # Benchmark all of them, in the same six-creature fight for both hands.
-        pairs = [(i, 8 + i) for i in range(8)] + [(0, BOW)]
+        pairs = [(i, 8 + i) for i in range(8)] + [(0, BOW), (FISTS, 8)]
         samples = list(run("fight", [(78, 0, 120 if quick else 1500, *pair) for pair in pairs]))
         costs = dict(zip(pairs, map(score, samples)))
         hands = max(pairs, key=costs.get)

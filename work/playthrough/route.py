@@ -54,6 +54,8 @@ class RouteMiss(AssertionError):
 
 
 class Route:
+    preferred_blade = None
+
     def actors(self, *kinds):
         return [self.mem[i:i+5] for i in range(0x400, 0x4c0, 16) if self.mem[i] in kinds]
 
@@ -320,6 +322,13 @@ class Route:
         self.log('boss down', i, 'frames')
         assert r('lit') & (1 << area) and not r('mu_wait')
         self.log('lamp lit')
+        if self.preferred_blade in (5, 6) and area == self.preferred_blade - 4:
+            # The Worm and Bell leave their blades on the arena floor.
+            _, x, y, *_ = next(a for a in self.actors(k.WEAPON) if a[4] == self.preferred_blade)
+            self.move(x, y, False)
+            self.play('6 u4 18')
+            assert r('blade') == self.preferred_blade, self.state()
+            self.log('equipped', r('blade'))
         if area != 1:
             return
         self.land(6, 5, attack=False)
@@ -506,6 +515,10 @@ class Route:
                     _, x, y, *_ = self.actors(k.K['gift'])[0]
                     if room == 28 and r('py') < 113:
                         self.land(8, 9, attack=False)
+                    if room == 44 and r('py') < y:
+                        # Drop through the shelf beside the fountain, then walk
+                        # under the stone ceiling to the wings.
+                        self.land(8, 11, attack=False)
                     self.move(x, y, False)
                     self.step('', 8)
                 assert r('abilities') & bit, self.state()

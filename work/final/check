@@ -2,4 +2,4 @@
 set -eu
 export PATH="$HOME/.blood/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
 unset PYTHONOPTIMIZE ROM POOL
-exec nice -n 10 "${PY:-$HOME/.wick-py/bin/python}" "$(dirname "$0")/gate.py" "$@"
+exec "${PY:-$HOME/.wick-py/bin/python}" "$(dirname "$0")/gate.py" "$@"

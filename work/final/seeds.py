@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from cart import BANK, END, ROOT, START, SYM, Cart
-from klib import AMBUSH, BOSS, CHANDLER, FORK, REST, SHRINE, TREASURE, TRIAL
+from klib import AMBUSH, BOSS, CHANDLER, FISTS, FORK, REST, SHRINE, TREASURE, TRIAL
 from solve_rooms import load
 
 ROOMS = load()
@@ -163,14 +163,14 @@ def run():
                 fork()
                 continue
             if r("reward") in (1, 2, 3):
-                weapons.update(v for v in m[s["run_offer"] : s["run_offer"] + 3] if v < 16)
+                weapons.update(v for v in m[s["run_offer"] : s["run_offer"] + 3] if v <= FISTS)
             if kind == SHRINE:
                 assert r("reward") == 5 and call("claim") and m[s["abilities"]] & (1 << (area - 1)), (
                     "shrine"
                 )
             if kind == BOSS:
                 check(len(weapons) >= 2, "few weapons", sorted(weapons))
-                totals["minimum weapons"] = min(totals.get("minimum weapons", 16), len(weapons))
+                totals["minimum weapons"] = min(totals.get("minimum weapons", FISTS + 1), len(weapons))
                 check(area == 5 or m[s["abilities"]] & (1 << (area - 1)), "missing shrine")
                 call("boss")
                 totals["bosses"] += 1
