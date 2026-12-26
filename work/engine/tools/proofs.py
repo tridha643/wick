@@ -1,6 +1,6 @@
 """Proofs on the real ROM. ./py proofs.py [name...]"""
 from klib import *
-import traceback,ledge
+import traceback,re,ledge
 from ledge import LAST
 WAKING,LAMP_ROOM,HALL,PIT,GREAT_HALL=range(92,97)
 def arena(boot=150,room=LAMP_ROOM,x=60,y=80,**k):
@@ -575,6 +575,17 @@ def rooms_turn_round_and_so_does_what_changes_in_them():
                     else: g.w('waves',1); g.clear(); g.w('wave_wait',1); g.step(30); eq(g.r('ambush'),0)
                 x,y=room_state(a),room_state(b); eq(any(0x85 in r for r in x[0]),bool(want),'doors')
                 for n,p,q in zip(('cells','tiles','colours'),turned(x),y): eq(q,p,f'doors {want} {n}')
+@proof
+def never_stuck_in_a_shut_doorway():
+    # every room with a doorway at the side, both ways round, come into with nowhere to go back to
+    t=open(os.path.dirname(ROOT)+'/../knight_pool.blood').read(); rooms=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)", (\w+), (\w+)',t,re.M); g=G(boot=150); bad=[]; n=0
+    for i,(name,*sides) in enumerate(rooms):
+        for way in sides:
+            if way not in('LEFT','RIGHT'): continue
+            for flip in (0,1):
+                side=(way=='RIGHT')^flip; g.w('inv',255); g.w('masks',6); g.door(i,flip=flip,side=side,exits=(255,)*4); g.step(45); g.clear(); g.w('waves',0); g.w('ambush',0); g.step(2); x=g.r('px'); g.hold('left' if side else 'right'); g.step(16); g.hold(); g.step(2); n+=1
+                if abs(g.r('px')-x)<2: bad.append((name,way,flip,x,g.r('px'),g.r('py')))
+    print('   doorways',n); eq(bad,[])
 @proof
 def doors_go_where_the_run_says():
     # nowhere to go on the left: shut, though the room has a doorway there. A lock shuts one too, whoever asks

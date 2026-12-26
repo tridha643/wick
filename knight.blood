@@ -2038,6 +2038,17 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
             p.add_var("room_bottom")
         })
         p.store("py")
+        // A doorway that shut behind him has no room for him, so he stands a cell further in.
+        p.load("dir")
+        p.op([0x5F])
+        p.call("door_shut")
+        p.when(.NZ) { p =>
+            p.load("dir")
+            p.test_a()
+            p.load("px")
+            p.when_else(.Z, { p => p.add(15) }, { p => p.sub(15) })
+            p.store("px")
+        }
     }, { p =>
         p.op([0xF5])
         p.when_else(.Z, { p => p.op([0x0E, 0]) }, { p =>
