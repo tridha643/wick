@@ -1,3 +1,4 @@
+from tempfile import gettempdir
 from beasts import *
 INK = (2, 1, 3)
 P = dict(husk=[INK, (19, 19, 25), (31, 31, 31)], red=[(5, 0, 2), (28, 4, 5), (31, 27, 20)], cold=[(2, 5, 13), (8, 20, 28), (28, 31, 31)], smoke=[(15, 13, 21), (4, 3, 8), (31, 31, 31)])
@@ -14,4 +15,4 @@ for i, k in enumerate(KINDS):
                 for x in range(16):
                     if a[y, x]: im.putpixel((j * 18 + 1 + x, y + 1), to8(pal[a[y, x] - 1]))
         out.paste(im.resize((90 * S, 18 * S), 0), (side * (90 * S + 20), i * 18 * S))
-out.save('/tmp/beasts.png')
+out.save(f'{gettempdir()}/beasts.png')

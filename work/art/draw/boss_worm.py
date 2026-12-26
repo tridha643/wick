@@ -1,4 +1,5 @@
 """The thorn worm: a living bramble root. A thorn-crested head with a hooked beak, leading eight barrel segments."""
+from tempfile import gettempdir
 from big import Big, np
 PAL = [[(1, 1, 2), (11, 14, 6), (25, 27, 13)], [(2, 1, 3), (17, 10, 13), (31, 24, 22)]]          # bark; the bloom at its death
 def head(rot=0, jaw=0., half=0, eye='o', flip=False):
@@ -126,4 +127,4 @@ def scene():
     s.worst(); return s
 if __name__ == '__main__':
     from stage import film
-    film(scene().frames, '/tmp/film.png')
+    film(scene().frames, f'{gettempdir()}/film.png')

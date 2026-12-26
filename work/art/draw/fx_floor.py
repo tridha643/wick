@@ -1,4 +1,5 @@
 """Cracks, scorch and the shock along the floor, as background tiles in each area's own ROCK and GLOW colours. FLOORS[name] = (area, pixels, palette of each 8x8 cell; -1 leaves the room's tile alone)."""
+from tempfile import gettempdir
 import importlib
 from kit import *
 AREAS = ['crossing', 'rootwell', 'belfry', 'cistern', 'mothwood', 'snuffer']; CELLS = {n: importlib.import_module(n).area() for n in AREAS}
@@ -59,4 +60,4 @@ if __name__ == '__main__':
         for l in range(1):
             r = np.array(room(CELLS[area], ' '.join([S, '#' * 10]), [], k % 2, w=10, h=2))
             for j, n in enumerate(ORDER): o.paste(Image.fromarray(over(r.copy(), n, area, 80, 16, k % 2)[10:32]), (k * 164, j * 24))
-    o.save('/tmp/fl1.png'); o.crop((0, 0, 492, 360)).resize((1476, 1080), 0).save('/tmp/fl.png'); o.crop((492, 0, 984, 360)).resize((1476, 1080), 0).save('/tmp/flb.png'); print(max((c >= 0).sum() for _, _, c in FLOORS.values()), len(FLOORS))
+    o.save(f'{gettempdir()}/fl1.png'); o.crop((0, 0, 492, 360)).resize((1476, 1080), 0).save(f'{gettempdir()}/fl.png'); o.crop((492, 0, 984, 360)).resize((1476, 1080), 0).save(f'{gettempdir()}/flb.png'); print(max((c >= 0).sum() for _, _, c in FLOORS.values()), len(FLOORS))

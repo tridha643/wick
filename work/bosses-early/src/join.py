@@ -1,6 +1,6 @@
 import os,re
 D=os.path.dirname(os.path.abspath(__file__))+'/'
-WORK=os.environ.get('WORK','/tmp/bosswork')
+WORK=os.environ.get('WORK',os.path.expanduser('~/.cache/wick/bosswork'))
 old=open(D+'husk_original.blood').read()
 hrow=old[old.index('        pepper.knight.Boss {'):old.index('    ]\n}')]
 husk=old[old.index('// ---- the husk ----'):]

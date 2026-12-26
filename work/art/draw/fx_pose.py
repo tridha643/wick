@@ -1,3 +1,4 @@
+from tempfile import gettempdir
 import sys; sys.path.insert(0,'.')
 from fx import *
 from fighter import *
@@ -11,4 +12,4 @@ for i,(n,k,j) in enumerate([('coil',None,0),('through','through',0),('through','
     for w,a,x,y,p in reversed(parts(n,None,'suit')): paint(c,a,X+x,Y+y,p)
     print(n,F[n].hand)
     o.paste(c,(i%3*150,i//3*90))
-o.resize((1350,540),0).save('/tmp/fv.png')
+o.resize((1350,540),0).save(f'{gettempdir()}/fv.png')

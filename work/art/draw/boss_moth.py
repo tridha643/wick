@@ -1,4 +1,5 @@
 """The great moth: a furred body between two pairs of wings that beat out of step. Every wing is drawn once and mirrored for the other side."""
+from tempfile import gettempdir
 from big import Big, np
 PAL = [[(3, 1, 4), (17, 11, 17), (28, 24, 27)], [(4, 1, 3), (24, 15, 6), (31, 29, 17)]]          # dust-grey wings; gold for the eyes on them, its own eyes and its fur
 def wing(P, C, a, big, half, tear):
@@ -133,5 +134,5 @@ def scene():
     s.now_do(('to', 84), ('face', 1), ('until', lambda s: s.boss.step[7]), ('call', lambda s: s.now_do(('to', (s.boss.x >> 8) - 30), ('face', 1), ('slash', 3), ('wait', 20))), ('slash', 1), ('wait', 20)); s.boss.x = 180 << 8; s.play('land'); s.now_do(('to', 70), ('face', 1)); s.dying = 1; s.play('death'); s.rest(40); s.worst(); return s
 if __name__ == '__main__':
     from view_big import show; from stage import film
-    show([upper(i) for i in range(5)] + [upper(1, 1)] + [lower(i) for i in range(5)] + [body(k) for k in ('calm', 'scream', 'dive', 'fold', 'hurt', 'blow')] + [eyes(0), dust(0), dust(1), burn(0), burn(1), gust(0), ash(0)], PAL[0], 8, f='/tmp/big.png')
-    film(scene().frames, '/tmp/film.png')
+    show([upper(i) for i in range(5)] + [upper(1, 1)] + [lower(i) for i in range(5)] + [body(k) for k in ('calm', 'scream', 'dive', 'fold', 'hurt', 'blow')] + [eyes(0), dust(0), dust(1), burn(0), burn(1), gust(0), ash(0)], PAL[0], 8, f=f'{gettempdir()}/big.png')
+    film(scene().frames, f'{gettempdir()}/film.png')

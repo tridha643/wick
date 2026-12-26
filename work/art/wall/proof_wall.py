@@ -1,4 +1,4 @@
-"""The wall moves' drawings on the real ROM. WORK=<repo root> python proof_wall.py"""
+"""The wall moves' drawings on the real ROM. WORK="$(git rev-parse --show-toplevel)" python proof_wall.py"""
 from film import *
 from collections import Counter
 # two bare walls, so that every move can be played both ways round

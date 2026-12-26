@@ -1,5 +1,6 @@
 from edk import Ed
-K=Ed('/tmp/wk/knight.blood')
+import os
+K=Ed(os.environ['WORK']+'/knight.blood')
 K.r("""    p.cp(WEAPONS)
     p.when(.NC) { p => p.a(1) }
     p.store("digit")
