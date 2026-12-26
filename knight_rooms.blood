@@ -569,7 +569,17 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
     let w = r.width()
     let h = r.height()
     let out: Vec<u8> = []
-    for y in 0..h { for x in 0..w { out.push(cell_of(r.letter(x, y))) } }
+    // A jump into a doorway should fall through it without catching the rock above.
+    // Keep the carving, but give the jamb no grip within a three-jump approach.
+    for y in 0..h { for x in 0..w {
+        let c = cell_of(r.letter(x, y))
+        if c == ROCK && (x == 0 || x + 1 == w) {
+            for row in y + 1..std.num.min(h, y + 7) {
+                if r.letter(x, row) == '.' { c = SLICK }
+            }
+        }
+        out.push(c)
+    } }
     let canvas = paint(r, art)
     for t in canvas.tiles { out.push(t) }
     for c in canvas.colours { out.push(c) }

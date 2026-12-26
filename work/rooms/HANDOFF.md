@@ -1,3 +1,38 @@
+# One glance and the wall grip
+
+See [the room list and ROM pictures](ONE_GLANCE.md) for the current layouts. The sections below this one describe earlier movement passes.
+
+## Integration
+
+The combined build started from main at `c60d5f8` with this branch's pool and run. The lead already integrated the equivalent of `engine.patch`. **Apply the other two patches once** in the integration checkout before testing. The worker tested them on a copy outside its checkout because those engine files have another owner.
+
+```sh
+git apply --check work/rooms/cistern.patch work/rooms/doorways.patch
+git apply work/rooms/cistern.patch work/rooms/doorways.patch
+```
+
+* `cistern.patch` updates the projectile's waterline and replaces the lever proof with a check for shallow water, no lever actors and open shelves.
+* `doorways.patch` changes collision during the room bake. It is necessary for the dash timing results and for agreement with the solver.
+* The Crossing hides the right passage until the far end has a usable destination. This also delays the old candle in the middle room until the Cistern or Mothwood shortcut exists. The first way out is the Rootwell drop beside the lamp.
+* Room 39 is now Two Banks. The fork layouts, shrine positions and Crossing geometry have changed. Any input recordings tied to old coordinates need another run.
+
+## Verification
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+export WORK="$PWD" PY="$HOME/.wick-py/bin/python"
+blood check && blood test && blood run
+sha256sum build/pepper-pop.gbc build/wickfall.gbc
+for area in hub rootwell belfry cistern mothwood hall; do
+    nice -n 10 timeout -k 5 480 python3 tools/solve_rooms.py --fresh -v "$area" || break
+done
+(cd work/engine/tools && ./py banks.py "$WORK" && ./py proofs.py)
+nice -n 10 timeout -k 5 120 "$PY" work/rooms/glance.py
+nice -n 10 timeout -k 5 320 "$PY" work/rooms/timings.py
+```
+
+The fresh solver passed 97 rooms in 186 playable orientations. Hub and opening 13/18, Rootwell 18/36, Belfry 17/34, Cistern 16/32, Mothwood 18/36, Hall 15/30. Blood passed 67 tests, the bank checker found zero wrong calls in 1,921, and all 98 engine proofs passed with two workers. The old ROMs retained SHA-256 prefixes `27615d001982d95a` and `1f2aa3829615f30b`. The extra ROM script checks all 16 boss combinations, the five areas' side routes and fork rewards on a generated run, and the rock above every side doorway. Pass it an output PNG path to capture the forks.
+
 # Forgiving dash crossings
 
 The five dash locks share a short jump over hot wax beneath a low ceiling. Two clear rows over the wax leave room to dash. Without the dash, the ceiling cuts the double jump short. The far side is solid so you can stand there and jump back. Falling short drops you back into the room. Touching wax costs one mask and returns you to the last safe ground.

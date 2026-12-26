@@ -1874,11 +1874,21 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ld e,0
             push hl
             bit 7,a
-            jp z,.open
+            jp nz,.area
+            ; The two rooms to the right lead nowhere until the first shortcut at the far end.
+            ld a,c
+            cp $RIGHT
+            jp nz,.open
+            ld a,[run_gates]
+            and 0x18
+            jp z,.wall
+            jp .open
+        .area:
             call rx_bit
             ld hl,run_gates
             and [hl]
             jp nz,.open
+        .wall:
             ld d,$SHUT
         .open:
             ld a,c

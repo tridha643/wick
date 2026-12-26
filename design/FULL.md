@@ -18,35 +18,28 @@ Glow ties it together: slashes earn it, shots and healing spend it. So the way o
 ## The campaign: why there is a next run
 1. **Rootwell** holds the air dash. Its boss room exit needs the dash, and you have it by then.
 2. The rest room after Rootwell has two doors: **Belfry** (cling) or **Cistern** (wings, now a second jump in the air: everyone can double jump from the start, see MOVEMENT.md). Both need the dash.
-3. After either, the way to **Mothwood** (Flare) opens. It needs cling or wings.
-4. The **seal to Snuffer's Hall** opens when all four Great Lamps are lit. Lamps stay lit between runs. If one is still dark, the rest room after Mothwood offers the missing area instead, so a superb first run can still go all the way.
-5. A lit lamp opens that area's door straight from the Crossing.
+3. After either, the way to **Mothwood** (Flare) opens. Its main path needs only the air dash.
+4. The **entrance to Snuffer's Hall** appears after all four area bosses fall. Each victory lights that area’s Great Lamp automatically. Lamps stay lit between runs. If one is still dark, the rest room after Mothwood offers the missing area instead, so a superb first run can still go all the way.
+5. Each victory also opens a shortcut to that area from the Crossing.
 6. Beating the Snuffer rolls the ending and unlocks **Colder nights** 1 to 3: tougher creatures in earlier areas, less healing, better weapons. Each win opens the next.
 So a normal player needs several runs, and every run leaves something behind: a lamp, an ability, a weapon in the pool, wax, or a candle on the shelf.
 
 ## A run is a chain of nodes
 | Area | Nodes on the main path | Side doors |
 |---|---|---|
-| Rootwell | entrance, fight, fight, fork, ambush, shrine, lamp, boss | treasure (roll gap) |
+| Rootwell | entrance, fight, fight, fork, ambush, shrine, lamp, boss | treasure |
 | Belfry | entrance, fight, climb, fork, ambush, shrine, fight, lamp, boss | treasure (dash), trial (wings) |
 | Cistern | entrance, fight, drop, fork, ambush, shrine, fight, lamp, boss | treasure (dash), trial (cling) |
 | Mothwood | entrance, fight, fight, fork, ambush, shrine, fight, ambush, lamp, boss | treasure (cling), trial (wings) |
 | Snuffer's Hall | entrance, chase, fight, ambush, chase, lamp, boss | treasure (Flare) |
-- **Fork:** two exits, shown by a sign over each door: weapon, chandler (shop) or oil. Taking one closes the other. Both rejoin.
-- **Shrine:** a tough guardian, then the ability. Once you own it, the shrine gives a weapon choice instead.
+- **Fork.** Both exits work. A picture over each shows the reward. Choosing a route removes the other opening. Both routes rejoin.
+- **Shrine.** Defeat the guard, then walk through the gift on the exit floor to learn the move. Touch works even in a jump. If you already have the move, the shrine offers a weapon instead.
 - **Trial:** a small room of pure movement or a no-damage fight. Pays a wax shard.
-- **Main paths only ever need the dash**, and only after Rootwell's shrine. Anything needing cling, wings or Flare is a side door.
+- **Main paths only ever need the dash**, and only after Rootwell's shrine. An optional door appears only when the run offers it and you have the move. Otherwise the wall is plain rock. A visible closed door opens as soon as the fight ends.
 - **Which way rooms run:** each room has one entrance and one exit side: left to right, up, or down. A room's exit side must match the next room's entrance. Every room may also be used mirrored, which doubles the pool. Rooms with carved words never mirror.
 
-## Rooms to make
-| Pool, per area | Count |
-|---|---|
-| Fight | 6 (at least one exits up and one exits down) |
-| Ambush | 2 |
-| Fork | 1 |
-| Treasure and trial | 2 |
-| Lamp | 1 |
-Fixed, per area: entrance, shrine, boss arena with its Great Lamp. That is 15 rooms for each of the first four areas. Snuffer's Hall: 3 fights, 2 ambushes, 3 chases, treasure, lamp, entrance, arena (12). Shared: Crossing (3 rooms), the five opening rooms of the slice, rest room, chandler, smoke room not needed (the smoke waits in the area's lamp room). **About 80 in all.** The five slice rooms are the first-ever run's opening and teach every button.
+## Room pool
+The 97 rooms include 18 in Rootwell, 17 in the Belfry, 16 in the Cistern, 18 in Mothwood and 15 in the Hall. The remaining 13 are the five opening rooms, three rooms in the Crossing, two rest rooms and three shops. The opening and Crossing face one way. Every other room can be mirrored.
 
 ## The areas
 Each has its own creatures, one toy no other area has, and a boss that tests its ability. A toy is something to hit or use in a fight, not scenery.
@@ -56,7 +49,7 @@ Each has its own creatures, one toy no other area has, and a boss that tests its
 | Crossing | hanging lanterns to bounce on | crawler, fly | tough crawler | learning |
 | Rootwell | breakable walls and floors; thrown bodies break them too | crawler, hopper, charger | tough charger, tough hopper | a scrum in a tunnel |
 | Belfry | **bells**: slash one and the ring stuns everything within three cells | fly, diver, shield bearer | tough fly, ringer | a fight on a staircase |
-| Cistern | **black water**: you run slowly and can't shoot in it. Levers drain it | spitter, hopper, lunger | tough shield bearer | picking your ground |
+| Cistern | **shallow black water** slows the run and stops shots. Jump over it or wade through | spitter, hopper, lunger | tough shield bearer | picking your ground |
 | Mothwood | **webs** hold you or a creature for a moment; Flare burns them. Some rooms are dark but for your flame | wisp, dropper, spitter | tough dropper | hunting and being hunted |
 | Snuffer's Hall | **the dark**: a wall of smoke crosses the room behind you. Every kill pushes it back | acolyte, gunner, shield bearer | tough acolyte | running forward because you must |
 
@@ -91,7 +84,7 @@ Health bar along the top. Every attack has a pose and a sound of its own at leas
 **The Snuffer has three parts.** Half health: he puts the room's lamps out one by one, each darkening part of the floor; finishers relight them. Last tenth: he snuffs you. The screen goes black, your flame is one spark, and the four Great Lamps you lit answer, one by one. You come back with full glow for the last blow. That is the ending's payoff for the whole campaign.
 
 ## Between areas
-**Rest room:** full health; the Great Lamp's light on the wall; choose one of three oils; the chandler's cabinet for permanent upgrades; two prize doors (beat the area's time, or 15 kills in a row unhurt).
+**Rest room:** full health; the Great Lamp's light on the wall; choose one of three oils; the chandler's cabinet for permanent upgrades; two open shelves. Earn a bonus by beating the area's time or making 15 kills in a row unhurt. Only earned bonuses appear.
 **Permanent upgrades, bought with banked wax:**
 | Upgrade | Steps | Price |
 |---|---|---|
@@ -105,7 +98,8 @@ Four wax shards also make one free step of taller candle.
 **Wax:** weak creature 1, tough 8, cache 10, boss 60, an unhurt ambush 15. Wax you carry is banked at every rest room and lost to your smoke if you die.
 
 ## The Crossing
-Four doors under four dark windows, one for each lamp; a lit lamp's window glows in its colour. The sealed door is in the middle. The shelf of burnt candles shows your last eight runs: how far, and what beat you. A mirror changes outfits. An old candle gives one line that depends on how the last run ended. The room is dead at first and warmer with each lamp.
+Rootwell is the opening in the floor beside the lamp. The Belfry shortcut appears overhead. The passage right appears once the Cistern or Mothwood shortcut is available at the far end. The middle room has a flat floor and a plain ceiling. After all four bosses fall, the way into Snuffer's Hall appears in the ceiling above the middle shelf.
+The shelf of burnt candles shows your last eight runs: how far, and what beat you. A mirror changes outfits. An old candle gives one line that depends on how the last run ended. The room is dead at first and warmer with each lamp.
 
 ## Words
 Under 40 short lines in the whole game. Old candles speak in one line of at most two rows of 18 letters. No text ever stops a fight.
@@ -150,7 +144,7 @@ pub struct PoolRoom {
 pub fn pool() -> Vec<PoolRoom>
 ```
 Ability bits must match `abilities` in knight.blood; check there first, and the engine's values win.
-**The run** (knight_run.blood, namespace pepper.knight_run) keeps this run's nodes in RAM and answers the engine: which room and mirror flag is this node, and which node is through this side (or shut, or locked and by what). The engine loads rooms and moves the hero; the run module never touches video, sprites or the hero.
+**The run** keeps its nodes in RAM and tells the engine which room, orientation and exits to load. An unused side has destination 255 and no reward sign. The engine paints rock there and keeps the collision marker for arrivals. Only a fight can shut a visible door.
 **Doorways:** any two rooms join, because a door is a fade and the engine puts the hero at the matching doorway of the next room. Doorways are two cells tall at the sides, two or three cells wide in floors and ceilings. A floor doorway must have safe landing space below its partner's ceiling doorway, and a ceiling doorway needs ledges up to within one jump of it plus a ledge beside it to arrive on.
 
 ## Power-ups and upgrades

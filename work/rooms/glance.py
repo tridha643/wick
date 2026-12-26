@@ -1,0 +1,117 @@
+"""Check which openings and rewards the run offers on the built ROM."""
+import io
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+os.environ['WORK'] = str(ROOT)
+sys.path.insert(0, str(ROOT / 'work/engine/tools'))
+sys.path.insert(0, str(ROOT / 'tools'))
+from klib import FORK, G
+from solve_rooms import load, opening
+
+SHUT = 255
+
+
+def crossing():
+    g = G(boot=150)
+    g.crossing()
+    for lamps in range(0, 32, 2):
+        g.w('lit', lamps)
+        g.walk(0)
+        assert g.r('run_exits', 3) == 129
+        assert g.r('run_exits', 2) == (130 if lamps & 4 else SHUT)
+        assert g.r('run_exits', 1) == (1 if lamps & 24 else SHUT)
+        if lamps & 24:
+            g.walk(1)
+            assert g.r('run_exits', 2) == (133 if lamps == 30 else SHUT)
+            assert g.r('run_exits', 1) == 2
+            g.walk(2)
+            assert g.r('run_exits', 3) == (131 if lamps & 8 else SHUT)
+            assert g.r('run_exits', 1) == (132 if lamps & 16 else SHUT)
+    g.p.stop(save=False)
+    print('Crossing exits agree with all 16 combinations of bosses')
+
+
+def doors(area):
+    g = G(boot=150)
+    g.w('run_met', 255)
+    g.w('abilities', 15)
+    g.crossing(area)
+    assert g.r('run_area') == area
+    if area < 5:
+        g.walk(g.r('run_fork'))
+        a, b = g.r('run_leave'), g.r('run_side')
+        signs = [g.r('run_signs', side) for side in (a, b)]
+        assert 0 not in signs and signs[0] != signs[1], (area, signs)
+        assert all(g.r('run_exits', side) != SHUT for side in (a, b))
+        g.walk(g.r('run_fork') + 1)
+    for index, kind in enumerate(('treasure', 'trial'), 1):
+        node = g.r('run_plan', index)
+        if node == SHUT:
+            assert kind == 'trial' and area in (1, 5), (area, kind)
+            continue
+        need = g.r('run_lock_t' if index == 1 else 'run_lock_r')
+        if area == 5:
+            assert need == 8
+        for abilities in (15 ^ need, 15):
+            g.w('abilities', abilities)
+            # Read at room load, before a fall can take him back through a floor exit.
+            g.walk(node, wait=32)
+            side = g.r('run_side')
+            assert g.r('run_node') == node and side < 4, (area, kind, node, g.info())
+            dest, sign = g.r('run_exits', side), g.r('run_signs', side)
+            if need & ~abilities:
+                assert (dest, sign) == (SHUT, 0), (area, kind, dest, sign)
+            else:
+                assert dest == g.r('run_' + kind) and dest != SHUT, (area, kind, dest)
+    g.p.stop(save=False)
+    print('Area', area, 'exits and signs agree with the run')
+
+
+def doorway_rock():
+    """Read collision from the ROM. Save both views of each fork if given a path."""
+    g = G(boot=150)
+    start = io.BytesIO()
+    g.p.save_state(start)
+    count = cells = 0
+    for i, r in enumerate(load() + opening()):
+        for flip in range(1 + int(r.mirror)):
+            def turn(side):
+                return side ^ flip if side < 2 else side
+
+            start.seek(0)
+            g.p.load_state(start)
+            signs = [0] * 4
+            if r.kind == FORK:
+                signs[turn(r.leave)], signs[turn(r.side)] = 1, 10
+            g.door(i, flip=flip, side=turn(r.enter) if r.enter < 4 else 0,
+                   kind=r.kind, area=r.area, signs=signs)
+            g.step(44)
+            assert g.r('room') == i, (i, r.name, g.info())
+            if r.kind == FORK:
+                assert (g.r('room_w'), g.r('room_h')) == (10, 9)
+                g.shot()
+            for side in (0, 1):
+                door = r.door(side)
+                if not door:
+                    continue
+                x, y = door[0]
+                edge = (r.w - 1) * turn(side)
+                for row in range(max(0, y - 6), y):
+                    if r.g[row][x] == '#':
+                        assert g.r('cells', row * 16 + edge) == 0x82, (r.name, flip, side, row)
+                        cells += 1
+                count += 1
+    if len(sys.argv) > 1:
+        g.sheet(str(Path(sys.argv[1]).resolve()), cols=2, z=2)
+    g.p.stop(save=False)
+    print(count, 'side openings checked,', cells, 'rock cells with no grip')
+
+
+if __name__ == '__main__':
+    crossing()
+    for area in range(1, 6):
+        doors(area)
+    doorway_rock()
