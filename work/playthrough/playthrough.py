@@ -30,6 +30,7 @@ class Player(Route):
         self.last_combat = None
         self.late = {}
         self.songs = {}
+        self.samples = {}
         self.watch = set()
         self.boot(ram)
 
@@ -75,9 +76,16 @@ class Player(Route):
         else:
             self.last_combat = None
         song = r('mu_song') if r('mu_wait') else None
+        key = room, r('boss_phase')
+        self.samples[key] = self.samples.get(key, 0) + 1
+        if self.samples[key] == (160 if key[1] == 2 else 20):
+            self.check_map()
+            if not r('room_boss'):
+                self.log('area', r('run_area'), 'music', song)
+                if song is None:
+                    self.warn('silent room')
         if r('room_boss'):
             phase = r('boss_phase')
-            key = room, phase
             if self.songs.get(key, -1) != song:
                 self.songs[key] = song
                 self.log('boss phase', phase, 'music', song)
@@ -85,6 +93,18 @@ class Player(Route):
                 self.warn('unexpected boss music', song)
             if phase != 2 and song is not None and r('run_area') != 0:
                 self.warn('music outside fight', song)
+
+    def check_map(self):
+        """Compare visible room tiles and CGB attributes with the engine's drawing."""
+        m = self.p.memory
+        width = self.r('room_w') * 2
+        for bank, name in enumerate(('map_tiles', 'map_colours')):
+            for y in range(2 * self.r('room_h')):
+                src = klib.SYM[name] + y * 32
+                dst = 0x9800 + y * 32
+                if m[bank, dst:dst+width] != m[src:src+width]:
+                    self.warn('background differs', name, 'row', y)
+                    break
 
     def warn(self, *issue):
         key = (self.r('room'), issue[0])
@@ -109,7 +129,10 @@ class Player(Route):
         print(f"{self.frames:6} seed {self.word('run_seed'):04x} room {self.r('room'):2}"
               f" hp {self.r('masks')} wax {self.wax():3}", *message, flush=True)
 
-    def hold(self, *buttons):
+    # Boss fighters use klib's logical button names. Tapes always use physical keys.
+    hold = klib.G.hold
+
+    def physical(self, *buttons):
         keys = set(buttons)
         for b in self.held - keys:
             self.p.button_release(b)
@@ -118,7 +141,7 @@ class Player(Route):
         self.held = keys
 
     def step(self, keys='', count=1):
-        self.hold(*(BUTTONS[k] for k in keys))
+        self.physical(*(BUTTONS[k] for k in keys))
         if self.tape and self.tape[-1][0] == keys:
             self.tape[-1][1] += count
         else:
@@ -153,7 +176,7 @@ class Player(Route):
             return
         self.log('inside shut door', x, y)
         if not self.assist:
-            self.play('r50 ra25 rda5 r35 l40 rda12 r40 rb20')
+            self.play('r50 rb25 rdb5 r35 l40 rdb12 r40 ra20')
             raise AssertionError(('trapped', self.state()))
         if r('run_arrive') < 2:
             self.nudge('px', 16 if x < 10 else r('room_right')-16)
@@ -166,17 +189,17 @@ class Player(Route):
 
     def opening(self):
         self.step('', 150)
-        self.play('rb7 r8 ' * 38)
+        self.play('ra7 r8 ' * 3 + 'rb12 r3 ' + 'ra7 r8 ' * 34)
         assert self.visited == [92, 93, 94, 95], self.visited
-        self.play('r3 ra18 r2 ra18 r27 r6 ra18 r2 ra18 r28')
-        self.play('rb6 r7 ' * 6 + 'b6 7 ' * 80)
+        self.play('r3 rb18 r2 rb18 r27 r6 rb18 r2 rb18 r28')
+        self.play('ra6 r7 ' * 6 + 'a6 7 ' * 80)
         assert self.r('room') == 96 and not self.r('waves')
-        self.play('l9 6 a20 28 la17 l6 24 ra19 r19 15 rb5 r10 180')
+        self.play('l9 6 b20 28 lb17 l6 24 rb19 r19 15 ra5 r10 180')
         assert self.r('lit') == 1
         self.log('Great Lamp lit')
-        self.play('r50 52 da6 28')
+        self.play('r50 52 db6 28')
         for _ in range(12):
-            self.play('rb6 r7')
+            self.play('ra6 r7')
             if self.r('leave') or self.r('run_area') == 0:
                 break
         self.step('', 45)

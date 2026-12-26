@@ -51,9 +51,9 @@ class Saves:
                 if r('room_boss') and r('mu_wait'):
                     failed.append((frame, room, 'song', r('mu_song')))
                 x, y = g.pos()
-                g.step(g.steer(r('room_right')//2) or 'a', 16)
+                g.step(g.steer(r('room_right')//2) or 'b', 16)
                 if g.pos() == (x, y):
-                    g.play('3 ra10 15 la12')
+                    g.play('3 rb10 15 lb12')
                     if g.pos() == (x, y):
                         blocked.append((frame, room, x, y))
             finally:
