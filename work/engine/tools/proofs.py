@@ -632,6 +632,18 @@ def never_stuck_in_a_shut_doorway():
                 if abs(g.r('px')-x)<2: bad.append((name,way,flip,x,g.r('px'),g.r('py')))
     print('   doorways',n); eq(bad,[])
 @proof
+def nobody_jumps_over_the_shrines_gift():
+    # he needs the dash after the boss, so he can't leave without it, however he jumps
+    h=rootwell(); h.walk(node_of(h,SHRINE)); here=h.r('run_node')
+    for i in living(h): h.a(i,'hits',0)
+    h.step(90); i=h.find(K['gift'])[0]; x,y=h.a(i,'x'),h.a(i,'y'); side=1 if x*2>h.r('room_right') else -1; go='right' if side==1 else 'left'; h.step(1); save=io.BytesIO(); h.p.save_state(save); missed=[]
+    for start in range(40,120,8):
+        for second in (12,18,24,30):
+            save.seek(0); h.p.load_state(save); h.q.clear(); h.w('px',x-side*start); h.w('py',y); h.w('vy',0); h.w('inv',255); h.hold(); h.step(3); n=0
+            while h.r('run_node')==here and n<120: h.hold(go,*(() if n in (second-2,second-1) else ('a',))); h.step(1); n+=1
+            assert n<120,(start,second); missed+=[(start,second)] if not h.r('abilities') else []
+    eq(missed,[],'left without the dash')
+@proof
 def doors_go_where_the_run_says():
     # A missing exit keeps its arrival marker and looks like the corner rock.
     g=G(boot=150); g.goto(STANDS,120,144,exits=(255,255,0,0)); c=lambda x,y: g.p.memory[0xC700+y*16+x]
@@ -647,17 +659,6 @@ def doors_go_where_the_run_says():
     g.step(90); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),shut()),(0,[]))
     g.w('px',g.a(i[0],'x')); g.w('py',g.a(i[0],'y')); g.w('vy',0); g.step(12)
     eq((g.r('abilities'),g.find(K['gift'])),(1,[]),'touch grants the dash')
-    # and nobody can jump over it on the way out: he needs the dash after the boss
-    missed=[]
-    for start in range(40,120,8):
-        for second in (12,18,24,30):
-            h=rootwell(); h.walk(node_of(h,SHRINE)); here=h.r('run_node')
-            for i in living(h): h.a(i,'hits',0)
-            h.step(90); i=h.find(K['gift'])[0]; side=1 if h.a(i,'x')*2>h.r('room_right') else -1; go='right' if side==1 else 'left'
-            h.w('px',h.a(i,'x')-side*start); h.w('py',h.a(i,'y')); h.w('vy',0); h.w('inv',255); h.step(3); n=0
-            while h.r('run_node')==here and n<120: h.hold(go,*(() if n in (second-2,second-1) else ('a',))); h.step(1); n+=1
-            assert n<120; missed+=[(start,second)] if not h.r('abilities') else []
-    eq(missed,[],'left without the dash')
     # down one hole and out of the one in the next ceiling, wherever it is, and up through it again
     area=g.nodes(); top=next(n for n,(k,x) in area.items() if x[3]<0x80 and area[x[3]][1][2]==n); low=area[top][1][3]; g.walk(top); g.clear(); g.w('inv',255)
     def hole(row):
