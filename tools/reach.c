@@ -19,7 +19,7 @@ enum { LEFT, RIGHT, UP, DOWN };
 
 static int W, H, can, quick;
 static u8 cell[16][16], mark[16][16];  // mark: 1 can be pogoed
-static int run_cap, jump_v, wing_v, dash_px, slow_cap;
+static int run_cap, jump_v, wing_v, kick_v, dash_px, slow_cap;
 
 static int at(int x, int y) {
     if (y < 0) y = 0;
@@ -67,7 +67,8 @@ void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int ca
     W = w; H = h; can = abilities;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { cell[y][x] = cells[y * w + x]; mark[y][x] = marks[y * w + x]; }
     for (int i = 0; i < NODES; i++) if (done[i]) { free(out_[i]); free(took[i]); out_[i] = took[i] = 0; out_n[i] = 0; done[i] = 0; }
-    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -60 : -61; dash_px = careful ? 39 : 42; slow_cap = 9;
+    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -60 : -61;
+    kick_v = careful ? -49 : -50; dash_px = careful ? 39 : 42; slow_cap = 9;
 }
 
 typedef struct { int px, py, fx, fy, speed, face, vy, low; } Body;
@@ -209,7 +210,7 @@ static void expand(int n) {
     if (n >= CLING) {
         int c = n - CLING, side = c >> 16;
         b.py = c >> 8 & 255; b.px = c & 255;
-        launch(b, wing_v, side ? -1 : 1, 1);
+        launch(b, kick_v, side ? -1 : 1, 1);
         launch(b, 0, 0, 1);
     } else {
         int low = n >= LOW;
