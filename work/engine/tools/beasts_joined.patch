@@ -9,7 +9,7 @@
              area,kind,name,grid,*_ = row.split('\t')
              if kind=='0':
                  yield number,int(area),name,int(params.split()[2]),grid.split()
-@@ -17,19 +17,15 @@
+@@ -17,19 +17,20 @@
      number,area,name,side,_ = room
      if "g" not in CACHE: lab()  # Always take the same saved-state path, even for the first fight.
      g = lab()
@@ -19,6 +19,11 @@
 -        g.p.memory[SYM['run_exits']+side]=1
 -        g.p.memory[SYM['run_locks']+side]=0
 -    g.p.hook_register(BANK['set_doors'],SYM['set_doors'],arrival,None)
++    pair=int(os.environ.get('PAIR','0'))
++    for i in ((pair,8+pair) if pair else ()):
++        g.clear(); g.w('layout',0); g.put(0,K['weapon'],g.r('px'),g.r('py'),i); g.q.append((0xDD02,1)); g.step(3); g.press('up',n=2); g.step(4)
++        assert g.r('blade' if i<8 else 'ember')==i,(i,g.info())
++    g.clear(); g.step(3); assert (g.r('blade'),g.r('ember'))==(pair,8+pair)
      g.w('masks_max',5)
      g.w('masks',5)
 -    g.w('run_exits',number,side^1)
@@ -46,6 +51,39 @@
  from crowd import rooms,enter,K,SYM,BANK
  
  names={v:k for k,v in K.items()}
+@@ -52,7 +52,7 @@
+             if abs(ex-x)<50 and abs(ey-y)<32 and (st==2 or st==1 and w<10 or 'shield' in k and st==0 and abs(ex-x)<28):
+                 return ['down','a','right' if ex>x else 'left']
+     if dy>=28 and g.r('on_ledge') and ground and d<40:
+-        return ['down','a'] if 'a' not in g.held else []
++        return ['down','a'] if 'b' not in g.held else []
+     keys=[side] if d>16 or (dx<0)!=bool(g.r('dir')) else []
+     ahead=x+(17 if dx>0 else -2)
+     def cell(a,b):
+@@ -80,19 +80,19 @@
+             g.ledge=min(ledges)[1] if ledges else tx
+         a=getattr(g,'ledge',tx)
+         keys=['right' if a>x else 'left'] if abs(a-x)>4 else []
+-        if ground and abs(a-x)<40 and 'a' not in g.held or not ground and g.r('vy')>=128: keys.append('a')
++        if ground and abs(a-x)<40 and 'b' not in g.held or not ground and g.r('vy')>=128: keys.append('a')
+         if not ground and abs(dx)<16 and dy>=-80:
+             keys.extend(['up','b'])
+         return keys
+     wall=cell(ahead,y+8)
+     gap=cell(ahead,y+16)<128 and cell(ahead,y+16)!=1
+-    if ground and ('a' not in g.held) and (dy < -28 or (d>24 and (wall>=128 and wall!=129 or gap and dy<14))):
++    if ground and ('b' not in g.held) and (dy < -28 or (d>24 and (wall>=128 and wall!=129 or gap and dy<14))):
+         keys.append('a')
+-    if not ground and 'a' in g.held and g.r('vy')>=128: keys.append('a')
++    if not ground and 'b' in g.held and g.r('vy')>=128: keys.append('a')
+     if d<36 and -42<=dy<=17 or wall==129 or g.r('held'):
+         if -44<=dy<-16 and d<=16: keys.append('up')
+         if dy>=10 and not ground and d<=16: keys.append('down')
+-        if 'b' not in g.held: keys.append('b')
++        if 'a' not in g.held: keys.append('b')
+     elif d<104 and abs(dy)<=10 and g.r('glow') and not g.r('wet') and 'shield' not in n:
+         keys.append('b')
+     if idle>160 and f%120<60 and -46<=dy<=32:
 @@ -103,6 +103,7 @@
  
  def fight(room,record=False):

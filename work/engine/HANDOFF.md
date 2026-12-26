@@ -31,7 +31,7 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `arms.py` | the gate for weapons: 25 seconds. `./py arms.py speed` only times them. A weapon you put on the floor needs level 1 in 0xDD02, or it does three quarters of its damage |
 | `banks.py` | calls from one bank straight into another, and `run_` calls from outside bank 1 |
 | `spots.py` | gives the two reward spots of each room without a stand to the room solver |
-| `beasts_joined.patch` | makes `work/creatures/wick-beasts` test the joined ROM: `cp -R work/creatures S; cp klib.py S/wick-knight` (with sound on when `WICK_AUDIO` is 1), `patch -d S -p1`, build `wick-run`, and put the .blood files and `build/` in `S/wick-beasts/rom`. **The fight bot is chancy**: `WAIT=n` moves its start by n frames, and on the creatures' own build too it then loses 0 to 4 fights of 38 |
+| `beasts_joined.patch` | makes `work/creatures/wick-beasts` test the joined ROM: `cp -R work/creatures S; cp klib.py S/wick-knight` (with sound on when `WICK_AUDIO` is 1), `patch -d S -p1`, build `wick-run`, and put the .blood files and `build/` in `S/wick-beasts/rom`. `PAIR=n bash par.sh crowd 4` times all 38 crowds with blade n and ember 8 + n. **The fight bot is chancy**: `WAIT=n` moves its start by n frames, and on the creatures' own build too it then loses 0 to 4 fights of 38 |
 | `ledge.py` `poolview.py` `yard.py` | jumps in numbers; a room as the console holds it; one boss or creature |
 | `edk.py` `prof.py` `cost.py` `budget.py` `gap.py` | patch helper; where a frame goes; which gaps a jump crosses |
 
@@ -43,6 +43,8 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 `source/` and `history/` are old and only for reading.
 
 **`begun`:** nothing alive moves until a button has been pressed since he woke. `goto`, `door` and `walk` set it. A test that does neither presses something first.
+
+**Buttons:** in the first layout `hold('a')` still means jump, and `klib` presses B for it. `g.held` keeps the real buttons, so a bot that asks what it's holding asks for `'b'` when it means jump.
 
 # B1b and B1c
 - **Wall cling**: ability bit 2. `~` is slick, no cling. Numbers in MOVEMENT.md, and the room solver assumes them. Hero animation and the "cling" sound exist.
