@@ -364,15 +364,16 @@ priv fn upgrades(mut p: pepper.sm83.Asm) {
     ], [(1, 0x81, 0x34), (2, 0x61, 0x45), (TAIL + 2, 0x41, 0x54)])
 }
 
-test "world IDs resolve with weapons and music in a single bank" {
+test "world IDs resolve with weapons in the FX bank and music in its own bank" {
     let p = pepper.sm83.Asm.new()
     pepper.knight_sfx.player(mut p)
     let start = p.rom.len()
     player(mut p)
     assert p.rom.len() - start < 120
     pepper.knight_music.player(mut p)
-    p.bank(2)
+    p.bank(1)
     pepper.knight_music.data(mut p)
+    p.bank(2)
     pepper.knight_sfx.data(mut p)
     data(mut p)
     assert p.rom.len() <= 3 * pepper.sm83.BANK_SIZE

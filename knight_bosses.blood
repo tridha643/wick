@@ -17,11 +17,11 @@ pub fn bosses() -> Vec<pepper.knight.Boss> {
         },
         pepper.knight.Boss {
             name: "great bell", area: 2, hits: BELL_HITS, start: "bell_start", think: "bell_think", draw: "bell_draw", hit: "bell_hit",
-            over: "bell_over", tiles: pepper.knight_rig.rig_tiles(bell_rig()), art: pepper.knight_boss_art.BELL,
+            over: "bell_over", song: pepper.knight_music.BELL, tiles: pepper.knight_rig.rig_tiles(bell_rig()), art: pepper.knight_boss_art.BELL,
         },
         pepper.knight.Boss {
             name: "drain", area: 3, hits: DRAIN_HITS, start: "drain_start", think: "drain_think", draw: "drain_draw", hit: "drain_hit",
-            over: "drain_over", tiles: pepper.knight_rig.rig_tiles(drain_rig()), art: pepper.knight_boss_art.DRAIN, crowd: 0,
+            over: "drain_over", song: pepper.knight_music.DRAIN, tiles: pepper.knight_rig.rig_tiles(drain_rig()), art: pepper.knight_boss_art.DRAIN, crowd: 0,
         },
     ]
 }

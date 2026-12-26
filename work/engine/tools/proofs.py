@@ -389,7 +389,7 @@ def every_move_in_layout_two():
     g.goto(LAMP_ROOM,70,80); g.step(4); assert g.r('near_lamp'); g.press('select',n=2); g.step(20); eq(g.r('resting'),1)
 @proof
 def effects_leave_the_music_alone():
-    names=['mu_wait','mu_rows','mu_order','mu_notes','mu_age','mu_decay','mu_env']; runs=[]
+    names=['mu_wait','mu_rows','mu_order','mu_notes','mu_age','mu_decay','mu_env','mu_bar','mu_chord','mu_step']; runs=[]
     for noisy in(0,1):
         g=arena(); log=[]; hits=[0]
         def tick(c): log.append(tuple(g.p.memory[SYM[n]] for n in names))
@@ -935,7 +935,9 @@ def boss_rooms_play_only_their_bosss_song():
         g.w('boss_hp',1); g.w('inv',255); n=0
         while g.r('boss_phase')!=3 and n<200: g.w('px',g.r('boss_x')-8); g.w('py',g.r('boss_y')); g.w('dir',0); g.w('face',0); g.press('up','b',n=3); g.step(10); n+=1
         while g.r('boss_phase') and n<900: g.w('inv',99); g.step(1); n+=1
-        eq((g.r('boss_phase'),n<900),(0,True),'won'); g.step(2); quiet(g,log,300,'after the win'); assert g.wax()>=20
+        eq((g.r('boss_phase'),n<900),(0,True),'won'); g.step(2); eq(playing(log),8,'the lamp catches'); n=0
+        while g.p.memory[SYM['mu_wait']] and n<200: g.w('inv',99); g.step(1); n+=1
+        assert 90<n<140,n; log+=['stop','stop']; quiet(g,log,300,'after the win'); assert g.wax()>=20
         won=ram(g)
         eq((len(g.find(GREAT)),len(g.find(FIRE)),g.r('lit')&2),(0,1,2),'the boss lights the lamp')
         g.walk(at-1); eq(playing(log),(area,'lit'),'once he has left'); g.walk(at); quiet(g,log,120,'back in the empty room'); eq(g.r('boss_phase'),0)
@@ -953,14 +955,39 @@ def boss_rooms_play_only_their_bosss_song():
 def bosses_wait_in_the_runs_own_rooms():
     import re
     rows=''.join(open(os.path.dirname(ROOT)+'/../'+f).read() for f in ('knight_bosses.blood','knight_bosses_late.blood'))
-    for area,name in enumerate(('WORM','BELL','DRAIN','MOTH','SNUFFER'),1):
+    for area,(name,song) in enumerate((('WORM',5),('BELL',13),('DRAIN',14),('MOTH',15),('SNUFFER',6)),1):
         hits=int(re.search(name+r'_HITS: u64 = (\d+)',rows)[1])
         g=G(boot=150); g.crossing(area); g.walk(node_of(g,BOSS)); eq(g.r('boss_phase'),1,name); assert g.r('room')<92
         g.hold('right' if g.r('px')<100 else 'left'); n=0
         while g.r('boss_phase')!=2 and n<90: g.w('inv',99); g.step(1); n+=1
-        g.hold(); g.step(4); hp=g.r('boss_most')+g.r('boss_most',1)*256; eq(hp,hits*g.r('run_hits'),name+' health, scaled once'); l=g.logic
+        g.hold(); g.step(4); hp=g.r('boss_most')+g.r('boss_most',1)*256; eq(hp,hits*g.r('run_hits'),name+' health, scaled once'); eq(g.r('mu_song'),song,name+' has a song of its own'); l=g.logic
         for f in range(600): g.w('masks',5); g.w('inv',99); g.step(1)
         eq((g.r('boss_phase'),g.r('run_area')),(2,area)); slow=600-(g.logic-l); print('   ',name,'health',hp,'frames late',slow); assert slow<=6,slow
+@proof
+def every_place_has_its_song():
+    now=lambda g:(g.r('mu_song'),g.r('mu_light'),g.r('mu_lamps')); on=lambda g:g.p.memory[SYM['mu_wait']]>0
+    # the Crossing's grows with every lamp, and the Hall has its own
+    for lit,lamps in ((0,0),(2,1),(2|8,2),(2|8|16,3),(2|4|8|16,4),(63,4)):
+        g=G(boot=150); g.walk(0x80); g.w('lit',lit); g.w('song_area',99); g.walk(1); eq(now(g),(0,lamps==4,lamps),f'lamps {lit:b}')
+    for area,song in enumerate((1,2,3,4,12),1):
+        g=G(boot=150); g.crossing(area); g.w('lit',0); g.w('song_area',99); g.walk(1); eq(now(g)[:2],(song,0),area)
+        if area<5: g.w('lit',1<<area); g.walk(0); eq(now(g)[:2],(song,1),'lit')
+    # a rest room greets him, and then the region goes on. Leaving sooner brings its song at once
+    for soon in (0,1):
+        g=rootwell(); at=node_of(g,REST); g.walk(at,wait=0); n=0
+        while g.r('mu_song')!=7 and n<90: g.step(1); n+=1
+        eq((g.r('mu_song'),on(g)),(7,True)); n=0
+        if soon: g.step(60); g.walk(0); eq(g.r('mu_song'),1); continue
+        while g.r('mu_song')==7 and n<300: g.step(1); n+=1
+        eq(g.r('mu_song'),1); assert 150<n<200,n
+    # the shrine's gift
+    g=rootwell(); g.walk(node_of(g,SHRINE))
+    for i in living(g): g.a(i,'hits',0)
+    g.step(90); i=g.find(K['gift'])[0]; g.w('px',g.a(i,'x')); g.w('py',g.a(i,'y')); g.step(8); eq((g.r('abilities'),g.r('mu_song'),on(g)),(1,9,True)); g.step(80); eq(g.r('mu_song'),1)
+    # how hot the fight is
+    g=arena(); heat=lambda:(g.step(34),g.r('mu_heat'))[1]; eq(heat(),0,'calm'); g.put(0,BRUTE,150,80,200,1,rest=250); g.w('inv',255); eq(heat(),1,'a fight')
+    for chain,want in ((3,1),(4,2),(8,2),(9,3)):
+        g.w('power_chain',chain); g.w('frame',15); g.step(2); eq(g.r('mu_heat'),want,f'chain {chain}')
 @proof
 def the_last_blow_wins_the_run():
     g=G(boot=150); g.crossing(5); g.walk(node_of(g,BOSS)); g.hold('right' if g.r('px')<100 else 'left'); n=0
@@ -972,7 +999,7 @@ def the_last_blow_wins_the_run():
     while g.r('run_wins')==wins and n<900: g.step(1); n+=1
     eq((g.r('run_wins'),g.wax()),(wins+1,0),'won as the lamp catches, and the wax is in the bank'); h=G(ram=ram(g),boot=200); eq((h.r('run_wins'),h.r('run_area'),h.r('masks')),(wins+1,0,h.r('masks_max')),'whatever happens to the power')
     while not g.p.memory[SYM['page_up']] and n<3000: g.step(1); n+=1
-    assert g.p.memory[SYM['page_up']],'no ending'; g.step(60); g.p.button('a'); g.step(19); eq(g.r('pg_id'),17,'credits'); g.press('start',n=4); g.step(120); eq((g.r('run_area'),g.r('boss_phase'),g.r('masks'),g.r('room')),(0,0,g.r('masks_max'),h.r('room')),'the next candle'); eq([e for e in log if e!='stop'],[11,0,'lit'],'dawn, then the Crossing'); x=g.r('px'); g.hold('left'); g.step(30); assert g.r('px')<x-10
+    assert g.p.memory[SYM['page_up']],'no ending'; g.step(60); g.p.button('a'); g.step(19); eq(g.r('pg_id'),17,'credits'); g.press('start',n=4); g.step(120); eq((g.r('run_area'),g.r('boss_phase'),g.r('masks'),g.r('room')),(0,0,g.r('masks_max'),h.r('room')),'the next candle'); eq([e for e in log if e!='stop'],[8,16,17,0],'the lamp, dawn, the credits, then the Crossing'); x=g.r('px'); g.hold('left'); g.step(30); assert g.r('px')<x-10
 @proof
 def the_first_run_sends_them_one_at_a_time():
     for novice in (1,0):

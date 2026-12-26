@@ -19,7 +19,7 @@ pub fn bosses() -> Vec<pepper.knight.Boss> {
     [
         pepper.knight.Boss {
             name: "great moth", area: 4, hits: MOTH_HITS, start: "moth_start", think: "moth_think", draw: "moth_draw", hit: "moth_hit",
-            over: "moth_over", tiles: pepper.knight_rig.rig_tiles(moth_rig()), art: MOTH.to_u8(),
+            over: "moth_over", song: pepper.knight_music.MOTH, tiles: pepper.knight_rig.rig_tiles(moth_rig()), art: MOTH.to_u8(),
         },
         pepper.knight.Boss {
             name: "Snuffer", area: 5, hits: SNUFFER_HITS, start: "snuf_start", think: "snuf_think", draw: "snuf_draw", hit: "snuf_hit",
@@ -2107,7 +2107,7 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("snuf_blackout")
-    p.call("music_stop")
+    p.call("music_blackout")
     p.op([0xAF])
     for name in ["split", "shake", "stop", "white", "slow", "vy", "vfrac", "speed", "push", "leave", "cut", "cut_wait", "cut_next", "hit_on", "jump_wait", "stagger", "roll_time", "roll_want", "dash_time", "hang", "bounce", "streak", "snuf_spark", "snuf_lit"] { p.store(name) }
     p.hl("shots")
@@ -2154,7 +2154,8 @@ priv fn finale(mut p: pepper.sm83.Asm) {
 
     // One light at a time: its flame, then its glow, then the lamp itself, and something of it flies to the spark.
     for k in 0..4u64 {
-        p.call("say_great_lamp")
+        p.a(k.to_u8())
+        p.call("music_answer")
         for step in 0..3u64 {
             p.op([0x3E, 6 + k.to_u8(), 0x0E, LIGHT_PALETTES[k]])
             p.call("wear")
@@ -2246,7 +2247,6 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     pepper.knight.call_far(mut p, "draw_bar")
     p.a(pepper.knight_music.LAMP)
     p.call("music_start")
-    p.call("say_full")
     pepper.knight_rig.play(mut p, snuffer_rig(), "blind")
     p.label("snuf_whitens")
     p.call("bg_work")
@@ -2450,7 +2450,8 @@ priv fn ending(mut p: pepper.sm83.Asm) {
     // The run is won there and then, whatever happens to the power. `area` and `room` stay as they are for the pages.
     pepper.knight.call_far(mut p, "bank_beads")
     pepper.knight.call_far(mut p, "run_win")
-    p.call("say_great_lamp")
+    p.a(pepper.knight_music.LAMP)
+    p.call("music_start")
     p.call("snuf_great_at")
     p.store("qx")
     p.set("qy", (FLOOR - 60).to_u8())
@@ -2460,7 +2461,7 @@ priv fn ending(mut p: pepper.sm83.Asm) {
     p.call("snuf_quiet")
 
     // Morning.
-    p.a(pepper.knight_music.TITLE)
+    p.a(pepper.knight_music.ENDING)
     p.call("music_start")
     p.op([0xAF])
     p.store("snuf_beat")

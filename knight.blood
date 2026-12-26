@@ -2071,9 +2071,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.call("load_room")
     p.call("arrive")
     p.call("remember_door")
-    p.call("song_here")
-    p.cp_var("song_area")
-    p.when(.NZ) { p => p.call("area_song") }
+    p.call("new_song")
     p.call("run_save")
     call_far(mut p, "snap_camera")
     p.jump("show_room")
@@ -7678,13 +7676,13 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.op([0x36, kind_of("great lamp fire")])
         p.call("pick_palette")
-        p.call("say_great_lamp")
+        p.a(pepper.knight_music.LAMP)
+        p.call("music_start")
         p.call("run_save")
     }
-    // It stays quiet until he has left.
+    // After that it stays quiet until he has left.
     p.call("open_doors")
     p.call("say_open")
-    p.call("say_clear")
     p.jump("lay_out")
 
     // Quiet again: the doors open, wax rains, and there's something to choose.
@@ -8155,10 +8153,16 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.op([0x79])
     p.cp(NO_PAGE)
     p.when_else(.Z, { p =>
-        p.op([0xAF, 0x47])
+        // The room pays nothing any more once it's his.
+        p.load("run_reward")
+        p.op([0x4F, 0xC5, 0xAF, 0x47])
         p.call("run_claim")
+        p.op([0xC1])
         p.jump_if(.NC, "say_clink")
-        p.call("say_full")
+        p.op([0x79])
+        p.cp(pepper.knight_run.PAYS_ABILITY)
+        p.a(pepper.knight_music.ABILITY)
+        p.when_else(.Z, { p => p.call("cue") }, { p => p.call("say_full") })
     }, { p =>
         p.call("page_open")
         p.test_a()
@@ -9618,7 +9622,11 @@ priv fn emit_pause(mut p: pepper.sm83.Asm) {
 
 // ---- moments that stop the world ----
 
+/// What `song_area` holds in a room with a boss, and while a short tune plays.
 const NO_SONG: u8 = 0xFF
+const A_CUE: u8 = 0xFE
+/// The lit lamps the Crossing's song counts: one of each area before Snuffer's Hall.
+const FOUR_LAMPS: u8 = 0x1E
 /// Snuffer's Hall.
 priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     // Power on. Goes on with the saved run, at the doorway it was saved in, or starts a new game.
@@ -9700,6 +9708,72 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     p.load("song_area")
     p.op([0x87])
     p.jump_if(.C, "music_lit")
+    p.ret_if(.NZ)
+    // The Crossing's grows with every lamp.
+    p.load("lit")
+    p.and(FOUR_LAMPS)
+    p.op([0x06, 0])
+    p.label("count_lamps")
+    p.op([0x87])
+    p.when(.C) { p => p.op([0x04]) }
+    p.op([0xB7])
+    p.jump_if(.NZ, "count_lamps")
+    p.op([0x78])
+    p.jump("music_lamps")
+
+    // He comes into a room: a rest room has a tune to greet him, and another region its own song.
+    p.label("new_song")
+    p.load("run_area")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("run_kind")
+        p.cp(pepper.knight_run.REST)
+        p.a(pepper.knight_music.REST)
+        p.jump_if(.Z, "cue")
+    }
+    p.call("song_here")
+    p.cp_var("song_area")
+    p.ret_if(.Z)
+    p.jump("area_song")
+
+    // Plays the short tune A. The song that belongs here comes back when it ends, or at the next doorway.
+    p.label("cue")
+    p.call("music_start")
+    p.set("song_area", A_CUE)
+    p.ret()
+
+    // Once a frame in play: is a short tune over, and how hot is the fight? The song takes that up at its next bar.
+    p.label("song_tick")
+    p.load("song_area")
+    p.cp(A_CUE)
+    p.when(.Z) { p =>
+        p.load("mu_wait")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.jump("area_song")
+    }
+    p.load("frame")
+    p.and(15)
+    p.ret_if(.NZ)
+    // 3 for WICKED, 2 from a chain of four, 1 while anything lives, and 0 when it's calm.
+    p.load("power_chain")
+    p.op([0x06, 3])
+    p.cp(9)
+    p.when(.C) { p =>
+        p.op([0x06, 2])
+        p.cp(4)
+        p.when(.C) { p =>
+            p.load("boss_phase")
+            p.cp(FIGHTING)
+            p.when_else(.Z, { p => p.op([0x06, 1]) }, { p =>
+                p.call("count_living")
+                p.op([0x06, 1])
+                p.when(.Z) { p => p.op([0x05]) }
+            })
+        }
+    }
+    p.op([0x78])
+    p.store("mu_heat")
     p.ret()
 
     // A = the song that belongs here: the run's area, whatever room this is, with bit 7 once it's lit, or NO_SONG.
@@ -9711,6 +9785,13 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     p.load("run_area")
     p.cp(pepper.knight_run.OPENING_AREA)
     p.when(.Z) { p => p.a(0) }
+    p.op([0xB7])
+    p.ret_if(.Z)
+    p.cp(pepper.knight_pool.HALL)
+    p.when(.Z) { p =>
+        p.a(pepper.knight_music.HALL)
+        p.ret()
+    }
     p.op([0x4F])
     p.call("area_a_is_lit")
     p.op([0x79])
@@ -9766,10 +9847,10 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     p.store("fx_y")
     p.set("fx_kind", 3)
     p.call("add_fx")
-    p.call("say_death")
     p.load("retry")
     p.test_a()
     p.when(.NZ) { p =>
+        p.call("say_death")
         p.a(24)
         p.call("linger")
         p.call("bank_beads")
@@ -9778,7 +9859,7 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
         p.assign("masks", "masks_max")
         p.jump("wake_here")
     }
-    p.a(10)
+    p.a(pepper.knight_music.DEATH)
     p.call("music_start")
     p.a(12)
     p.call("linger")
@@ -9815,8 +9896,8 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     // The Great Lamp catches, and the whole area warms for good. The Hall's catches in the Snuffer's own ending.
     p.label("light_area")
     zero(mut p, "lighting stop")
-    p.call("music_stop")
-    p.call("say_great_lamp")
+    p.a(pepper.knight_music.LAMP)
+    p.call("music_start")
     p.set("shake", 30)
     p.load("palette_page")
     p.add(2)
@@ -10020,10 +10101,6 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     for name in ["player", "shots_update", "actors_update"] { call_far(mut p, name) }
     for name in ["boss_update", "throws_update"] { call_far(mut p, name) }
     p.call("waves_update")
-    p.load("resting")
-    p.test_a()
-    p.when(.Z) { p => p.call("run_tick") }
-    p.call("power_tick")
     zero(mut p, "press")
     for event in [("lost", "die"), ("burned", "scorch"), ("leave", "change_room"), ("lighting", "light_area"), ("taking", "take_it")] {
         p.load(event.0)
@@ -10036,6 +10113,12 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     call_far(mut p, "camera")
     p.call("watch_crits")
     call_far(mut p, "draw_sprites")
+    // What the picture doesn't wait for. The weapons thin their sprites only when it's done early.
+    p.load("resting")
+    p.test_a()
+    p.when(.Z) { p => p.call("run_tick") }
+    p.call("power_tick")
+    p.call("song_tick")
     p.jump("main_loop")
 }
 
@@ -10413,7 +10496,7 @@ pub fn program() -> pepper.sm83.Asm {
 test "it builds, and the parts that must stay visible fit in bank 0" {
     let p = program()
     assert (p.labels.get_cloned("code_end") ?? 0xFFFF) <= pepper.sm83.BANK_SIZE
-    assert (p.labels.get_cloned("mu_step") ?? 0) >= pepper.sm83.BANK_SIZE
+    assert (p.labels.get_cloned("mu_row") ?? 0) >= pepper.sm83.BANK_SIZE
     // Variables stop short of the fixed tables at 0xC400.
     assert p.banks.get_cloned("home_end") == .Some(1)
     assert p.banks.get_cloned("hero_end") == p.banks.get_cloned("hero_frames")
