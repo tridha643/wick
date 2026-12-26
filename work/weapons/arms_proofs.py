@@ -241,12 +241,36 @@ def healing():
  eq(fields(g,'masks','resting','lamp_room'),(2,1,1),'rest still saves without healing')
 
 def icons(i):
- g=equip(i);g.step(12);g.p.button('start');g.step(8)
- assert g.r('page_up')
- for slot,weapon in enumerate(fields(g,'blade','ember')):
-  source=0x8000+18*16+weapon*64
-  dest=0x9000+44*16+slot*64
-  eq(g.p.memory[0,dest:dest+64],g.p.memory[1,source:source+64],f'pause icon {weapon}')
+ g=arena()
+ m=g.p.memory
+ g.w('run_found',255,i//8)
+ hand='blade' if i<8 else 'ember'
+ def picture(x,y,w,h,label,offset):
+  # Follow the visible window cells, including their VRAM bank.
+  for j in range(w*h):
+   cell=0x9c00+(y+j//w)*32+x+j%w
+   tile=m[0,cell]
+   dest=0x9000+16*(tile if tile<128 else tile-256)
+   source=SYM[label]+offset+j*16
+   eq(m[(m[1,cell]>>3)&1,dest:dest+16],m[BANK[label],source:source+16],f'pause icon {i} {label} tile {j}')
+ for equipped in (i,i^1):
+  g.w(hand,equipped)
+  g.step(4)
+  for button in ['start','right']+['down']*i:
+   g.p.button(button,delay=2)
+   g.step(7)
+  assert m[SYM['page_up']] and m[SYM['pg_id']]==1
+  eq(m[SYM['pg_item']],i)
+  x,y=1+3*(i//4),28+20*(i%4)
+  if i%2:picture(x,y//8,2,2,'ui_slots',64*i)
+  else:picture(x,y//8,2,3,'ui_rack',96*(i//2))
+  picture(14,5,4,4,'ui_big',256*i)
+  flame=0xfe10+4*(i//8)
+  eq(m[flame:flame+2]==[y+24,x*8+17],equipped==i,f'in hand {i}')
+  g.p.button('b',delay=2)
+  g.step(14)
+  assert not m[SYM['page_up']]
+ g.p.stop(save=False)
 
 def one_test(i):
  for d in (0,1):

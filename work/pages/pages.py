@@ -86,6 +86,11 @@ def alignment(g, n, name):
     if n!=CREDITS:
         for y in range(start,17):
             for x in (0,19):
+                if n==ARMS and x==0 and 3<=y<=13 and read(g,'pg_choice')<4:
+                    # Only a bracket sprite may extend into the left margin.
+                    edge = bounds(y,0,1)
+                    assert line(g,y)[0]==' ' and (not edge or edge[0]>=4)
+                    continue
                 if bounds(y,x,x+1):
                     assert line(g,y)[x] in '<>', (name,'margin',x,y)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
@@ -115,7 +120,15 @@ def alignment(g, n, name):
         for r in range(3,16):
             edges(r)
         centered(16)
-    if n in (ARMS,OILS,PRIZES,CHOOSE,TEMPER,SWAP,MIRROR):
+    if n==ARMS:
+        assert bounds(14)[0]<=10, name
+        gap(img,88,112)
+        if read(g,'pg_item')!=255:
+            assert bounds(16)[0]<=10, name
+            gap(img,112,128)
+            if read(g,'pg_item') in (read(g,'blade'),read(g,'ember')):
+                assert 148<=bounds(14)[1]<=149, (name,bounds(14))
+    if n in (OILS,PRIZES,CHOOSE,TEMPER,SWAP,MIRROR):
         centered(14)
         centered(16)
     if n in (SHOP,CABINET):
@@ -616,6 +629,37 @@ def maps():
     print('Crossing 1/2/3 rooms, five area maps, five flares, two candle frames')
 
 
+def rack():
+    g = game(1)
+    for i,mask in enumerate((0x77,0x2b)):
+        g.w('run_found',mask,i)
+    g.w('blade',2)
+    g.w('ember',11)
+    g.w('run_blade_level',3)
+    g.w('run_blade_temper',33)
+    g.step(3)
+    tap(g,'start')
+    turn(g,'right')
+    for ref in ('weapons_2.png','weapons.png'):
+        turn(g,'down')
+        # Keep the common ROM heading. Compare the art in RGB555.
+        with Image.open(ROOT/'work/art/menus/new'/ref) as art:
+            expected = art.convert('RGB').point(lambda t:t&248)
+        box = (0,24,160,144)
+        assert g.p.screen.image.convert('RGB').crop(box).tobytes()==expected.crop(box).tobytes(), ref
+    shot(g,ARMS,'In hand')
+    marks = []
+    for _ in range(32):
+        marks.append(g.p.memory[0xfe01])
+        g.step()
+    assert marks.count(13)==marks.count(12)==16
+    turn(g,'down')
+    shot(g,ARMS,'Not found')
+    assert line(g,14).strip()=='NOT FOUND' and not line(g,16).strip()
+    tap(g,'b',14)
+    finish(g)
+
+
 def menus():
     if 'power_book' in SYM:
         assert SYM['pg_book_bits'] == SYM['power_book']
@@ -634,10 +678,16 @@ def menus():
     turn(g,'right')
     shot(g,ARMS,'Weapons')
     for i in range(16):
-        assert read(g,'pg_choice') == i
+        assert read(g,'pg_choice') == read(g,'pg_item') == i
+        x,y = 8+24*(i//4),28+20*(i%4)
+        for j in range(4):
+            assert g.p.memory[0xfe00+4*j:0xfe04+4*j]==[y+13+6*(j//2),x+5+14*(j%2),128,32*j]
         assert line(g,14).strip() and line(g,16).strip(), i
         alignment(g,ARMS,f'Weapon {i}')
         turn(g,'down')
+    assert not read(g,'pg_choice')
+    turn(g,'up')
+    assert read(g,'pg_choice')==15
     turn(g,'right')
     shot(g,OILS,'Oils')
     turn(g,'up')
@@ -904,6 +954,7 @@ def stock():
 def play():
     stock()
     menus()
+    rack()
     maps()
     hints()
     payments()
