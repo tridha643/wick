@@ -271,7 +271,7 @@ pub fn pose(mut p: pepper.sm83.Asm) {
             p.when(.NC) { p => p.a(22) }
             p.op([0x5F,0x16,0])
             p.hl("wax_poses")
-            p.op([0x19,0x7E,0xC5])
+            p.op([0x19,0x19,0x2A,0x56,0xC5])
             p.call("hero_pose")
             p.op([0xC1,0x78])
             p.cp(14)
@@ -281,7 +281,8 @@ pub fn pose(mut p: pepper.sm83.Asm) {
             p.jump("wax_done")
             p.label("wax_poses")
             for pair in [("fire_2",1u64),("up_1",2),("up_2",3),("fire_up_2",3),("fire_1",2),("fire_2",3),("slash_a2",3),("thrust_2",3),("slash_b1",3)] {
-                for _ in 0..pair.1 { p.op([pepper.knight_hero.frame_id(pair.0)]) }
+                let id = pepper.knight_hero.frame_id(pair.0)
+                for _ in 0..pair.1 { p.op([(id & 255).to_u8(), (id >> 8).to_u8()]) }
             }
         },{ p =>
             p.load("gun_wait")

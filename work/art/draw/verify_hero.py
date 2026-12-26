@@ -13,7 +13,7 @@ def put(c, row, ox, oy, left):
     bank, lo, hi, n, sl, sh = row[:6]; n &= 15;  # the top half says how many can wait
     tiles = rd(lo | hi << 8, n * 32, bank); assert (lo | hi << 8) % 16 == 0
     for k in range(n):
-        y, x, t, a = rd((sl | sh << 8) + k * 4, 4); y = (y + oy) & 255; x = (x + ox) & 255
+        y, x, t, a = rd((sl | sh << 8) + k * 4, 4, T['hero_lists'][1]); y = (y + oy) & 255; x = (x + ox) & 255
         if left: x = (248 - x) & 255
         for r in range(16):
             b0, b1 = tiles[t * 16 + r * 2], tiles[t * 16 + r * 2 + 1]
@@ -36,11 +36,12 @@ def want(n, mood, i, size, arc_):
     return c
 checked = worst = 0; vram = 0
 for ai, (name, (mood, loops, st)) in enumerate(A.items()):
-    s0, s1, n, lp, md, arc_, strike, long = rd(T['hero_animations'][0] + ai * 8, 8); steps = rd(s0 | s1 << 8, n * 2)
+    s0, s1, n, lp, md, arc_, strike, long = rd(T['hero_animations'][0] + ai * 8, 8); steps = rd(s0 | s1 << 8, n * 3)
     assert n == len(st) and lp == loops and long == sum(h for _, h in st)
     t = 0
     for j, (fn, h) in enumerate(st):
-        assert steps[j * 2 + 1] == h; row = rd(T['hero_frames'][0] + steps[j * 2] * 16, 16)
+        lo, hi, hold = steps[j * 3:j * 3 + 3]
+        assert hold == h; row = rd(T['hero_frames'][0] + (lo | hi << 8) * 16, 16)
         for tick in range(t, t + h):
             q = (tick - strike) // 3 if arc_ != 255 and tick >= strike else 9
             for left in (0, 1):

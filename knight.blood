@@ -652,7 +652,8 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("px py vy vfrac speed hfrac dir face ground on_ledge coyote bounce landed turning idle steps")
     p.vars("roll_want roll_time roll_wait after_roll hang smoulder relight streak crit cut_crit ready_ember room_clear")
     // The hero's animation, its flame, and the frame in view as its row in `hero_frames`.
-    p.vars("anim_now anim_left anim_shown anim_count anim_steps anim_loops anim_mood")
+    p.vars("anim_now anim_left anim_count anim_steps anim_loops anim_mood")
+    p.array("anim_shown", 2)
     p.vars("mood_now mood_left mood_step mood_first mood_steps mood_hold healed finishing fidget")
     for name in ["anim_at", "anim_start", "body_at"] { p.array(name, 2) }
     // What his feet left behind: its row in `hero_kicks` and the frames it has, bit 0 another picture follows, bit 1 it
@@ -10004,7 +10005,7 @@ priv fn row_of(mut p: pepper.sm83.Asm, table: str) {
 priv fn show_picture(mut p: pepper.sm83.Asm, i: u64) {
     p.addr(0x01, "pictures", i * PICTURE_BYTES)
     p.set("p_tile", pepper.knight_art.HERO_TILES[i])
-    p.call("show_picture")
+    p.call(if i == HAND || i == PALM { "show_picture" } else { "show_hero_picture" })
 }
 
 /// Frames at full falling speed before he throws up his arms, and before he lands on one knee. A whole jump on the level has
@@ -10049,7 +10050,20 @@ priv fn emit_pictures(mut p: pepper.sm83.Asm) {
 
     // HL = a picture's row, BC = its place in `pictures`. Asks for its tiles if they aren't there, and adds its
     // sprites.
+    p.label("show_hero_picture")
+    p.call("read_picture")
+    p.label("hero_list")
+    p.select_bank("hero_lists")
+    p.call("picture_from")
+    own_bank(mut p)
+    p.ret()
+
+    // Weapons keep their lists beside their rows.
     p.label("show_picture")
+    p.call("read_picture")
+    p.jump("picture_from")
+
+    p.label("read_picture")
     p.op([0x0A, 0xBD])
     p.when(.Z) { p =>
         p.op([0x03, 0x0A, 0x0B, 0xBC])
@@ -10061,6 +10075,8 @@ priv fn emit_pictures(mut p: pepper.sm83.Asm) {
     // All of them but the ones that can wait, which `hero_coat` adds.
     p.op([0x23, 0x23, 0x23, 0x2A, 0x5F, 0xCB, 0x37, 0xE6, 0x0F, 0x57, 0x7B, 0xE6, 0x0F, 0x92, 0x47])
     p.op([0x2A, 0x66, 0x6F])
+    p.ret()
+
     p.label("picture_from")
     p.load("p_flip")
     p.op([0x4F])
@@ -10225,7 +10241,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.op([0x67, 0x23, 0x23, 0x23, 0x2A, 0x5F, 0xCB, 0x37, 0xE6, 0x0F])
     p.ret_if(.Z)
     p.op([0x57, 0x47, 0x7B, 0xE6, 0x0F, 0x92, 0x87, 0x87, 0x86, 0x4F, 0x23, 0x3E, 0, 0x8E, 0x67, 0x69])
-    p.jump("picture_from")
+    p.jump("hero_list")
 
     // What he leaves behind, last of all: a full line drops that, and never him or who he's fighting.
     p.label("hero_kick")
@@ -10401,7 +10417,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("anim_at")
     p.op([0x6F])
     p.load_at("anim_at", 1)
-    p.op([0x67, 0x23, 0x23])
+    p.op([0x67, 0x23, 0x23, 0x23])
     p.load("anim_steps")
     p.op([0x3D])
     p.jump_if(.NZ, "to_step")
@@ -10417,7 +10433,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("anim_now")
     p.cp(animation("roll"))
     p.when(.Z) { p =>
-        p.op([0x23, 0x23])
+        p.op([0x23, 0x23, 0x23])
         p.load("anim_count")
         p.sub(2)
         p.jump("to_step")
@@ -10468,12 +10484,12 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
         p.label(on)
         p.op([0x78, 0x3D])
         p.jump_if(.Z, there)
-        p.op([0x23, 0x79, 0x96])
+        p.op([0x23, 0x23, 0x79, 0x96])
         p.when(.NC) { p =>
             p.op([0x4F, 0x23, 0x05])
             p.jump(on)
         }
-        p.op([0x2B])
+        p.op([0x2B, 0x2B])
         p.label(there)
         p.op([0xC5, 0x78])
         p.call("to_step")
@@ -10492,7 +10508,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.label("skip_windup")
     p.op([0x79, 0xB7])
     p.when(.NZ) { p =>
-        p.op([0x23, 0x96, 0x4F, 0x23, 0x05])
+        p.op([0x23, 0x23, 0x96, 0x4F, 0x23, 0x05])
         p.jump("skip_windup")
     }
     p.op([0x78])
@@ -10504,12 +10520,15 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.store("anim_at")
     p.op([0x7C])
     p.store_at("anim_at", 1)
-    p.op([0x2A, 0x47, 0x7E])
+    p.op([0x2A, 0x47, 0x2A, 0x57, 0x7E])
     p.store("anim_left")
     p.op([0x78])
+    // A low, D high. Wax mines also pick a pose by number.
     p.label("hero_pose")
     p.store("anim_shown")
-    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29])
+    p.op([0x6F, 0x62, 0x7A])
+    p.store_at("anim_shown", 1)
+    p.op([0x29, 0x29, 0x29, 0x29])
     p.addr(0x01, "hero_frames", 0)
     p.op([0x09, 0x7D])
     p.store("body_at")
@@ -12636,23 +12655,26 @@ pub fn program() -> pepper.sm83.Asm {
     let start = p.rom.len()
     pepper.knight_hero.tables(mut p)
     // Its sprite lists number their palettes from nought. Ours are spread among the rest.
-    let first = start + (p.labels.get_cloned("hero_sprites_frame0") ?? 0) % pepper.sm83.BANK_SIZE
-    let last = start + (p.labels.get_cloned("hero_frames") ?? 0) % pepper.sm83.BANK_SIZE
-    for i in 0..(last - first) / 4 {
-        let at = first + i * 4 + 3
+    let bytes = (p.labels.get_cloned("hero_lists_end") ?? 0) - pepper.sm83.BANK_SIZE
+    for i in 0..bytes / 4 {
+        let at = start + i * 4 + 3
         p.rom.items.set(at, pepper.knight_art.HERO_PALETTES[p.rom[at].to_u64()])
     }
     emit_hero(mut p)
     p.label("hero_end")
+    assert_hero_bank_fits(p)
     p.bank(next_bank(mut p))
     pepper.knight_arms.tables(mut p)
     emit_held(mut p)
     p.label("held_end")
     p.bank(next_bank(mut p))
+    p.label("combat_start")
     emit_moves(mut p)
     emit_combat(mut p)
     pepper.knight_arms.combat(mut p)
     pepper.knight_bow.flight(mut p)
+    p.label("combat_end")
+    assert_combat_bank_fits(p)
 
     // The fight: creatures' pictures, then their tables and everything that happens to them.
     let zoo = next_bank(mut p)
@@ -12675,6 +12697,7 @@ pub fn program() -> pepper.sm83.Asm {
     emit_camera(mut p)
     emit_sprites(mut p)
     p.label("fight_end")
+    assert_fight_bank_fits(p)
 
     let mine = next_bank(mut p)
     p.bank(mine)
@@ -12733,17 +12756,27 @@ pub fn program() -> pepper.sm83.Asm {
     p
 }
 
+fn assert_hero_bank_fits(p: pepper.sm83.Asm) {
+    assert p.banks.get_cloned("hero_kicks") == p.banks.get_cloned("hero_end")
+}
+
+fn assert_combat_bank_fits(p: pepper.sm83.Asm) {
+    assert p.banks.get_cloned("combat_start") == p.banks.get_cloned("combat_end")
+}
+
+fn assert_fight_bank_fits(p: pepper.sm83.Asm) {
+    assert p.banks.get_cloned("creature_frames") == p.banks.get_cloned("fight_end")
+}
+
 test "it builds, and the parts that must stay visible fit in bank 0" {
     let p = program()
     assert (p.labels.get_cloned("code_end") ?? 0xFFFF) <= pepper.sm83.BANK_SIZE
     assert (p.labels.get_cloned("mu_row") ?? 0) >= pepper.sm83.BANK_SIZE
     // Variables stop short of the bow's, and those of the fixed tables at 0xC400.
     assert p.banks.get_cloned("home_end") == .Some(1)
-    assert p.banks.get_cloned("hero_end") == p.banks.get_cloned("hero_frames")
     assert p.banks.get_cloned("held_end") == p.banks.get_cloned("weapon_held")
     // A stroke and a kick take turns at one place in `pictures`, which only knows them by address.
-    assert (p.labels.get_cloned("weapon_effects") ?? 0xFFFF) <= (p.labels.get_cloned("hero_kicks") ?? 0)
-    assert p.banks.get_cloned("fight_end") == p.banks.get_cloned("creature_frames")
+    assert (p.labels.get_cloned("hero_kicks_end") ?? 0xFFFF) <= (p.labels.get_cloned("weapon_arcs") ?? 0)
     for name in ["fx5", "mu_notes", "mu_stride", "noise"] { assert (p.labels.get_cloned(name) ?? 0xFFFF) < 0xC3C0 }
     assert p.finish("WICK")?.len() >= pepper.sm83.ROM_SIZE
 }

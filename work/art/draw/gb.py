@@ -13,18 +13,18 @@ sg = lambda b: b - 256 if b > 127 else b
 class Hero:
     """Gives his sprites, front to back: (x, y, pixels, palette, flip)."""
     def __init__(s):
-        s.r = Rom('hero', 'hero_'); s.w = Rom('arms', 'weapon_'); s.bank = s.r.t['hero_frames'][1]; s.names = list(A); s.memo = {}
+        s.r = Rom('hero', 'hero_'); s.w = Rom('arms', 'weapon_'); s.bank = s.r.t['hero_lists'][1]; s.names = list(A); s.memo = {}
         q = open('../build/hero.pal', 'rb').read(); c = [q[i] | q[i + 1] << 8 for i in range(0, 32, 2)]; s.pal = [[(v & 31, v >> 5 & 31, v >> 10) for v in c[i * 4 + 1:i * 4 + 4]] for i in range(4)]
     def row(s, table, i, size=8, rom=None):
         k = (table, i)
         if k not in s.memo:
-            r = rom or s.r; at, bank = r.t[table]; w = r.rd(at + i * size, size, bank); n = w[3]; px = r.tiles(w[1] | w[2] << 8, n, w[0]); l = r.rd(w[4] | w[5] << 8, n * 4, bank); s.memo[k] = (w, [(sg(l[j * 4 + 1]), sg(l[j * 4]), px[l[j * 4 + 2] // 2], l[j * 4 + 3]) for j in range(n)])
+            r = rom or s.r; at, bank = r.t[table]; w = r.rd(at + i * size, size, bank); n = w[3] & 15; px = r.tiles(w[1] | w[2] << 8, n, w[0]); l = r.rd(w[4] | w[5] << 8, n * 4, bank if rom else s.bank); s.memo[k] = (w, [(sg(l[j * 4 + 1]), sg(l[j * 4]), px[l[j * 4 + 2] // 2], l[j * 4 + 3]) for j in range(n)])
         return s.memo[k]
     def length(s, anim): at, b = s.r.t['hero_animations']; return s.r.rd(at + s.names.index(anim) * 8, 8, b)[7]
     def sprites(s, anim, t, x, y, left=False, size=2, bare=False):
-        at, b = s.r.t['hero_animations']; a = s.r.rd(at + s.names.index(anim) * 8, 8, b); st = s.r.rd(a[0] | a[1] << 8, a[2] * 2, b); T = a[7]; u = t % T if a[3] else min(t, T - 1); k = 0
-        while u >= st[k * 2 + 1] and k < a[2] - 1: u -= st[k * 2 + 1]; k += 1
-        w, fr = s.row('hero_frames', st[k * 2], 16); out = []; t2 = t % T if a[3] else t
+        at, b = s.r.t['hero_animations']; a = s.r.rd(at + s.names.index(anim) * 8, 8, b); st = s.r.rd(a[0] | a[1] << 8, a[2] * 3, b); T = a[7]; u = t % T if a[3] else min(t, T - 1); k = 0
+        while u >= st[k * 3 + 2] and k < a[2] - 1: u -= st[k * 3 + 2]; k += 1
+        w, fr = s.row('hero_frames', st[k * 3] | st[k * 3 + 1] << 8, 16); out = []; t2 = t % T if a[3] else t
         q = (t2 - a[6]) // 3 if a[5] != 255 and t2 >= a[6] else 9
         def put(sp, ox, oy):
             for sx, sy, px, pal in sp: xx = ox + sx; out.append((x + (-8 - xx if left else xx), y + oy + sy, px, pal, left))

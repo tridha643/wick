@@ -8,6 +8,7 @@ ROM=open(ROOT+'.gbc','rb').read(); sg=lambda b: b-256 if b>127 else b; ART=open(
 FIRST=0x8000+16*int(re.search(r'HERO_TILES: \[u8; \d+\] = \[([\d, ]+)\]',ART)[1].split(',')[4])    # where his pose's tiles go in the picture chip
 def rd(bank,at,n): i=bank*0x4000+at%0x4000; return ROM[i:i+n]
 def frame(i): r=bytearray(rd(BANK['hero_frames'],SYM['hero_frames']+i*16,16)); r[3]&=15; return r                 # its top half says how many can wait
+def pose(g): return g.r('anim_shown') | g.r('anim_shown',1)<<8
 def tiles_of(i,o): r=frame(i); return rd(r[0]+o*BANKS,r[1]|r[2]<<8,r[3]*32)
 def picture(sprites,tiles):
     "what sprites show, front to back: {(y, x): (palette, colour)}"
@@ -36,7 +37,7 @@ def drawings():
 def every_picture_is_the_drawing():
     D=drawings(); n=0; differ=Counter()
     for i,name in enumerate(FRAMES):
-        r=frame(i); l=rd(BANK['hero_frames'],r[4]|r[5]<<8,r[3]*4); s=[(sg(l[k]),sg(l[k+1]),l[k+2],l[k+3]) for k in range(0,len(l),4)]
+        r=frame(i); l=rd(BANK['hero_lists'],r[4]|r[5]<<8,r[3]*4); s=[(sg(l[k]),sg(l[k+1]),l[k+2],l[k+3]) for k in range(0,len(l),4)]
         for o in range(6):
             got=picture(s,tiles_of(i,o)); assert got==D[name,o],(OUT[o],name,len(set(got.items())^set(D[name,o].items()))); n+=1; differ[OUT[o]]+=got!=D[name,0]
             turned=picture([(y,-8-x,t,a|0x20) for y,x,t,a in s],tiles_of(i,o)); assert turned=={(y,-1-x):v for (y,x),v in got.items()}
@@ -55,7 +56,7 @@ def run(job):
         elif k=='heal': g.w('kindle',40)
         elif k=='low': g.w('masks',1)
         elif k=='die': g.w('masks',0); g.w('asleep',1)
-        g.hold(*(k if isinstance(k,tuple) else ())); g.step(1); oam.append(bytes(g.p.memory[0xFE00:0xFEA0])); ram.append(bytes(g.p.memory[0xC000:0xCA00])); shown=g.r('anim_shown'); a=AN[g.r('anim_now')]
+        g.hold(*(k if isinstance(k,tuple) else ())); g.step(1); oam.append(bytes(g.p.memory[0xFE00:0xFEA0])); ram.append(bytes(g.p.memory[0xC000:0xCA00])); shown=pose(g); a=AN[g.r('anim_now')]
         r=frame(shown); assert g.r('body')==r[0]+o*BANKS,(m,OUT[o],a); seen.add(shown); most=max(most,most_on_a_line(oam[-1]))
         wrong=0 if shown_right(g,o) else wrong+1
         assert wrong<=2,('his tiles are not in the picture chip',m,OUT[o],FRAMES[shown])
@@ -83,7 +84,7 @@ def the_outfit_changes_nothing_else():
     for at,k in other.items(): base,n=max((q for q in NAMES if q[0]<=at),default=(0,'?')); named[f'{n}+{at-base}' if at>base else n]=k
     print('    his poses seen',len(seen),'of',len(FRAMES),'| memory that differs',named)
     allowed={'outfit','body'}|{f'pictures+{4*6+k}' for k in (3,)}; assert set(named)<=allowed,set(named)-allowed
-def shown_right(g,o): t=tiles_of(g.r('anim_shown'),o); return bytes(g.p.memory[0,FIRST:FIRST+len(t)])==t
+def shown_right(g,o): t=tiles_of(pose(g),o); return bytes(g.p.memory[0,FIRST:FIRST+len(t)])==t
 def a_new_outfit_shows_by_itself():
     "changed while he stands or sits, his tiles follow with his next step"
     for pose,rest in (('idle',0),('sit',1)):

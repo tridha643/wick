@@ -1,9 +1,9 @@
 // ---- into the cartridge ----
 
 /// Row of a pose in `hero_frames`.
-pub fn frame_id(name: str) -> u8 {
+pub fn frame_id(name: str) -> u64 {
     let all = frames()
-    for i in 0..all.len() { if all[i].name == name { return i.to_u8() } }
+    for i in 0..all.len() { if all[i].name == name { return i } }
     assert false
     0
 }
@@ -171,15 +171,18 @@ fn count(parts: Vec<Part>) -> u64 {
     n
 }
 
-/// Emits every table in the current bank. Call it after `art`.
+fn assert_hero_sprite_lists_fit(bytes: u64) { assert bytes < pepper.sm83.BANK_SIZE }
+fn assert_hero_pose_ids_fit(poses: u64) { assert poses <= 0x10000 }
+fn assert_hero_animation_ids_fit(moves: u64) { assert moves <= 255 }
+
+/// Call after art, at the start of a bank. Only sprite lists go here. The next bank holds the rows and the drawing code.
 pub fn tables(mut p: pepper.sm83.Asm) {
-    for a in animations() {
-        p.label("hero_steps_${a.name}")
-        for s in a.steps { p.op([frame_id(s.0), s.1.to_u8()]) }
-    }
+    assert_hero_animation_ids_fit(animations().len())
+    p.label("hero_lists")
     // Many pictures lie the same way, so a list that is already there, whole or inside another, is used again.
     let lists = p.rom.len()
     let poses = frames()
+    assert_hero_pose_ids_fit(poses.len())
     let n: u64 = 0
     for picture in pictures() {
         let list: Vec<u8> = []
@@ -200,7 +203,29 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         let at = lists
         while at < p.rom.len() && !same(p.rom, at, list) { at += 4 }
         if at == p.rom.len() { p.op(list) }
+        p.banks.insert("hero_sprites_${picture.0}", at / pepper.sm83.BANK_SIZE)
         p.labels.insert("hero_sprites_${picture.0}", at % pepper.sm83.BANK_SIZE + pepper.sm83.BANK_SIZE)
+    }
+    assert_hero_sprite_lists_fit(p.rom.len() - lists)
+    p.label("hero_lists_end")
+    p.bank(lists / pepper.sm83.BANK_SIZE + 1)
+    // Kicks share a tile slot with strokes. Keep their row addresses below the weapon arcs.
+    p.label("hero_kicks")
+    let left = kicks()
+    for k in KICKS {
+        for n in 0..k.pictures {
+            let i = k.first.to_u64() + n
+            row(mut p, "kick$i", count(left[i]))
+            p.op([k.hold.to_u8(), (if n + 1 < k.pictures { 1u8 } else { 0 }) + (if k.rides { 2u8 } else { 0 }) + if k.again { 4u8 } else { 0 }])
+        }
+    }
+    p.label("hero_kicks_end")
+    for a in animations() {
+        p.label("hero_steps_${a.name}")
+        for s in a.steps {
+            let id = frame_id(s.0)
+            p.op([(id & 255).to_u8(), (id >> 8).to_u8(), s.1.to_u8()])
+        }
     }
     p.label("hero_frames")
     let all = frames()
@@ -214,15 +239,6 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         for i in 0..group.1.len() {
             row(mut p, "${group.0}$i", group.1[i].spots.len())
             p.op([0, 0])
-        }
-    }
-    p.label("hero_kicks")
-    let left = kicks()
-    for k in KICKS {
-        for n in 0..k.pictures {
-            let i = k.first.to_u64() + n
-            row(mut p, "kick$i", count(left[i]))
-            p.op([k.hold.to_u8(), (if n + 1 < k.pictures { 1u8 } else { 0 }) + (if k.rides { 2u8 } else { 0 }) + if k.again { 4u8 } else { 0 }])
         }
     }
     p.label("hero_kick_of")
@@ -303,7 +319,7 @@ test "never more than seven sprites on a line, or eight in a dash" {
     for a in animations() {
         let time: u64 = 0
         for step in a.steps {
-            let f = poses[frame_id(step.0).to_u64()]
+            let f = poses[frame_id(step.0)]
             for tick in time..time + step.1 {
                 let base = Vec.filled(160, 0u64)
                 for q in f.parts { stack(mut base, q, 0) }
@@ -344,9 +360,9 @@ test "the tables and tiles land where the engine looks" {
     let p = pepper.sm83.Asm.new()
     let used = art(mut p, 1)
     p.bank(1 + used)
-    let begin = p.rom.len()
     tables(mut p)
-    assert p.rom.len() - begin <= pepper.sm83.BANK_SIZE
+    assert p.banks.get_cloned("hero_lists") == .Some(1 + used)
+    assert p.rom.len() < (3 + used) * pepper.sm83.BANK_SIZE
     for picture in pictures() { assert (p.labels.get_cloned("hero_tiles_${picture.0}") ?? 1) % 16 == 0 }
     let rom = p.finish("HERO")?
     let last = frames().len() - 1
