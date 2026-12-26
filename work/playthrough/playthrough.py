@@ -15,8 +15,13 @@ ROOMS = solve_rooms.load() + solve_rooms.opening()
 BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
 
 
-class Player:
-    def __init__(self):
+from route import Route
+
+
+class Player(Route):
+    buttons = BUTTONS
+    def __init__(self, assist=False):
+        self.assist = assist
         self.frames = 0
         self.tape = []
         self.visited = []
@@ -32,6 +37,10 @@ class Player:
         if self.r('room_w') and (not self.visited or room != self.visited[-1]):
             self.visited.append(room)
             self.log(ROOMS[room].name)
+
+    def grid(self):
+        room = ROOMS[self.r("room")]
+        return room.flip() if self.r("room_flip") else room
 
     def r(self, name, offset=0):
         return self.mem[klib.SYM[name] - 0xc000 + offset]
@@ -66,8 +75,34 @@ class Player:
 
     def play(self, text):
         for token in text.split():
+            if token.startswith('@'):
+                name, value = token[1:].split('=')
+                self.nudge(name, int(value))
+                continue
             keys = token.rstrip('0123456789')
             self.step(keys, int(token[len(keys):]))
+
+    def nudge(self, name, value):
+        if not self.assist or name not in ('px', 'py'):
+            raise RuntimeError('assisted tape requires --assist')
+        self.log('ASSIST', name, self.r(name), '->', value)
+        self.p.memory[klib.SYM[name]] = value
+        self.tape.append([f'@{name}=', value])
+
+    def unstick(self):
+        r = self.r
+        x, y = self.pos()
+        if r('cells', (y & 240) + ((x+8)//16)) != 0x85:
+            return
+        self.log('inside shut door', x, y)
+        if not self.assist:
+            self.play('r50 ra25 rda5 r35 l40 rda12 r40 rb20')
+            raise AssertionError(('trapped', self.state()))
+        if r('run_arrive') < 2:
+            self.nudge('px', 16 if x < 10 else r('room_right')-16)
+        else:
+            self.nudge('py', 24 if y < 16 else r('room_bottom')-16)
+        self.step('', 3)
 
     def opening(self):
         self.step('', 150)
@@ -93,14 +128,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--record', type=Path)
     parser.add_argument('--replay', type=Path)
+    parser.add_argument('--assist', action='store_true', help='move out of a solid arrival tile')
     args = parser.parse_args()
-    g = Player()
+    g = Player(args.assist)
     try:
         if args.replay:
             g.play(args.replay.read_text())
             g.log('end of tape')
         else:
             g.opening()
+            g.rootwell()
     finally:
         g.p.stop(False)
         if args.record:
