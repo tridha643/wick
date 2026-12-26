@@ -314,9 +314,9 @@ def escape(r, s, here, on, toggles, levers, need, mine, out, things, can, tag):
             if lost: bad.append(f'{SIDES[d]} cannot be reached from {spot(lost[0])} and {len(lost) - 1} more' + tag)
         for c, x, y in things:
             by = [n for n in range(HANG) if careful[n] and near(n, x, y, 22 if c == '$' else 12)]
-            if c == '$' and KINDS[r.kind] == 'OPENING' and not by:
-                # A double jump and an up slash hit a cache five rows up
-                # through a clear column of air or one-way ledges (Needle Pit).
+            if c == '$' and KINDS[r.kind] == 'OPENING':
+                # Also try an up slash from below, even if some starting
+                # points can reach the shelf directly (Needle Pit).
                 for xx in range(max(0, x - 1), min(r.w, x + 2)):
                     n = ((y + 5) << 8) | (xx * 16)
                     if y + 5 < r.h and careful[n] and all(r.g[yy][xx] in '.-$' for yy in range(y, y + 6)):
