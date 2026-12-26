@@ -69,13 +69,13 @@ button:focus-visible,label:focus-within{outline:3px solid var(--red);outline-off
 <!--ENGINE-->
 <script>
 {
-const $ = id => document.getElementById(id), CPU = 4194304, FRAMES = 4096;
+const $ = id => document.getElementById(id), CPU = 4194304, FRAMES = 1024;
 const unpack = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const pen = $('c').getContext('2d');
 let core, audio, gain, soundAt = 0, muted = false;
 let now = null;       // the running game: {game, e, pad, ticks}
-let running = false, last = 0, turn = 0;
+let running = false, last = 0, turn = 0, frame;
 
 // Games you add, saves and spots stay in this browser. Without storage they last until you close the page.
 const memory = new Map();
@@ -139,8 +139,7 @@ function snapshot(g, kind, bytes) {
   if (bytes) {
     if (bytes.length === view().length) {
       view().set(bytes);
-      kind === 'battery' ? core._emulator_read_ext_ram(g.e, file) : core._emulator_read_state(g.e, file);
-      out = true;
+      out = (kind === 'battery' ? core._emulator_read_ext_ram(g.e, file) : core._emulator_read_state(g.e, file)) === 0;
     }
   } else {
     kind === 'battery' ? core._emulator_write_ext_ram(g.e, file) : core._emulator_write_state(g.e, file);
@@ -156,14 +155,19 @@ function playSound() {
   for (let i = 0; i < FRAMES; i++) { left[i] = raw[2 * i] / 255; right[i] = raw[2 * i + 1] / 255; }
   const node = audio.createBufferSource();
   node.buffer = chunk; node.connect(gain);
-  if (soundAt < audio.currentTime) soundAt = audio.currentTime + .06;
+  if (soundAt < audio.currentTime) soundAt = audio.currentTime + .03;
   node.start(soundAt); soundAt += FRAMES / audio.sampleRate;
+}
+function advanceTo(t) {
+  if (t > last) {
+    advance(now, Math.min((t - last) / 1000, .1), () => paint(pen, now.e), playSound);
+    last = t;
+  }
 }
 function tick(t) {
   if (!running) return;
-  advance(now, Math.min((t - last) / 1000, .05), () => paint(pen, now.e), playSound);
-  last = t;
-  requestAnimationFrame(tick);
+  advanceTo(t);
+  frame = requestAnimationFrame(tick);
 }
 async function keepBattery() {
   if (now && core._emulator_was_ext_ram_updated(now.e)) await save('battery:' + now.game.id, snapshot(now, 'battery'));
@@ -180,7 +184,7 @@ function inspect(name, rom) {
   const title = String.fromCharCode(...rom.slice(0x134, 0x143)).replace(/[^ -~].*$/s, '').trim();
   return name.replace(/\.(gb|gbc|sgb)$/i, '') || title;
 }
-async function idOf(rom) {
+function idOf(rom) {
   let h = 2166136261;
   for (const b of rom) h = Math.imul(h ^ b, 16777619);
   return (h >>> 0).toString(16) + '-' + rom.length;
@@ -224,7 +228,7 @@ function shelve(game) {
 async function addFiles(files) {
   for (const file of files) {
     try {
-      const rom = new Uint8Array(await file.arrayBuffer()), name = inspect(file.name, rom), id = await idOf(rom);
+      const rom = new Uint8Array(await file.arrayBuffer()), name = inspect(file.name, rom), id = idOf(rom);
       const twin = games.find(g => g.id === id);
       if (twin) { $('note').textContent = `${twin.name} is already on the shelf.`; continue; }
       const game = { id, name, rom, added: true, preview: 6 };
@@ -245,7 +249,7 @@ addEventListener('drop', v => { v.preventDefault(); $('add').classList.remove('o
 function step(words, share) { $('say').textContent = words; $('bar').firstChild.style.width = share + '%'; }
 function buttons(on) { $('pause').disabled = $('keep').disabled = !on; if (!on) $('back').disabled = true; }
 function stop() {
-  running = false;
+  running = false; cancelAnimationFrame(frame); release();
   if (now) { eject(now); now = null; }
   for (const g of games) g.cart.removeAttribute('aria-current');
   buttons(false); $('unit').className = ''; pen.clearRect(0, 0, 160, 144);
@@ -280,39 +284,80 @@ function resume() {
   if (!now) return;
   audio.resume(); $('cover').hidden = true; $('go').hidden = true; $('pause').textContent = 'Pause';
   $('screen').focus({ preventScroll: true });
-  running = true; last = performance.now(); requestAnimationFrame(tick);
+  if (!running) {
+    running = true; last = performance.now(); frame = requestAnimationFrame(tick);
+  }
 }
 function pause() {
   if (!running) return;
-  running = false; release(); keepBattery(); audio.suspend();
+  running = false; cancelAnimationFrame(frame); release(); keepBattery(); audio.suspend();
   $('cover').className = 'see'; $('cover').hidden = false; $('say').textContent = 'Paused'; $('go').hidden = false; $('pause').textContent = 'Resume';
 }
 $('go').onclick = resume; $('pause').onclick = () => running ? pause() : resume();
-$('mute').onclick = () => { muted = !muted; if (gain) gain.gain.value = muted ? 0 : .5; $('mute').textContent = muted ? 'Unmute' : 'Mute'; $('mute').setAttribute('aria-pressed', muted); };
-$('keep').onclick = async () => { if (!now) return; await save('spot:' + now.game.id, snapshot(now, 'state')); $('back').disabled = false; $('note').textContent = 'Spot saved.'; if (running) $('screen').focus({ preventScroll: true }); };
+$('mute').onclick = v => {
+  muted = !muted;
+  if (gain) gain.gain.value = muted ? 0 : .5;
+  $('mute').textContent = muted ? 'Unmute' : 'Mute';
+  $('mute').setAttribute('aria-pressed', muted);
+  if (running && v.detail) $('screen').focus({ preventScroll: true });
+};
+$('keep').onclick = async () => {
+  const g = now;
+  if (!g) return;
+  const bytes = snapshot(g, 'state');
+  await save('spot:' + g.game.id, { bytes, rom: idOf(g.game.rom) });
+  if (g !== now) return;
+  $('back').disabled = false; $('note').textContent = 'Spot saved.';
+  if (running) $('screen').focus({ preventScroll: true });
+};
 $('back').onclick = async () => {
   const g = now, spot = g && await load('spot:' + g.game.id);
   if (!spot || g !== now) return;
-  const fits = snapshot(g, 'state', spot);
-  if (fits) g.ticks = core._emulator_get_ticks_f64(g.e);
-  $('note').textContent = fits ? 'Back at your saved spot.' : "That spot is from another version of the game."; resume();
+  // Older spots stored just the state. New ones also identify the exact ROM build.
+  const fits = (!spot.rom || spot.rom === idOf(g.game.rom)) && snapshot(g, 'state', spot.bytes ?? spot);
+  if (!fits) {
+    $('note').textContent = "Couldn't load this spot. It may be damaged or from another version.";
+    return;
+  }
+  g.ticks = core._emulator_get_ticks_f64(g.e);
+  $('note').textContent = 'Back at your saved spot.';
+  resume();
 };
 addEventListener('blur', pause); document.addEventListener('visibilitychange', () => document.hidden && pause());
 
 // ---- buttons ----
-const NAMES = ['up', 'down', 'left', 'right', 'A', 'B', 'start', 'select'];
-const press = (name, down) => { if (now) core['_set_joyp_' + name](now.e, down ? 1 : 0); };
-function release() { for (const n of NAMES) press(n, false); aim(0, 0); }
+const held = new Map(['up', 'down', 'left', 'right', 'A', 'B', 'start', 'select'].map(n => [n, new Set()]));
+function press(name, down, source = 'pad') {
+  const inputs = held.get(name);
+  // Between slow display frames, let the ROM see the previous button state first.
+  if (running && inputs.has(source) !== down) advanceTo(performance.now());
+  if (down) inputs.add(source); else inputs.delete(source);
+  if (now) core['_set_joyp_' + name](now.e, inputs.size ? 1 : 0);
+}
+function release() {
+  for (const [name, inputs] of held) { inputs.clear(); press(name, false); }
+  document.querySelectorAll('[data-k].down').forEach(b => b.classList.remove('down'));
+  aim(0, 0);
+}
 const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyX: 'A', Space: 'A', KeyZ: 'B', Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select' };
 function onKey(v) {
   const name = KEYS[v.code];
-  if (!name || !running || /^(BUTTON|INPUT)$/.test(v.target.tagName) && /Space|Enter/.test(v.code)) return;
-  press(name, v.type === 'keydown'); v.preventDefault();
+  if (!name || !running) return;
+  const down = v.type === 'keydown';
+  if (down && /^(BUTTON|INPUT)$/.test(v.target.tagName) && /Space|Enter/.test(v.code)) return;
+  if ((!down || v.repeat) && !held.get(name).has(v.code)) return;
+  press(name, down, v.code); v.preventDefault();
 }
 addEventListener('keydown', onKey); addEventListener('keyup', onKey);
 for (const b of document.querySelectorAll('[data-k]')) {
-  b.onpointerdown = v => { v.preventDefault(); b.setPointerCapture(v.pointerId); b.classList.add('down'); press(b.dataset.k, true); };
-  b.onpointerup = b.onpointercancel = () => { b.classList.remove('down'); press(b.dataset.k, false); };
+  b.onpointerdown = v => {
+    if (!running) return;
+    v.preventDefault(); b.setPointerCapture(v.pointerId); b.classList.add('down'); press(b.dataset.k, true, v.pointerId);
+  };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = v => {
+    press(b.dataset.k, false, v.pointerId);
+    b.classList.remove('down');
+  };
 }
 function aim(x, y) {
   press('left', x < 0); press('right', x > 0); press('up', y < 0); press('down', y > 0);
@@ -324,9 +369,9 @@ const steer = v => {
   // A thumb can slide between directions; diagonals need a clear push both ways.
   aim(reach > .1 && Math.abs(x) > reach * .4 ? Math.sign(x) : 0, reach > .1 && Math.abs(y) > reach * .4 ? Math.sign(y) : 0);
 };
-$('cross').onpointerdown = v => { v.preventDefault(); $('cross').setPointerCapture(v.pointerId); steer(v); };
-$('cross').onpointermove = v => { if ($('cross').hasPointerCapture(v.pointerId)) steer(v); };
-$('cross').onpointerup = $('cross').onpointercancel = () => aim(0, 0);
+$('cross').onpointerdown = v => { if (running) { v.preventDefault(); $('cross').setPointerCapture(v.pointerId); steer(v); } };
+$('cross').onpointermove = v => { if (running && $('cross').hasPointerCapture(v.pointerId)) steer(v); };
+$('cross').onpointerup = $('cross').onpointercancel = $('cross').onlostpointercapture = () => aim(0, 0);
 
 // ---- open the shop ----
 (async () => {
