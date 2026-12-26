@@ -48,10 +48,12 @@ class Player(Route):
         self.late = {}
         self.songs = {}
         self.samples = {}
+        self.map_failure = None
         self.watch = set()
         self.boot(ram)
 
     def boot(self, ram):
+        self.pending_map = None
         self.p = klib.PyBoy(klib.ROOT + '.gbc', window='null', cgb=True,
                            sound_emulated=True, ram_file=io.BytesIO(ram))
         self.p.set_emulation_speed(0)
@@ -97,6 +99,7 @@ class Player(Route):
         if self.r('room_w') and (not self.visited or room != self.visited[-1]):
             self.seen_enemies = False
             self.visited.append(room)
+            self.pending_map = None
             self.log(ROOMS[room].name, 'bank', self.wax('run_bank'))
             self.offers.clear()
             if self.r('run_kind') == klib.BOSS:
@@ -157,6 +160,8 @@ class Player(Route):
                 self.log('area', r('run_area'), 'music', song)
                 if song is None:
                     self.warn('silent room')
+        if self.pending_map and self.frames >= self.pending_map[0]:
+            self.check_map()
         if r('room_boss'):
             phase = r('boss_phase')
             if self.songs.get(key, -1) != song:
@@ -170,6 +175,8 @@ class Player(Route):
 
     def check_map(self):
         """Compare visible room tiles and CGB attributes with the engine's drawing."""
+        if self.pending_map and self.frames < self.pending_map[0]:
+            return
         m = self.p.memory
         width = self.r('room_w') * 2
         start, end = 0, width
@@ -180,13 +187,33 @@ class Player(Route):
                 end = max(0, width-obscured)
             else:
                 start = min(width, obscured)
+        differences = {}
         for bank, name in enumerate(('map_tiles', 'map_colours')):
             for y in range(2 * self.r('room_h')):
                 src = klib.SYM[name] + y * 32
                 dst = 0x9800 + y * 32
-                if m[bank, dst+start:dst+end] != m[src+start:src+end]:
-                    self.warn('background differs', name, 'row', y)
-                    break
+                actual = m[bank, dst+start:dst+end]
+                expected = m[src+start:src+end]
+                if actual != expected:
+                    for x, (want, got) in enumerate(zip(expected, actual), start):
+                        if want != got:
+                            differences[name, y, x] = want, got
+
+        # Closing doors take several VBlanks to draw. Only fail if the same
+        # cell in the same bank is still wrong twelve video frames later.
+        if not self.pending_map:
+            if differences:
+                self.pending_map = self.frames + 12, set(differences)
+            return
+        due, original = self.pending_map
+        self.pending_map = None
+        persistent = original & differences.keys()
+        if persistent:
+            for name, y, x in sorted(persistent):
+                want, got = differences[name, y, x]
+                self.log('background differs', name, 'row', y, 'column', x,
+                         f'expected 0x{want:02x} VRAM 0x{got:02x}', 'first seen', due-12)
+            self.map_failure = f'persistent background mismatch in room {self.r("room")}, cells {len(persistent)}'
 
     def warn(self, *issue):
         key = (self.r('room'), issue[0])
@@ -233,6 +260,10 @@ class Player(Route):
             self.tape[-1][1] += 1
             self.frames += 1
             self.p.tick(1, True, True)
+            if self.map_failure:
+                # Raise outside the emulator callback. A blank-cartridge
+                # retry must never turn a bad picture into a passing run.
+                raise AssertionError(self.map_failure)
             if self.progress and hasattr(self, 'mem'):
                 self.progress.check(self)
             page = self.page()
@@ -374,7 +405,7 @@ def main():
                     break
                 except AssertionError as error:
                     failed = g.r('room')
-                    if (retry == 6 or not args.record or args.layout2 or args.deaths or
+                    if (g.map_failure or retry == 6 or not args.record or args.layout2 or args.deaths or
                             args.saves or args.cycle or (g.r('masks') and not isinstance(error, RouteMiss))):
                         raise
                     delays[failed] = delays.get(failed, 0) + 5
