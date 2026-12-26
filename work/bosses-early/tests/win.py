@@ -1,7 +1,10 @@
 from bossproofs import *
 from multiprocessing import Pool
 def run(a):
-    flip,x,seed=a; g=B(b,flip,x=x); g.step(seed); L=Log(g); h=H(g); g.w('masks',5); hurts=0; last=5; hp=g.hp(); log={}
+    flip,x,seed=a; g=B(b,flip,x=x); g.step(seed); L=Log(g); h=H(g); g.w('masks',5)
+    if os.environ.get('HITS'):
+        for n in('boss_hp','boss_most'): [g.w(n,int(os.environ['HITS'])>>8*k,k) for k in(0,1)]   # try another health without building
+    hurts=0; last=5; hp=g.hp(); log={}
     for i in range(9000):
         h.frame(); g.step(1); m=g.c('masks'); hurts+=m<last; last=m
         if m<4: g.w('masks',5); last=5
@@ -11,5 +14,6 @@ def run(a):
         if g.c('boss_phase')!=2: break
     return a,'%.0f s'%(i/60),'hurts',hurts,'left',g.hp(),'damage by state',log,'px',g.c('px'),'range',g.c('rig_min'),g.c('rig_max')
 if __name__=='__main__':
-    with Pool(4) as p:
-        for r in p.imap(run,[(f,x,s) for f in(0,1) for x in SIDES for s in(0,7)]): print(*r)
+    with Pool(int(os.environ.get('JOBS','4'))) as p:
+        for r in (rows:=p.map(run,[(f,x,s) for f in(0,1) for x in SIDES for s in(0,7,19)])): print(*r) if not os.environ.get('HITS') else 0
+    print(b,os.environ.get('HITS','as built'),'seconds',sorted(int(r[1].split()[0]) for r in rows),'hurts',[r[3] for r in rows])

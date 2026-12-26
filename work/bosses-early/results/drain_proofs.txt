@@ -1,0 +1,50 @@
+PASS warnings 
+   arm_slam above half warned 49 to 49 frames, 15 times
+   arm_slam below half warned 42 to 42 frames, 19 times
+   arm_sweep above half warned 42 to 42 frames, 13 times
+   arm_sweep below half warned 35 to 35 frames, 15 times
+   inhale above half warned 36 to 36 frames, 12 times
+   inhale below half warned 32 to 32 frames, 14 times
+PASS avoidable 
+   high flip 0 from 60 frames 3000 hurts 0 []
+   high flip 0 from 190 frames 3000 hurts 0 []
+   high flip 1 from 60 frames 3000 hurts 0 []
+   high flip 1 from 190 frames 3000 hurts 0 []
+   low flip 0 from 60 frames 3000 hurts 0 []
+   low flip 0 from 190 frames 3000 hurts 0 []
+   low flip 1 from 60 frames 3000 hurts 0 []
+   low flip 1 from 190 frames 3000 hurts 0 []
+PASS beaten 
+   flip 0 from 60 64 s hurts 0 health left 0
+   flip 0 from 190 80 s hurts 0 health left 0
+   flip 1 from 60 76 s hurts 0 health left 0
+   flip 1 from 190 71 s hurts 0 health left 0
+PASS openings 
+   openings 14 last [70] frames; most between them 6.6 s
+   order [0, 4, 1, 5, 4, 3, 4, 2, 6, 4, 1, 5, 4, 3, 4, 2, 6, 4, 1, 5, 4, 3, 4, 2, 6, 4, 3, 4, 2, 6, 4, 3, 4, 1, 5, 4, 2, 6, 4, 1, 5, 4, 3, 4, 2, 6, 4, 3, 4, 2, 6, 4, 1, 5, 4, 3, 4, 2, 6, 4, 1, 5, 4, 2, 6, 4, 3, 4, 2, 6, 4, 3, 4, 1, 5, 4, 2, 6, 4, 3, 4, 2, 6, 4, 1, 5, 4, 3, 4, 2, 6, 4, 3, 4, 1, 5, 4, 2, 6, 4, 1, 5]
+PASS on_screen 
+   flip 0 from 60 off screen []
+   flip 1 from 190 off screen []
+   flip 0 from 190 off screen []
+PASS sprites 
+   most sprites 40 of 40, boss list 24 of 24, most on a line 18 (over ten in 1386 of 3815 frames) longest gone 1 frames, or 1 behind his own slash; part-frames past two: 0 (138, 0, 1, 2, 15)
+PASS hero_dies_midfight 
+   died after 740 now in room 0 phase 0 split 0
+PASS room_restored 
+   above half cells flooded 0 then: tiles changed 0 [] screen differs from map 0 cells changed []
+   below half cells flooded 14 then: tiles changed 0 [] screen differs from map 0 cells changed []
+PASS ways_past_the_arm 
+   4 passes each, 24 places and ways round: not touched
+PASS background 
+   above half 1094 frames: room calm inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 calm inhale_2 inhale_3 plug room
+   below half 1168 frames: room calm calm_2 inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 calm_2 inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 inhale_1 inhale_2 inhale_3 calm_2 inhale_2 inhale_3 plug room
+PASS answers 
+   flip 0 clash: state 8 slashes 1 then soft for 90 of 90 frames, hurting for 0
+   flip 0 bounced 6 of 6 times, off (state, part) [(2, 2), (4, 1), (6, 1)] missed [] left first 0
+   flip 1 clash: state 8 slashes 1 then soft for 90 of 90 frames, hurting for 0
+   flip 1 bounced 6 of 6 times, off (state, part) [(4, 1), (6, 1)] missed [] left first 0
+PASS timing 
+   above half think and draw: most [(31, 7, 10), (31, 7, 10), (31, 7, 10)] mean 16.7 whole frame at most 107
+   below half think and draw: most [(32, 7, 10), (31, 7, 10), (31, 7, 10)] mean 16.8 whole frame at most 104
+   the busiest fight: most 149 of 154 lines, missed frames 0
+failed: 0 of 12

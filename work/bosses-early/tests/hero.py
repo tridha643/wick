@@ -4,11 +4,12 @@ SND=[x for l in __import__('re').search(r'IDS[^=]*= \[(.*?)\n\]',open(WORK+'/kni
 class Log:
     """What happened on every logic frame of a fight."""
     def __init__(s,g):
-        s.g=g; s.rows=[]; s.sight=[]; s.snd=[]; s.n=0; s.late=[]; s.t0=0; s.miss=0; s.fc=0; s.ran=0
+        s.g=g; s.rows=[]; s.sight=[]; s.across=[]; s.snd=[]; s.n=0; s.late=[]; s.t0=0; s.miss=0; s.fc=0; s.ran=0
         m=g.p.memory; reg=g.p.register_file
         def cam(_):
             s.n+=1; pt=bytes(m[0xC4C0:0xC500]); th=bytes(m[0xDA80:0xDB00])
             s.sight.append(any(m[0xCE60+k]!=255 and -8<m[0xCE01+k*8]-m[SYM['cam_x']]<168 and m[0xCE03+k*8]<176 for k in range(4)))
+            s.across.append([m[0xCE01+k*8]-m[SYM['cam_x']] if m[0xCE60+k]!=255 else 999 for k in range(4)])
             s.rows.append((s.n,m[SYM['boss_state']],[pt[i*8:i*8+5] for i in range(8)],[th[i*16:i*16+10] for i in range(8)],m[SYM['px']],m[SYM['py']],m[SYM['masks']],m[SYM['boss_hp']]|m[SYM['boss_hp']+1]<<8,m[SYM['boss_low']],m[SYM['cam_x']],m[SYM['cam_y']],m[SYM['rig_flags']] if 'rig_flags' in SYM else 0))
         g.p.hook_register(BANK['camera'],SYM['camera'],cam,None)
         g.p.hook_register(0,SYM['sfx_world'],lambda _: s.snd.append((s.n+1,SND[reg.A] if reg.A<len(SND) else reg.A)),None)

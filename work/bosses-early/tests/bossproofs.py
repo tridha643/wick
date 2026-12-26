@@ -4,9 +4,15 @@ from importlib import import_module
 import io,contextlib,traceback,itertools
 b=sys.argv[1]; H=getattr(import_module(b+'_hero'),b.capitalize()+'Hero'); T=[]
 WARN={'worm':('worm_burst','worm_sweep','thorn_rain'),'bell':('bell_swing','bell_slam','call_flies'),'drain':('arm_sweep','arm_slam','inhale')}[b]
-AT={'worm':[0,16,20,24,28,32,36,40,44],'bell':[0,14,26,32,42,44],'drain':[0,6,20,32]}[b]
-PART=lambda t:next((i for i in range(len(AT)-1,-1,-1) if (t-24 if t<56 else t-46)>=AT[i]),0)
+AT={'worm':[0,16,20,24,28,32,36,40,44],'bell':[0,14,26,32,42,44],'drain':[0,6,20,34,56]}[b]   # the ropes and streaks count as one
+CLASHED={'worm':5,'bell':5,'drain':8}[b]
 CROWD={'worm':0,'bell':3,'drain':0}[b]
+# Small creatures have the first tiles, eight each: three of them, or none with the drain.
+FREE=0 if b=='drain' else 24
+OWN=lambda t:FREE<=t<56 or 78<=t<78+50
+PART=lambda t:next((i for i in range(len(AT)-1,-1,-1) if (t if t<56 else t-22)-FREE>=AT[i]),0)
+# A part that isn't followed: nothing for the worm and bell but what stays, for the drain its ropes and its breath.
+LOOSE=3 if b=='drain' else len(AT)-1
 SIDES={'worm':(30,180),'bell':(60,190),'drain':(60,190)}[b]
 def proof(f): T.append(f); return f
 def fight(flip,x,n,fighting=True,low=False,god=False,hurtable=True,until_dead=True,plan=None):
@@ -73,7 +79,9 @@ def on_screen():
             r=L.rows[n]; o=L.rows[n-20]
             for k,q in enumerate(r[2]):
                 if q[0]&1 and q[1]<240 and q[1]-12<r[4]+16 and q[1]+q[3]+12>r[4] and q[2]<r[5]+16 and q[2]+q[4]>r[5]-8:
-                    if h.seen(r) and not L.sight[n-20]: bad.append((r[0],r[1],k,q[1]-r[9]))
+                    # The drain's eyes are nearly always in sight, so there it's the very part that hurts.
+                    seen=L.sight[n-20] if b!='drain' else -12<L.across[n-20][[0,2,3][k]]<172
+                    if h.seen(r) and not seen: bad.append((r[0],r[1],k,q[1]-r[9]))
         print('   flip',flip,'from',x,'off screen',bad[:4]); assert not bad
 @proof
 def sprites():
@@ -94,7 +102,7 @@ def sprites():
                 rows[l]+=1
                 if rows[l]<=10: seen+=1
             tot=len(range(max(0,y),min(144,y+16)))
-            mine=(24<=o[2]<56 or 78<=o[2]<128) and PART(o[2])<len(AT)-1
+            mine=OWN(o[2]) and PART(o[2])!=LOOSE
             if mine and tot and 0<o[1]<168: hidden.setdefault(PART(o[2]),[]).append(1-seen/tot)
         hidden={k:sum(v)/len(v) for k,v in hidden.items()}
         line=max(line,max(rows)); over+=max(rows)>10
@@ -120,25 +128,122 @@ def hero_dies_midfight():
     g=B(b,0); g.step(260); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.w('boss_hp',40); g.step(1); n=0
     while not g.c('lost') and g.c('masks')>0 and n<2500: g.w('inv',0) if g.c('masks')>1 else 0; g.step(1); n+=1
     g.step(260); assert n>0; print('   died after',n,'now in room',g.r('room'),'phase',g.r('boss_phase'),'split',g.r('split'))
-    m=g.p.memory; left=[any(m[0xC4C0+i*8] for i in range(8)),any(m[0xDA80+i*16] for i in range(8)),g.r('split')]; own=any(24<=m[0xFE02+k*4]<56 or 78<=m[0xFE02+k*4]<128 for k in range(40) if 0<m[0xFE00+k*4]<160)
+    m=g.p.memory; left=[any(m[0xC4C0+i*8] for i in range(8)),any(m[0xDA80+i*16] for i in range(8)),g.r('split')]; own=any(OWN(m[0xFE02+k*4]) for k in range(40) if 0<m[0xFE00+k*4]<160)
     if g.r('room')!=g.num: assert not any(left),left; assert not own or 1
     g.goto(g.num); hx,hy=START[b]; g.w('px',hx); g.w('py',hy); g.w('masks',5); g.step(20); assert g.r('boss_phase')==2 and g.hp()==g.r('boss_most')|g.r('boss_most',1)<<8 and g.r('boss_low')==0,(g.r('boss_phase'),g.hp(),g.r('boss_low'))
 @proof
 def room_restored():
-    "after the last blow the room is as it was, but for open doors"
-    g=B(b,0,god=True); 
-    ref=G(boot=150); ref.goto(g.num); rm=ref.p.memory; g2=[bytes(rm[0xD000:0xD800])]
-    h=H(g); g.tick(400); g.w('boss_hp',2); g.w('boss_hp',0,1)
-    for i in range(6000):
-        h.frame(); g.tick()
-        if g.c('boss_phase')==3: break
-    assert g.c('boss_phase')==3; g.hold(); g.tick(420); assert g.r('boss_phase')==0 and g.r('split')==0
-    now=bytes(g.p.memory[0xD000:0xD800]); m=g.p.memory; diff=[i for i in range(0x800) if now[i]!=g2[0][i] and (i&31)<g.r('room_w')*2 and (i&0x3FF)>>5<g.r('room_h')*2]
-    vb=[];
-    for i in range(0x400):
-        if (i&31)<g.r('room_w')*2 and i>>5<g.r('room_h')*2:
-            if m[0,0x9800+i]!=now[i] or m[1,0x9800+i]!=now[0x400+i]: vb.append(i)
-    print('   cells changed in the map',len(diff),[(d>>5&31,d&31,hex(g2[0][d]),hex(now[d])) for d in diff[:6]],'screen differs from map',len(vb)); assert not diff and not vb
+    "after the last blow the room is as it was, but for open doors, whether or not it ever got below half"
+    ref=G(boot=150); num=poolview.number(ROOM[b]); ref.goto(num); rm=ref.p.memory; was=bytes(rm[0xD000:0xD800]); cells=bytes(rm[SYM['cells']:SYM['cells']+176])
+    for low in(0,1):
+        g=B(b,0,god=True); h=H(g); m=g.p.memory
+        for i in range(400):
+            if low: g.w('boss_low',1)
+            h.frame(); g.tick()
+        flooded=sum(c==4 for c in m[SYM['cells']:SYM['cells']+176])-sum(c==4 for c in cells); g.w('boss_hp',2); g.w('boss_hp',0,1)
+        for i in range(6000):
+            h.frame(); g.tick()
+            if g.c('boss_phase')==3: break
+        assert g.c('boss_phase')==3; g.hold(); g.tick(420); assert g.r('boss_phase')==0 and g.r('split')==0
+        now=bytes(m[0xD000:0xD800]); w,hi=g.r('room_w')*2,g.r('room_h')*2; inside=lambda i:(i&31)<w and (i&0x3FF)>>5<hi
+        diff=[i for i in range(0x800) if now[i]!=was[i] and inside(i)]; vb=[i for i in range(0x400) if inside(i) and (m[0,0x9800+i]!=now[i] or m[1,0x9800+i]!=now[0x400+i])]
+        solid=[i for i in range(176) if (i&15)*2<w and i>>4<hi//2 and m[SYM['cells']+i]!=cells[i]]
+        print('   below half' if low else '   above half','cells flooded',flooded,'then: tiles changed',len(diff),[(d>>5&31,d&31,hex(was[d]),hex(now[d])) for d in diff[:6]],'screen differs from map',len(vb),'cells changed',solid); assert not diff and not vb and not solid; assert flooded==(14 if low and b=='drain' else 0)
+if b=='drain':
+    @proof
+    def ways_past_the_arm():
+        "a plain jump clears it from the pools, the island and the banks, above and below half. Against the island it comes over 16 higher, so there he rolls. The ledges and shelves are out of its way"
+        for low in(0,1):
+            for flip in(0,1):
+                for name,x,y,jumps in(('pool',72,144,1),('pool edge',100,144,2),('island',118,128,1),('bank',34,128,1),('ledge',34,96,0),('shelf',60,64,0)):
+                    g=B(b,flip,god=False); passed=0; g.w('masks',5); held=0
+                    for i in range(3000):
+                        if low: g.w('boss_low',1)
+                        st=g.c('boss_state')
+                        if st!=5: g.w('inv',9); g.w('masks',5); g.w('px',240-x if flip else x); g.w('py',y); g.w('vy',0); g.hold(); was=st; held=0; g.step(1); continue
+                        if was!=5: was=5; passed+=1; g.w('inv',0)
+                        hx=g.c('px')+8; hand=g.c('rig_parts',25); d=(hand-hx) if g.c('rig_face')==0 else (hx-hand)
+                        if jumps and 0<d<(58+14*low if jumps==1 else 40) and not held and g.c('ground'): held=1
+                        if held: held+=1
+                        g.hold(*(() if not 1<held<18 else ('a',) if jumps==1 else ('down','a') if held<6 else ())); g.step(1); assert g.c('masks')==5,(name,'low' if low else 'high','flip',flip,'hand',hand,'he',hx,g.c('py'),'pass',passed)
+                        if passed>=4: break
+                    assert passed>=3,(name,passed)
+        print('   4 passes each, 24 places and ways round: not touched')
+    @proof
+    def background():
+        "the mouth changes whole, in its own colours, and nothing of it is left"
+        art=open(WORK+'/knight_boss_art.blood').read(); names=['calm','calm_2','inhale_1','inhale_2','inhale_3','plug']; X,Y=10,6; want={}
+        import re
+        for n in names:
+            px=[[0 if c=='.' else int(c) for c in l] for l in re.search(r'DRAIN_WALL_'+n.upper()+r': str = """(.*?)"""',art,re.S)[1].split()]
+            want[n]=[tuple(v for l in px[y*8:y*8+8] for v in l[x*8:x*8+8]) for y in range(10) for x in range(12)]
+        def cells(m):
+            out=[]
+            for r in range(10):
+                for c in range(12):
+                    at=0x9800+(Y+r)*32+X+c; t,a=m[0,at],m[1,at]; k=a>>3&1; src=(0x9000 if t<128 else 0x8000)+t*16; q=bytes(m[k,src:src+16]); px=[]
+                    for j in range(8):
+                        j=7-j if a&64 else j; lo,hi=q[j*2],q[j*2+1]; px+=[(lo>>s&1)+(hi>>s&1)*2 for s in (range(8) if a&32 else range(7,-1,-1))]
+                    out.append((tuple(px),a&7))
+            return out
+        def colours(m,slot):
+            out=[]
+            for i in range(2,8): m[0xFF68]=slot*8+i; out.append(m[0xFF69])
+            return out
+        for low in(0,1):
+            g=G(boot=150); g.goto(poolview.number(ROOM[b])); m=g.p.memory; room=cells(m); g=B(b,0,god=True); m=g.p.memory; h=H(g); seen=[]; own=[m[BANK['boss_colours_2'],SYM['boss_colours_2']+24+i] for i in range(2,8)]; dead=0; f=0; left=900
+            while left:
+                if low and not dead: g.w('boss_low',1)
+                if f==700: g.w('boss_hp',2); g.w('boss_hp',0,1)
+                if g.c('boss_phase')==3: dead=1
+                if dead: left-=1; g.hold()
+                else: h.frame()
+                g.tick(); f+=1; now=cells(m)
+                hit=['room']*(now==room)+[n for n in names if all(p==w if any(w) else (p,c)==q for (p,c),w,q in zip(now,want[n],room))]
+                assert hit,f'frame {f}: a mixture is on screen'
+                if hit[0]!='room': assert colours(m,4)==own or g.c('white') or colours(m,4)==[255]*6,(f,hit[0],colours(m,4),own)
+                if not seen or seen[-1]!=hit[0]: seen.append(hit[0])
+                if dead and g.c('boss_phase')==0 and left>20: left=20
+                assert f<4000
+            print('   below half' if low else '   above half',f,'frames:',' '.join(seen)); assert seen[-2:]==['plug','room'] and {'inhale_1','inhale_2','inhale_3','calm_2' if low else 'calm'}<=set(seen)
+@proof
+def answers():
+    "a slash stops whatever can be clashed, hurts nobody and leaves it soft; a slash downwards bounces off it"
+    parts=lambda g,bit:[(k,[g.c('parts',k*8+j) for j in range(5)]) for k in range(8) if g.c('parts',k*8)&bit]
+    part=lambda g,bit:next(iter(parts(g,bit)),None)
+    lowest=lambda g,bit:max(parts(g,bit),key=lambda q:q[1][2]+q[1][4],default=None)
+    for flip in(0,1):
+        # The clash: he stands in its way and slashes as it comes. Real presses; only his place is given.
+        g=B(b,flip,x=SIDES[0]); h=H(g); h.fight=False; done=None; last=None; g.w('masks',5); tries=0
+        for i in range(9000):
+            q=lowest(g,4)
+            if not q: h.frame(); last=None; g.step(1); g.w('masks',5); continue
+            if b=='bell' and last is None: g.w('px',g.c('boss_ram',4)-8)   # under the middle of the swing: at its ends it's too high
+            k,(does,x,y,w,hi)=q; mid=x+w//2; way=0 if last is None else (mid>last)-(mid<last); last=mid; hx=h.x(); d=(hx-mid)*way
+            face=() if not way else ('left',) if way>0 else ('right',)
+            if way and d>0 and y+hi>g.c('py')-16 and d-w/2<30 and h.cool<=0: h.queue=[]; h.cool=14; g.hold('b',*face); tries+=1
+            else: h.cool-=1; g.hold(*(face if way and d>0 and (g.c('face')==0)!=(way<0) else ()))
+            before=g.c('masks'); g.step(1)
+            if g.c('masks')<before: g.w('masks',5); last=None
+            if g.c('boss_state')==CLASHED: done=i; assert g.c('masks')==before,'hurt by what he stopped'; break
+        assert done,('no clash',flip,tries); state=g.c('boss_state'); g.hold(); soft=0; hurt=0; hp=g.hp(); masks=g.c('masks')
+        for i in range(90): g.step(1); soft+=bool(part(g,2)); hurt+=i>10 and bool(part(g,1))   # its boxes stand still with everything else in the freeze
+        print('   flip',flip,'clash: state',state,'slashes',tries,'then soft for',soft,'of 90 frames, hurting for',hurt); assert soft>=50 and hurt==0 and g.c('masks')==masks and g.hp()==hp
+        # The bounce: dropped onto whatever can be bounced off, slashing down.
+        g=B(b,flip,x=SIDES[0]); h=H(g); h.fight=False; g.w('masks',5); tried=0; good=0; kinds=set(); missed=[]; at=[]; moved=0
+        for i in range(6000):
+            q=part(g,8); at=(at+[q and q[1][1:3]])[-8:]; still=q and all(p and max(abs(p[0]-q[1][1]),abs(p[1]-q[1][2]))<3 for p in at)
+            if not still or g.c('rig_hurts') or i<120 or q[1][2]<50 or not 16<q[1][1]+q[1][3]//2<g.r('room_right')+8: h.frame(); g.step(1); continue
+            k,(does,x,y,w,hi)=q; tried+=1; state=g.c('boss_state'); g.hold(); g.w('px',x+w//2-8); g.w('py',max(8,y-26)); g.w('vy',0); g.w('ground',0); g.w('inv',0); g.w('roll_time',0); g.w('masks',5); g.step(2); hit=False
+            g.hold('down'); g.step(1); g.hold('down','b')
+            for n in range(26):
+                g.step(1)
+                if g.c('bounce') and g.c('vy')>=0xC8: hit=True; break
+                if n==3: g.hold('down')
+            if not hit and abs(g.c('parts',k*8+2)-y)>4: tried-=1; moved+=1; g.hold(); g.step(70); continue   # it left before he came down
+            good+=hit; kinds.add((state,k)) if hit else missed.append((state,k,y,[g.c('parts',k*8+j) for j in range(5)],g.c('py'))); g.hold(); g.step(70)
+            if tried>=6: break
+        print('   flip',flip,'bounced',good,'of',tried,'times, off (state, part)',sorted(kinds),'missed',missed,'left first',moved); assert good==tried>=6
 @proof
 def timing():
     "lines the boss takes, and the whole frame with throws, shots, three creatures and a swinging hero"
