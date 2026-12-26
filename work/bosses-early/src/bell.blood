@@ -1,5 +1,5 @@
         pepper.knight.Boss {
-            name: "great bell", area: 2, hits: 100, start: "bell_start", think: "bell_think", draw: "bell_draw", hit: "bell_hit",
+            name: "great bell", area: 2, hits: BELL_HITS, start: "bell_start", think: "bell_think", draw: "bell_draw", hit: "bell_hit",
             over: "bell_over", tiles: rig.rig_tiles(bell_rig()), art: pepper.knight_boss_art.BELL,
         },
 //ROW
@@ -110,11 +110,12 @@ priv fn bell_lifted(pose: u64, frames: u8, low: u8, follows: bool, cue: u8) -> r
     rig.Step { pose: pose, frames: frames, vy: LIFTED, ay: 2, flags: rig.REACH | (if follows { rig.FOLLOW } else { 0 }), cue: cue, low: low }
 }
 
-/// Over it goes, and lies there with its clapper out. Laid open by its own slam it takes double.
-priv fn bell_tips(frames: u8, open: u8) -> Vec<rig.Step> {
+/// Over it goes, and lies there with its clapper out. Laid open by its own slam it takes double. `low` is for below half
+/// health: the second pair of waves is still running then, and he has to jump it before he can get there.
+priv fn bell_tips(frames: u8, low: u8, open: u8) -> Vec<rig.Step> {
     [
         rig.Step { pose: TIP, frames: 14, vy: TIPPED, ay: 2, flags: rig.REACH | open, soft: CLAPPER, cue: C_GAPES },
-        rig.Step { pose: TIP, frames: frames, vy: TIPPED, flags: rig.REACH | open, soft: CLAPPER },
+        rig.Step { pose: TIP, frames: frames, low: low, vy: TIPPED, flags: rig.REACH | open, soft: CLAPPER },
         rig.Step { pose: CALM, frames: 26, vy: HANGS, flags: rig.REACH },
     ]
 }
@@ -142,14 +143,14 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     slam.push(rig.Step { pose: GLARE, frames: 5, vy: DOWN, ay: 1, flags: rig.REACH | rig.SHAKE, hurts: BRONZE, cue: C_LANDS })
     slam.push(rig.Step { pose: GLARE, frames: 5, vy: DOWN - 7, ay: 1, flags: rig.REACH })
     slam.push(rig.Step { pose: CALM, frames: 14, vy: DOWN, ay: 1, flags: rig.REACH })
-    for s in bell_tips(56, rig.OPEN) { slam.push(s.clone()) }
+    for s in bell_tips(56, 86, rig.OPEN) { slam.push(s.clone()) }
     rig.move_table(mut p, r, "slam", slam)
     rig.move_table(mut p, r, "call", [
         bell_still(RING, 9, C_CALLS), bell_still(RING_BACK, 9, 0), bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0),
         bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0), bell_still(GLARE, 14, C_FLIES), bell_still(CALM, 30, 0),
     ])
     let clashed: Vec<rig.Step> = [rig.Step { pose: HIT, frames: 10, vy: AWAY, ay: 2, flags: rig.REACH, cue: C_TOLLS }]
-    for s in bell_tips(56, 0) { clashed.push(s.clone()) }
+    for s in bell_tips(56, 56, 0) { clashed.push(s.clone()) }
     rig.move_table(mut p, r, "clashed", clashed)
     rig.move_table(mut p, r, "death", [
         rig.Step { pose: CRACK, frames: 20, vy: HANGS, flags: rig.REACH | rig.SHAKE, cue: C_CRACKS },

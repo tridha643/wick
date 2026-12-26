@@ -14,6 +14,16 @@ pub fn emit(mut p: pepper.sm83.Asm) {
 //EMIT
 }
 
+// ---- how much they take ----
+
+// Health, in plain hits. Everything that has to change when damage is counted in quarters is here: `WHOLE` becomes 4, and these
+// too unless the engine multiplies a row's `hits` itself.
+const WORM_HITS: u64 = 118
+const BELL_HITS: u64 = 165
+const DRAIN_HITS: u64 = 330
+/// What a plain hit of one is worth when it gets to a boss's `hit`.
+const WHOLE: u8 = 1
+
 // ---- what they share ----
 
 // In `boss_ram` of each: the last attack, and how many since the last opening.

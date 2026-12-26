@@ -4,7 +4,7 @@ import sys; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from klib import *
 import poolview
 ROOM=dict(worm='thorn bed',bell='the bell chamber',drain='the last drain')
-START=dict(worm=(70,128),bell=(60,144),drain=(60,80))
+START=dict(worm=(70,128),bell=(60,144),drain=(60,144))
 DIRS=('left','right')
 class B(G):
     def __init__(s,boss,flip=0,x=None,god=False,**k):

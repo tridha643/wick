@@ -1,0 +1,743 @@
+        pepper.knight.Boss {
+            name: "drain", area: 3, hits: DRAIN_HITS, start: "drain_start", think: "drain_think", draw: "drain_draw", hit: "drain_hit",
+            over: "drain_over", tiles: rig.rig_tiles(drain_rig()), art: pepper.knight_boss_art.DRAIN, crowd: 0,
+        },
+//ROW
+
+// ---- the drain ----
+//
+// Something lives behind the grate of a great pipe, with two long arms. One arm scrapes along the floor through the whole room: over
+// it, through it with a roll, or a slash that stops it dead. The other hangs a fist over the candle and drops it. That hand
+// sticks, and hurt enough it drags the head out, which takes double. Or it breathes in, and everything slides towards its mouth.
+// Below half health the black water rises, and only the ledges are dry.
+
+const DRAIN_FLOOR: u8 = 160
+/// The middle of its mouth, and the top left of the picture of it in tiles.
+const MOUTH_X: u8 = 128
+const MOUTH_Y: u8 = 88
+const MOUTH_AT: [u8; 2] = [10, 6]
+/// The inner ends of the two shelves, behind the mouth.
+const HIDDEN: [u64; 2] = [0x55, 0x5A]
+/// Frames before the end of its death that the mouth goes.
+const LEAVES: u8 = 14
+/// How far a hand may go to either side.
+const HAND_MIN: u8 = 24
+const HAND_MAX: u8 = 232
+/// What the stuck hand takes before the head comes out.
+const YIELDS: u8 = 8 * WHOLE
+
+// Its poses: the art's, then our own. A hand in these counts from `rig_spot`, which the brain moves along.
+const DP_WATCH: u64 = 0
+const DP_WATCH_2: u64 = 1
+const DP_RAISE: u64 = 9
+const DP_FIST: u64 = 10
+const DP_YELP: u64 = 15
+const DP_WIDE: u64 = 25
+const DP_WIDE_2: u64 = 26
+const DP_SLAP: u64 = 27
+/// Each of these is followed by the same over a pool, where the floor is lower.
+const DP_SCRAPE: u64 = 28
+const DP_STUCK: u64 = 30
+const DP_TUG: u64 = 32
+const DP_LIMP: u64 = 34
+const DP_FLUNG: u64 = 36
+const DP_OUT: u64 = 37
+const DP_OUT_2: u64 = 38
+const D_ALL: u64 = 39
+const D_ROW: u64 = 40
+
+/// The engine's places: the head, then the hand that slams, then the one that scrapes.
+const PART_STUCK: u8 = 1
+
+const DB_HEAD: u8 = 1
+const DB_LEFT: u8 = 4
+const DB_RIGHT: u8 = 8
+const DB_HANDS: u8 = 12
+
+// Its cues. The first ten are the art's.
+const DC_GURGLE: u8 = 1
+const DC_GRAB: u8 = 2
+const DC_CREAK: u8 = 3
+const DC_SLAP: u8 = 4
+const DC_SLAM: u8 = 6
+const DC_TUG: u8 = 7
+const DC_YELP: u8 = 8
+const DC_PLUG: u8 = 10
+const DC_BRACE: u8 = 11
+const DC_LOCK: u8 = 12
+
+// `boss_state`.
+const DS_ENTERS: u8 = 0
+const DS_SWEEPS: u8 = 1
+const DS_AIMS: u8 = 2
+const DS_INHALES: u8 = 3
+const DS_WATCHES: u8 = 4
+const DS_SCRAPES: u8 = 5
+const DS_SLAMS: u8 = 6
+const DS_STUNNED: u8 = 7
+const DS_CLASHED: u8 = 8
+const DS_DIES: u8 = 9
+
+// Its bytes in `boss_ram`: that the mouth is up, what the stuck hand has taken, how far the water has come and the frames until
+// it goes on, and that the water is to go again.
+const D_PLACED: u64 = 2
+const D_TAKEN: u64 = 3
+const D_TIDE: u64 = 4
+const D_WAIT: u64 = 5
+const D_EBB: u64 = 6
+/// The pools' tiles as this room has them: two of the surface, two of the deep.
+const D_WATER: u64 = 8
+
+fn drain_rig() -> rig.Rig {
+    rig.Rig {
+        boss: 2, name: "drain", floor: DRAIN_FLOOR, crowd: 0, at: [56, 0, 6, 20, 40, 40, 40, 34, 34, 34],
+        acts: DB_HEAD | DB_HANDS, rank: [0, 2, 3], more: drain_poses(), stay: [("suck_1", 46), ("suck_2", 50)],
+    }
+}
+
+/// Head, eyes, then each hand: x, y, picture and flip. An arm is drawn to a hand that is out.
+priv fn drain_pose(head: [i64; 4], eyes: [i64; 4], left: [i64; 4], right: [i64; 4]) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for q in [head, eyes, left, right] { for n in q { out.push(n) } }
+    for hand in [left, right] {
+        let link: [i64; 4] = [0, 0, if hand[3] > 1 { 12 } else { 255 }, 0]
+        for _ in 0..3u64 { for n in link { out.push(n) } }
+    }
+    out
+}
+
+priv fn drain_poses() -> Vec<Vec<i64>> {
+    // Everything as it hangs when nothing happens.
+    let in_: [i64; 4] = [0, 8, 255, 0]
+    let left: [i64; 4] = [2, 24, 11, 1]
+    let right: [i64; 4] = [2, -16, 11, 0]
+    let to_right: [i64; 4] = [8, 0, 5, 0]
+    let ahead: [i64; 4] = [0, 5, 5, 0]
+    [
+        drain_pose(in_, to_right, left, [0, 6, 7, 2]), drain_pose(in_, to_right, left, [4, 1, 7, 2]),
+        drain_pose(in_, to_right, left, [0, 42, 11, 2]),
+        drain_pose(in_, ahead, left, [0, 42, 11, 2]), drain_pose(in_, ahead, left, [0, 54, 11, 2]),
+        drain_pose(in_, ahead, [0, 40, 10, 3], right), drain_pose(in_, ahead, [0, 47, 10, 3], right),
+        drain_pose(in_, ahead, [-2, 37, 10, 3], right), drain_pose(in_, ahead, [-2, 44, 10, 3], right),
+        drain_pose(in_, [0, -4, 6, 0], left, [0, 41, 10, 2]), drain_pose(in_, [0, -4, 6, 0], left, [0, 51, 10, 2]),
+        drain_pose(in_, [0, -4, 6, 0], left, [0, 14, 7, 2]),
+        drain_pose([0, 24, 2, 2], [0, 0, 255, 0], [-6, 18, 7, 1], [8, -20, 7, 0]),
+        drain_pose([3, 27, 2, 2], [0, 0, 255, 0], [-10, 22, 7, 1], [10, -16, 7, 0]),
+    ]
+}
+
+/// A step with the calm mouth behind it, broken below half health.
+priv fn drain_step(pose: u64, frames: u8, low: u8, soft: u8, cue: u8) -> rig.Step {
+    rig.Step { pose: pose, frames: frames, low: low, soft: soft, cue: cue, wall: 0, wall_low: 1 }
+}
+
+/// The fist comes down, sticks, and is pulled at. `deep`: 1 over a pool.
+priv fn drain_strike(deep: u64) -> Vec<rig.Step> {
+    let out: Vec<rig.Step> = [rig.Step { pose: DP_STUCK + deep, frames: 9, flags: rig.SHAKE, hurts: DB_LEFT, soft: DB_RIGHT, cue: DC_SLAM }]
+    for _ in 0..5u64 {
+        out.push(rig.Step { pose: DP_TUG + deep, frames: 7, flags: rig.OPEN, soft: DB_HANDS, cue: DC_TUG })
+        out.push(rig.Step { pose: DP_STUCK + deep, frames: 7, flags: rig.OPEN, soft: DB_HANDS })
+    }
+    out
+}
+
+priv fn drain(mut p: pepper.sm83.Asm) {
+    rig.next_bank(mut p)
+    let r = drain_rig()
+    rig.rig_tables(mut p, r)
+
+    rig.move_table(mut p, r, "enter", rig.art_move(pepper.knight_boss_art.DRAIN, "enter"))
+    rig.move_table(mut p, r, "watch", [drain_step(DP_WATCH, 16, 8, DB_HANDS, 0), drain_step(DP_WATCH_2, 18, 12, DB_HANDS, 0)])
+    rig.move_table(mut p, r, "sweep", [
+        drain_step(DP_WIDE, 10, 9, DB_HANDS, DC_CREAK), drain_step(DP_WIDE_2, 10, 8, DB_HANDS, 0), drain_step(DP_WIDE, 8, 7, DB_HANDS, 0),
+        drain_step(DP_SLAP, 14, 11, DB_HANDS, DC_SLAP),
+    ])
+    rig.move_table(mut p, r, "scrape", [
+        rig.Step { pose: DP_SCRAPE, frames: 120, hurts: DB_RIGHT, soft: DB_LEFT, clash: DB_RIGHT },
+    ])
+    rig.move_table(mut p, r, "aim", [
+        drain_step(DP_RAISE, 16, 14, DB_RIGHT, DC_CREAK), drain_step(DP_FIST, 20, 16, DB_RIGHT, 0), drain_step(DP_FIST, 13, 12, DB_RIGHT, DC_LOCK),
+    ])
+    for deep in [("shallow", 0u64), ("deep", 1)] {
+        rig.move_table(mut p, r, "slam_${deep.0}", drain_strike(deep.1))
+        rig.move_table(mut p, r, "limp_${deep.0}", [
+            drain_step(DP_FLUNG, 8, 0, DB_HANDS, DC_YELP), drain_step(DP_LIMP + deep.1, 56, 0, DB_HANDS, 0),
+        ])
+    }
+    let out: Vec<rig.Step> = [rig.Step { pose: DP_YELP, frames: 10, flags: rig.SHAKE, cue: DC_YELP }]
+    for _ in 0..3u64 {
+        for pose in [DP_OUT, DP_OUT_2] { out.push(rig.Step { pose: pose, frames: 11, flags: rig.OPEN, soft: DB_HEAD }) }
+    }
+    rig.move_table(mut p, r, "stunned", out)
+    // The mouth turns behind it: three pictures, 7 frames each.
+    let breath: Vec<rig.Step> = []
+    for s in rig.art_move(pepper.knight_boss_art.DRAIN, "inhale") { breath.push(s.clone()) }
+    breath.items.set(0, rig.Step { pose: breath[0].pose, frames: 36, low: 32, flags: rig.SHAKE, soft: DB_HANDS, cue: DC_BRACE, wall: 0, wall_low: 1 })
+    for i in 1..13u64 {
+        let s = breath[i].clone()
+        breath.items.set(i, rig.Step { pose: s.pose, frames: s.frames, hurts: DB_HEAD, soft: DB_HEAD | DB_HANDS, wall: s.wall, wall_low: s.wall_low })
+    }
+    rig.move_table(mut p, r, "inhale", breath)
+    rig.move_table(mut p, r, "death", rig.art_move(pepper.knight_boss_art.DRAIN, "death"))
+    rig.rig_code(mut p, r)
+
+    // The mouth goes up on the first frame of `think`, as starting a fight takes long enough.
+    p.label("drain_start")
+    p.op([0x06, MOUTH_X, 0x0E, MOUTH_Y])
+    p.call("drain_begin")
+    p.set("rig_min", MOUTH_X)
+    p.set("rig_max", MOUTH_X)
+    p.set("rig_spot", MOUTH_X)
+    p.set("boss_x", MOUTH_X - 8)
+    p.set("boss_y", MOUTH_Y + 24)
+    p.ret()
+
+    p.label("drain_think")
+    p.load_at("boss_ram", D_PLACED)
+    p.test_a()
+    p.when(.Z) { p =>
+        p.op([0x06, MOUTH_AT[0], 0x0E, MOUTH_AT[1]])
+        p.a(pepper.knight_boss_art.background_id(pepper.knight_boss_art.DRAIN, "calm"))
+        p.call("bg_place")
+        p.ret_if(.NC)
+        p.a(1)
+        p.store_at("boss_ram", D_PLACED)
+        p.op([0xAF])
+        for cell in HIDDEN { p.store_at("cells", cell) }
+        rig.play(mut p, r, "enter")
+        p.jump("drain_cue")
+    }
+    p.call("drain_reach")
+    p.call("drain_rig")
+    p.load("rig_done")
+    p.test_a()
+    p.when(.NZ) { p => p.call("drain_choose") }
+    p.call("drain_cue")
+    p.call("drain_drag")
+    p.call("drain_tide")
+    p.jump("drain_parts")
+
+    // Where the hand that is out goes this frame.
+    p.label("drain_reach")
+    p.load("boss_state")
+    p.cp(DS_AIMS)
+    p.when(.Z) { p =>
+        // Over the candle, three pixels a frame, until it has made up its mind.
+        p.load("rig_cued")
+        p.cp(DC_LOCK)
+        p.ret_if(.Z)
+        p.load("px")
+        p.add(8)
+        p.call("drain_within")
+        p.op([0x47])
+        p.load("rig_spot")
+        p.op([0x90])
+        p.when_else(.NC, { p =>
+            p.cp(3)
+            p.when(.NC) { p => p.a(3) }
+            p.op([0x4F])
+            p.load("rig_spot")
+            p.op([0x91])
+        }, { p =>
+            p.cp(253)
+            p.when(.C) { p => p.a(253) }
+            p.op([0x4F])
+            p.load("rig_spot")
+            p.op([0x91])
+        })
+        p.store("rig_spot")
+        p.ret()
+    }
+    p.cp(DS_SCRAPES)
+    p.ret_if(.NZ)
+    // Along the floor, 4 pixels a frame or 5, to the far wall.
+    p.load("boss_low")
+    p.add(4)
+    p.op([0x4F])
+    p.load("rig_face")
+    p.test_a()
+    p.load("rig_spot")
+    p.when_else(.Z, { p =>
+        p.op([0x91])
+        p.cp(HAND_MIN)
+    }, { p =>
+        p.op([0x81])
+        p.op([0xFE, HAND_MAX, 0x3F])
+    })
+    p.when(.C) { p =>
+        p.set("rig_time", 1)
+        p.ret()
+    }
+    p.store("rig_spot")
+    // Which of the two floors is under it.
+    p.op([0x47])
+    p.load("rig_face")
+    p.test_a()
+    p.op([0x78])
+    p.when_else(.Z, { p => drain_scrape_pose(mut p, 0) }, { p => drain_scrape_pose(mut p, D_ALL) })
+    p.op([0x7D])
+    p.store("rig_pose")
+    p.op([0x7C])
+    p.store("rig_pose_2")
+    p.ret()
+
+    // A, but no nearer the walls than a hand fits.
+    p.label("drain_within")
+    p.cp(HAND_MIN)
+    p.when(.C) { p => p.a(HAND_MIN) }
+    p.cp(HAND_MAX)
+    p.when(.NC) { p => p.a(HAND_MAX) }
+    p.ret()
+
+    // `.C` when there is a pool under x = A. Both are 64 wide, 96 apart.
+    p.label("drain_over_pool")
+    p.sub(48)
+    p.cp(64)
+    p.ret_if(.C)
+    p.sub(96)
+    p.cp(64)
+    p.ret()
+
+    // It turns so that its left hand is on side A. Its hands look alike, so they only trade places.
+    p.label("drain_turn")
+    p.op([0x47])
+    p.load("rig_face")
+    p.op([0xB8])
+    p.ret_if(.Z)
+    p.op([0x78])
+    p.store("rig_face")
+    p.load_at("rig_shown", 2)
+    p.op([0x47])
+    p.load_at("rig_shown", 3)
+    p.op([0xA8, 0xE6, 0xFC])
+    p.ret_if(.NZ)
+    p.load_at("rig_shown", 3)
+    p.store_at("rig_shown", 2)
+    p.op([0x78])
+    p.store_at("rig_shown", 3)
+    p.addr(0x21, "rig_parts", 16)
+    p.addr(0x11, "rig_parts", 24)
+    p.op([0x06, 8])
+    p.label("drain_trade")
+    p.op([0x4E, 0x1A, 0x22, 0x79, 0x12, 0x13, 0x05])
+    p.jump_if(.NZ, "drain_trade")
+    p.ret()
+
+    // A move has ended. Some are only the first half of an attack, and after the others it watches for a while.
+    p.label("drain_choose")
+    p.load("boss_state")
+    p.cp(DS_SWEEPS)
+    p.when(.Z) { p =>
+        p.set("boss_state", DS_SCRAPES)
+        rig.play(mut p, r, "scrape")
+        p.ret()
+    }
+    p.cp(DS_AIMS)
+    p.when(.Z) { p =>
+        p.set("boss_state", DS_SLAMS)
+        p.op([0xAF])
+        p.store_at("boss_ram", D_TAKEN)
+        p.load("rig_spot")
+        p.call("drain_over_pool")
+        p.when(.C) { p =>
+            rig.play(mut p, r, "slam_deep")
+            p.ret()
+        }
+        rig.play(mut p, r, "slam_shallow")
+        p.ret()
+    }
+    p.cp(DS_WATCHES)
+    p.when(.NZ) { p =>
+        p.set("boss_state", DS_WATCHES)
+        rig.play(mut p, r, "watch")
+        p.ret()
+    }
+    choose(mut p, "drain", DS_SWEEPS, DS_AIMS, DS_INHALES)
+
+    // From the edge of the picture that is farther from the candle.
+    p.label("drain_go_${DS_SWEEPS}")
+    p.a(DS_SWEEPS)
+    p.call("drain_note")
+    p.load("cam_x")
+    p.op([0x4F])
+    p.load("px")
+    p.op([0xC6, 8, 0x91])
+    p.cp(80)
+    p.when_else(.C, { p =>
+        p.op([0x79, 0xC6, 146])
+        p.call("drain_within")
+        p.store("rig_spot")
+        p.op([0xAF])
+    }, { p =>
+        p.op([0x79, 0xC6, 14])
+        p.call("drain_within")
+        p.store("rig_spot")
+        p.a(1)
+    })
+    p.call("drain_turn")
+    rig.play(mut p, r, "sweep")
+    p.ret()
+
+    p.label("drain_go_${DS_AIMS}")
+    p.a(DS_AIMS)
+    p.call("drain_note")
+    p.op([0xAF])
+    p.store_at("boss_ram", SINCE)
+    // The hand on the candle's side.
+    p.load("px")
+    p.op([0xFE, MOUTH_X - 8, 0x3F, 0x3E, 0, 0x8F])
+    p.call("drain_turn")
+    p.load_at("rig_parts", 17)
+    p.store("rig_spot")
+    rig.play(mut p, r, "aim")
+    p.ret()
+
+    p.label("drain_go_${DS_INHALES}")
+    p.a(DS_INHALES)
+    p.call("drain_note")
+    rig.play(mut p, r, "inhale")
+    p.ret()
+
+    // While it breathes in: half a pixel a frame towards the mouth. Under it, up he goes.
+    p.label("drain_drag")
+    p.load("boss_state")
+    p.cp(DS_INHALES)
+    p.ret_if(.NZ)
+    p.load("rig_hurts")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("roll_time")
+    p.op([0x47])
+    p.load("dash_time")
+    p.op([0xB0, 0x47])
+    p.load("inv")
+    p.op([0xB0])
+    p.ret_if(.NZ)
+    p.load("px")
+    p.sub(MOUTH_X - 8 - 18)
+    p.cp(37)
+    p.when(.C) { p =>
+        // Slowly up, whatever he does. Out to the side he is free of it.
+        p.set("vy", 0xF0)
+        p.set("bounce", 1)
+        p.op([0xAF])
+        p.store("ground")
+        p.store("coyote")
+        p.store("hang")
+    }
+    p.load("frame")
+    p.op([0x1F])
+    p.ret_if(.C)
+    p.load("px")
+    p.cp(MOUTH_X - 8)
+    p.ret_if(.Z)
+    p.when(.C) { p =>
+        pepper.knight.call_far(mut p, "step_right")
+        p.ret()
+    }
+    pepper.knight.call_far(mut p, "step_left")
+    p.ret()
+
+    tides(mut p)
+
+    // The frame's cue.
+    p.label("drain_cue")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    rig.on(mut p, DC_GURGLE) { p => rig.say(mut p, "phase") }
+    rig.on(mut p, DC_GRAB) { p =>
+        p.set("shake", 10)
+        p.call("say_slam")
+    }
+    rig.on(mut p, DC_CREAK) { p =>
+        p.load("boss_state")
+        p.cp(DS_SWEEPS)
+        p.when(.Z) { p =>
+            rig.say(mut p, "arm_sweep")
+            p.ret()
+        }
+        rig.say(mut p, "arm_slam")
+    }
+    rig.on(mut p, DC_BRACE) { p => rig.say(mut p, "inhale") }
+    rig.on(mut p, DC_SLAP) { p =>
+        p.set("shake", 5)
+        p.a(3)
+        p.call("drain_splash")
+        rig.say(mut p, "splash")
+    }
+    rig.on(mut p, DC_SLAM) { p =>
+        p.a(2)
+        p.call("drain_splash")
+        p.call("say_slam")
+    }
+    rig.on(mut p, DC_TUG) { p => p.set("shake", 2) }
+    rig.on(mut p, DC_YELP) { p => rig.say(mut p, "stagger") }
+    rig.on(mut p, DC_PLUG) { p =>
+        p.set("shake", 14)
+        p.call("say_slam")
+        p.a(1)
+        p.store_at("boss_ram", D_EBB)
+    }
+    p.ret()
+
+    // Water flies where hand A comes down.
+    p.label("drain_splash")
+    p.load("rig_spot")
+    p.sub(8)
+    p.store("fx_x")
+    p.store("qx")
+    p.set("fx_y", DRAIN_FLOOR - 24)
+    p.set("qy", DRAIN_FLOOR - 22)
+    p.set("fx_kind", 3)
+    p.call("add_fx")
+    p.jump("burst")
+
+    // A slash into the scraping arm throws it back, and it lies there. The stuck hand can only take so much before the rest of
+    // it is pulled out. Out there blows count double.
+    p.label("drain_hit")
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        p.set("boss_state", DS_CLASHED)
+        p.load("rig_face")
+        p.test_a()
+        p.load("rig_spot")
+        p.when_else(.Z, { p => p.add(16) }, { p => p.sub(16) })
+        p.call("drain_within")
+        p.store("rig_spot")
+        p.call("drain_over_pool")
+        p.when(.C) { p =>
+            rig.play(mut p, r, "limp_deep")
+            p.ret()
+        }
+        rig.play(mut p, r, "limp_shallow")
+        p.ret()
+    }
+    p.load("boss_state")
+    p.cp(DS_STUNNED)
+    p.when(.Z) { p =>
+        p.op([0xCB, 0x20])
+        p.ret()
+    }
+    // It jerks the way it is struck.
+    p.load("part_hit")
+    p.op([0xB7])
+    p.when(.NZ) { p => p.op([0x3C]) }
+    p.op([0x87, 0x87, 0x87, 0x3C, 0x6F, 0x26, 0xCE])
+    p.op([0x7A, 0xB7])
+    p.when_else(.Z, { p => p.op([0x34, 0x34, 0x34]) }, { p => p.op([0x35, 0x35, 0x35]) })
+    p.load("boss_state")
+    p.cp(DS_SLAMS)
+    p.ret_if(.NZ)
+    p.load("part_hit")
+    p.cp(PART_STUCK)
+    p.ret_if(.NZ)
+    p.load_at("boss_ram", D_TAKEN)
+    p.op([0x80])
+    p.store_at("boss_ram", D_TAKEN)
+    p.cp(YIELDS)
+    p.ret_if(.C)
+    // Out it comes, on the side it was pulled from.
+    p.set("boss_state", DS_STUNNED)
+    p.load("rig_spot")
+    p.cp(MOUTH_X - 26)
+    p.when(.C) { p => p.a(MOUTH_X - 26) }
+    p.cp(MOUTH_X + 26)
+    p.when(.NC) { p => p.a(MOUTH_X + 26) }
+    p.store("rig_spot")
+    rig.play(mut p, r, "stunned")
+    p.ret()
+
+    p.label("drain_over")
+    p.set("boss_state", DS_DIES)
+    p.a(1)
+    for cell in HIDDEN { p.store_at("cells", cell) }
+    p.load_at("boss_ram", D_TIDE)
+    p.cp(4)
+    p.when(.NC) { p =>
+        p.op([0xAF])
+        p.call("drain_fill")
+    }
+    rig.play(mut p, r, "death")
+    p.jump("drain_cue")
+
+    p.label("drain_draw")
+    // `think` stops at the last blow. It still has to be swallowed, and the water with it.
+    p.load("boss_state")
+    p.cp(DS_DIES)
+    p.when(.Z) { p =>
+        p.call("drain_rig")
+        p.call("drain_cue")
+        p.call("drain_ebb")
+        // The picture takes a few frames to go, and the engine takes its colours away with the last one.
+        p.load("boss_wait")
+        p.cp(LEAVES)
+        p.when(.C) { p =>
+            p.a(pepper.knight.BG_NONE)
+            p.call("bg_show")
+        }
+    }
+    // Two streaks of air run into the mouth, one from each side.
+    p.load("boss_state")
+    p.cp(DS_INHALES)
+    p.when(.Z) { p =>
+        p.load("rig_hurts")
+        p.test_a()
+        p.when(.NZ) { p =>
+            for side in [("suck_1", 0u8), ("suck_2", 1)] {
+                p.load("frame")
+                p.op([0x87, 0xE6, 63])
+                if side.1 == 0 { p.add(MOUTH_X - 86) } else { p.op([0x47, 0x3E, MOUTH_X + 86, 0x90]) }
+                p.store("rig_dx")
+                rig.ready(mut p, r, side.0)
+                p.a(MOUTH_Y + 14 - side.1 * 10)
+                p.call("drain_sprites")
+            }
+        }
+    }
+    p.jump("drain_draw_all")
+}
+
+/// HL = the scraping pose over the floor at x = A. `from`: the first of the poses for this way round.
+priv fn drain_scrape_pose(mut p: pepper.sm83.Asm, from: u64) {
+    p.call("drain_over_pool")
+    p.addr(0x21, "drain_poses", (from + DP_SCRAPE) * D_ROW)
+    p.when(.C) { p => p.addr(0x21, "drain_poses", (from + DP_SCRAPE + 1) * D_ROW) }
+}
+
+// The water. The engine will have a routine for this one day: then `tides` is a call to it here, one in `drain_over`, and
+// nothing else. Rows of tiles 16 to 18 are the lowest of the room above the floor of its pools, and cells 0x81 to 0x8E are in 16 and 17.
+const TIDE_ROW: u64 = 16
+const TIDE_ROWS: u64 = 3
+/// Where in `D_WATER` the surface is, and the deep.
+const SURFACE: u64 = 0
+const DEPTHS: u64 = 2
+/// The colours of water in front of whoever stands in it, and of water behind him.
+const WET: u8 = 0x8A
+const WET_BEHIND: u8 = 0x0A
+
+/// It rises in two steps once health is below half, and goes in two after the last blow.
+priv fn tides(mut p: pepper.sm83.Asm) {
+    // 1 the room is kept, 2 the first row is up, 3 the second is drawn, 4 it is water.
+    p.label("drain_tide")
+    p.load("boss_low")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load_at("boss_ram", D_TIDE)
+    p.cp(4)
+    p.ret_if(.Z)
+    p.load_at("boss_ram", D_WAIT)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store_at("boss_ram", D_WAIT)
+        p.ret()
+    }
+    p.call("drain_may_send")
+    p.ret_if(.NZ)
+    p.load_at("boss_ram", D_TIDE)
+    p.op([0x3C])
+    p.store_at("boss_ram", D_TIDE)
+    p.cp(1)
+    p.when(.Z) { p =>
+        tide_rows(mut p, [0x1A, 0x22, 0x13])
+        // Column 6 is the first of a pool, in rows 18 and 19.
+        for k in 0..4u64 {
+            let at = 0xD246 + (k & 1) + (k >> 1) * 32
+            p.op([0xFA, (at % 256).to_u8(), (at / 256).to_u8()])
+            p.store_at("boss_ram", D_WATER + k)
+        }
+        p.a(20)
+        p.store_at("boss_ram", D_WAIT)
+        p.set("shake", 60)
+        rig.say(mut p, "splash")
+        p.ret()
+    }
+    p.cp(2)
+    p.when(.Z) { p =>
+        tide_row(mut p, 17, SURFACE, true)
+        tide_row(mut p, 18, DEPTHS, false)
+        p.a(26)
+        p.store_at("boss_ram", D_WAIT)
+        p.jump("drain_show_tide")
+    }
+    p.cp(3)
+    p.when(.Z) { p =>
+        tide_row(mut p, 16, SURFACE, false)
+        tide_row(mut p, 17, DEPTHS, true)
+        rig.say(mut p, "splash")
+        p.jump("drain_show_tide")
+    }
+    p.a(pepper.knight_rooms.WATER)
+    p.label("drain_fill")
+    p.addr(0x21, "cells", 0x81)
+    p.op([0x06, 14])
+    p.label("drain_fill_loop")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "drain_fill_loop")
+    p.ret()
+
+    // The room as it was, once the plug is out.
+    p.label("drain_ebb")
+    p.load_at("boss_ram", D_EBB)
+    p.test_a()
+    p.ret_if(.Z)
+    p.load_at("boss_ram", D_TIDE)
+    p.cp(2)
+    p.ret_if(.C)
+    p.call("drain_may_send")
+    p.ret_if(.NZ)
+    p.op([0xAF])
+    p.store_at("boss_ram", D_TIDE)
+    tide_rows(mut p, [0x2A, 0x12, 0x13])
+    p.label("drain_show_tide")
+    p.set("send_row", TIDE_ROW.to_u8())
+    p.set("send_rows", TIDE_ROWS.to_u8())
+    p.ret()
+
+    // Z when no picture is on its way to the background.
+    p.label("drain_may_send")
+    p.load("send_rows")
+    p.op([0x47])
+    for name in ["bg_busy", "bgq_n"] {
+        p.load(name)
+        p.op([0xB0, 0x47])
+    }
+    p.ret()
+}
+
+/// The three rows and their colours, to or from the rig's path, which only a boss that follows one uses. `step` moves a byte
+/// between HL there and DE in the room.
+priv fn tide_rows(mut p: pepper.sm83.Asm, step: [u8]) {
+    for page in 0..2u64 {
+        p.addr(0x21, "rig_path", page * 96)
+        p.op([0x11, 0, 0xD2 + (page * 4).to_u8(), 0x06, 96])
+        let next = p.fresh()
+        p.label(next)
+        p.op(step)
+        p.op([0x05])
+        p.jump_if(.NZ, next)
+    }
+}
+
+/// Fills row `row` of the room with water, its two tiles in turn: the pools in row 18, wall to wall above that.
+/// `dips`: in front of him where he stands on a bank, and behind him over the pools, or he'd be under it altogether.
+priv fn tide_row(mut p: pepper.sm83.Asm, row: u64, which: u64, dips: bool) {
+    p.load_at("boss_ram", D_WATER + which)
+    p.op([0x57])
+    p.load_at("boss_ram", D_WATER + which + 1)
+    p.op([0x5F])
+    // First tile, how many pairs, and the colours.
+    let spans: Vec<(u64, u64, u8)> = if row == 18 { [(6, 4, WET), (18, 4, WET)] }
+        else if dips { [(2, 2, WET), (6, 4, WET_BEHIND), (14, 2, WET), (18, 4, WET_BEHIND), (26, 2, WET)] }
+        else { [(2, 14, WET_BEHIND)] }
+    for s in spans {
+        let at = 0xD000 + row * 32 + s.0
+        p.op([0x21, (at % 256).to_u8(), (at / 256).to_u8(), 0x06, s.1.to_u8(), 0x0E, s.2])
+        let next = p.fresh()
+        p.label(next)
+        for tile in [0x72u8, 0x73] { p.op([tile, 0xCB, 0xD4, 0x71, 0xCB, 0x94, 0x2C]) }
+        p.op([0x05])
+        p.jump_if(.NZ, next)
+    }
+}

@@ -1,5 +1,5 @@
         pepper.knight.Boss {
-            name: "thorn worm", area: 1, hits: 110, start: "worm_start", think: "worm_think", draw: "worm_draw", hit: "worm_hit",
+            name: "thorn worm", area: 1, hits: WORM_HITS, start: "worm_start", think: "worm_think", draw: "worm_draw", hit: "worm_hit",
             over: "worm_over", tiles: rig.rig_tiles(worm_rig()),
             art: pepper.knight_boss_art.WORM,
         },

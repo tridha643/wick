@@ -1,7 +1,7 @@
-/// The bosses. ENGINE.md says what a boss may call and what each routine is given.
+/// The first three bosses. ENGINE.md says what a boss may call and what each routine is given, and `knight_rig.blood` how the rig
+/// that plays their parts is used. Here are only the brains: which move comes next, and what happens on each cue.
 ///
-/// The husk is the worked example, not a boss of the game. It stands in the boss yard, rears for 32 frames, then drops
-/// its fist and sends a wave each way. Its head is soft, its body isn't, and the fist can be clashed as it falls.
+/// Every boss has a bank of its own: tables, then the code that reads them.
 namespace pepper.knight_bosses
 
 pub fn bosses() -> Vec<pepper.knight.Boss> {
@@ -10,10 +10,1788 @@ pub fn bosses() -> Vec<pepper.knight.Boss> {
             name: "husk", area: 0, hits: 60, start: "husk_start", think: "husk_think", draw: "husk_draw", hit: "husk_hit",
             drop: "Match spear", tiles: straw(),
         },
+        pepper.knight.Boss {
+            name: "thorn worm", area: 1, hits: WORM_HITS, start: "worm_start", think: "worm_think", draw: "worm_draw", hit: "worm_hit",
+            over: "worm_over", tiles: pepper.knight_rig.rig_tiles(worm_rig()),
+            art: pepper.knight_boss_art.WORM,
+        },
+        pepper.knight.Boss {
+            name: "great bell", area: 2, hits: BELL_HITS, start: "bell_start", think: "bell_think", draw: "bell_draw", hit: "bell_hit",
+            over: "bell_over", tiles: pepper.knight_rig.rig_tiles(bell_rig()), art: pepper.knight_boss_art.BELL,
+        },
+        pepper.knight.Boss {
+            name: "drain", area: 3, hits: DRAIN_HITS, start: "drain_start", think: "drain_think", draw: "drain_draw", hit: "drain_hit",
+            over: "drain_over", tiles: pepper.knight_rig.rig_tiles(drain_rig()), art: pepper.knight_boss_art.DRAIN, crowd: 0,
+        },
     ]
 }
 
-pub fn emit(mut p: pepper.sm83.Asm) { husk(mut p) }
+pub fn emit(mut p: pepper.sm83.Asm) {
+    husk(mut p)
+    worm(mut p)
+    bell(mut p)
+    drain(mut p)
+}
+
+// ---- how much they take ----
+
+// Health, in plain hits. Everything that has to change when damage is counted in quarters is here: `WHOLE` becomes 4, and these
+// too unless the engine multiplies a row's `hits` itself.
+const WORM_HITS: u64 = 118
+const BELL_HITS: u64 = 165
+const DRAIN_HITS: u64 = 330
+/// What a plain hit of one is worth when it gets to a boss's `hit`.
+const WHOLE: u8 = 1
+
+// ---- what they share ----
+
+// In `boss_ram` of each: the last attack, and how many since the last opening.
+const LAST: u64 = 0
+const SINCE: u64 = 1
+
+/// Picks one of three attacks and jumps to `NAME_go_N`: never the same twice running, and the one that leaves an opening at least
+/// every third time. The first of a fight is always `first`. `NAME_note` marks A as the attack under way.
+priv fn choose(mut p: pepper.sm83.Asm, name: str, first: u8, opener: u8, third: u8) {
+    p.load_at("boss_ram", LAST)
+    p.op([0x4F, 0xB7])
+    p.jump_if(.Z, "${name}_go_$first")
+    p.load_at("boss_ram", SINCE)
+    p.cp(2)
+    p.jump_if(.NC, "${name}_go_$opener")
+    p.op([0xC5])
+    p.call("random")
+    p.op([0xC1, 0x0F, 0x79])
+    p.when(.C) { p =>
+        p.cp(opener)
+        p.jump_if(.NZ, "${name}_go_$opener")
+        p.jump("${name}_go_$first")
+    }
+    p.cp(first)
+    p.jump_if(.Z, "${name}_go_$third")
+    p.cp(third)
+    p.jump_if(.Z, "${name}_go_$first")
+    p.jump("${name}_go_$third")
+
+    p.label("${name}_note")
+    p.store("boss_state")
+    p.store_at("boss_ram", LAST)
+    p.addr(0x21, "boss_ram", SINCE)
+    p.op([0x34])
+    p.ret()
+}
+
+// ---- the thorn worm ----
+//
+// Under the floor of its bed until it wants you. It bursts out where you stood, ploughs the whole room at head height, or
+// rains thorns. After the plough its head lies on the floor at the far wall for a second, and blows count double: a roll
+// goes under the plough, a dash gets you to the head in time. Its head can be struck whenever it shows.
+
+const WORM_FLOOR: u8 = 144
+const LEAP: u64 = 0
+const DEEP: u64 = 1
+const STAND: u64 = 2
+const REAR: u64 = 3
+const PLOUGH: u64 = 4
+const ROAR: u64 = 5
+const FLOP: u64 = 6
+const GASP: u64 = 7
+const HURT: u64 = 8
+const TALL: u64 = 9
+const GULP: u64 = 10
+const SPIT: u64 = 11
+const WRITHE: u64 = 12
+const FALLS: u64 = 14
+const GONE: u64 = 17
+
+const HEAD: u8 = 1
+/// The head and every other barrel: nothing fits between them.
+const COILS: u8 = 1 | 2 | 8 | 32
+
+// Its cues.
+const C_DUST: u8 = 1
+const C_BURST: u8 = 2
+const C_HISS: u8 = 3
+const C_THUD: u8 = 4
+const C_GULP: u8 = 5
+const C_SPIT: u8 = 6
+const C_SCREAM: u8 = 7
+const C_POP: u8 = 8
+const C_BLOOM: u8 = 9
+const C_ROAR: u8 = 10
+const C_RUMBLE: u8 = 11
+const C_LOCK: u8 = 12
+const C_ROCK: u8 = 13
+
+// `boss_state`: what it is up to.
+const W_ENTERS: u8 = 0
+const W_BURST: u8 = 1
+const W_SWEEP: u8 = 2
+const W_RAIN: u8 = 3
+const W_UNDER: u8 = 4
+const W_CLASHED: u8 = 5
+const W_DIES: u8 = 6
+
+// Where its bytes are in `boss_ram`: from 2 on, frames of dust and where, flowers, the middle of its bed.
+const W_DUST: u64 = 2
+const W_DUST_X: u64 = 3
+const W_BLOOM: u64 = 4
+const W_MID: u64 = 5
+
+fn worm_rig() -> pepper.knight_rig.Rig {
+    pepper.knight_rig.Rig {
+        boss: 0, name: "worm", wince: true, floor: WORM_FLOOR, acts: COILS, at: [0, 16, 20, 24, 28, 32, 36, 40],
+        stay: [("thorn_1", 44), ("thorn_2", 46), ("dust_1", 48), ("dust_2", 54), ("dust_3", 60), ("flower_1", 68), ("flower_2", 72), ("flower_3", 76)],
+    }
+}
+
+priv fn worm_bursting(chase: u8, wait: u8) -> Vec<pepper.knight_rig.Step> {
+    [
+    pepper.knight_rig.Step { pose: DEEP, frames: chase, vy: 40, ay: 2, flags: pepper.knight_rig.REACH | pepper.knight_rig.AIM | pepper.knight_rig.FOLLOW, cue: C_DUST },
+    pepper.knight_rig.Step { pose: DEEP, frames: wait, vy: 40, ay: 2, flags: pepper.knight_rig.REACH, cue: C_LOCK },
+    pepper.knight_rig.Step { pose: LEAP, frames: 72, vx: 20, vy: -104, ay: 44, flags: pepper.knight_rig.TRAIL, hurts: COILS, soft: HEAD, cue: C_BURST },
+    pepper.knight_rig.Step { pose: LEAP, frames: 28, vy: 48, flags: pepper.knight_rig.TRAIL, hurts: COILS, cue: C_THUD },
+    ]
+}
+
+priv fn worm_sweeping(speed: i64, frames: u8) -> Vec<pepper.knight_rig.Step> {
+    [
+    pepper.knight_rig.Step { pose: DEEP, frames: 6, vy: 40, flags: pepper.knight_rig.REACH, cue: C_RUMBLE },
+    pepper.knight_rig.Step { pose: STAND, frames: 24, vy: -40, flags: pepper.knight_rig.REACH, soft: HEAD, low: 18 },
+    pepper.knight_rig.Step { pose: REAR, frames: 30, vx: -5, vy: -46, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_HISS, low: 26 },
+    pepper.knight_rig.Step { pose: PLOUGH, frames: frames, vx: speed, vy: -25, ay: 2, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, hurts: HEAD, soft: HEAD, clash: HEAD },
+    pepper.knight_rig.Step { pose: FLOP, frames: 12, vx: 14, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
+    pepper.knight_rig.Step { pose: FLOP, frames: 46, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
+    pepper.knight_rig.Step { pose: GASP, frames: 12, vy: -11, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
+    pepper.knight_rig.Step { pose: FLOP, frames: 12, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
+    pepper.knight_rig.Step { pose: DEEP, frames: 34, vy: 56, flags: pepper.knight_rig.REACH },
+    ]
+}
+
+priv fn worm_up(pose: u64, frames: u8, h: i64, cue: u8) -> pepper.knight_rig.Step {
+    pepper.knight_rig.Step { pose: pose, frames: frames, vy: h, flags: pepper.knight_rig.REACH, soft: HEAD, cue: cue }
+}
+
+priv fn worm_ending(pose: u64, frames: u8, h: i64, cue: u8) -> pepper.knight_rig.Step {
+    pepper.knight_rig.Step { pose: pose, frames: frames, vy: h, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, cue: cue }
+}
+
+priv fn worm(mut p: pepper.sm83.Asm) {
+    let r = worm_rig()
+    pepper.knight_rig.next_bank(mut p)
+    pepper.knight_rig.rig_tables(mut p, r)
+
+    pepper.knight_rig.move_table(mut p, r, "enter", [
+        pepper.knight_rig.Step { pose: DEEP, frames: 12, vy: 40, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, cue: C_RUMBLE },
+        pepper.knight_rig.Step { pose: DEEP, frames: 12, vy: 40, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, cue: C_ROCK },
+        pepper.knight_rig.Step { pose: STAND, frames: 30, vy: -46, flags: pepper.knight_rig.REACH, soft: HEAD },
+        pepper.knight_rig.Step { pose: REAR, frames: 16, vy: -58, flags: pepper.knight_rig.REACH, soft: HEAD },
+        pepper.knight_rig.Step { pose: ROAR, frames: 36, vy: -44, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, soft: HEAD, cue: C_ROAR },
+        pepper.knight_rig.Step { pose: DEEP, frames: 34, vy: 56, flags: pepper.knight_rig.REACH },
+    ])
+    pepper.knight_rig.move_table(mut p, r, "under", [pepper.knight_rig.Step { pose: DEEP, frames: 26, vy: 56, flags: pepper.knight_rig.REACH, low: 12 }])
+    pepper.knight_rig.move_table(mut p, r, "burst", worm_bursting(14, 28))
+    let two = worm_bursting(14, 26)
+    for s in worm_bursting(10, 26) { two.push(s.clone()) }
+    pepper.knight_rig.move_table(mut p, r, "burst_twice", two)
+    pepper.knight_rig.move_table(mut p, r, "sweep", worm_sweeping(48, 50))
+    pepper.knight_rig.move_table(mut p, r, "sweep_fast", worm_sweeping(60, 40))
+    pepper.knight_rig.move_table(mut p, r, "clashed", [
+        pepper.knight_rig.Step { pose: HURT, frames: 10, vx: -20, vy: -22, ay: 1, flags: pepper.knight_rig.REACH, soft: HEAD },
+        pepper.knight_rig.Step { pose: FLOP, frames: 10, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
+        pepper.knight_rig.Step { pose: FLOP, frames: 72, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
+        pepper.knight_rig.Step { pose: DEEP, frames: 34, vy: 56, flags: pepper.knight_rig.REACH },
+    ])
+    pepper.knight_rig.move_table(mut p, r, "rain", [
+        pepper.knight_rig.Step { pose: DEEP, frames: 6, vy: 40, flags: pepper.knight_rig.REACH, cue: C_RUMBLE },
+        worm_up(TALL, 26, -78, 0), worm_up(GULP, 28, -62, C_GULP),
+        worm_up(SPIT, 10, -82, C_SPIT), worm_up(TALL, 16, -76, 0), worm_up(SPIT, 10, -82, C_SPIT), worm_up(TALL, 16, -76, 0), worm_up(SPIT, 10, -82, C_SPIT),
+        worm_up(TALL, 26, -76, 0), pepper.knight_rig.Step { pose: DEEP, frames: 34, vy: 56, flags: pepper.knight_rig.REACH },
+    ])
+    pepper.knight_rig.move_table(mut p, r, "death", [
+        worm_ending(WRITHE, 12, -62, C_SCREAM), worm_ending(WRITHE + 1, 12, -72, 0), worm_ending(WRITHE, 12, -62, C_SCREAM), worm_ending(WRITHE + 1, 12, -72, 0),
+        pepper.knight_rig.Step { pose: FALLS, frames: 16, vx: 6, vy: -10, ay: 2, flags: pepper.knight_rig.REACH, cue: C_POP },
+        worm_ending(FALLS + 1, 16, -9, C_POP), worm_ending(FALLS + 2, 18, -9, C_POP), worm_ending(GONE, 200, -9, C_BLOOM),
+    ])
+    pepper.knight_rig.rig_code(mut p, r)
+    pepper.knight_rig.rock_in_front(mut p, "worm_rock", true)
+    pepper.knight_rig.rock_in_front(mut p, "worm_no_rock", false)
+
+    p.label("worm_start")
+    p.load("boss_x")
+    p.op([0xC6, 8, 0x47, 0x0E, WORM_FLOOR + 56])
+    p.call("worm_begin")
+    // The bed is 12 cells of floor. Turned round, it starts two cells later.
+    p.load("room_flip")
+    p.test_a()
+    p.a(28)
+    p.when(.NZ) { p => p.a(60) }
+    p.store("rig_min")
+    p.add(168)
+    p.store("rig_max")
+    p.sub(84)
+    p.store_at("boss_ram", W_MID)
+    p.call("worm_face")
+    pepper.knight_rig.play(mut p, r, "enter")
+    p.jump("worm_cue")
+
+    p.label("worm_think")
+    p.call("worm_rig")
+    p.load("rig_done")
+    p.test_a()
+    p.when(.NZ) { p => p.call("worm_choose") }
+    p.call("worm_cue")
+    // Where it comes apart, and where its weapon falls.
+    p.load("rig_x_2")
+    p.sub(8)
+    p.store("boss_x")
+    p.set("boss_y", WORM_FLOOR - 16)
+    p.jump("worm_parts")
+
+    // Towards the candle, whichever side that is.
+    p.label("worm_face")
+    p.load("rig_x_2")
+    p.op([0x47])
+    p.load("px")
+    p.op([0xC6, 8, 0xB8, 0x3E, 0, 0x8F])
+    p.store("rig_face")
+    p.ret()
+
+    // After anything it waits under the floor. Then it picks: never the same twice running, and a sweep at least every
+    // third time, as that is when its head lies down.
+    p.label("worm_choose")
+    p.load("boss_state")
+    p.cp(W_UNDER)
+    p.when(.NZ) { p =>
+        p.set("boss_state", W_UNDER)
+        pepper.knight_rig.play(mut p, r, "under")
+        p.ret()
+    }
+    choose(mut p, "worm", W_BURST, W_SWEEP, W_RAIN)
+
+    p.label("worm_go_${W_BURST}")
+    p.a(W_BURST)
+    p.call("worm_note")
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        pepper.knight_rig.play(mut p, r, "burst_twice")
+        p.ret()
+    }
+    pepper.knight_rig.play(mut p, r, "burst")
+    p.ret()
+
+    // From the side with more room, so there is always space for a roll.
+    p.label("worm_go_${W_SWEEP}")
+    p.a(W_SWEEP)
+    p.call("worm_note")
+    p.op([0xAF])
+    p.store_at("boss_ram", SINCE)
+    p.a(84)
+    p.call("worm_away")
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        pepper.knight_rig.play(mut p, r, "sweep_fast")
+        p.ret()
+    }
+    pepper.knight_rig.play(mut p, r, "sweep")
+    p.ret()
+
+    p.label("worm_go_${W_RAIN}")
+    p.a(W_RAIN)
+    p.call("worm_note")
+    p.a(72)
+    p.call("worm_away")
+    pepper.knight_rig.play(mut p, r, "rain")
+    p.ret()
+
+    // A pixels from the candle, on the side where more of the room is on screen, and never outside the picture.
+    p.label("worm_away")
+    p.op([0x57])
+    p.load("cam_x")
+    p.op([0x4F])
+    p.load("px")
+    p.op([0xC6, 8, 0x47, 0x91])
+    p.cp(80)
+    p.when_else(.NC, { p =>
+        // B = the candle, C = the left edge.
+        p.op([0x79, 0xC6, 20, 0x4F, 0x78, 0x92])
+        p.when(.C) { p => p.op([0xAF]) }
+        p.op([0xB9])
+        p.when(.C) { p => p.op([0x79]) }
+    }, { p =>
+        p.op([0x79, 0xC6, 140, 0x4F, 0x78, 0x82, 0xB9])
+        p.when(.NC) { p => p.op([0x79]) }
+    })
+    p.op([0x47])
+    p.load("rig_min")
+    p.op([0xB8])
+    p.when(.NC) { p => p.op([0x47]) }
+    p.load("rig_max")
+    p.op([0xB8])
+    p.when(.C) { p => p.op([0x47]) }
+    p.op([0x78])
+    p.store("rig_x_2")
+    p.jump("worm_face")
+
+    // The frame's cue: a sound, dust, thorns.
+    p.label("worm_cue")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    pepper.knight_rig.on(mut p, C_DUST) { p =>
+        // It turns to where there is more room, for its leap.
+        p.load_at("boss_ram", W_MID)
+        p.op([0x47])
+        p.load("rig_x_2")
+        p.op([0xB8, 0x3F, 0x3E, 0, 0x8F])
+        p.store("rig_face")
+        dust(mut p, 48)
+        pepper.knight_rig.say(mut p, "worm_burst")
+    }
+    pepper.knight_rig.on(mut p, C_BURST) { p =>
+        dust(mut p, 15)
+        p.set("shake", 8)
+        p.call("say_slam")
+    }
+    pepper.knight_rig.on(mut p, C_THUD) { p =>
+        dust(mut p, 15)
+        p.set("shake", 8)
+        p.call("say_slam")
+    }
+    // The rock takes half a frame, so not on the frame the fight starts.
+    pepper.knight_rig.on(mut p, C_ROCK) { p => p.call("worm_rock") }
+    pepper.knight_rig.on(mut p, C_RUMBLE) { p => dust(mut p, 30) }
+    // It has settled on a spot. Its path for the leap starts there.
+    pepper.knight_rig.on(mut p, C_LOCK) { p => p.call("worm_hang") }
+    pepper.knight_rig.on(mut p, C_HISS) { p => pepper.knight_rig.say(mut p, "worm_sweep") }
+    pepper.knight_rig.on(mut p, C_GULP) { p => pepper.knight_rig.say(mut p, "thorn_rain") }
+    pepper.knight_rig.on(mut p, C_ROAR) { p => pepper.knight_rig.say(mut p, "phase") }
+    pepper.knight_rig.on(mut p, C_SPIT) { p => p.call("worm_thorns") }
+    pepper.knight_rig.on(mut p, C_SCREAM) { p => pepper.knight_rig.say(mut p, "stagger") }
+    pepper.knight_rig.on(mut p, C_POP) { p =>
+        p.call("worm_shards")
+        p.call("say_slam")
+    }
+    pepper.knight_rig.on(mut p, C_BLOOM) { p =>
+        p.a(1)
+        p.store_at("boss_ram", W_BLOOM)
+        // Nothing of it is left behind the floor.
+        p.call("worm_no_rock")
+        pepper.knight_rig.say(mut p, "ability")
+    }
+    p.ret()
+
+    // Three thorns fall from the ceiling: one on the candle, one each side.
+    p.label("worm_thorns")
+    p.op([0x3E, 212])
+    for _ in 0..3u64 {
+        p.op([0xF5])
+        p.call("random")
+        p.op([0xE6, 7, 0x47, 0xF1, 0xF5, 0x80, 0x47])
+        p.load("px")
+        p.op([0x80, 0x47])
+        p.load("rig_min")
+        p.op([0xD6, 8, 0xB8])
+        p.when(.NC) { p => p.op([0x47]) }
+        p.load("rig_max")
+        p.op([0xB8])
+        p.when(.C) { p => p.op([0x47]) }
+        p.op([0x0E, 18, 0x11, 4, 0])
+        p.a(pepper.knight.GLOB)
+        p.call("throw")
+        p.when(.Z) { p => p.op([0x7D, 0xC6, 8, 0x6F, 0x36, pepper.knight_rig.tile(3, 44), 0x2C, 0x36, pepper.knight.DANGER]) }
+        p.op([0xF1, 0xC6, 48])
+    }
+    p.ret()
+
+    p.label("worm_shards")
+    for i in [2u64, 5, 7] {
+        p.load_at("rig_parts", i * 8 + 1)
+        p.sub(8)
+        p.store("fx_x")
+        p.store("qx")
+        p.load_at("rig_parts", i * 8 + 3)
+        p.cp(WORM_FLOOR - 8)
+        p.when(.C) { p =>
+            p.sub(8)
+            p.store("fx_y")
+            p.store("qy")
+            p.set("fx_kind", 3)
+            p.call("add_fx")
+            p.call("burst")
+        }
+    }
+    p.ret()
+
+    // Struck, it shuts its eye. Laid out, it takes twice as much. A slash into the plough stops it dead.
+    p.label("worm_hit")
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        p.set("boss_state", W_CLASHED)
+        pepper.knight_rig.play(mut p, r, "clashed")
+        p.ret()
+    }
+    p.set("rig_wince", 8)
+    p.load("rig_flags")
+    p.and(pepper.knight_rig.OPEN)
+    p.when(.NZ) { p => p.op([0xCB, 0x20]) }
+    p.op([0x7A, 0xB7])
+    p.load("rig_x_2")
+    p.when_else(.Z, { p => p.op([0x3C, 0x3C]) }, { p => p.op([0x3D, 0x3D]) })
+    p.store("rig_x_2")
+    p.ret()
+
+    p.label("worm_wince")
+    p.op([0x3D])
+    p.store("rig_wince")
+    p.load("rig_face")
+    p.op([0x87, 0xC6, 32, 0x47])
+    p.load("rig_look")
+    p.op([0x80, 0x47])
+    p.ret()
+
+    p.label("worm_over")
+    p.set("boss_state", W_DIES)
+    p.op([0xAF])
+    p.store("rig_wince")
+    pepper.knight_rig.play(mut p, r, "death")
+    p.jump("worm_cue")
+
+    p.label("worm_draw")
+    // `think` stops at the last blow, and it still has to fall.
+    p.load("boss_state")
+    p.cp(W_DIES)
+    p.when(.Z) { p =>
+        p.call("worm_rig")
+        p.call("worm_cue")
+    }
+    // Dust at the hole: three pictures in turn.
+    p.load_at("boss_ram", W_DUST)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store_at("boss_ram", W_DUST)
+        p.load_at("boss_ram", W_DUST_X)
+        p.store("rig_dx")
+        p.load("boss_state")
+        p.cp(W_BURST)
+        p.when(.Z) { p =>
+            // While it follows you the dust does too.
+            p.load("rig_flags")
+            p.and(pepper.knight_rig.FOLLOW)
+            p.when(.NZ) { p =>
+                p.load("rig_x_2")
+                p.store("rig_dx")
+                p.store_at("boss_ram", W_DUST_X)
+            }
+        }
+        p.load("frame")
+        p.op([0x0F, 0x0F, 0xE6, 3])
+        for k in 1..3u8 {
+            p.cp(k)
+            p.when(.Z) { p =>
+                pepper.knight_rig.in_front(mut p, worm_rig(), "dust_${k + 1}", WORM_FLOOR, pepper.knight.DANGER)
+                p.jump("worm_dusted")
+            }
+        }
+        pepper.knight_rig.in_front(mut p, worm_rig(), "dust_1", WORM_FLOOR, pepper.knight.DANGER)
+        p.label("worm_dusted")
+    }
+    p.load_at("boss_ram", W_BLOOM)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3C])
+        p.when(.Z) { p => p.a(255) }
+        p.store_at("boss_ram", W_BLOOM)
+        // Three flowers open one after another where it lay.
+        for k in 0..3u8 {
+            p.load("rig_x_2")
+            p.op([if k == 1 { 0xC6 } else { 0xD6 }, [16u8, 14, 42][k.to_u64()]])
+            p.store("rig_dx")
+            for open in 0..3u8 {
+                let from = 4 + k * 8 + open * 7
+                p.load_at("boss_ram", W_BLOOM)
+                p.cp(from)
+                p.when(.NC) { p =>
+                    if open < 2 { p.cp(from + 7) } else { p.op([0x37]) }
+                    p.when(.C) { p =>
+                        pepper.knight_rig.ready(mut p, worm_rig(), "flower_${open + 1}")
+                        p.a(WORM_FLOOR)
+                        p.call("worm_sprites")
+                    }
+                }
+            }
+        }
+        p.ret()
+    }
+    p.call("worm_draw_all")
+    p.ret()
+}
+
+/// Dust where it is, for so many frames.
+priv fn dust(mut p: pepper.sm83.Asm, frames: u8) {
+    p.a(frames)
+    p.store_at("boss_ram", W_DUST)
+    p.load("rig_x_2")
+    p.store_at("boss_ram", W_DUST_X)
+}
+
+// ---- the great bell ----
+//
+// It hangs from the ceiling and swings through the hall like the pendulum it is, drops on you and sends a wave each way, or
+// rings for flies. Bronze only rings: its clapper is what hurts. That dangles under it while it hangs still, and when it has
+// dropped it tips over with the clapper sticking out at you, for over a second. A slash into the swing stops it and tips it too.
+
+const BELL_FLOOR: u8 = 160
+/// Where the ring at its top is, from the floor: hanging, lifted, on the floor, tipped over, and at the end of a swing.
+const HANGS: i64 = -76
+const LIFTED: i64 = -98
+const DOWN: i64 = -46
+const TIPPED: i64 = -36
+const AWAY: i64 = -92
+
+// Its poses. All count from the ring, where the chain holds it.
+const B_POSES: u64 = 24
+const CALM: u64 = 24
+const GLARE: u64 = 25
+const LEAN: u64 = 26
+const LEAN_LEFT: u64 = 27
+const FAR: u64 = 28
+const FAR_LEFT: u64 = 29
+const TIP: u64 = 30
+const RING: u64 = 31
+const RING_BACK: u64 = 32
+const HIT: u64 = 33
+const CRACK: u64 = 34
+const SPLIT: u64 = 35
+const HEAP: u64 = 36
+const NO_BELL: u64 = 37
+
+const BRONZE: u8 = 7
+const CLAPPER: u8 = 8
+
+// Its cues.
+const C_CREAK: u8 = 1
+const C_AIMS: u8 = 2
+const C_LANDS: u8 = 3
+const C_GAPES: u8 = 4
+const C_CALLS: u8 = 5
+const C_TOLLS: u8 = 6
+const C_FLIES: u8 = 7
+const C_CRACKS: u8 = 8
+const C_SNAPS: u8 = 9
+const C_WAKES: u8 = 10
+
+// `boss_state`.
+const B_ENTERS: u8 = 0
+const B_SWINGS: u8 = 1
+const B_SLAMS: u8 = 2
+const B_CALLS: u8 = 3
+const B_HANGS: u8 = 4
+const B_CLASHED: u8 = 5
+const B_DIES: u8 = 6
+
+// Its bytes in `boss_ram`: how far through a swing, what it swings from, where it's gliding to, frames until the second wave,
+// that its chain has snapped, and what its flies are.
+const B_SWING: u64 = 2
+const B_PIVOT: u64 = 4
+const B_GOAL: u64 = 5
+const B_WAVE: u64 = 6
+const B_SNAPPED: u64 = 7
+const B_FLY: u64 = 8
+
+/// A quarter of a swing: how far to the side of what it hangs from, and how far down the room.
+const SWAY: [i64; 33] = [74, 74, 73, 73, 73, 72, 72, 71, 70, 69, 67, 66, 64, 63, 61, 59, 57, 54, 51, 49, 46, 43, 39, 36, 32, 29, 25, 21, 17, 13, 8, 4, 0]
+const DROP: [i64; 33] = [68, 68, 68, 68, 69, 70, 71, 72, 73, 74, 76, 77, 79, 81, 82, 84, 86, 88, 90, 92, 94, 95, 97, 99, 100, 101, 103, 104, 104, 105, 106, 106, 106]
+/// How much lower it swings below half health.
+const LOWER: u8 = 10
+
+fn bell_rig() -> pepper.knight_rig.Rig {
+    pepper.knight_rig.Rig {
+        boss: 1, name: "bell", floor: BELL_FLOOR, at: [0, 14, 32, 26, 42, 42, 42], spare: [44, 58, 70], more: bell_poses(),
+        acts: BRONZE | CLAPPER, hard: BRONZE, bounces: BRONZE, rank: [3, 0, 1, 2], ahead: [3, 2], stay: [("link", 42)],
+    }
+}
+
+/// The body at (x, y) in the three strips of picture `n`, and where the clapper swings to. The chain is drawn by hand.
+priv fn bell_pose(x: i64, y: i64, n: i64, flip: i64, cx: i64, cy: i64) -> Vec<i64> {
+    [x, y - 30, n, flip, 0, 0, n + 1, flip, 0, 0, n + 2, flip, cx, cy, 15, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0]
+}
+
+priv fn bell_poses() -> Vec<Vec<i64>> {
+    [
+        bell_pose(0, 0, 0, 0, 0, 0), bell_pose(0, 0, 3, 0, 0, 0),
+        bell_pose(0, 0, 6, 0, 15, -3), bell_pose(0, 0, 6, 1, -15, -3),
+        bell_pose(0, 0, 9, 0, 28, -10), bell_pose(0, 0, 9, 1, -28, -10),
+        bell_pose(0, 0, 12, 0, 42, -27),
+        bell_pose(3, 2, 6, 0, 14, -4), bell_pose(-3, 2, 6, 1, -14, -4),
+        bell_pose(-5, 0, 9, 0, 20, -20), bell_pose(0, 0, 9, 0, 10, -8),
+        [-12, -20, 9, 0, 6, 4, 10, 0, -6, 10, 11, 0, 24, 10, 15, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0],
+        [-20, 8, 9, 0, 0, 0, 255, 0, 20, -30, 11, 0, 56, -11, 15, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0],
+        [-20, 8, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0],
+    ]
+}
+
+/// Hanging still, with the clapper within reach.
+priv fn bell_still(pose: u64, frames: u8, cue: u8) -> pepper.knight_rig.Step {
+    pepper.knight_rig.Step { pose: pose, frames: frames, vy: HANGS, flags: pepper.knight_rig.REACH, soft: CLAPPER, cue: cue }
+}
+
+/// Lifted and trembling. It follows the candle unless told not to.
+priv fn bell_lifted(pose: u64, frames: u8, low: u8, follows: bool, cue: u8) -> pepper.knight_rig.Step {
+    pepper.knight_rig.Step { pose: pose, frames: frames, vy: LIFTED, ay: 2, flags: pepper.knight_rig.REACH | (if follows { pepper.knight_rig.FOLLOW } else { 0 }), cue: cue, low: low }
+}
+
+/// Over it goes, and lies there with its clapper out. Laid open by its own slam it takes double. `low` is for below half
+/// health: the second pair of waves is still running then, and he has to jump it before he can get there.
+priv fn bell_tips(frames: u8, low: u8, open: u8) -> Vec<pepper.knight_rig.Step> {
+    [
+        pepper.knight_rig.Step { pose: TIP, frames: 14, vy: TIPPED, ay: 2, flags: pepper.knight_rig.REACH | open, soft: CLAPPER, cue: C_GAPES },
+        pepper.knight_rig.Step { pose: TIP, frames: frames, low: low, vy: TIPPED, flags: pepper.knight_rig.REACH | open, soft: CLAPPER },
+        pepper.knight_rig.Step { pose: CALM, frames: 26, vy: HANGS, flags: pepper.knight_rig.REACH },
+    ]
+}
+
+priv fn bell(mut p: pepper.sm83.Asm) {
+    pepper.knight_rig.next_bank(mut p)
+    let r = bell_rig()
+    pepper.knight_rig.rig_tables(mut p, r)
+
+    pepper.knight_rig.move_table(mut p, r, "enter", [bell_still(CALM, 40, 0), bell_still(GLARE, 40, C_WAKES), bell_still(CALM, 14, 0)])
+    pepper.knight_rig.move_table(mut p, r, "hang", [pepper.knight_rig.Step { pose: CALM, frames: 24, vy: HANGS, flags: pepper.knight_rig.REACH, soft: CLAPPER, low: 12 }])
+    // Three passes of 48 frames, or four of 42.
+    for side in [("right", FAR), ("left", FAR_LEFT)] {
+        pepper.knight_rig.move_table(mut p, r, "swing_${side.0}", [
+            pepper.knight_rig.Step { pose: GLARE, frames: 12, vy: AWAY, flags: pepper.knight_rig.REACH, cue: C_CREAK },
+            pepper.knight_rig.Step { pose: side.1, frames: 34, vy: AWAY, flags: pepper.knight_rig.REACH, low: 28 },
+            pepper.knight_rig.Step { pose: side.1, frames: 144, hurts: BRONZE, clash: BRONZE, low: 168 },
+            pepper.knight_rig.Step { pose: CALM, frames: 30, vy: HANGS, flags: pepper.knight_rig.REACH, soft: CLAPPER },
+        ])
+    }
+    let slam: Vec<pepper.knight_rig.Step> = [bell_lifted(GLARE, 12, 9, true, C_AIMS)]
+    for i in 0..4u64 { slam.push(bell_lifted(if i % 2 == 0 { RING } else { RING_BACK }, 6, 5, true, 0)) }
+    slam.push(bell_lifted(GLARE, 14, 0, false, 0))
+    slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 9, ay: 300, hurts: BRONZE })
+    slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, hurts: BRONZE, cue: C_LANDS })
+    slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN - 7, ay: 1, flags: pepper.knight_rig.REACH })
+    slam.push(pepper.knight_rig.Step { pose: CALM, frames: 14, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH })
+    for s in bell_tips(56, 86, pepper.knight_rig.OPEN) { slam.push(s.clone()) }
+    pepper.knight_rig.move_table(mut p, r, "slam", slam)
+    pepper.knight_rig.move_table(mut p, r, "call", [
+        bell_still(RING, 9, C_CALLS), bell_still(RING_BACK, 9, 0), bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0),
+        bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0), bell_still(GLARE, 14, C_FLIES), bell_still(CALM, 30, 0),
+    ])
+    let clashed: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: HIT, frames: 10, vy: AWAY, ay: 2, flags: pepper.knight_rig.REACH, cue: C_TOLLS }]
+    for s in bell_tips(56, 56, 0) { clashed.push(s.clone()) }
+    pepper.knight_rig.move_table(mut p, r, "clashed", clashed)
+    pepper.knight_rig.move_table(mut p, r, "death", [
+        pepper.knight_rig.Step { pose: CRACK, frames: 20, vy: HANGS, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, cue: C_CRACKS },
+        pepper.knight_rig.Step { pose: GLARE, frames: 14, vy: HANGS, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE },
+        pepper.knight_rig.Step { pose: CRACK, frames: 16, vy: HANGS, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, cue: C_CRACKS },
+        pepper.knight_rig.Step { pose: SPLIT, frames: 14, vy: HANGS, flags: pepper.knight_rig.REACH, cue: C_SNAPS },
+        pepper.knight_rig.Step { pose: HEAP, frames: 30, vy: HANGS, flags: pepper.knight_rig.REACH, cue: 0 },
+        pepper.knight_rig.Step { pose: NO_BELL, frames: 200, vy: HANGS, flags: pepper.knight_rig.REACH, cue: C_TOLLS },
+    ])
+    pepper.knight_rig.rig_code(mut p, r)
+
+    // The whole swing, 128 places: how far to the side, and how far down the room.
+    p.align_page()
+    p.label("bell_path")
+    for n in 0..128u64 {
+        let k = n % 64
+        let q = if k > 32 { 64 - k } else { k }
+        let out = SWAY[q] * (if k > 32 { -1 } else { 1 }) * (if n > 63 { -1 } else { 1 })
+        p.op([((out + 256) % 256).to_u8(), DROP[q].to_u8()])
+    }
+
+    p.label("bell_start")
+    p.op([0x06, 128, 0x0E, 30])
+    p.call("bell_begin")
+    p.set("rig_min", 36)
+    p.set("rig_max", 220)
+    p.a(128)
+    p.store_at("boss_ram", B_GOAL)
+    pepper.knight_rig.play(mut p, r, "enter")
+    p.jump("bell_cue")
+
+    p.label("bell_think")
+    p.call("bell_swung")
+    p.call("bell_rig")
+    p.load("rig_done")
+    p.test_a()
+    p.when(.NZ) { p => p.call("bell_choose") }
+    p.call("bell_cue")
+    // The second wave of a pair.
+    p.load_at("boss_ram", B_WAVE)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store_at("boss_ram", B_WAVE)
+        p.when(.Z) { p => p.call("bell_waves") }
+    }
+    p.load("rig_x_2")
+    p.sub(8)
+    p.store("boss_x")
+    p.set("boss_y", BELL_FLOOR - 16)
+    p.jump("bell_parts")
+
+    // Where the bell itself is this frame: along its swing, falling, or gliding to `B_GOAL`.
+    p.label("bell_swung")
+    p.load("rig_hurts")
+    p.test_a()
+    p.jump_if(.Z, "bell_glide")
+    p.load("boss_state")
+    p.cp(B_SWINGS)
+    p.when(.NZ) { p =>
+        // Falling, nothing lags: the crash is the floor's, on the frame it gets there.
+        p.load("rig_x_2")
+        p.store_at("rig_parts", 1)
+        p.load("rig_y_2")
+        p.store_at("rig_parts", 3)
+        p.ret()
+    }
+    // 128 places take two passes: 4/3 of a place a frame, or a little more than 3/2.
+    p.load("boss_low")
+    p.test_a()
+    p.op([0x11, 85, 1])
+    p.when(.NZ) { p => p.op([0x11, 134, 1]) }
+    p.load_at("boss_ram", B_SWING)
+    p.op([0x83])
+    p.store_at("boss_ram", B_SWING)
+    p.load_at("boss_ram", B_SWING + 1)
+    p.op([0x8A, 0xE6, 127])
+    p.store_at("boss_ram", B_SWING + 1)
+    p.op([0x87, 0x6F])
+    p.op([0x26, ((p.labels.get_cloned("bell_path") ?? 0) / 256).to_u8()])
+    // It comes to rest under what it hangs from.
+    p.load_at("boss_ram", B_PIVOT)
+    p.store_at("boss_ram", B_GOAL)
+    p.op([0x86])
+    p.store("rig_x_2")
+    // Which way it leans: D = the picture for right, E for left.
+    p.op([0x2A, 0x47, 0x4E])
+    p.load("boss_low")
+    p.test_a()
+    p.op([0x79])
+    p.when(.NZ) { p => p.add(LOWER) }
+    p.store("rig_y_2")
+    p.op([0x78, 0xCB, 0x7F])
+    p.when(.NZ) { p => p.op([0x2F, 0x3C]) }
+    p.cp(16)
+    p.when(.C) { p => p.addr(0x21, "bell_poses", GLARE * 28); p.jump("bell_lean") }
+    p.cp(50)
+    p.op([0xCB, 0x78])
+    p.when_else(.C, { p =>
+        p.addr(0x21, "bell_poses", LEAN * 28)
+        p.when(.NZ) { p => p.addr(0x21, "bell_poses", LEAN_LEFT * 28) }
+    }, { p =>
+        p.addr(0x21, "bell_poses", FAR * 28)
+        p.when(.NZ) { p => p.addr(0x21, "bell_poses", FAR_LEFT * 28) }
+    })
+    p.label("bell_lean")
+    p.op([0x7D])
+    p.store("rig_pose")
+    p.op([0x7C])
+    p.store("rig_pose_2")
+    p.ret()
+
+    p.label("bell_glide")
+    p.load_at("boss_ram", B_GOAL)
+    p.op([0xB7])
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.load("rig_x_2")
+    p.op([0x4F, 0x78, 0x91])
+    p.when_else(.C, { p =>
+        p.op([0x2F, 0x3C])
+        p.cp(3)
+        p.when(.NC) { p => p.a(3) }
+        p.op([0x47, 0x79, 0x90])
+    }, { p =>
+        p.cp(3)
+        p.when(.NC) { p => p.a(3) }
+        p.op([0x81])
+    })
+    p.store("rig_x_2")
+    p.ret()
+
+    p.label("bell_choose")
+    p.op([0xAF])
+    p.store("rig_face")
+    p.load("boss_state")
+    p.cp(B_HANGS)
+    p.when(.NZ) { p =>
+        p.set("boss_state", B_HANGS)
+        pepper.knight_rig.play(mut p, r, "hang")
+        p.ret()
+    }
+    choose(mut p, "bell", B_SWINGS, B_SLAMS, B_CALLS)
+
+    p.label("bell_go_${B_SLAMS}")
+    p.a(B_SLAMS)
+    p.call("bell_note")
+    p.op([0xAF])
+    p.store_at("boss_ram", SINCE)
+    p.store_at("boss_ram", B_GOAL)
+    pepper.knight_rig.play(mut p, r, "slam")
+    p.ret()
+
+    // Two flies about are enough: then it swings.
+    p.label("bell_go_${B_CALLS}")
+    p.op([0x21, 0x00, 0xC4, 0x01, 0, 12])
+    p.label("bell_count")
+    p.load_at("boss_ram", B_FLY)
+    p.op([0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xBE])
+        p.when(.Z) { p => p.op([0x0C]) }
+    }
+    p.op([0x7D, 0xC6, 16, 0x6F, 0x05])
+    p.jump_if(.NZ, "bell_count")
+    p.op([0x79, 0xFE, 2])
+    p.jump_if(.NC, "bell_go_${B_SWINGS}")
+    p.a(B_CALLS)
+    p.call("bell_note")
+    pepper.knight_rig.play(mut p, r, "call")
+    p.ret()
+
+    // From the candle's side, so that it starts in sight. It hangs from somewhere near the middle.
+    p.label("bell_go_${B_SWINGS}")
+    p.a(B_SWINGS)
+    p.call("bell_note")
+    p.load("px")
+    p.add(8)
+    p.cp(118)
+    p.when(.C) { p => p.a(118) }
+    p.cp(138)
+    p.when(.NC) { p => p.a(138) }
+    p.store_at("boss_ram", B_PIVOT)
+    p.op([0x4F])
+    p.load("px")
+    p.cp(120)
+    p.when(.C) { p =>
+        p.op([0x79, 0xD6, 74])
+        p.store_at("boss_ram", B_GOAL)
+        p.a(64)
+        p.store_at("boss_ram", B_SWING + 1)
+        pepper.knight_rig.play(mut p, r, "swing_left")
+        p.ret()
+    }
+    p.op([0x79, 0xC6, 74])
+    p.store_at("boss_ram", B_GOAL)
+    p.op([0xAF])
+    p.store_at("boss_ram", B_SWING + 1)
+    pepper.knight_rig.play(mut p, r, "swing_right")
+    p.ret()
+
+    // The frame's cue.
+    p.label("bell_cue")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    pepper.knight_rig.on(mut p, C_CREAK) { p => pepper.knight_rig.say(mut p, "bell_swing") }
+    pepper.knight_rig.on(mut p, C_AIMS) { p => pepper.knight_rig.say(mut p, "bell_slam") }
+    pepper.knight_rig.on(mut p, C_CALLS) { p => pepper.knight_rig.say(mut p, "call_flies") }
+    pepper.knight_rig.on(mut p, C_TOLLS) { p =>
+        p.set("shake", 4)
+        pepper.knight_rig.say(mut p, "bell")
+    }
+    pepper.knight_rig.on(mut p, C_WAKES) { p =>
+        p.set("shake", 20)
+        pepper.knight_rig.say(mut p, "phase")
+    }
+    pepper.knight_rig.on(mut p, C_LANDS) { p =>
+        p.set("shake", 12)
+        p.call("say_slam")
+        p.load("boss_low")
+        p.test_a()
+        p.when(.NZ) { p =>
+            // Long enough to land from a jump over the first and jump again.
+            p.a(38)
+            p.store_at("boss_ram", B_WAVE)
+        }
+        // It tips towards the candle.
+        p.load("rig_x_2")
+        p.op([0x47])
+        p.load("px")
+        p.op([0xC6, 8, 0xB8, 0x3E, 0, 0x8F])
+        p.store("rig_face")
+        p.jump("bell_waves")
+    }
+    pepper.knight_rig.on(mut p, C_GAPES) { p => pepper.knight_rig.say(mut p, "lever") }
+    pepper.knight_rig.on(mut p, C_FLIES) { p => p.call("bell_flies") }
+    pepper.knight_rig.on(mut p, C_CRACKS) { p =>
+        p.call("bell_shards")
+        pepper.knight_rig.say(mut p, "stagger")
+    }
+    pepper.knight_rig.on(mut p, C_SNAPS) { p =>
+        p.a(1)
+        p.store_at("boss_ram", B_SNAPPED)
+        p.call("bell_shards")
+        p.call("say_slam")
+    }
+    p.ret()
+
+    p.label("bell_waves")
+    p.load("rig_x_2")
+    p.sub(8)
+    p.op([0x47, 0x0E, BELL_FLOOR - 16])
+    p.jump("wave_both")
+
+    // One from each side and one over the middle, high up.
+    p.label("bell_flies")
+    for at in [(40u8, 30u8), (184, 30), (112, 22)] {
+        p.set("new_kind", pepper.knight.kind_of("fly"))
+        p.set("new_x", at.0)
+        p.set("new_y", at.1)
+        p.op([0xAF])
+        p.store("new_flag")
+        p.call("add_actor")
+        p.load("new_kind")
+        p.store_at("boss_ram", B_FLY)
+    }
+    p.ret()
+
+    p.label("bell_shards")
+    p.set("shake", 10)
+    for at in [(0xF0u8, 12u8), (4, 30)] {
+        p.load("rig_x_2")
+        p.add(at.0)
+        p.store("fx_x")
+        p.store("qx")
+        p.load("rig_y_2")
+        p.add(at.1)
+        p.store("fx_y")
+        p.store("qy")
+        p.set("fx_kind", 3)
+        p.call("add_fx")
+        p.call("burst")
+    }
+    p.ret()
+
+    // Only the clapper is ever soft. It flies the way it's struck, and laid out it takes twice as much. A slash into the swing
+    // stops it dead, and over it goes.
+    p.label("bell_hit")
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        p.set("boss_state", B_CLASHED)
+        p.op([0xAF])
+        p.store_at("boss_ram", B_GOAL)
+        p.load("rig_x_2")
+        p.op([0x47])
+        p.load("px")
+        p.op([0xC6, 8, 0xB8, 0x3E, 0, 0x8F])
+        p.store("rig_face")
+        pepper.knight_rig.play(mut p, r, "clashed")
+        p.ret()
+    }
+    p.load("rig_flags")
+    p.and(pepper.knight_rig.OPEN)
+    p.when(.NZ) { p => p.op([0xCB, 0x20]) }
+    p.op([0x7A, 0xB7, 0x3E, 3])
+    p.when(.NZ) { p => p.a(253) }
+    p.store_at("rig_parts", 29)
+    p.ret()
+
+    p.label("bell_over")
+    p.set("boss_state", B_DIES)
+    p.op([0xAF])
+    p.store_at("boss_ram", B_WAVE)
+    pepper.knight_rig.play(mut p, r, "death")
+    p.jump("bell_cue")
+
+    p.label("bell_draw")
+    p.load("boss_state")
+    p.cp(B_DIES)
+    p.when(.Z) { p =>
+        p.call("bell_rig")
+        p.call("bell_cue")
+    }
+    p.call("bell_draw_all")
+    // The chain: links up from its ring, leaning to what it hangs from, until they are out of sight or it has snapped.
+    p.load_at("boss_ram", B_SNAPPED)
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load_at("rig_parts", 1)
+    p.op([0x47, 0x0E, 0])
+    p.load("boss_state")
+    p.cp(B_SWINGS)
+    p.when(.Z) { p =>
+        // A sixth of the way for each link, near enough.
+        p.load_at("boss_ram", B_PIVOT)
+        p.op([0x90, 0xCB, 0x2F, 0xCB, 0x2F, 0xCB, 0x2F, 0x4F, 0xCB, 0x2F, 0xCB, 0x2F, 0x81, 0x4F])
+    }
+    // E = how far up each is from the last. Aslant, they're nearer above each other.
+    p.op([0x79, 0xCB, 0x7F])
+    p.when(.NZ) { p => p.op([0x2F, 0x3C]) }
+    p.op([0xD6, 7, 0x1E, 14])
+    p.when(.NC) { p =>
+        // C less a quarter of it.
+        p.op([0x1E, 9, 0x79, 0xCB, 0x2F, 0xCB, 0x2F, 0x57, 0x79, 0x92, 0x4F])
+    }
+    p.op([0x78, 0xD6, 4])
+    p.store("rig_dx")
+    p.load_at("rig_parts", 3)
+    p.op([0x93, 0x3D, 0x57])
+    p.label("bell_chain")
+    // D = how far down, C = how far each goes to the side. Nothing above the picture or in the ceiling.
+    p.load("rig_dx")
+    p.op([0x81])
+    p.store("rig_dx")
+    p.op([0x47])
+    p.load("cam_y")
+    p.op([0xD6, 14])
+    p.when(.C) { p => p.op([0xAF]) }
+    p.op([0xBA])
+    p.ret_if(.NC)
+    p.op([0x7A])
+    p.cp(9)
+    p.ret_if(.C)
+    p.op([0xC5, 0xD5, 0x4A, 0x16, pepper.knight_rig.tile(3, 42), 0x1E, pepper.knight.COLD])
+    p.call("boss_back")
+    p.op([0xD1, 0xC1, 0x7A, 0x93, 0x57])
+    p.jump_if(.NC, "bell_chain")
+    p.ret()
+}
+
+// ---- the drain ----
+//
+// Something lives behind the grate of a great pipe, with two long arms. One arm scrapes along the floor through the whole room: over
+// it, through it with a roll, or a slash that stops it dead. The other hangs a fist over the candle and drops it. That hand
+// sticks, and hurt enough it drags the head out, which takes double. Or it breathes in, and everything slides towards its mouth.
+// Below half health the black water rises, and only the ledges are dry.
+
+const DRAIN_FLOOR: u8 = 160
+/// The middle of its mouth, and the top left of the picture of it in tiles.
+const MOUTH_X: u8 = 128
+const MOUTH_Y: u8 = 88
+const MOUTH_AT: [u8; 2] = [10, 6]
+/// The inner ends of the two shelves, behind the mouth.
+const HIDDEN: [u64; 2] = [0x55, 0x5A]
+/// Frames before the end of its death that the mouth goes.
+const LEAVES: u8 = 14
+/// How far a hand may go to either side.
+const HAND_MIN: u8 = 24
+const HAND_MAX: u8 = 232
+/// What the stuck hand takes before the head comes out.
+const YIELDS: u8 = 8 * WHOLE
+
+// Its poses: the art's, then our own. A hand in these counts from `rig_spot`, which the brain moves along.
+const DP_WATCH: u64 = 0
+const DP_WATCH_2: u64 = 1
+const DP_RAISE: u64 = 9
+const DP_FIST: u64 = 10
+const DP_YELP: u64 = 15
+const DP_WIDE: u64 = 25
+const DP_WIDE_2: u64 = 26
+const DP_SLAP: u64 = 27
+/// Each of these is followed by the same over a pool, where the floor is lower.
+const DP_SCRAPE: u64 = 28
+const DP_STUCK: u64 = 30
+const DP_TUG: u64 = 32
+const DP_LIMP: u64 = 34
+const DP_FLUNG: u64 = 36
+const DP_OUT: u64 = 37
+const DP_OUT_2: u64 = 38
+const D_ALL: u64 = 39
+const D_ROW: u64 = 40
+
+/// The engine's places: the head, then the hand that slams, then the one that scrapes.
+const PART_STUCK: u8 = 1
+
+const DB_HEAD: u8 = 1
+const DB_LEFT: u8 = 4
+const DB_RIGHT: u8 = 8
+const DB_HANDS: u8 = 12
+
+// Its cues. The first ten are the art's.
+const DC_GURGLE: u8 = 1
+const DC_GRAB: u8 = 2
+const DC_CREAK: u8 = 3
+const DC_SLAP: u8 = 4
+const DC_SLAM: u8 = 6
+const DC_TUG: u8 = 7
+const DC_YELP: u8 = 8
+const DC_PLUG: u8 = 10
+const DC_BRACE: u8 = 11
+const DC_LOCK: u8 = 12
+
+// `boss_state`.
+const DS_ENTERS: u8 = 0
+const DS_SWEEPS: u8 = 1
+const DS_AIMS: u8 = 2
+const DS_INHALES: u8 = 3
+const DS_WATCHES: u8 = 4
+const DS_SCRAPES: u8 = 5
+const DS_SLAMS: u8 = 6
+const DS_STUNNED: u8 = 7
+const DS_CLASHED: u8 = 8
+const DS_DIES: u8 = 9
+
+// Its bytes in `boss_ram`: that the mouth is up, what the stuck hand has taken, how far the water has come and the frames until
+// it goes on, and that the water is to go again.
+const D_PLACED: u64 = 2
+const D_TAKEN: u64 = 3
+const D_TIDE: u64 = 4
+const D_WAIT: u64 = 5
+const D_EBB: u64 = 6
+/// The pools' tiles as this room has them: two of the surface, two of the deep.
+const D_WATER: u64 = 8
+
+fn drain_rig() -> pepper.knight_rig.Rig {
+    pepper.knight_rig.Rig {
+        boss: 2, name: "drain", floor: DRAIN_FLOOR, crowd: 0, at: [56, 0, 6, 20, 40, 40, 40, 34, 34, 34],
+        acts: DB_HEAD | DB_HANDS, rank: [0, 2, 3], more: drain_poses(), stay: [("suck_1", 46), ("suck_2", 50)],
+    }
+}
+
+/// Head, eyes, then each hand: x, y, picture and flip. An arm is drawn to a hand that is out.
+priv fn drain_pose(head: [i64; 4], eyes: [i64; 4], left: [i64; 4], right: [i64; 4]) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for q in [head, eyes, left, right] { for n in q { out.push(n) } }
+    for hand in [left, right] {
+        let link: [i64; 4] = [0, 0, if hand[3] > 1 { 12 } else { 255 }, 0]
+        for _ in 0..3u64 { for n in link { out.push(n) } }
+    }
+    out
+}
+
+priv fn drain_poses() -> Vec<Vec<i64>> {
+    // Everything as it hangs when nothing happens.
+    let in_: [i64; 4] = [0, 8, 255, 0]
+    let left: [i64; 4] = [2, 24, 11, 1]
+    let right: [i64; 4] = [2, -16, 11, 0]
+    let to_right: [i64; 4] = [8, 0, 5, 0]
+    let ahead: [i64; 4] = [0, 5, 5, 0]
+    [
+        drain_pose(in_, to_right, left, [0, 6, 7, 2]), drain_pose(in_, to_right, left, [4, 1, 7, 2]),
+        drain_pose(in_, to_right, left, [0, 42, 11, 2]),
+        drain_pose(in_, ahead, left, [0, 42, 11, 2]), drain_pose(in_, ahead, left, [0, 54, 11, 2]),
+        drain_pose(in_, ahead, [0, 40, 10, 3], right), drain_pose(in_, ahead, [0, 47, 10, 3], right),
+        drain_pose(in_, ahead, [-2, 37, 10, 3], right), drain_pose(in_, ahead, [-2, 44, 10, 3], right),
+        drain_pose(in_, [0, -4, 6, 0], left, [0, 41, 10, 2]), drain_pose(in_, [0, -4, 6, 0], left, [0, 51, 10, 2]),
+        drain_pose(in_, [0, -4, 6, 0], left, [0, 14, 7, 2]),
+        drain_pose([0, 24, 2, 2], [0, 0, 255, 0], [-6, 18, 7, 1], [8, -20, 7, 0]),
+        drain_pose([3, 27, 2, 2], [0, 0, 255, 0], [-10, 22, 7, 1], [10, -16, 7, 0]),
+    ]
+}
+
+/// A step with the calm mouth behind it, broken below half health.
+priv fn drain_step(pose: u64, frames: u8, low: u8, soft: u8, cue: u8) -> pepper.knight_rig.Step {
+    pepper.knight_rig.Step { pose: pose, frames: frames, low: low, soft: soft, cue: cue, wall: 0, wall_low: 1 }
+}
+
+/// The fist comes down, sticks, and is pulled at. `deep`: 1 over a pool.
+priv fn drain_strike(deep: u64) -> Vec<pepper.knight_rig.Step> {
+    let out: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: DP_STUCK + deep, frames: 9, flags: pepper.knight_rig.SHAKE, hurts: DB_LEFT, soft: DB_RIGHT, cue: DC_SLAM }]
+    for _ in 0..5u64 {
+        out.push(pepper.knight_rig.Step { pose: DP_TUG + deep, frames: 7, flags: pepper.knight_rig.OPEN, soft: DB_HANDS, cue: DC_TUG })
+        out.push(pepper.knight_rig.Step { pose: DP_STUCK + deep, frames: 7, flags: pepper.knight_rig.OPEN, soft: DB_HANDS })
+    }
+    out
+}
+
+priv fn drain(mut p: pepper.sm83.Asm) {
+    pepper.knight_rig.next_bank(mut p)
+    let r = drain_rig()
+    pepper.knight_rig.rig_tables(mut p, r)
+
+    pepper.knight_rig.move_table(mut p, r, "enter", pepper.knight_rig.art_move(pepper.knight_boss_art.DRAIN, "enter"))
+    pepper.knight_rig.move_table(mut p, r, "watch", [drain_step(DP_WATCH, 16, 8, DB_HANDS, 0), drain_step(DP_WATCH_2, 18, 12, DB_HANDS, 0)])
+    pepper.knight_rig.move_table(mut p, r, "sweep", [
+        drain_step(DP_WIDE, 10, 9, DB_HANDS, DC_CREAK), drain_step(DP_WIDE_2, 10, 8, DB_HANDS, 0), drain_step(DP_WIDE, 8, 7, DB_HANDS, 0),
+        drain_step(DP_SLAP, 14, 11, DB_HANDS, DC_SLAP),
+    ])
+    pepper.knight_rig.move_table(mut p, r, "scrape", [
+        pepper.knight_rig.Step { pose: DP_SCRAPE, frames: 120, hurts: DB_RIGHT, soft: DB_LEFT, clash: DB_RIGHT },
+    ])
+    pepper.knight_rig.move_table(mut p, r, "aim", [
+        drain_step(DP_RAISE, 16, 14, DB_RIGHT, DC_CREAK), drain_step(DP_FIST, 20, 16, DB_RIGHT, 0), drain_step(DP_FIST, 13, 12, DB_RIGHT, DC_LOCK),
+    ])
+    for deep in [("shallow", 0u64), ("deep", 1)] {
+        pepper.knight_rig.move_table(mut p, r, "slam_${deep.0}", drain_strike(deep.1))
+        pepper.knight_rig.move_table(mut p, r, "limp_${deep.0}", [
+            drain_step(DP_FLUNG, 8, 0, DB_HANDS, DC_YELP), drain_step(DP_LIMP + deep.1, 56, 0, DB_HANDS, 0),
+        ])
+    }
+    let out: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: DP_YELP, frames: 10, flags: pepper.knight_rig.SHAKE, cue: DC_YELP }]
+    for _ in 0..3u64 {
+        for pose in [DP_OUT, DP_OUT_2] { out.push(pepper.knight_rig.Step { pose: pose, frames: 11, flags: pepper.knight_rig.OPEN, soft: DB_HEAD }) }
+    }
+    pepper.knight_rig.move_table(mut p, r, "stunned", out)
+    // The mouth turns behind it: three pictures, 7 frames each.
+    let breath: Vec<pepper.knight_rig.Step> = []
+    for s in pepper.knight_rig.art_move(pepper.knight_boss_art.DRAIN, "inhale") { breath.push(s.clone()) }
+    breath.items.set(0, pepper.knight_rig.Step { pose: breath[0].pose, frames: 36, low: 32, flags: pepper.knight_rig.SHAKE, soft: DB_HANDS, cue: DC_BRACE, wall: 0, wall_low: 1 })
+    for i in 1..13u64 {
+        let s = breath[i].clone()
+        breath.items.set(i, pepper.knight_rig.Step { pose: s.pose, frames: s.frames, hurts: DB_HEAD, soft: DB_HEAD | DB_HANDS, wall: s.wall, wall_low: s.wall_low })
+    }
+    pepper.knight_rig.move_table(mut p, r, "inhale", breath)
+    pepper.knight_rig.move_table(mut p, r, "death", pepper.knight_rig.art_move(pepper.knight_boss_art.DRAIN, "death"))
+    pepper.knight_rig.rig_code(mut p, r)
+
+    // The mouth goes up on the first frame of `think`, as starting a fight takes long enough.
+    p.label("drain_start")
+    p.op([0x06, MOUTH_X, 0x0E, MOUTH_Y])
+    p.call("drain_begin")
+    p.set("rig_min", MOUTH_X)
+    p.set("rig_max", MOUTH_X)
+    p.set("rig_spot", MOUTH_X)
+    p.set("boss_x", MOUTH_X - 8)
+    p.set("boss_y", MOUTH_Y + 24)
+    p.ret()
+
+    p.label("drain_think")
+    p.load_at("boss_ram", D_PLACED)
+    p.test_a()
+    p.when(.Z) { p =>
+        p.op([0x06, MOUTH_AT[0], 0x0E, MOUTH_AT[1]])
+        p.a(pepper.knight_boss_art.background_id(pepper.knight_boss_art.DRAIN, "calm"))
+        p.call("bg_place")
+        p.ret_if(.NC)
+        p.a(1)
+        p.store_at("boss_ram", D_PLACED)
+        p.op([0xAF])
+        for cell in HIDDEN { p.store_at("cells", cell) }
+        pepper.knight_rig.play(mut p, r, "enter")
+        p.jump("drain_cue")
+    }
+    p.call("drain_reach")
+    p.call("drain_rig")
+    p.load("rig_done")
+    p.test_a()
+    p.when(.NZ) { p => p.call("drain_choose") }
+    p.call("drain_cue")
+    p.call("drain_drag")
+    p.call("drain_tide")
+    p.jump("drain_parts")
+
+    // Where the hand that is out goes this frame.
+    p.label("drain_reach")
+    p.load("boss_state")
+    p.cp(DS_AIMS)
+    p.when(.Z) { p =>
+        // Over the candle, three pixels a frame, until it has made up its mind.
+        p.load("rig_cued")
+        p.cp(DC_LOCK)
+        p.ret_if(.Z)
+        p.load("px")
+        p.add(8)
+        p.call("drain_within")
+        p.op([0x47])
+        p.load("rig_spot")
+        p.op([0x90])
+        p.when_else(.NC, { p =>
+            p.cp(3)
+            p.when(.NC) { p => p.a(3) }
+            p.op([0x4F])
+            p.load("rig_spot")
+            p.op([0x91])
+        }, { p =>
+            p.cp(253)
+            p.when(.C) { p => p.a(253) }
+            p.op([0x4F])
+            p.load("rig_spot")
+            p.op([0x91])
+        })
+        p.store("rig_spot")
+        p.ret()
+    }
+    p.cp(DS_SCRAPES)
+    p.ret_if(.NZ)
+    // Along the floor, 4 pixels a frame or 5, to the far wall.
+    p.load("boss_low")
+    p.add(4)
+    p.op([0x4F])
+    p.load("rig_face")
+    p.test_a()
+    p.load("rig_spot")
+    p.when_else(.Z, { p =>
+        p.op([0x91])
+        p.cp(HAND_MIN)
+    }, { p =>
+        p.op([0x81])
+        p.op([0xFE, HAND_MAX, 0x3F])
+    })
+    p.when(.C) { p =>
+        p.set("rig_time", 1)
+        p.ret()
+    }
+    p.store("rig_spot")
+    // Which of the two floors is under it.
+    p.op([0x47])
+    p.load("rig_face")
+    p.test_a()
+    p.op([0x78])
+    p.when_else(.Z, { p => drain_scrape_pose(mut p, 0) }, { p => drain_scrape_pose(mut p, D_ALL) })
+    p.op([0x7D])
+    p.store("rig_pose")
+    p.op([0x7C])
+    p.store("rig_pose_2")
+    p.ret()
+
+    // A, but no nearer the walls than a hand fits.
+    p.label("drain_within")
+    p.cp(HAND_MIN)
+    p.when(.C) { p => p.a(HAND_MIN) }
+    p.cp(HAND_MAX)
+    p.when(.NC) { p => p.a(HAND_MAX) }
+    p.ret()
+
+    // `.C` when there is a pool under x = A. Both are 64 wide, 96 apart.
+    p.label("drain_over_pool")
+    p.sub(48)
+    p.cp(64)
+    p.ret_if(.C)
+    p.sub(96)
+    p.cp(64)
+    p.ret()
+
+    // It turns so that its left hand is on side A. Its hands look alike, so they only trade places.
+    p.label("drain_turn")
+    p.op([0x47])
+    p.load("rig_face")
+    p.op([0xB8])
+    p.ret_if(.Z)
+    p.op([0x78])
+    p.store("rig_face")
+    p.load_at("rig_shown", 2)
+    p.op([0x47])
+    p.load_at("rig_shown", 3)
+    p.op([0xA8, 0xE6, 0xFC])
+    p.ret_if(.NZ)
+    p.load_at("rig_shown", 3)
+    p.store_at("rig_shown", 2)
+    p.op([0x78])
+    p.store_at("rig_shown", 3)
+    p.addr(0x21, "rig_parts", 16)
+    p.addr(0x11, "rig_parts", 24)
+    p.op([0x06, 8])
+    p.label("drain_trade")
+    p.op([0x4E, 0x1A, 0x22, 0x79, 0x12, 0x13, 0x05])
+    p.jump_if(.NZ, "drain_trade")
+    p.ret()
+
+    // A move has ended. Some are only the first half of an attack, and after the others it watches for a while.
+    p.label("drain_choose")
+    p.load("boss_state")
+    p.cp(DS_SWEEPS)
+    p.when(.Z) { p =>
+        p.set("boss_state", DS_SCRAPES)
+        pepper.knight_rig.play(mut p, r, "scrape")
+        p.ret()
+    }
+    p.cp(DS_AIMS)
+    p.when(.Z) { p =>
+        p.set("boss_state", DS_SLAMS)
+        p.op([0xAF])
+        p.store_at("boss_ram", D_TAKEN)
+        p.load("rig_spot")
+        p.call("drain_over_pool")
+        p.when(.C) { p =>
+            pepper.knight_rig.play(mut p, r, "slam_deep")
+            p.ret()
+        }
+        pepper.knight_rig.play(mut p, r, "slam_shallow")
+        p.ret()
+    }
+    p.cp(DS_WATCHES)
+    p.when(.NZ) { p =>
+        p.set("boss_state", DS_WATCHES)
+        pepper.knight_rig.play(mut p, r, "watch")
+        p.ret()
+    }
+    choose(mut p, "drain", DS_SWEEPS, DS_AIMS, DS_INHALES)
+
+    // From the edge of the picture that is farther from the candle.
+    p.label("drain_go_${DS_SWEEPS}")
+    p.a(DS_SWEEPS)
+    p.call("drain_note")
+    p.load("cam_x")
+    p.op([0x4F])
+    p.load("px")
+    p.op([0xC6, 8, 0x91])
+    p.cp(80)
+    p.when_else(.C, { p =>
+        p.op([0x79, 0xC6, 146])
+        p.call("drain_within")
+        p.store("rig_spot")
+        p.op([0xAF])
+    }, { p =>
+        p.op([0x79, 0xC6, 14])
+        p.call("drain_within")
+        p.store("rig_spot")
+        p.a(1)
+    })
+    p.call("drain_turn")
+    pepper.knight_rig.play(mut p, r, "sweep")
+    p.ret()
+
+    p.label("drain_go_${DS_AIMS}")
+    p.a(DS_AIMS)
+    p.call("drain_note")
+    p.op([0xAF])
+    p.store_at("boss_ram", SINCE)
+    // The hand on the candle's side.
+    p.load("px")
+    p.op([0xFE, MOUTH_X - 8, 0x3F, 0x3E, 0, 0x8F])
+    p.call("drain_turn")
+    p.load_at("rig_parts", 17)
+    p.store("rig_spot")
+    pepper.knight_rig.play(mut p, r, "aim")
+    p.ret()
+
+    p.label("drain_go_${DS_INHALES}")
+    p.a(DS_INHALES)
+    p.call("drain_note")
+    pepper.knight_rig.play(mut p, r, "inhale")
+    p.ret()
+
+    // While it breathes in: half a pixel a frame towards the mouth. Under it, up he goes.
+    p.label("drain_drag")
+    p.load("boss_state")
+    p.cp(DS_INHALES)
+    p.ret_if(.NZ)
+    p.load("rig_hurts")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("roll_time")
+    p.op([0x47])
+    p.load("dash_time")
+    p.op([0xB0, 0x47])
+    p.load("inv")
+    p.op([0xB0])
+    p.ret_if(.NZ)
+    p.load("px")
+    p.sub(MOUTH_X - 8 - 18)
+    p.cp(37)
+    p.when(.C) { p =>
+        // Slowly up, whatever he does. Out to the side he is free of it.
+        p.set("vy", 0xF0)
+        p.set("bounce", 1)
+        p.op([0xAF])
+        p.store("ground")
+        p.store("coyote")
+        p.store("hang")
+    }
+    p.load("frame")
+    p.op([0x1F])
+    p.ret_if(.C)
+    p.load("px")
+    p.cp(MOUTH_X - 8)
+    p.ret_if(.Z)
+    p.when(.C) { p =>
+        pepper.knight.call_far(mut p, "step_right")
+        p.ret()
+    }
+    pepper.knight.call_far(mut p, "step_left")
+    p.ret()
+
+    tides(mut p)
+
+    // The frame's cue.
+    p.label("drain_cue")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    pepper.knight_rig.on(mut p, DC_GURGLE) { p => pepper.knight_rig.say(mut p, "phase") }
+    pepper.knight_rig.on(mut p, DC_GRAB) { p =>
+        p.set("shake", 10)
+        p.call("say_slam")
+    }
+    pepper.knight_rig.on(mut p, DC_CREAK) { p =>
+        p.load("boss_state")
+        p.cp(DS_SWEEPS)
+        p.when(.Z) { p =>
+            pepper.knight_rig.say(mut p, "arm_sweep")
+            p.ret()
+        }
+        pepper.knight_rig.say(mut p, "arm_slam")
+    }
+    pepper.knight_rig.on(mut p, DC_BRACE) { p => pepper.knight_rig.say(mut p, "inhale") }
+    pepper.knight_rig.on(mut p, DC_SLAP) { p =>
+        p.set("shake", 5)
+        p.a(3)
+        p.call("drain_splash")
+        pepper.knight_rig.say(mut p, "splash")
+    }
+    pepper.knight_rig.on(mut p, DC_SLAM) { p =>
+        p.a(2)
+        p.call("drain_splash")
+        p.call("say_slam")
+    }
+    pepper.knight_rig.on(mut p, DC_TUG) { p => p.set("shake", 2) }
+    pepper.knight_rig.on(mut p, DC_YELP) { p => pepper.knight_rig.say(mut p, "stagger") }
+    pepper.knight_rig.on(mut p, DC_PLUG) { p =>
+        p.set("shake", 14)
+        p.call("say_slam")
+        p.a(1)
+        p.store_at("boss_ram", D_EBB)
+    }
+    p.ret()
+
+    // Water flies where hand A comes down.
+    p.label("drain_splash")
+    p.load("rig_spot")
+    p.sub(8)
+    p.store("fx_x")
+    p.store("qx")
+    p.set("fx_y", DRAIN_FLOOR - 24)
+    p.set("qy", DRAIN_FLOOR - 22)
+    p.set("fx_kind", 3)
+    p.call("add_fx")
+    p.jump("burst")
+
+    // A slash into the scraping arm throws it back, and it lies there. The stuck hand can only take so much before the rest of
+    // it is pulled out. Out there blows count double.
+    p.label("drain_hit")
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        p.set("boss_state", DS_CLASHED)
+        p.load("rig_face")
+        p.test_a()
+        p.load("rig_spot")
+        p.when_else(.Z, { p => p.add(16) }, { p => p.sub(16) })
+        p.call("drain_within")
+        p.store("rig_spot")
+        p.call("drain_over_pool")
+        p.when(.C) { p =>
+            pepper.knight_rig.play(mut p, r, "limp_deep")
+            p.ret()
+        }
+        pepper.knight_rig.play(mut p, r, "limp_shallow")
+        p.ret()
+    }
+    p.load("boss_state")
+    p.cp(DS_STUNNED)
+    p.when(.Z) { p =>
+        p.op([0xCB, 0x20])
+        p.ret()
+    }
+    // It jerks the way it is struck.
+    p.load("part_hit")
+    p.op([0xB7])
+    p.when(.NZ) { p => p.op([0x3C]) }
+    p.op([0x87, 0x87, 0x87, 0x3C, 0x6F, 0x26, 0xCE])
+    p.op([0x7A, 0xB7])
+    p.when_else(.Z, { p => p.op([0x34, 0x34, 0x34]) }, { p => p.op([0x35, 0x35, 0x35]) })
+    p.load("boss_state")
+    p.cp(DS_SLAMS)
+    p.ret_if(.NZ)
+    p.load("part_hit")
+    p.cp(PART_STUCK)
+    p.ret_if(.NZ)
+    p.load_at("boss_ram", D_TAKEN)
+    p.op([0x80])
+    p.store_at("boss_ram", D_TAKEN)
+    p.cp(YIELDS)
+    p.ret_if(.C)
+    // Out it comes, on the side it was pulled from.
+    p.set("boss_state", DS_STUNNED)
+    p.load("rig_spot")
+    p.cp(MOUTH_X - 26)
+    p.when(.C) { p => p.a(MOUTH_X - 26) }
+    p.cp(MOUTH_X + 26)
+    p.when(.NC) { p => p.a(MOUTH_X + 26) }
+    p.store("rig_spot")
+    pepper.knight_rig.play(mut p, r, "stunned")
+    p.ret()
+
+    p.label("drain_over")
+    p.set("boss_state", DS_DIES)
+    p.a(1)
+    for cell in HIDDEN { p.store_at("cells", cell) }
+    p.load_at("boss_ram", D_TIDE)
+    p.cp(4)
+    p.when(.NC) { p =>
+        p.op([0xAF])
+        p.call("drain_fill")
+    }
+    pepper.knight_rig.play(mut p, r, "death")
+    p.jump("drain_cue")
+
+    p.label("drain_draw")
+    // `think` stops at the last blow. It still has to be swallowed, and the water with it.
+    p.load("boss_state")
+    p.cp(DS_DIES)
+    p.when(.Z) { p =>
+        p.call("drain_rig")
+        p.call("drain_cue")
+        p.call("drain_ebb")
+        // The picture takes a few frames to go, and the engine takes its colours away with the last one.
+        p.load("boss_wait")
+        p.cp(LEAVES)
+        p.when(.C) { p =>
+            p.a(pepper.knight.BG_NONE)
+            p.call("bg_show")
+        }
+    }
+    // Two streaks of air run into the mouth, one from each side.
+    p.load("boss_state")
+    p.cp(DS_INHALES)
+    p.when(.Z) { p =>
+        p.load("rig_hurts")
+        p.test_a()
+        p.when(.NZ) { p =>
+            for side in [("suck_1", 0u8), ("suck_2", 1)] {
+                p.load("frame")
+                p.op([0x87, 0xE6, 63])
+                if side.1 == 0 { p.add(MOUTH_X - 86) } else { p.op([0x47, 0x3E, MOUTH_X + 86, 0x90]) }
+                p.store("rig_dx")
+                pepper.knight_rig.ready(mut p, r, side.0)
+                p.a(MOUTH_Y + 14 - side.1 * 10)
+                p.call("drain_sprites")
+            }
+        }
+    }
+    p.jump("drain_draw_all")
+}
+
+/// HL = the scraping pose over the floor at x = A. `from`: the first of the poses for this way round.
+priv fn drain_scrape_pose(mut p: pepper.sm83.Asm, from: u64) {
+    p.call("drain_over_pool")
+    p.addr(0x21, "drain_poses", (from + DP_SCRAPE) * D_ROW)
+    p.when(.C) { p => p.addr(0x21, "drain_poses", (from + DP_SCRAPE + 1) * D_ROW) }
+}
+
+// The water. The engine will have a routine for this one day: then `tides` is a call to it here, one in `drain_over`, and
+// nothing else. Rows of tiles 16 to 18 are the lowest of the room above the floor of its pools, and cells 0x81 to 0x8E are in 16 and 17.
+const TIDE_ROW: u64 = 16
+const TIDE_ROWS: u64 = 3
+/// Where in `D_WATER` the surface is, and the deep.
+const SURFACE: u64 = 0
+const DEPTHS: u64 = 2
+/// The colours of water in front of whoever stands in it, and of water behind him.
+const WET: u8 = 0x8A
+const WET_BEHIND: u8 = 0x0A
+
+/// It rises in two steps once health is below half, and goes in two after the last blow.
+priv fn tides(mut p: pepper.sm83.Asm) {
+    // 1 the room is kept, 2 the first row is up, 3 the second is drawn, 4 it is water.
+    p.label("drain_tide")
+    p.load("boss_low")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load_at("boss_ram", D_TIDE)
+    p.cp(4)
+    p.ret_if(.Z)
+    p.load_at("boss_ram", D_WAIT)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store_at("boss_ram", D_WAIT)
+        p.ret()
+    }
+    p.call("drain_may_send")
+    p.ret_if(.NZ)
+    p.load_at("boss_ram", D_TIDE)
+    p.op([0x3C])
+    p.store_at("boss_ram", D_TIDE)
+    p.cp(1)
+    p.when(.Z) { p =>
+        tide_rows(mut p, [0x1A, 0x22, 0x13])
+        // Column 6 is the first of a pool, in rows 18 and 19.
+        for k in 0..4u64 {
+            let at = 0xD246 + (k & 1) + (k >> 1) * 32
+            p.op([0xFA, (at % 256).to_u8(), (at / 256).to_u8()])
+            p.store_at("boss_ram", D_WATER + k)
+        }
+        p.a(20)
+        p.store_at("boss_ram", D_WAIT)
+        p.set("shake", 60)
+        pepper.knight_rig.say(mut p, "splash")
+        p.ret()
+    }
+    p.cp(2)
+    p.when(.Z) { p =>
+        tide_row(mut p, 17, SURFACE, true)
+        tide_row(mut p, 18, DEPTHS, false)
+        p.a(26)
+        p.store_at("boss_ram", D_WAIT)
+        p.jump("drain_show_tide")
+    }
+    p.cp(3)
+    p.when(.Z) { p =>
+        tide_row(mut p, 16, SURFACE, false)
+        tide_row(mut p, 17, DEPTHS, true)
+        pepper.knight_rig.say(mut p, "splash")
+        p.jump("drain_show_tide")
+    }
+    p.a(pepper.knight_rooms.WATER)
+    p.label("drain_fill")
+    p.addr(0x21, "cells", 0x81)
+    p.op([0x06, 14])
+    p.label("drain_fill_loop")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "drain_fill_loop")
+    p.ret()
+
+    // The room as it was, once the plug is out.
+    p.label("drain_ebb")
+    p.load_at("boss_ram", D_EBB)
+    p.test_a()
+    p.ret_if(.Z)
+    p.load_at("boss_ram", D_TIDE)
+    p.cp(2)
+    p.ret_if(.C)
+    p.call("drain_may_send")
+    p.ret_if(.NZ)
+    p.op([0xAF])
+    p.store_at("boss_ram", D_TIDE)
+    tide_rows(mut p, [0x2A, 0x12, 0x13])
+    p.label("drain_show_tide")
+    p.set("send_row", TIDE_ROW.to_u8())
+    p.set("send_rows", TIDE_ROWS.to_u8())
+    p.ret()
+
+    // Z when no picture is on its way to the background.
+    p.label("drain_may_send")
+    p.load("send_rows")
+    p.op([0x47])
+    for name in ["bg_busy", "bgq_n"] {
+        p.load(name)
+        p.op([0xB0, 0x47])
+    }
+    p.ret()
+}
+
+/// The three rows and their colours, to or from the rig's path, which only a boss that follows one uses. `step` moves a byte
+/// between HL there and DE in the room.
+priv fn tide_rows(mut p: pepper.sm83.Asm, step: [u8]) {
+    for page in 0..2u64 {
+        p.addr(0x21, "rig_path", page * 96)
+        p.op([0x11, 0, 0xD2 + (page * 4).to_u8(), 0x06, 96])
+        let next = p.fresh()
+        p.label(next)
+        p.op(step)
+        p.op([0x05])
+        p.jump_if(.NZ, next)
+    }
+}
+
+/// Fills row `row` of the room with water, its two tiles in turn: the pools in row 18, wall to wall above that.
+/// `dips`: in front of him where he stands on a bank, and behind him over the pools, or he'd be under it altogether.
+priv fn tide_row(mut p: pepper.sm83.Asm, row: u64, which: u64, dips: bool) {
+    p.load_at("boss_ram", D_WATER + which)
+    p.op([0x57])
+    p.load_at("boss_ram", D_WATER + which + 1)
+    p.op([0x5F])
+    // First tile, how many pairs, and the colours.
+    let spans: Vec<(u64, u64, u8)> = if row == 18 { [(6, 4, WET), (18, 4, WET)] }
+        else if dips { [(2, 2, WET), (6, 4, WET_BEHIND), (14, 2, WET), (18, 4, WET_BEHIND), (26, 2, WET)] }
+        else { [(2, 14, WET_BEHIND)] }
+    for s in spans {
+        let at = 0xD000 + row * 32 + s.0
+        p.op([0x21, (at % 256).to_u8(), (at / 256).to_u8(), 0x06, s.1.to_u8(), 0x0E, s.2])
+        let next = p.fresh()
+        p.label(next)
+        for tile in [0x72u8, 0x73] { p.op([tile, 0xCB, 0xD4, 0x71, 0xCB, 0x94, 0x2C]) }
+        p.op([0x05])
+        p.jump_if(.NZ, next)
+    }
+}
 
 // ---- the husk ----
 
