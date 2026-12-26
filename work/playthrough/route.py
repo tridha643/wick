@@ -346,11 +346,13 @@ class Route:
                 if i % 49 not in (18, 19, 35, 36):
                     d += 'b'
             self.step(d + (self.slash() if r('run_kind') in (k.FIGHT, k.ENTRANCE) else ''))
-        if room == 12 and r('leave') == 4 and side < 2:
-            # A missed jump at Split Root commits to the lower branch.
-            dest = r('run_exits', 3)
-            assert dest != 255 and not r('run_locks', 3)
-            self.log('fell through fork to node', dest)
+        # A missed jump can commit to another branch (Split Root, Landing).
+        # Validate the destination against the doorway actually crossed.
+        crossed = (r('leave') & 127) - 1
+        if 0 <= crossed < 4 and crossed != side and (self.progress or room == 12):
+            dest = r('run_exits', crossed)
+            assert dest != 255 and not r('run_locks', crossed), self.state()
+            self.log('missed exit', side, 'took', crossed, 'to', dest)
         self.step('', 35)
         if r("room") == room and r("leave"):
             self.step("", 30)
