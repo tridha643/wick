@@ -19,7 +19,7 @@ Get as close to Dead Cells' loop, combat and animation as this hardware allows. 
 | Tougher areas push you to swap weapons | Weapons found in later areas hit harder |
 
 **Roll input:** Down+A on the ground rolls the way you face, or the way you hold. On a one-way ledge, Down+A alone drops through and Down+direction+A rolls. The roll ends at running speed when you leave the ground, so it adds nothing to a jump's reach. Collision box while rolling: 10x14 (same width as standing, so a roll never starts or ends inside a wall); he stays tucked until there is headroom.
-**Rootwell's ability is now the air dash** (Down+direction+A in the air), since the roll is there from the start. The dash numbers and gates don't change. It has no invincibility.
+**Rootwell's ability is now the air dash** (Down+direction+B in the air), since the roll is there from the start. The dash numbers and gates don't change. It has no invincibility.
 **Oils, first set:** kill rush lasts twice as long; every fifth kill fills the glow; the first hit in each room costs nothing; finishers heal one; shots pierce once; rolling through a creature hurts it; smouldering lasts twice as long; wax drops double but so does the damage you take; once per run, survive a killing blow.
 
 Numbers from https://deadcells.wiki.gg/wiki/Mechanics and https://deadcells.wiki.gg/wiki/Mutations. Left out: the parry shield (our clash does that job), the dive attack (our down slash does), skills, curses and stat scrolls.
@@ -29,18 +29,18 @@ Two buttons, so the slice ships two layouts and the player picks by playing. Sta
 
 | Move | Layout 1: jump and attack (default) | Layout 2: blade and gun |
 |---|---|---|
-| Jump, wings (hold for higher) | A | Up |
-| Slash | B | A |
-| Shoot | keep holding B | hold B |
-| Roll, or air dash in the air | Down+direction+A; Down+A also rolls on solid ground | Down+direction+B; Down+B also rolls on solid ground |
-| Drop through a ledge | Down+A | Down+B |
-| Slash up / down | Up+B / in the air, Down+B | in the air, Up+A / Down+A |
-| Shoot up / down | hold Up+B / in the air, hold Down+B | in the air, Up+B / Down+B |
-| Heal (on the ground) | hold Down+B | hold Down+A |
+| Jump, double jump, wings (hold for higher) | B | Up |
+| Slash | A | A |
+| Shoot | keep holding A | hold B |
+| Roll, or air dash in the air | Down+direction+B; Down+B also rolls on solid ground | Down+direction+B; Down+B also rolls on solid ground |
+| Drop through a ledge | Down+B | Down+B |
+| Slash up / down | Up+A / in the air, Down+A | in the air, Up+A / Down+A |
+| Shoot up / down | hold Up+A / in the air, hold Down+A | in the air, Up+B / Down+B |
+| Heal (on the ground) | hold Down+A | hold Down+A |
 | Take a weapon, rest at a lamp | Up | Select |
 | Map | Select | from pause |
 
-**Layout 1 has no wait before the gun.** B slashes on the frame it is pressed. If B is still held as the slash ends, about 12 frames later, the gun fires straight out of it. That is also the Spark's critical: slash, then shoot. While B stays held, shots keep coming with no more slashes.
+**Layout 1 has no wait before the gun.** A slashes on the frame it is pressed. If A is still held as the slash ends, about 12 frames later, the gun fires straight out of it. That is also the Spark's critical: slash, then shoot. While A stays held, shots keep coming with no more slashes.
 In Layout 2 a jump needs a fresh press of Up, so holding Up to aim never causes a second jump.
 
 ## What is fixed, what is shuffled, what is kept
