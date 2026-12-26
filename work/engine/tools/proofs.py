@@ -1243,6 +1243,48 @@ def select_opens_the_map():
     for key,page in (('start',5),('select',0)):
         g=arena(); g.put(0,WEAPON,g.r('px'),g.r('py'),0,0); g.a(0,'hits',1); g.step(6); assert g.r('near_weapon'); g.press(key,n=2); g.step(10); eq((up(g),g.p.memory[SYM['pg_id']]),(1,page),key)
     g=arena(); g.w('layout',1); g.step(4); g.press('select',n=2); g.step(10); eq(up(g),0,'the second layout takes with it')
+@proof
+def a_fork_shows_what_is_behind_its_doors():
+    ui=open(os.path.join(os.environ['WORK'],'knight_ui.blood')).read(); names=re.search(r'const SIGNS: str = "(.*?)"',ui)[1].split(); art=lambda n:bytes.fromhex(''.join(re.search(n+r'_HEX: str = """(.*?)"""',ui,re.S)[1].split()))
+    frame,pictures,board=art('SIGN_FRAMES'),art('SIGNS'),art('SIGN_MAP')
+    def drawn(rows,flips): return [[(rows[7-y if flips&64 else y][0]>>(x if flips&32 else 7-x)&1)|(rows[7-y if flips&64 else y][1]>>(x if flips&32 else 7-x)&1)*2 for x in range(8)] for y in range(8)]
+    pairs=lambda b:[b[i*2:i*2+2] for i in range(8)]
+    def picture(name):
+        k=names.index(name)*64; out=[]
+        for i in range(16): t,f=board[i*2],board[i*2+1]; from_,at=(frame,t*16) if t<4 else (pictures,k+(t-4)*16); out.append(drawn(pairs(from_[at:at+16]),f))
+        return [sum((out[r*4+c][y] for c in range(4)),[]) for r in range(4) for y in range(8)]
+    WANT={n:picture(p) for n,p in {1:'weapon',3:'shop',4:'bottle',9:'anvil',10:'pile'}.items()}
+    def boards(g):
+        "what hangs in the room, read from video memory: the pay of each and its corner in tiles"
+        m=g.p.memory; w,h=g.r('room_w')*2,g.r('room_h')*2; seen=[]
+        for y in range(h-3):
+            for x in range(w-3):
+                if m[1,0x9800+y*32+x]&15!=14 or m[0,0x9800+y*32+x]<236: continue
+                rows=[[] for _ in range(32)]
+                for r in range(4):
+                    for c in range(4):
+                        at=0x9800+(y+r)*32+x+c; t=m[0,at]; f=m[1,at]
+                        for j,line in enumerate(drawn(pairs(bytes(m[1,0x8000+t*16+i] for i in range(16))),f)): rows[r*8+j]+=line
+                turn=[l[::-1] for l in rows] if g.r('room_flip') else rows
+                seen+=[(pay,x,y) for pay,p in WANT.items() if p==turn]
+        return seen
+    # every fork, both ways round, with every pair of pictures
+    pool=open(os.path.join(os.environ['WORK'],'knight_pool.blood')).read(); rooms=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"',pool,re.M); SIDE=dict(LEFT=0,RIGHT=1,UP=2,DOWN=3); n=0
+    forks=re.findall(r'room\((\w+), FORK, "([^"]+)", \w+, (\w+), """[^"]*"""\)\.door\((\w+)',pool); assert forks
+    for area,name,leave,beside in forks:
+        g=G(boot=150); i=rooms.index(name); area=['ROOTWELL','BELFRY','CISTERN','MOTHWOOD','HALL'].index(area)+1
+        for flip in (0,1):
+            one,two=(s^flip if s<2 else s for s in (SIDE[leave],SIDE[beside]))
+            for pays in ((1,10),(4,9),(3,1)):
+                exits=[255]*4; signs=[0]*4
+                for s,pay in zip((one,two),pays): exits[s]=1; signs[s]=pay
+                g.goto(i,flip=flip,kind=FORK,area=area,exits=exits,signs=signs); got=boards(g); eq(sorted(b[0] for b in got),sorted(pays),f'{name} {flip}')
+                for s,pay in zip((one,two),pays):
+                    x,y=next(b[1:] for b in got if b[0]==pay); off=(x,g.r('room_w')*2-4-x,y,g.r('room_h')*2-4-y)[s]; assert off<=8,(name,flip,s,x,y); n+=1
+        # one that's been taken shows nothing, and no other room has any
+        g.goto(i,kind=FORK,exits=(1,1,1,1)); eq(boards(g),[]); g.goto(i,kind=FIGHT,exits=(1,1,1,1),signs=(1,1,1,1)); eq(boards(g),[])
+    # and in the run itself, by its own doors
+    g=rootwell(); g.walk(node_of(g,FORK)); want=sorted(g.r('run_signs',s) for s in range(4) if g.r('run_exits',s)<0x80 and g.r('run_signs',s)); eq((len(want),sorted(p for p,_,_ in boards(g))),(2,want)); print('   boards',n,'and in the run',want)
 def one(n):
     import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')
