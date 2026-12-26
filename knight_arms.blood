@@ -424,6 +424,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         tile += 32
     }
 
+    arm_yields(mut p)
     match_pose(mut p)
     lunge(mut p)
     p.label("arm_shows")
@@ -1510,27 +1511,20 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.ret_if(.NZ)
     p.store("fire_age")
     p.ret()
+}
 
-    // After the creatures. Among three or more the console picks the first ten sprites of each line by itself, so what
-    // gives way of his stroke moves to the end of the list.
-    p.label("match_yields")
-    p.load("arm_gives")
+// In the weapons bank. Keep two sprites at the front of a stroke, except when
+// enemy shots need those places too. The rest can wait behind the crowd.
+fn arm_yields(mut p: pepper.sm83.Asm) {
+    p.label("arm_yields")
+    p.load("throws_n")
     p.test_a()
-    p.ret_if(.Z)
+    p.load("pw_front")
+    p.when(.Z) { p => p.add(8) }
     p.op([0x4F])
-    p.load("arm_count")
-    p.cp(3)
-    p.ret_if(.C)
-    p.cp(5)
-    p.when(.NC) { p =>
-        // Five take turns too slowly where only one fits beside a big stroke. All but its first three sprites wait then.
-        p.load("pw_front")
-        p.add(12)
-        p.op([0xB9])
-        p.when(.C) { p => p.op([0x4F]) }
-    }
     p.load("arm_body")
     p.op([0x91])
+    p.ret_if(.C)
     p.ret_if(.Z)
     // B = its bytes, HL = the first. With room left they're copied, and hidden where they were.
     p.op([0x47,0x69,0x26,0xC0])
