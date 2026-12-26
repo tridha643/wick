@@ -136,8 +136,9 @@ def phrase(text,style,offset=0):
  return [part(*s.split(':',1),*style[(j+offset)%len(style)]) for j,s in enumerate(text.strip().splitlines())]
 empty='.... .... .... ....'
 # Title. A little response in the empty half of each measure. Lift the veil eight bars in.
-t0=[('0R 8V','',empty),('0R 8T','cV','.... .... h... ....'),('0R 6V cO','8T',empty),('0R 8V c-','4U','K... .... .... ....')]
-t1=[('0R 6V 8O eV','4U cT','K... ..h. g... ....'),('0R 4V aO e-','6T cV','K... .... g... ..h.')]
+t0=[('0R 8V','','K... .... S... ....'),('0R 8T','cV','K... ..h. S... ..g.'),
+    ('0R 6V cO','8T','K... ..K. S... ....'),('0R 8V c-','4U','K... ..h. S... ..g.')]
+t1=[('0R 6V 8O eV','4U cT','K... S.h. K... S..h'),('0R 4V aO e-','6T cV','K..h S..K K..h S.g.')]
 titlea='''Am:0A4 6C5 8B4 cE5
 G:0D5 8~B4 d-
 F:0A4 6E4 8G4 cA4
@@ -156,7 +157,10 @@ F:0E4 4F4 8A4 e~E4
 E:0G#4 7- c~B3 e~E4'''
 add(11,'Title',6,0,0x57,'0102',phrase(titlea,t0)+phrase(titleb,t0)+phrase(titlea,t1)+phrase(titlec,t1)+phrase(titleb,t1)+phrase(titled,t0))
 # Crossing. Four new layers rise from the quiet two-part tune.
-home=[('0R 6+V 8O e+V','4U a+T cV','K... ..h. g... ..h.'),('0R 4+T 8V c+O','2+V 6U cT','K... .... g..h ....'),('0R 6+V 8T c+V','4V 8+U eT','K... ..h. g... ..h.'),('0R 4+V 8O b- e+V','6T a+V','K... .... g... ....')]
+home=[('0R 6+V 8O e+V','4U a+T cV','K... ..h. S... ..h.'),
+      ('0R 4+T 8V c+O','2+V 6U cT','K... ..g. S..h ....'),
+      ('0R 6+V 8T c+V','4V 8+U eT','K... ..K. S... ..h.'),
+      ('0R 4+V 8O b- e+V','6T a+V','K... ..h. S... ....')]
 ha=phrase('''Em:0E4 6G4 8F#4 cB4
 D:0A4 8~F#4 c+D5 e+A4
 C:0G4 5E4 8D4 cE4
@@ -203,13 +207,14 @@ mf=mc[:2]+[
  part('E','0E5 2D5 4B4 6G#4 8E4 bB4 eG#4',*wing[0]),
  bar('Am','0A4 3C5 6E5 9- e~E4','0A2 3E3 6A3 9- eE3','2C4 5+E4','K..h ..K. S... ..gg')]
 add(4,'Mothwood',132,0,0x43,'0102',ma+mb+ma+mc+md+me+ma+mf)
-# Hall. The title inverted, the upper note cut off. The footfalls get closer.
-slow=[('0R 6- aV e-','8T','K... .... ..g. ....'),('0R 8O a-','4V','K... .... K... ....')]
-fast=[('0R 4V 8O b- cV','6U eT','K... K..h K... g...'),('0R 4T 8V cO f-','2T 6V eU','K... g... K..h g...')]
-sha='''Am:0E4 6C4 8B3 b- e~A3
-Bb:0F4 8D4 c-
-Am:0E4 6C4 8B3 b- e~A3
-E:0G#3 8B3 c~E4'''
+# Hall. A low pickup leaps a fifth and falls away. Answer it from the
+# flat second, then close on the leading tone. The feet move in quarters.
+slow=[('0R 4V 8O cV','aT','K... ..h. S... ..h.'),('0R 4T 8V cO e-','6V','K... ..K. S... ..g.')]
+fast=[('0R 4V 8O b- cV','6U eT','K... S..h K... S.h.'),('0R 4T 8V cO f-','2T 6V eU','K..h S... K..h S.gg')]
+sha='''Am:0A3 3E4 6C4 8B3 c-
+Bb:0Bb3 3F4 6D4 8C4 cBb3
+Am:0A3 3E4 6C4 8B3 c-
+E:0E4 6B3 8G#3 c~E3'''
 shb='''F:0A3 6C4 8E4 cF4
 Dm:0D4 7- 9~A3
 Am:0C4 6B3 8A3 c~E3
@@ -220,9 +225,9 @@ Am:0E5 4C5 8B4 cA4
 E:0G#4 4B4 8E5 a-'''
 # The chase catches up with the opening tread. Cut everyone on the missing high note.
 shd=phrase(sha,fast)[:2]+[
- bar('Am','0E4 6C4 8B3 b-','0A2 4B2 6C3 8B2 b-','2E3 6A3','K... K.h. K... ....'),
+ bar('Am','0A3 3E4 6C4 8B3 b-','0A2 4B2 6C3 8B2 b-','2E3 6A3','K... K.h. K... ....'),
  bar('E','8~G#3 cB3','4E2 8B2 cE3 eG#2','aG#3','.... K... K... g.g.')]
-add(12,'Snuffers-Hall',6,128,0x54,'2100',phrase(sha,slow)+phrase(shb,slow)+phrase(sha,fast)+phrase(shc,fast)+phrase(shb,fast)+shd)
+add(12,'Snuffers-Hall',6,128,0x54,'0210',phrase(sha,slow)+phrase(shb,slow)+phrase(sha,fast)+phrase(shc,fast)+phrase(shb,fast)+shd)
 # Short signatures. One-shot slots. Leave the final few steps quiet.
 add(7,'Rest',6,128,0x55,'0102',[
  bar('F','0A4 3C5 4B4 6E5 8D5 cC5','0F3 4A3 8C4 cA3','2C4 aA3',empty),
@@ -283,14 +288,16 @@ gc=phrase('''G:0B4 6G4 9D5 d~G4
 A:0C#5 5E5 8A4 b~E4
 F#:0Bb4 3B4 6C#5 9Bb4 cF#4
 Bm:0B4 5- 8~B3 c-''',swing)
-gd=phrase('''D:0F#5 6D5 9A4 cD5
-A:0E5 5C#5 8A4 bC#5 eE5
-G:0G5 6D5 9B4 cD5
-Bm:0F#5 5D5 8B4 b- eF#4''',clang)
-ge=phrase('''Em:0E5 3B4 6G4 9B4 cE5
-G:0D5 3B4 6G4 9B4 cD5
-A:0C#5 3A4 6E4 9A4 cC#5
-F#:0C#5 5Bb4 8F#4 b- eC#5''',clang)
+# Over the double backbeat sing across the bar. The high F# hangs over
+# the next downbeat before it falls to E. The same question ends lower.
+gd=phrase('''D:0A4 6D5 9E5 dF#5
+A:3E5 8C#5 c-
+G:0B4 6D5 9E5 dG5
+Bm:3F#5 8D5 cB4 e-''',clang)
+ge=phrase('''Em:0E5 5D5 7B4 cG4
+G:0A4 3B4 8D5 e-
+A:0E5 5D5 7C#5 cA4
+F#:0Bb4 3C#5 8F#4 c-''',clang)
 gf=phrase('''Em:0B4 6E4 9G5 d~B4
 G:0D5 5B4 8G4 b~D4
 F#:0C#5 6Bb4 9F#4 cC#4
@@ -329,16 +336,16 @@ G:0B3 3D4 7G4 8F4 bD4 eB3
 G:0G3 5- 7~G4 8- eB3''',pull)
 add(14,'Drain',133,128,0x55,'2210',da+db+da+dc+dd+de+dd+df)
 
-# Great moth. Pairs of fluttering neighbour tones separated by long glides.
-# Three dives from successively higher ledges, then a low, folded reply.
+# Great moth. A three-note dive followed by a shorter answer. Stretch
+# those intervals across two bars on the second pass, above the fast kit.
 dive=[('0R 3V 6O 8V bT eV','2U 5V aT','K..K .wK. S.h. .wh.'),
       ('0R 3T 6V 8O b- eV','2T 5V 9U dT','K.hh ..K. S..h ..gg')]
 gust=[('0R 2V 3O 6V 8T bV cO eV','1T 5U 9V dT','K.hK SwK. K.hK Swh.'),
       ('0R 3V 6T 8O aV bT eR','2U 5V 9T cV','K.hh SwK. K.hh S.gg')]
-fa=phrase('''Am:0E5 1F5 3E5 6C5 8A4 d-
-G:0D5 1E5 3D5 6B4 8G4 b~D4
-F:0C5 1D5 3C5 6A4 8F4 d-
-E:0G#4 3B4 6E5 8- b~B4 eG#4''',dive)
+fa=phrase('''Am:0E5 6C5 9A4 e-
+G:0D5 6B4 9G4 c-
+F:0C5 6A4 9F4 e-
+E:0G#4 3B4 6E5 b-''',dive)
 fb=phrase('''Dm:0F4 3A4 6D5 8E5 9F5 bE5 eD5
 Am:0C5 3A4 6E4 8- b~A4
 B:0F#4 3B4 6D#5 8E5 9F#5 bE5 eD#5
@@ -346,20 +353,20 @@ E:0E5 3B4 6G#4 8E4 c-''',dive)
 fc=phrase('''Dm:0A4 1Bb4 3A4 6F4 8D4 cA4
 F:0C5 1D5 3C5 6A4 8F4 bC4
 E:0B4 3G#4 6E4 8B3 bE4 eG#4
-Am:0A4 3- 6~A3 8- cE4 eA4''',dive)
-fd=phrase('''C:0E5 1F5 3E5 6C5 8G4 bC5 eE5
-Dm:0F5 1G5 3F5 6D5 8A4 bD5 eF5
-G:0G5 1F5 3G5 6D5 8B4 bG4 eD4
-C:0E4 3G4 6C5 8- bG4 eC5''',gust)
-fe=phrase('''F:0A4 3C5 6F5 8E5 bF5 eC5
-Dm:0A4 3D5 6F5 8E5 bD5 eA4
-B:0B4 1C5 3B4 6D#5 8F#5 bD#5 eB4
-E:0E5 3D5 6B4 8G#4 bB4 eE5''',gust)
+Am:0A4 6C5 8E5 c-''',dive)
+fd=phrase('''C:0G5 6E5 9C5 eG4
+Dm:3A4 8D5 c-
+G:0D5 6B4 9G4 eD4
+C:3E4 8C5 c-''',gust)
+fe=phrase('''F:0F5 6C5 9A4 eF4
+Dm:3A4 8D5 c-
+B:0F#5 6D#5 9B4
+E:0E5 6B4 8G#4 c-''',gust)
 ff=phrase('''F:0F5 1G5 3F5 6C5 8A4 bF4 eC4
 Dm:0D4 3F4 6A4 8D5 b- eA4
 E:0B4 1C5 3B4 6G#4 8E4 bB3 eG#3
 E:0E4 3- 6~E5 8- bB4 eG#4''',gust)
-add(15,'Great-moth',4,0,0x43,'2210',fa+fb+fa+fc+fd+fe+fa+ff)
+add(15,'Great-moth',4,0,0x47,'2102',fa+fb+fa+fc+fd+fe+fa+ff)
 
 # Snuffer. Take the title away at B. A low reply from the hands steps
 # into the hole. Only the second half lets E and D through.
