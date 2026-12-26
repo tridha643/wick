@@ -18,7 +18,7 @@ Synchronise enemy reactions, points and sound precisely. This file wins on feedb
 | Tough kill | 7 | bigger burst, 2 px shake for 8 frames, weapon drops | low thump under the kill |
 | Finisher | 9 | close blast, flash, 3 px shake | slash and shot together |
 | Last kill of a room or wave | 10, then 20 frames at half speed | doors open, all wax flies in | a short rising phrase that ends on the song's home note |
-Freeze stops the hero and the thing hit. Sound, sparks and numbers keep running. Several kills on one frame share the longest freeze; they never add up. Buttons pressed during a freeze are kept, each with the direction held at that moment: a roll tapped in a freeze is a roll.
+Freeze stops the hero and the thing hit. Sound, sparks and numbers keep running. Several kills on one frame share the longest freeze; they never add up. Twin needles freeze 1 frame on a stab that kills nobody, at most once in 8 frames, or a crowd would stutter. The end of their string and every kill keep the table's freeze. A thrown body adds none where it lands. Buttons pressed during a freeze are kept, each with the direction held at that moment: a roll tapped in a freeze is a roll.
 
 ## Points
 - Weak 10, tough 50, boss 1,000, smoke 100. Multiplied by the chain.

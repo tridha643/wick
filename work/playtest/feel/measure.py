@@ -513,7 +513,40 @@ def freeze_presses():
             print("layout", two + 1, how, out)
 
 
-PARTS = [movement, combat, enemies, death, freeze_presses]
+def stutter():
+    """Fix 2. Frames the world stands still, a letter a frame: digits are `stop`, o is owed work, s a slow frame."""
+    ran = []
+    g.p.hook_register(BANK["player"], SYM["player"], lambda _: ran.append(1), None)
+    for name, blade, victims, gap, hp, every, frames in [
+        ("needles, one that lasts", 1, 1, 0, 200, 4, 120),
+        ("needles, six that last", 1, 6, 3, 200, 4, 120),
+        ("needles, six weak", 1, 6, 3, 1, 4, 60),
+        ("needles, five weak in a line", 1, 5, 18, 1, 0, 60),
+        ("Pin, five weak in a line", 0, 5, 18, 1, 0, 60),
+        ("hammer, six weak", 6, 6, 3, 1, 0, 60),
+    ]:
+        reset(blade, inv=250, glow=0)
+        for i in range(victims):
+            g.put(i, CRAWLER, 116 + i * gap, 176, hp, 1, rest=250)
+        g.step(3)
+        g.w("run_kills", 0)
+        logic, t0, line, moved = g.logic, g.t, "", 0
+        for t in range(frames):
+            g.hold(*(["b"] if t == 0 or every and t % every == 0 else []))
+            ran.clear()
+            g.step()
+            moved += bool(ran)
+            g.w("inv", 250)
+            if hp == 200:
+                for i in range(victims):
+                    g.a(i, "x", 116 + i * gap)
+            line += str(r("stop")) if r("stop") else "o" if r("owing") else "." if ran else "s"
+        print(f"{name}: {moved} of {frames} frames he can act, late {g.t - t0 - (g.logic - logic)}, kills {r('run_kills')}")
+        print("   ", line)
+    g.p.hook_deregister(BANK["player"], SYM["player"])
+
+
+PARTS = [movement, combat, enemies, death, freeze_presses, stutter]
 
 if __name__ == "__main__":
     try:

@@ -193,6 +193,8 @@ const LADDER: [[u8; 8]; 7] = [
     [10, 6, 2, 3, 8, 2, 20, 0],
     [2, 0, 1, 1, 0, 2, 0, 0],
 ]
+/// Shown frames from one freeze of the Twin needles to the next, counting the freeze.
+const QUICK_WAIT: u8 = 8
 const STAGGER: u8 = 14
 /// Of the 154 lines a frame has: when a swing's next victim or a thrown body has to wait for the
 /// freeze, and when the next has in there.
@@ -619,6 +621,8 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("keys press frame stop shake seed resting saved lost asleep")
     // What else was held as A and B were last pressed. They only mean something while `press` has the button.
     p.vars("a_with b_with")
+    // Until the needles may stop the world again.
+    p.vars("quick_wait")
     p.vars("shade_bg shade_obj shade_to shade_wait palette_page palette_dirty tiles_area tile_set send_map send_tiles send_row send_rows")
     p.vars("room room_bank")
     p.array("room_at", 2)
@@ -3423,6 +3427,30 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.set("stop_used", 1)
     p.ret()
 
+    // The same for a blow that kills nobody. The needles are too quick to stop the world with every stab: one frame, and
+    // then none for a while. The last stab of their string keeps its whole freeze.
+    p.label("blow_stop")
+    p.op([0x47])
+    p.load("blade")
+    p.cp(pepper.knight_weapons.NEEDLES)
+    p.op([0x78])
+    p.jump_if(.NZ, "hit_stop")
+    p.load("heavy")
+    p.test_a()
+    p.op([0x78])
+    p.jump_if(.NZ, "hit_stop")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("quick_wait")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("quick_wait", QUICK_WAIT)
+    p.load("stop")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("stop", 1)
+    p.ret()
+
     p.label("hurt")
     p.load("roll_time")
     p.test_a()
@@ -3763,7 +3791,7 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.a(0) }
     p.cp(KILL)
     p.load("l_stop")
-    p.when_else(.C, { p => p.call("hit_stop") }, { p =>
+    p.when_else(.C, { p => p.call("blow_stop") }, { p =>
         p.op([0x47])
         // Several on one frame share the longest.
         p.load("stop")
@@ -7156,13 +7184,6 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.op([0x22, 0x23, 0x23, 0x36, FLASH, 0x23, 0x36, 5, 0x23])
     p.load("m_knock_dir")
     p.op([0x77, 0xE1, 0x7D, 0xC6, F_OPEN, 0x6F, 0x36, 18])
-    p.load("blade")
-    p.cp(pepper.knight_weapons.MATCH)
-    p.when(.NZ) { p =>
-        p.load("stop")
-        p.cp(3)
-        p.when(.C) { p => p.set("stop", 3) }
-    }
     p.load("m_rest")
     p.cp(255)
     p.when(.Z) { p =>
@@ -11756,6 +11777,7 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.NZ) { p => call_far(mut p, "save_room") }
     p.tick_down("shake")
+    p.tick_down("quick_wait")
     p.load("shake")
     p.test_a()
     p.when(.Z) { p => p.set("shake_by", 2) }

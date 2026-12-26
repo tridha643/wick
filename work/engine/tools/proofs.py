@@ -1650,11 +1650,14 @@ def the_lantern_is_the_way_over_its_pit():
             g.hold(*keys); g.step(1)
             if far()>=196 and g.r('ground'): break
         assert jump and far()>=192 and g.r('masks')==flames,(flip,start,cut,jump,far(),g.info())
+def bare():
+    "the level floor of a room that sends nobody"
+    g=arena(room=LAST,x=96,y=176); g.w('waves',0); g.w('ambush',0); g.clear(); return g
 @proof
 def a_press_in_a_freeze_keeps_its_direction():
     "Each case is tapped inside a freeze or slow frames and let go before he can act"
     def new(two,ground=1,**k):
-        g=arena(room=LAST,x=96,y=176); g.w('layout',two); g.w('inv',250); g.w('abilities',1)
+        g=bare(); g.w('layout',two); g.w('inv',250); g.w('abilities',1)
         if not ground: g.w('py',96); g.w('vy',0); g.w('coyote',0)
         for n,v in k.items(): g.w(n,v)
         g.step(1); return g
@@ -1704,6 +1707,46 @@ def a_press_in_a_freeze_keeps_its_direction():
             g.step(150)
             if g.p.memory[SYM['page_up']]: g.press('b' if two else 'a',n=2); g.step(120)
             assert log,event; eq([r for r in log if any(r)],[],f'{event}, layout {two+1}')
+@proof
+def needles_hold_the_world_lightly():
+    "An ordinary stab: one frame, at most once in 8 shown ones. The end of the string and every kill keep their freeze, and all that waits is paid"
+    def new(blade=1,**k):
+        g=bare()
+        if blade: g.put(0,WEAPON,96,176,blade); g.q.append((0xDD02,1)); g.step(3); g.press('up',n=2); g.step(12); eq(g.r('blade'),blade); g.clear()
+        g.w('inv',250); g.w('glow',0); [g.w(n,v) for n,v in k.items()]; g.step(2); return g
+    for n in (1,6):
+        g=new(); [g.put(i,CRAWLER,116+i*3,176,250,1,rest=250) for i in range(n)]; g.step(2); l,t=g.logic,g.t; log=[]
+        for f in range(150):
+            g.w('inv',250); [g.a(i,'x',116+i*3) for i in range(n)]
+            g.hold(*(['b'] if f%4==0 else [])); g.step(1); log.append((g.r('stop'),g.r('heavy')))
+        g.hold(); g.step(20); eq(g.logic-l,g.t-t,'no late frame'); eq(g.r('owing'),0); lost=[250-g.a(i,'hits') for i in range(n)]; assert min(lost)>=12*Q and len(set(lost))==1,lost
+        starts=[(f,s,h) for f,(s,h) in enumerate(log) if s and (not f or not log[f-1][0])]; light=[f for f,s,h in starts if not h]; heavy=[s for f,s,h in starts if h]
+        eq({s for f,s,h in starts if not h},{1},f'{n} met'); assert min(b-a for a,b in zip(light,light[1:]))>=8,light; assert set(heavy)<={2,4} and 4 in heavy,heavy
+        held=sum(s>0 for s,h in log); print('  ',n,'met, held',held,'of',len(log),'frames'); assert held<len(log)/4
+    # A kill on the frame of a stab, or just after one, still has all of its weight.
+    for kind,after,want in ((CRAWLER,0,4),(BRUTE,0,7),('last',0,10),('finish',0,9),(CRAWLER,3,4)):
+        g=new(); k=kind if isinstance(kind,int) else CRAWLER
+        if kind!='last': g.put(5,CRAWLER,30,176,250,0,rest=250)
+        if after: g.put(1,CRAWLER,116,176,250,1,rest=250)
+        g.put(0,k,116,176,1 if not after else 5,1,rest=250)
+        if kind=='finish': g.a(0,'hits',250); g.a(0,'state',4); g.a(0,'open',40)
+        g.step(1); top=0
+        for f in range(24): g.hold(*(['b'] if f%4==0 else [])); g.step(1); top=max(top,g.r('stop'))
+        eq(top,want,f'{kind} {after}')
+    # Six fall to one stab: counted, paid and glowing just as from the Pin.
+    paid=[]
+    for blade in (0,1):
+        g=new(blade); [g.put(i,CRAWLER,116+i*3,176,1,1,rest=250) for i in range(6)]; g.step(2); k,w=g.r('run_kills'),g.wax(); l,t=g.logic,g.t; g.press('b',n=2); g.step(150)
+        eq(g.logic-l,g.t-t,'no late frame'); eq(g.r('owing'),0); paid.append((g.r('run_kills')-k,g.wax()-w,g.r('glow')))
+    eq(paid[0],paid[1],'the same pay'); eq(paid[1][0],6)
+@proof
+def a_thrown_body_stops_nothing_where_it_lands():
+    for blade in (0,1,2,6):
+        g=bare()
+        if blade: g.put(0,WEAPON,96,176,blade); g.q.append((0xDD02,1)); g.step(3); g.press('up',n=2); g.step(12); g.clear()
+        g.w('inv',250); g.put(0,CRAWLER,118,176,1,1,rest=250); g.put(1,CRAWLER,170,176,200,1,rest=250); g.step(2); g.press('b',n=2); log=[]
+        for _ in range(60): g.step(1); log.append((g.a(1,'hits'),g.r('stop')))
+        hit=[i for i,(h,s) in enumerate(log) if h<200]; assert hit,blade; eq(200-log[-1][0],16,'its whole damage'); eq([s for h,s in log[hit[0]:]],[0]*len(hit),f'blade {blade}')
 def one(n):
     import contextlib,signal
     # 25 seconds of its own work, as the machine may be busy. The clock on the wall is for one that hangs without working.

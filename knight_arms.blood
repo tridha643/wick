@@ -72,7 +72,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.NEEDLES, name: "Twin needles", says: "8 HITS IN A ROW", crit: "crit_streak",
-            damage: 1, heavy: 1, steps: 5, every: 5, pause: 10, active: 3, knock: 0, shove: 3, stun: 12,
+            damage: 1, heavy: 1, steps: 5, every: 5, pause: 23, active: 3, knock: 0, shove: 3, stun: 12,
             near: box(12,18,24,3), far: box(17,20,24,15), moves: ["quick_a","quick_b","thrust","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
