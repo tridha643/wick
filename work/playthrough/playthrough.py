@@ -30,6 +30,7 @@ class Player(Route):
         self.gains = Counter()
         self.spent = Counter()
         self.abilities = 0
+        self.upgrades = 0
         self.last_wax = 0
         self.earned = 0
         self.offers = set()
@@ -52,7 +53,6 @@ class Player(Route):
         self.p.set_emulation_speed(0)
         self.held = set()
         self.p.hook_register(0, klib.SYM['after_vblank'], Player.observe, self)
-
         self.p.hook_register(klib.BANK['pw_felt'], klib.SYM['pw_felt'], Player.hurt, self)
 
     def hurt(self):
@@ -103,6 +103,11 @@ class Player(Route):
                                          range(klib.SYM['run_prices']-0xc000, klib.SYM['run_prices']-0xc000+10, 2)],
                          'offers', [self.r('run_offer', j) for j in range(4)])
         r = self.r
+        if r('run_kind') == klib.REST:
+            levels = sum(r('run_up', j) for j in range(8))
+            if levels != self.upgrades:
+                self.upgrades = levels
+                self.log('permanent upgrades', levels, 'bank', self.wax('run_bank'))
         if r('dash_time') and not self.dashing:
             self.dashes += 1
         self.dashing = bool(r('dash_time'))
