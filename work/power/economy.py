@@ -13,7 +13,7 @@ runs = [(0, 0, 165, False), (0, 0, 38, False), (93, 2000, 52, True),
         (244, 6000, 103, True), (369, 8300, 35, True)]
 early = [(0, 0, n, False) for n in (70, 85, 95, 115, 140)]
 empty = [(0, 0, 0, False)]*13
-prices = [(60, 140, 220, 320), (60, 120, 180), (120,), (100,), (60,), (140,), (150,), (200,)]
+prices = [(140, 220, 320), (60, 120, 180), (120,), (100,), (60,), (140,), (150,), (200,)]
 # The example meets flares and the forge on the first successful run
 # through Rootwell, the chandler on the third. No unlocks for empty runs.
 rests_needed = [0, 0, 0, 3, 0, 1, 1, 1]
@@ -54,7 +54,7 @@ if __name__ == '__main__' and sys.argv[1:] == ['sim']:
     for percent in (100, 65):
         print(percent, '% of example earnings')
         list(simulate(runs, percent))
-    for label, attempts, count in [('no rests', early, 4), ('empty', empty, 3)]:
+    for label, attempts, count in [('no rests', early, 4), ('empty', empty, 2)]:
         print(label)
         assert sum(list(simulate(attempts))[-1][3]) == count
     sys.exit()
@@ -127,9 +127,9 @@ def losses(attempts):
         tap(g, 'up')
         buy(g, bought)
         eq([g.r('run_up', i) for i in range(8)], levels)
-        eq((g.wax('run_bank'), g.r('masks')), (bank, 5+levels[0]))
+        eq((g.wax('run_bank'), g.r('masks')), (bank, 6+levels[0]))
         if n == 2:
-            eq(g.wax('run_banked'), max(60, attempts[0][2]//2))
+            eq(g.wax('run_banked'), max(60, attempts[0][2]//2) + purse//2)
     return g
 
 
@@ -137,7 +137,7 @@ def curve():
     g = losses(runs)
     bank, smoke = g.wax('run_bank'), g.wax('smoke_wax')
     levels = [g.r('run_up', i) for i in range(8)]
-    eq((bank, sum(levels)), (96, 13))
+    eq((bank, sum(levels)), (137, 12))
     data = ram(g)
     g.p.stop(False)
     g = G(ram=data, boot=200)
@@ -206,7 +206,7 @@ def stands():
         g = rootwell()
         if forge:
             g.w('run_met', 29)
-        put(g, 'wax', 80)
+        put(g, 'wax', 160)
         g.walk(node(g, REST))
         stand_at(g, gifts(g, 4)[0])
         g.step(20)
@@ -236,7 +236,7 @@ def cap():
             g.crossing(1)
         g.p.stop(False)
         print('bank', balance, 'after two empty deaths', expected)
-    for attempts, count in [(empty, 3), (early, 4)]:
+    for attempts, count in [(empty, 2), (early, 4)]:
         g = losses(attempts)
         eq(sum(g.r('run_up', i) for i in range(8)), count)
         g.p.stop(False)
