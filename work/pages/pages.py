@@ -1114,26 +1114,205 @@ def hints():
         turn(g,key)
         alignment(g,page(g),'Four tabs')
     tap(g,'b')
-    for i,words in enumerate([
-        [(3,'B JUMP','UP JUMP'),(5,'B B HIGHER','UP UP HIGHER'),(11,'A SLASH','A SLASH')],
-        [(3,'DOWN B ROLL','DOWN B ROLL'),(5,'RIGHT RIGHT DASH','RIGHT RIGHT DASH')],[(14,'HOLD A','HOLD B')],
-        [(8,'DOWN A','DOWN A')],[(18,'DOWN A HEALS','DOWN A HEALS')]]):
+    signs = [
+        [(3,3,'B JUMP','UP JUMP'),(3,5,'B B HIGHER','UP UP HIGHER'),(11,10,'A SLASH')],
+        [(3,3,'DOWN B ROLL'),(3,5,'TAP SIDE TWICE'),(3,7,'TO DASH')],
+        [(3,10,'HOLD INTO WALL'),(3,12,'TO SLIDE'),(3,14,'B KICK OFF','UP KICK OFF'),
+         (20,8,'HOLD A','B SHOOT'),(20,10,'SHOOT','     ')],
+        [(3,4,'IN AIR'),(3,6,'DOWN A TO'),(3,8,'BOUNCE ON'),(3,10,'LANTERN')],
+        [(9,15,'HOLD DOWN'),(9,17,'A TO HEAL')],
+    ]
+    for i,words in enumerate(signs):
         if i:
             g.walk(i)
         for j in range(2):
-            for y,first,second in words:
-                row = ''.join(chr(65+t-170) if 170<=t<=195 else ' '
-                              for t in g.p.memory[0xd000+y*32:0xd020+y*32])
-                word = (first,second)[g.r('layout')]
-                assert word in row, (i,g.r('layout'),row)
-                if i==1:
-                    assert row.index(word)=={3:5,5:2}[y]
+            g.step(4)
+            layout = g.r('layout')
+            assert layout == (i+j)%2
+            for x,y,*lines in words:
+                text = lines[layout%len(lines)].ljust(max(map(len,lines)))
+                tiles = [0 if c==' ' else 170+ord(c)-65 for c in text]
+                for key,expected in [('map_tiles',tiles),('map_colours',[14]*len(text))]:
+                    start = SYM[key]+32*y+x
+                    assert g.p.memory[start:start+len(text)]==expected,(i,layout,text,key)
+            shot(g,None,f'Opening {i+1} / keys {layout+1}')
+            if i==2:
+                state = save_state(g)
+                g.w('px',150)
+                g.w('inv',255)
+                g.step(28)
+                shot(g,None,f'Shoot / keys {layout+1}')
+                load_state(g,state)
             if not j:
-                tap(g,'start')
-                tap(g,'left')
-                tap(g,'a')
-                tap(g,'start',14)
+                for key in ('start','left','a','start'):
+                    tap(g,key,14)
     finish(g)
+
+
+def first_tips():
+    # The first use has its own battery flag beyond the two run records.
+    def seen(g):
+        return {i for i,b in enumerate(ram(g)[0x400:0x416]) if b==0x5a}
+
+    uploads = []
+    def watch_tips(g):
+        m = g.p.memory
+        start = None
+        def begin(_):
+            nonlocal start
+            if read(g,'pw_dirty')!=BANK['pg_tip_0']:
+                return
+            assert m[0xff44]==144
+            for key in ('send_n','send_map','send_tiles','send_rows','bgq_n','palette_dirty','split'):
+                assert not read(g,key),key
+            blocks = 2*read(g,'pw_wide')+sum(read(g,'pictures',6*i+2) for i in range(5))
+            start = g.p._cycles(),blocks
+
+        def end(_):
+            nonlocal start
+            if start:
+                then,blocks = start
+                uploads.append((g.p._cycles()-then+64*blocks)/912)
+                start = None
+            g.flush()
+
+        g.p.hook_register(BANK['vblank'],SYM['vblank'],begin,None)
+        g.p.hook_deregister(0,SYM['after_vblank'])
+        g.p.hook_register(0,SYM['after_vblank'],end,None)
+
+    rows = []
+    durations = []
+    def wait(g, item, label=None):
+        m = g.p.memory
+        name = f'pg_tip_{item}'
+        count = 0
+        for i in range(162):
+            before = g.logic
+            g.step()
+            assert g.logic==before+1,(item,count,i)
+            if g.r('power_pop')!=6 or g.r('pw_badge')!=128+item:
+                if count:
+                    break
+                continue
+            if g.r('pw_dirty'):
+                continue
+            oam = m[0xfe00:0xfea0]
+            sprites = [(y,t) for y,x,t,a in zip(*[oam[j::4] for j in range(4)])
+                       if y and a&8 and t<18]
+            if not sprites:
+                continue
+            y = sprites[0][0]
+            n = g.r('pw_wide')
+            assert sprites==[(y,2*k) for k in range(n)]
+            rows.extend(sum(top<=line<top+16 for top in oam[::4])
+                        for line in range(y,y+16))
+            if not count:
+                at = SYM[name]
+                assert m[1,0x8000:0x8000+32*n]==m[BANK[name],at:at+32*n]
+                assert item in seen(g)
+            count += 1
+            if count==8 and label:
+                shot(g,None,label)
+        assert 50<=count<=60 and not g.r('power_pop'),(item,count,g.t,g.info())
+        durations.append(count)
+
+    def flare(g,i):
+        for key,val in [('pw_drop_left',120),('pw_drop_x',g.r('px')),
+                        ('pw_drop_y',g.r('py')),('pw_flare_id',i)]:
+            g.w(key,val)
+        g.step(3)
+        assert g.r('run_flare')==i
+
+    for layout,key in enumerate(('up','select')):
+        g = game(1)
+        watch_tips(g)
+        g.clear()
+        g.w('layout',layout)
+        g.step(12)
+        weapon(g,7)
+        g.step(6)
+        shot(g,None,f'Floor / keys {layout+1}')
+        wait(g,21,f'Compare hint / keys {layout+1}')
+        assert seen(g)=={21}
+        tap(g,key)
+        assert g.r('blade')==7
+        wait(g,7,'Snuffer’s cap' if not layout else None)
+        assert seen(g)=={7,21}
+        data = ram(g)
+        finish(g)
+        g = title(data)
+        tap(g,'start',65)
+        g.clear()
+        g.step(8)
+        weapon(g,7)
+        g.step(75)
+        assert not g.r('power_pop')
+        tap(g,key)
+        g.step(15)
+        assert not g.r('power_pop') and seen(g)=={7,21}
+        finish(g)
+        g = title(data)
+        tap(g,'down')
+        g.p.button('a',delay=62)
+        g.step(130)
+        assert not seen(g)
+        finish(g)
+
+    g = game(1)
+    watch_tips(g)
+    g.clear()
+    g.step(12)
+    weapon(g,1)
+    tap(g,'start')
+    shot(g,CARD)
+    tap(g,'b',12)
+    g.step(80)
+    assert not g.r('power_pop') and seen(g)=={21}
+    for i in range(16):
+        g.clear()
+        g.step(4)
+        weapon(g,i)
+        tap(g,'up')
+        assert g.r('blade' if i<8 else 'ember')==i
+        wait(g,i)
+    g.clear()
+    g.step(4)
+    for i in range(5):
+        flare(g,i)
+        wait(g,16+i,'Hard wax' if i==2 else None)
+    assert seen(g)==set(range(22))
+    flare(g,0)
+    g.step(24)
+    assert not g.r('power_pop')
+    finish(g)
+    # First a name occupies the pop, then six extra weapons fill OAM.
+    # The flare must wait for both to clear before consuming its flag.
+    g = game(1)
+    watch_tips(g)
+    g.clear()
+    g.step(12)
+    for j in range(1,7):
+        g.put(j,WEAPON,g.r('px')+20+8*j,g.r('py'),j)
+    weapon(g,7)
+    flare(g,1)
+    for tick in range(97):
+        g.step()
+        assert g.r('pw_badge')<128
+        if tick==11:
+            assert g.r('power_pop')==4
+        if tick>=62:
+            assert g.r('oam_i')>=64
+    assert not seen(g)
+    g.clear()
+    wait(g,17)
+    weapon(g,4)
+    g.clear()
+    g.step(100)
+    assert seen(g)=={17}  # walking away before START leaves it available
+    finish(g)
+    assert max(rows)<=10 and len(uploads)==len(durations) and max(uploads)<10,(max(rows),uploads)
+    print('16 weapons, 5 flares, START, two layouts, visible frames',min(durations),max(durations),
+          'peak sprites per hint line',max(rows),'VBlank lines',round(max(uploads),3))
 
 
 def payments():
@@ -1371,6 +1550,7 @@ def play():
     leaves()
     maps()
     hints()
+    first_tips()
     payments()
     check_death()
     check_ending()

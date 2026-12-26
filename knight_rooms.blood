@@ -75,21 +75,40 @@ priv fn boss_yard(name: str, area: u8) -> Room {
 }
 
 /// Background props: room, prop, and its top left corner in tiles. Rock is drawn over them.
-const DECOR: [(str, str, u64, u64); 10] = [
+const DECOR: [(str, str, u64, u64); 9] = [
     ("waking", "candelabra", 20, 4),
     ("small lamp", "pillar", 2, 2), ("small lamp", "pillar", 15, 2),
-    ("broken hall", "candelabra", 2, 10), ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
+    ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
     ("needle pit", "candelabra", 20, 4),
     ("great hall", "candelabra", 20, 2), ("great hall", "pillar", 26, 12), ("great hall", "night", 3, 3),
 ]
 
-/// Words carved in the wall: room, column, row in tiles, text.
-const CARVINGS: [(str, u64, u64, str); 10] = [
-    ("waking", 3, 3, "B JUMP"), ("waking", 3, 5, "B B HIGHER"), ("waking", 13, 11, "A SLASH"),
-    ("small lamp", 5, 3, "DOWN B ROLL"), ("small lamp", 2, 5, "RIGHT RIGHT DASH"),
-    ("broken hall", 20, 14, "HOLD A"), ("broken hall", 20, 16, "SHOOT"),
-    ("needle pit", 3, 6, "IN AIR"), ("needle pit", 3, 8, "DOWN A"), ("great hall", 9, 18, "DOWN A HEALS"),
+/// Room, tile column and row, and the words for each button layout.
+/// Empty alternatives share the same line. Keep both layouts on clear stone.
+pub const CARVINGS: [(str, u64, u64, str, str); 17] = [
+    ("waking",3,3,"B JUMP","UP JUMP"),
+    ("waking",3,5,"B B HIGHER","UP UP HIGHER"),
+    ("waking",11,10,"A SLASH",""),
+    ("small lamp",3,3,"DOWN B ROLL",""),
+    ("small lamp",3,5,"TAP SIDE TWICE",""),
+    ("small lamp",3,7,"TO DASH",""),
+    ("broken hall",3,10,"HOLD INTO WALL",""),
+    ("broken hall",3,12,"TO SLIDE",""),
+    ("broken hall",3,14,"B KICK OFF","UP KICK OFF"),
+    ("broken hall",20,8,"HOLD A","B SHOOT"),
+    ("broken hall",20,10,"SHOOT","     "),
+    ("needle pit",3,4,"IN AIR",""),
+    ("needle pit",3,6,"DOWN A TO",""),
+    ("needle pit",3,8,"BOUNCE ON",""),
+    ("needle pit",3,10,"LANTERN",""),
+    ("great hall",9,15,"HOLD DOWN",""),
+    ("great hall",9,17,"A TO HEAL",""),
 ]
+
+pub fn carving(line: str, i: u64) -> u8 {
+    if i>=line.len() || line.byte(i)==' ' { return 0 }
+    pepper.knight_art.CARVED+pepper.knight_art.glyph_index(line.byte(i))
+}
 
 pub fn Room.width(r: Room) -> u64 {
     for i in 0..r.grid.len() { if r.grid.byte(i) == ' ' { return i } }
@@ -749,9 +768,9 @@ priv fn paint(room: Room, art: pepper.knight_scenery.Scenery) -> Canvas {
     }
     for words in CARVINGS {
         if words.0 == r.name {
-            for i in 0..words.3.len() {
-                let b = words.3.byte(i)
-                if b != ' ' { c.put(words.1 + i, words.2, pepper.knight_art.CARVED + pepper.knight_art.glyph_index(b), pepper.knight_scenery.BACK) }
+            let width = std.num.max(words.3.len(),words.4.len())
+            for i in 0..width {
+                c.put(words.1+i,words.2,carving(words.3,i),pepper.knight_scenery.GLOW)
             }
         }
     }

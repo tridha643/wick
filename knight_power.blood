@@ -1325,6 +1325,9 @@ priv fn wax(mut p: pepper.sm83.Asm) {
     }
     p.load("pw_flare_id")
     p.call("pw_run_take_flare")
+    p.load("pw_flare_id")
+    p.add(16)
+    p.call("pg_queue_tip")
     clear(mut p,"pw_drop_left")
     p.call("say_ability")
     p.jump("pw_change")
@@ -1413,14 +1416,14 @@ priv fn letter(c: u8) -> str {
 }
 
 // One blank column between letters and one dark pixel around the word.
-priv fn word_width(word: str) -> u64 {
+pub fn word_width(word: str) -> u64 {
     let w: u64 = 1
     for i in 0..word.len() { w += (letter(word.byte(i)).len()+1)/5 }
     assert w <= 72
     w
 }
 
-priv fn word_art(mut p: pepper.sm83.Asm, word: str) {
+pub fn word_art(mut p: pepper.sm83.Asm, word: str) {
     let w = word_width(word)
     let tiles = (w+7)/8
     // Pad both ends so the outline continues across sprite boundaries.
@@ -1477,8 +1480,9 @@ priv fn transfer(mut p: pepper.sm83.Asm) {
     p.io(0x54,0)
     p.load("pw_dirty")
     p.cp(2)
-    p.when_else(.Z,{ p =>
-        p.select_bank("pw_text0")
+    // 1 means pairs. For a word, pw_dirty is its ROM bank.
+    p.when_else(.NC,{ p =>
+        p.op([0xEA,0,0x20])
         p.load("pw_src")
         p.op([0xE0,0x52])
         p.load("pw_src_hi")
@@ -1528,10 +1532,12 @@ priv fn transfer(mut p: pepper.sm83.Asm) {
 }
 
 priv fn notices(mut p: pepper.sm83.Asm) {
+    pepper.knight_pages.tips(mut p)
     p.label("pw_word")
     p.store("pw_badge")
     p.op([0x6F,0x26,0,0x29,0x29])
     p.de("pw_words")
+    p.label("pw_line")
     p.op([0x19,0x2A])
     p.store("pw_wide")
     p.op([0x2A])
@@ -1543,7 +1549,8 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.set("pw_life",60)
     p.set("power_pop",3)
     p.set("pw_ink",15)
-    p.set("pw_dirty",2)
+    p.bank_of("pw_text0")
+    p.store("pw_dirty")
     p.ret()
     p.label("pw_words")
     let names = words()
@@ -1577,6 +1584,21 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.cp_var("pw_shop")
     p.ret_if(.Z)
     p.store("pw_shop")
+    // Let the pickup explain the new hand before naming the one he discarded.
+    p.load("pw_delay")
+    p.test_a()
+    p.when_else(.Z,{ p =>
+        p.a(pepper.knight_pages.LOOK)
+        p.call("pg_queue_tip")
+        p.load("pw_delay")
+        p.test_a()
+        p.when(.NZ) { p => p.set("pw_delay",62) }
+    },{ p =>
+        p.load("pw_rank")
+        p.cp(128)
+        p.when(.NC) { p => p.cp(128+16); p.ret_if(.C) }
+    })
+    p.load("pw_shop")
     p.add(33)
     p.call("pw_word")
     p.assign("pw_x","m_x")
@@ -1784,9 +1806,12 @@ priv fn notices(mut p: pepper.sm83.Asm) {
         p.dec("pw_delay")
         p.when(.Z) { p =>
             p.load("pw_rank")
-            p.add(22)
-            p.call("pw_word")
-            reward(mut p,17)
+            p.cp(128)
+            p.when_else(.NC,{ p => p.call("pg_first_tip") },{ p =>
+                p.add(22)
+                p.call("pw_word")
+                reward(mut p,17)
+            })
         }
     }
     p.load("pw_drop_left")
@@ -1865,6 +1890,25 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.load("power_pop")
     p.cp(6)
     p.when(.Z) { p =>
+        // Never scan a packed OAM table for a first-use tip. The ordinary
+        // glow row still has its usual priority, even in the thick of battle.
+        p.load("pw_follow")
+        p.cp(2)
+        p.when(.NC) { p =>
+            p.op([0xF0,0x44])
+            p.cp(104)
+            p.ret_if(.NC)
+            p.load("oam_i")
+            p.cp(64)
+            p.ret_if(.NC)
+            p.load("pw_badge")
+            p.cp(128+pepper.knight_pages.LOOK)
+            p.when(.Z) { p =>
+                p.load("near_weapon")
+                p.test_a()
+                p.when(.Z) { p => clear(mut p,"power_pop pw_life"); p.ret() }
+            }
+        }
         p.load("pw_wide")
         p.op([0x57])
         p.load("oam_i")
@@ -1882,6 +1926,15 @@ priv fn notices(mut p: pepper.sm83.Asm) {
         p.op([0x2C,0x2C,0x2C,0x2C])
         p.jump("pw_space_above")
         p.label("pw_room_above")
+        // Acknowledge a tip only when the LCD can show the entire line.
+        p.load("pw_follow")
+        p.cp(2)
+        p.when(.Z) { p =>
+            p.load("pw_badge")
+            p.and(127)
+            p.call("pg_remember")
+            p.set("pw_follow",3)
+        }
     }
     // OAM order is the console's line priority. A full table drops the notice.
     p.load("pw_ink")
