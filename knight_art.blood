@@ -273,6 +273,26 @@ const ARROW_UP: str = """
     ........
     """
 
+/// The Select button, for the layout where Up jumps.
+const SELECT: str = """
+    ................
+    ..333333333333..
+    .33333333333333.
+    3331113111313333
+    3331333133313333
+    3331113113313333
+    3333313133313333
+    3331113111311133
+    .33333333333333.
+    ..333333333333..
+    ................
+    ................
+    ................
+    ................
+    ................
+    ................
+    """
+
 const PIN_ICON: str = """
     ................
     ............22..
@@ -399,7 +419,7 @@ priv fn common_sheet() -> Vec<(str, str)> {
     [
         ("star", STAR), ("ring", RING), ("puff", PUFF_A), ("puff_b", PUFF_B),
         ("shot_side", SHOT_SIDE), ("shot_tall", SHOT_TALL),
-        ("spark", SPARK), ("bead", BEAD), ("glint", GLINT), ("arrow", ARROW_UP),
+        ("spark", SPARK), ("bead", BEAD), ("glint", GLINT), ("arrow", ARROW_UP), ("select", SELECT),
     ]
 }
 

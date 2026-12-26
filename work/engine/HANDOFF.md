@@ -9,7 +9,7 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | B1a.2: `knight_run`, all 97 rooms, no stand-ins | **done and proven** |
 | Boss rooms play only their boss's song | done and proven |
 | All five bosses and the ending in the run's own rooms | done and proven |
-| Playtest bugs 2, 3 (the lamp's arrow), 4, 7, 12, 13, 15 | next. `work/playtest/BUGS.md`. 6 is fixed: unclaimed rewards wait |
+| Playtest bugs 2, 3 (the prompt), 4, 6, 7, 12, 13, 15 of `work/playtest/BUGS.md` | done, a proof each |
 | Joining creatures, weapons, music, then pages and power | after that |
 | B1b wall cling and Flare, B1c flood, B1d a scripted run | not started |
 
@@ -37,6 +37,8 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 - Room numbers: 92-96 the opening, 97 the husk's yard, 98 stands, 99-103 boss yards for areas 1 to 5.
 
 `source/` and `history/` are old and only for reading.
+
+**`begun`:** nothing alive moves until a button has been pressed since he woke. `goto`, `door` and `walk` set it. A test that does neither presses something first.
 
 # B1b and B1c
 - **Wall cling**: ability bit 2. `~` is slick, no cling. Numbers in MOVEMENT.md, and the room solver assumes them. Hero animation and the "cling" sound exist.
@@ -72,6 +74,7 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `doors_go_where_the_run_says` | holes and the shrine's lock in the run's own rooms |
 | `the_opening_has_a_way_on` | out into the Crossing, by lighting the lamp for real |
 | `down_and_b_waits_only_when_it_could_heal` | full health is 6 |
+| `boss_fight_from_door_to_door`, `fight_it_out` | wax beyond the eight beads in the air joins `rain` and falls later, so a boss's 60 take a little longer, and `rain` may be set during a fight |
 | `a_boss_background_changes_all_at_once`, `a_boss_streams_its_pictures` | gone: the late bosses' own proofs cover both |
 
 # Nobody owns these yet
