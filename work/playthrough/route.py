@@ -110,6 +110,8 @@ class Route:
             living = self.actors(*range(1, k.SMOKE))
             if not living and not r('waves') and not r('ambush'):
                 self.step('', 26)
+                if r('run_kind') == k.AMBUSH and not self.seen_enemies:
+                    self.warn('ambush without enemies')
                 self.log('clear', self.frames-start, 'frames, offer', r('run_reward'))
                 return
             x, y = self.pos()
@@ -120,7 +122,7 @@ class Route:
                         self.land(5, 7, attack=False)
                         self.land(7, 5, attack=False)
                     self.play("5 a17 2 a12 aub5 10 ub4")
-                _, tx, ty, _, hp = min(living, key=lambda a: abs(a[1]-x)+abs(a[2]-y))
+                _, tx, ty, _, _ = min(living, key=lambda a: abs(a[1]-x)+abs(a[2]-y))
                 d = self.steer(tx, 20)
                 if (r('face') == 0) != (tx > x) and tx != x:
                     d = self.steer(tx, 0)
@@ -224,6 +226,12 @@ class Route:
         r = self.r
         room = r('room')
         kind = r('run_kind')
+        if self.cycles and room in (84, 14, 15):
+            before = room, r('run_node'), r('masks'), self.wax(), r('abilities'), r('lit')
+            self.power_off()
+            self.step('', 115)
+            assert before == (r('room'), r('run_node'), r('masks'), self.wax(), r('abilities'), r('lit'))
+            self.log('resumed', self.pos())
         if room == 84:
             return self.exit(3)
         if kind == k.FORK:
@@ -243,7 +251,7 @@ class Route:
         if room == 63:
             self.play("6 da3 18")
         if room == 71:
-            for x in [3,9]:
+            for x in (3, 9):
                 self.land(x, 6)
                 self.step(('l' if r('room_flip') else 'r')+'da', 5)
         if room == 0:
@@ -266,15 +274,16 @@ class Route:
                 self.land(5, 4, attack=False)
                 self.play("15 a1")
                 for _ in range(50):
-                    if 53 <= r("py") < 64 and r("vy") < 128: break
+                    if 53 <= r("py") < 64 and r("vy") < 128:
+                        break
                     self.step()
                 self.play("db4 45")
-        if room == 12 or room == 1:
+        if room in (1, 12):
             self.land(3, 6)
             self.land(7, 4, jump=True)
             if room == 1:
                 self.land(11, 2)
-        if kind == k.AMBUSH or kind == k.SHRINE:
+        if kind in (k.AMBUSH, k.SHRINE):
             self.fight()
             if room == 26 and r('run_smoke_area') and self.visited[-2] == 91 and self.wax() >= 25:
                 # Turn back with the ambush purse. The first stall is on the upper shelf.
@@ -409,6 +418,8 @@ class Route:
             if r('room') == 84 and r('masks') and not r('resting') and r('px') < 195:
                 break
         elapsed = self.frames - start
+        if elapsed > 120:
+            self.warn('restart over two seconds', elapsed)
         self.log('control after', elapsed, 'frames', 'smoke', self.wax('smoke_wax'), 'from', hex(seed))
         assert r('room') == 84 and r('px') < 195 and not r('resting')
         assert permanent == (r('lit'), r('abilities'), self.wax('run_bank'))

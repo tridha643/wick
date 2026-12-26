@@ -22,6 +22,9 @@ class Player(Route):
     def __init__(self, assist=False, ram=bytes(8192)):
         self.assist = assist
         self.frames = 0
+        self.cycles = False
+        self.checks = None
+        self.seen_enemies = False
         self.tape = []
         self.visited = []
         self.last_combat = None
@@ -42,10 +45,19 @@ class Player(Route):
         self.p.stop(ram_file=ram)
         return ram.getvalue()
 
+    def power_off(self):
+        self.log('power off')
+        self.tape.append(['!', ''])
+        self.last_combat = None
+        self.boot(self.battery())
+        if self.checks:
+            self.checks.attach()
+
     def observe(self):
         self.mem = self.p.memory[0xc000:0xca00]
         room = self.r('room')
         if self.r('room_w') and (not self.visited or room != self.visited[-1]):
+            self.seen_enemies = False
             self.visited.append(room)
             self.log(ROOMS[room].name)
         r = self.r
@@ -54,6 +66,8 @@ class Player(Route):
             return
         if r('px') > r('room_right') or r('py') > r('room_bottom'):
             self.warn('outside room', self.pos())
+        if r('ambush') and not self.seen_enemies:
+            self.seen_enemies = any(0 < self.mem[i] < klib.SMOKE for i in range(0x400, 0x4c0, 16))
         if r('ambush') or r('boss_phase') == 2:
             if self.last_combat and self.frames > self.last_combat + 1:
                 self.late[room] = self.late.get(room, 0) + self.frames - self.last_combat - 1
@@ -115,6 +129,9 @@ class Player(Route):
 
     def play(self, text):
         for token in text.split():
+            if token == '!':
+                self.power_off()
+                continue
             if token.startswith('@'):
                 name, value = token[1:].split('=')
                 self.nudge(name, int(value))
@@ -174,12 +191,18 @@ def main():
     parser.add_argument('--replay', type=Path)
     parser.add_argument('--assist', action='store_true', help='move out of a solid arrival tile')
     parser.add_argument('--deaths', action='store_true', help='branch from won battery in all five areas')
+    parser.add_argument('--saves', action='store_true', help='cold boot every battery save')
+    parser.add_argument('--cycle', action='store_true', help='switch off and resume in the Crossing, lamp room and Worm arena')
     args = parser.parse_args()
     g = Player(args.assist)
+    g.cycles = args.cycle
+    if args.saves:
+        from saves import Saves
+        g.checks = Saves(g)
     try:
         if args.replay:
             g.play(args.replay.read_text())
-            g.log('end of tape')
+            g.log('end of tape', g.pos(), 'wins', g.r('run_wins'))
         else:
             g.opening()
             if args.retry is not None:
@@ -210,7 +233,12 @@ def main():
         g.p.stop(False)
         if args.record:
             g.record(args.record)
+        if g.checks:
+            g.checks.check()
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except AssertionError as error:
+        sys.exit(f'Playthrough stopped {error}')
