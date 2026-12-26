@@ -119,6 +119,10 @@ const RELIGHT: u8 = 3
 const SLASHED: u8 = 60
 const STREAK: u8 = 8
 
+/// How far ahead of him the view looks, and how long he runs one way before it does.
+const LOOK_AHEAD: u8 = 16
+const LOOK_WAIT: u8 = 20
+
 /// The candle's body, measured from (px, py), the corner of the 16x16 cell it stands in. Its feet are
 /// on that cell's floor, so a taller hero only grows upward.
 const HERO_LEFT: u8 = 3
@@ -629,7 +633,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("room_w room_h area room_waves room_boss room_boss_at")
     p.array("room_spots", 2)
     p.vars("room_gated wet held came_x came_y came_dir retry")
-    p.vars("room_right room_bottom cam_x cam_y cam_right cam_bottom look leave room_flip doors_on above song_area")
+    p.vars("room_right room_bottom cam_x cam_y cam_right cam_bottom cam_look cam_side cam_wait leave room_flip doors_on above song_area")
     // What the room gives: the place being laid out, and whether its places have been counted.
     p.vars("placed lay_i lay_n lay_kind lay_hits lay_icon lay_page lay_item")
     // The actor whose thing he takes, plus one, and what the page that opens for it is about.
@@ -9688,20 +9692,39 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
 // ---- camera ----
 
 priv fn emit_camera(mut p: pepper.sm83.Asm) {
-    // Looks ahead of the candle sideways. Up and down it only moves when the candle nears an edge,
-    // then settles back once it stands still.
+    // Looks ahead of the candle sideways, a pixel a frame, once it has run one way for a while. Short steps and turns
+    // in a fight don't sway the picture. Up and down it only moves when the candle nears an edge, then
+    // settles back once it stands still.
     p.label("camera")
+    p.load("shake")
+    p.test_a()
+    p.jump_if(.NZ, "camera_looked")
     p.load("speed")
-    p.cp(RUN_TOP)
-    p.when(.NC) { p =>
-        p.load("dir")
-        p.test_a()
-        p.when_else(.Z, { p =>
-            p.load("look")
-            p.cp(32)
-            p.when(.C) { p => p.inc("look") }
-        }, { p => p.tick_down("look") })
+    p.cp(WADE_TOP)
+    p.when(.C) { p =>
+        zero(mut p, "cam_wait")
+        p.jump("camera_looked")
     }
+    p.load("dir")
+    p.cp_var("cam_side")
+    p.when(.NZ) { p =>
+        p.store("cam_side")
+        zero(mut p, "cam_wait")
+    }
+    p.load("cam_wait")
+    p.cp(LOOK_WAIT)
+    p.when(.C) { p =>
+        p.inc("cam_wait")
+        p.jump("camera_looked")
+    }
+    p.load("dir")
+    p.test_a()
+    p.when_else(.Z, { p =>
+        p.load("cam_look")
+        p.cp(LOOK_AHEAD * 2)
+        p.when(.C) { p => p.inc("cam_look") }
+    }, { p => p.tick_down("cam_look") })
+    p.label("camera_looked")
     p.call("camera_across")
     p.load("py")
     p.sub_var("cam_y")
@@ -9733,8 +9756,8 @@ priv fn emit_camera(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("camera_across")
-    p.a(88)
-    p.sub_var("look")
+    p.a(72 + LOOK_AHEAD)
+    p.sub_var("cam_look")
     p.op([0x47])
     p.load("px")
     p.op([0x90])
@@ -9745,7 +9768,8 @@ priv fn emit_camera(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("snap_camera")
-    p.set("look", 16)
+    p.set("cam_look", LOOK_AHEAD)
+    zero(mut p, "cam_wait")
     p.call("camera_across")
     p.a(82)
     p.jump("camera_set_y")

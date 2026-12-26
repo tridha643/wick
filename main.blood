@@ -25,11 +25,12 @@ pub fn symbols(labels: Map<str, u64>, banks: Map<str, u64>) -> str {
     out
 }
 
-pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.NotFound } {
     std.sys.Fs.make_dir_all("build")?
     for game in [("wickfall", "WICKFALL", pepper.wick.program(false)), ("wickfall-more", "WICKFALL", pepper.wick.program(true)), ("pepper-pop", "PEPPER POP", pepper.game.program()), ("wick-knight", "WICK", pepper.knight.program())] {
         let name = game.0
         let p = game.2
+        for twice in p.clashes { std.sys.Stdio.eprintln("$name: two things are called $twice") }
         std.sys.Fs.write("build/$name.gbc", p.finish(game.1)?)?
         std.sys.write_text("build/$name.sym", symbols(p.labels, p.banks))?
     }

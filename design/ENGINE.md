@@ -15,6 +15,7 @@ SCREEN.md beats every other file on what's shown. In play there's only the game.
 
 - **The view is 160 by 144**, 10 by 9 cells. There's no status bar. A room 8 cells tall gets one more row of its ground in the picture. It isn't in `cells`, and nobody can reach it.
 - The view's top left corner in the room is (`cam_x`, `cam_y`). The furthest it goes is `cam_right`, `cam_bottom`. The hero's top rests 82 lines down the view, and stays between 44 and 94.
+- Sideways the view stands still around him until he has run one way for `LOOK_WAIT` (20) frames. Then it looks up to `LOOK_AHEAD` (16) pixels ahead of him, a pixel a frame: he's at x 72 in the middle, 56 running right, 88 running left. `cam_look` keeps that, 0 to 32. It holds still in a freeze, during a shake and in short turns. So things on his other side are 16 pixels nearer the edge than those ahead: give an arena's warnings room for that.
 - Creatures think of themselves as seen (`in_view`) down to 136 lines below `cam_y`. A sprite is drawn when any of it is in the 144.
 - **A boss's health is lines 0 to 2 of the screen**, 160 steps wide, with a notch in the middle where `boss_low` changes. The room starts at line 3. Nothing important should happen in the top 3 lines of an arena.
 - The window is only for that and for full pages. A page has it all: `page_up` is 1.
@@ -55,7 +56,7 @@ You call functions on `p` and each adds bytes. `p.op([..])` adds raw SM83 bytes.
 | `p.jump_if(.NZ, "l")` `p.ret_if(.C)` `p.call("l")` `p.jump("l")` `p.label("l")` `p.ret()` | as named | what the routine does |
 
 Traps:
-- Labels are shared by the whole game. Start yours with your creature's or boss's name.
+- Labels are shared by the whole game, and variables are labels too. Start yours with your creature's or boss's name. A name used twice stops the build and is printed.
 - Don't put `p.ret()` inside `when` and expect code after it to run. It returns.
 - Loop variables you push into another list need `.clone()`. Unused block parameters are `_`.
 - Coordinates are one byte, in room pixels. (x, y) is the **top left corner of a 16x16 cell**, so something at y 144 stands on a floor whose top is at 160. Offsets up and left are 0x100 less: 0xF0 is -16.

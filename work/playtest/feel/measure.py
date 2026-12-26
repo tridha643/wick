@@ -179,12 +179,6 @@ def movement():
             if len(starts) > 1:
                 accepted.append((t, starts[1]))
         print("blade, second press offset -> start", blade, accepted)
-    print(
-        "look symbol bank, address, byte",
-        BANK["look"],
-        hex(SYM["look"]),
-        g.p.memory[BANK["look"], SYM["look"]],
-    )
     reset(px=84)
     rows = play(["right"] * 27 + ["left"] * 40, "px cam_x")
     print("camera x, scroll", rows[:7], rows[25:29], rows[-1])
@@ -546,7 +540,36 @@ def stutter():
     g.p.hook_deregister(BANK["player"], SYM["player"])
 
 
-PARTS = [movement, combat, enemies, death, freeze_presses, stutter]
+def camera():
+    """Fix 3. Where he stands on the screen, 0 to 144, and how the view moves. The room is 256 wide, so it stops at 0 and 96."""
+
+    def watch(keys, **start):
+        reset(inv=250, **start)
+        g.step(4)
+        rows = [(r("px"), r("cam_x"))]
+        for buttons in keys:
+            g.hold(*({"A": "b", "B": "a"}.get(b, b) for b in buttons.split()))
+            g.step()
+            rows.append((r("px"), r("cam_x")))
+        steps = [b[1] - a[1] for a, b in itertools.pairwise(rows)]
+        pan = [(b[1] - a[1]) - (b[0] - a[0]) for a, b in itertools.pairwise(rows) if 0 < a[1] < 96 and 0 < b[1] < 96]
+        return [x - c for x, c in rows], steps, pan
+
+    reset()
+    print("standing still, hero at", r("px") - r("cam_x"), "of 144")
+    for way, x in (("right", 80), ("left", 170)):
+        at, steps, pan = watch([way] * 50, px=x, py=176)
+        print("run", way, "hero on screen every 5 frames", at[::5], "fastest view", max(map(abs, steps)), "beyond his own steps", max(map(abs, pan), default=0))
+    for n in (4, 8, 12, 15, 20, 30):
+        at, steps, pan = watch(["right"] * 40 + (["left"] * n + ["right"] * n) * 4, px=60, py=176)
+        print("side to side every", n, "frames, view sways", sum(map(abs, pan[-8 * n :])) , "px on its own")
+    at, steps, pan = watch((["A"] + [""] * 11 + ["left"] * 3 + ["A"] + [""] * 11 + ["right"] * 3) * 4, px=110, py=176)
+    print("fight on the spot, sways", sum(map(abs, pan)), "px on its own")
+    at, steps, pan = watch(["right", "", "right"] + ["right"] * 30, px=60, py=176)
+    print("dash right, fastest view", max(map(abs, steps)), "beyond his own steps", max(map(abs, pan), default=0))
+
+
+PARTS = [movement, combat, enemies, death, freeze_presses, stutter, camera]
 
 if __name__ == "__main__":
     try:

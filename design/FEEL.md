@@ -52,6 +52,8 @@ Freeze stops the hero and the thing hit. Sound, sparks and numbers keep running.
 ## Measured, not felt
 proofs.py records, for each event: press to picture, press to hurt box, hit to flash, hit to sound, freeze length, kill to last wax, and creature warning to hurt box. A table of these prints on every run and fails if a number leaves its limit.
 
+**The view** shows more of where he's going: 16 px ahead of the middle once he has run that way for 20 frames, a pixel a frame. Fights, taps and shakes never move it by themselves.
+
 ## Effects: how big moments look
 Effects reference: https://github.com/seraseraqqq/vfxsmith-skill (MIT; its demo is a Dead Cells style finisher). We borrow the craft and draw our own within Game Boy limits.
 1. **Five beats, always in this order:** coil (hero gathers, 4-8 frames), strike (longest reach on its first frame), hold (the freeze, target solid white), break (sparks and smoke leave along the direction of the hit), settle (hero in a finished pose, blade down).

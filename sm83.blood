@@ -29,6 +29,8 @@ pub struct Asm {
     pub banks: Map<str, u64>,
     fixups: Vec<Fixup>,
     bank_fixups: Vec<BankFixup>,
+    /// Names given twice. The second place would quietly win, and code would read one thing's bytes for the other's.
+    pub clashes: Vec<str>,
     next_var: u64,
     next_label: u64,
 }
@@ -38,15 +40,20 @@ pub fn Asm.new() -> Asm {
     let rom: Vec<u8> = Vec.filled(0x150, 0)
     // The vertical blank interrupt only needs to wake `halt`.
     rom.items.set(0x40, 0xD9)
-    Asm { rom: move rom, labels: Map.new(), banks: Map.new(), fixups: [], bank_fixups: [], next_var: 0xC100, next_label: 0 }
+    Asm { rom: move rom, labels: Map.new(), banks: Map.new(), fixups: [], bank_fixups: [], clashes: [], next_var: 0xC100, next_label: 0 }
 }
 
 pub fn Asm.op(mut p: Asm, bytes: [u8]) {
     for b in bytes { p.rom.push(b) }
 }
 
+fn Asm.claim(mut p: Asm, name: str) {
+    if p.labels.contains(name) { p.clashes.push(name.clone()) }
+}
+
 /// Bank 0 is always visible at 0x0000. Every other bank appears at 0x4000 once selected.
 pub fn Asm.label(mut p: Asm, name: str) {
+    p.claim(name)
     let at = p.rom.len()
     let bank = at / BANK_SIZE
     p.labels.insert(name.clone(), if bank == 0 { at } else { BANK_SIZE + at % BANK_SIZE })
@@ -80,6 +87,7 @@ pub fn Asm.fresh(mut p: Asm) -> str {
 
 /// Names `size` bytes of work RAM. Consecutive calls get consecutive addresses.
 pub fn Asm.array(mut p: Asm, name: str, size: u64) {
+    p.claim(name)
     p.labels.insert(name.clone(), p.next_var)
     p.next_var += size
 }
@@ -89,7 +97,10 @@ pub fn Asm.vars(mut p: Asm, names: str) {
 }
 
 /// Names a fixed address.
-pub fn Asm.place(mut p: Asm, name: str, address: u64) { p.labels.insert(name.clone(), address) }
+pub fn Asm.place(mut p: Asm, name: str, address: u64) {
+    p.claim(name)
+    p.labels.insert(name.clone(), address)
+}
 
 pub fn Asm.data(mut p: Asm, name: str, bytes: [u8]) {
     p.label(name)
@@ -234,6 +245,7 @@ pub fn Asm.when_else(mut p: Asm, c: Cond, yes: (mut Asm) -> (), no: (mut Asm) ->
 
 /// Resolves labels, writes the header and checksums, and pads to a whole cartridge.
 pub fn Asm.finish(mut p: Asm, title: str) -> Vec<u8> fails { std.NotFound } {
+    assert p.clashes.len() == 0
     let rom = p.rom.clone()
     for f in p.fixups {
         let address = p.labels.get(f.label)? + f.offset
@@ -290,4 +302,12 @@ test "banked labels resolve to the visible window and the header states the size
     assert rom[0x151] == 2
     assert rom[0x156] == 0x01 && rom[0x157] == 0x40
     assert rom[0x8001] == 7
+}
+
+test "a variable and a label can't share a name" {
+    let p = Asm.new()
+    p.vars("speed look")
+    p.label("look")
+    p.place("speed", 0xC400)
+    assert p.clashes.len() == 2 && p.clashes[0] == "look" && p.clashes[1] == "speed"
 }

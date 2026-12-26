@@ -1747,6 +1747,31 @@ def a_thrown_body_stops_nothing_where_it_lands():
         g.w('inv',250); g.put(0,CRAWLER,118,176,1,1,rest=250); g.put(1,CRAWLER,170,176,200,1,rest=250); g.step(2); g.press('b',n=2); log=[]
         for _ in range(60): g.step(1); log.append((g.a(1,'hits'),g.r('stop')))
         hit=[i for i,(h,s) in enumerate(log) if h<200]; assert hit,blade; eq(200-log[-1][0],16,'its whole damage'); eq([s for h,s in log[hit[0]:]],[0]*len(hit),f'blade {blade}')
+@proof
+def the_view_looks_ahead_and_never_jumps():
+    import random
+    def view(g): return g.r('px')-g.r('cam_x')
+    # 16 px towards where he runs, from the middle, and it stays when he stops.
+    for way,x,want in (('right',76,56),('left',164,88)):
+        g=bare(); g.w('px',x); g.w('inv',250); g.step(3); eq(view(g),72,'before'); g.hold(way); g.step(45); eq(view(g),want,way); g.hold(); g.step(60); eq(view(g),want,'at rest')
+    # Short turns and fighting on the spot leave the picture alone, and a freeze or a shake holds the look still.
+    for n in (3,7,12,18):
+        g=bare(); g.w('px',120); g.w('inv',250); g.step(3); seen=set()
+        for f in range(n*10): g.hold(*(['right','left'][f//n%2],)+(('b',) if f%16==0 else ())); g.step(1); seen.add(g.r('cam_look'))
+        eq(seen,{16},f'turns every {n}')
+    g=bare(); g.w('px',80); g.hold('right'); g.step(24); a=g.r('cam_look')
+    for f in range(12): g.w('shake',9); g.step(1); (f==1) and (a:=g.r('cam_look'))
+    eq(g.r('cam_look'),a,'still while it shakes')
+    # Whatever he does, the view moves with him and at most one pixel more, never past the room, and the whole room is there already.
+    for seed in range(4):
+        rnd=random.Random(seed); g=bare(); g.w('abilities',5); g.w('px',120); g.step(3); was=None; keys=(); look=lambda: bytes(g.p.memory[0x9800:0x9C00]); tiles=look()
+        for f in range(500):
+            if f%rnd.choice((3,6,11,25,40))==0: keys=rnd.choice(((),('right',),('left',),('right','a'),('left','a'),('down','a','left'),('right','b'),('left','b')))
+            if f%50 in (0,2,4): keys=() if f%50==2 else (('right','left')[f//50%2],)
+            g.w('inv',250); g.hold(*keys); g.step(1); x,c,l=g.r('px'),g.r('cam_x'),g.r('cam_look'); assert 0<=c<=96,c
+            if was and abs(x-was[0])<=8: assert abs(l-was[2])<=1 and abs(c-was[1])<=abs(x-was[0])+1,(seed,f,was,(x,c,l))
+            was=x,c,l
+        eq(look(),tiles,'nothing of the room is sent while he runs')
 def one(n):
     import contextlib,signal
     # 25 seconds of its own work, as the machine may be busy. The clock on the wall is for one that hangs without working.
