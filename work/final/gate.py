@@ -49,6 +49,7 @@ for folder in [
             shutil.copy(src, dest)
 shutil.copy(root / "work/package.blood", work / "work")
 shutil.copytree(root / "work/wickfall", work / "work/wickfall", ignore=shutil.ignore_patterns("draw", "sound"))
+shutil.copytree(root / "work/art/menus/new", work / "work/art/menus/new")
 paths = ["tools", "work/engine/tools", "work/pages", "work/playthrough"]
 os.environ.update(
     WORK=str(work),
@@ -210,7 +211,7 @@ if (logs / "replay.log").exists():
             print("FAIL 5", line)
             results.append(("5", "replay-gap", False))
 for name, digest in [
-    ("wickfall", "5a304c3596c88ba9dfc813fa00d7017bfc117dec1ff0c2ffe641aee7f4a06be0"),
+    ("wickfall", "ae7000cd9261e316c4f587eedbb9033bf1b3a5292b0c8b23b50f9b8a2c039b6e"),
     ("pepper-pop", "27615d001982d95a878a96c6059644bd4c92b0dd75cf349e974f57176baae18f"),
 ]:
     results.append(("7", name, digests.get(name) == digest))

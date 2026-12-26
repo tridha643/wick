@@ -481,7 +481,12 @@ priv fn events(mut p: pepper.sm83.Asm, more: bool) {
     p.load("hearts")
     p.cp(1)
     p.a(0)
-    p.when(.Z) { p => p.a(1) }
+    p.when(.Z) { p =>
+        p.load("camp")
+        p.test_a()
+        p.a(1)
+        p.when(.NZ) { p => p.a(2) }
+    }
     p.store("ws_low")
 
     for pair in [("sh_ammo", "ammo"), ("sh_ground", "ground"), ("sh_coyote", "coyote"), ("sh_state", "state"), ("sh_camp", "camp"), ("sh_near", "near"), ("sh_heal", "heal_chain")] {

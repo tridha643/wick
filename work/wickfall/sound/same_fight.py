@@ -11,20 +11,11 @@ FIRST = {'pulse': 5, 'noise': 3}
 def main(tape='deep0', first=1500, pictures=2200, song='well'):
     keys, todo = tapes.load(tapes.TAPES / f'{tape}.tape')
     first, pictures = int(first), int(pictures)
-    real = wf.PyBoy
-    wf.PyBoy = lambda *a, **k: real(*a, **{**k, 'sound_emulated': True, 'sound_volume': 100})
-    g = wf.Game(tapes.OLD)
+    g = wf.Game(tapes.OLD, sound=True)
     starts = {g.sym[n] + FIRST[n[:5]]: n[6:] for n in g.sym if n[:6] in ('pulse_', 'noise_')}
     log, sound = [], []
     for i, k in enumerate(keys[:first + pictures]):
-        for name, value in todo.get(i, []):
-            g[name] = value
-        change = k ^ g.held
-        for b, name in enumerate(wf.NAMES):
-            if change >> b & 1:
-                (g.p.button_press if k >> b & 1 else g.p.button_release)(name)
-        g.held = k
-        g.p.tick(1, False, True)
+        g.step(k, todo.get(i, ()))
         if i < first:
             continue
         sound.append(g.p.sound.ndarray.astype(np.float32).mean(axis=1))
