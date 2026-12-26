@@ -1696,8 +1696,8 @@ fn needles(mut p: pepper.sm83.Asm) {
 
 /// The cuts a blade leaves across whoever it hits. They only call what's in bank zero.
 fn marks(mut p: pepper.sm83.Asm) {
-    // In front of creatures, the cuts across them. Among three or more they come behind, with the other effects. `arm_count` is the
-    // last picture's, so more than two cuts are a crowd as well.
+    // In a crowd the cuts come behind the creatures. `arm_count` is the last picture's, so let two cuts yield too:
+    // their four sprites can hide a new arrival behind the stroke before the crowd gets its turn.
     p.label("draw_marks")
     p.assign("marks_from","oam_i")
     p.store("marks_to")
@@ -1715,7 +1715,7 @@ fn marks(mut p: pepper.sm83.Asm) {
     p.op([0x23,0x23,0x05])
     p.jump_if(.NZ,count)
     p.op([0x79])
-    p.cp(3)
+    p.cp(2)
     p.ret_if(.NC)
     p.set("marks_ahead",1)
     // HL runs through the effects: B = how long one has left, C = what it is, E and D = where.
