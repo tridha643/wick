@@ -15,7 +15,7 @@ class Hero:
     def __init__(s,g): s.g=g; s.cool=0; s.t=0; s.queue=[]; s.fight=True
     def v(s,n,o=0): return s.g.p.memory[SYM[n]+o]
     def x(s): return s.v('px')+8
-    def ready(s): return s.v('roll_time')==0 and s.v('roll_wait')==0 and s.v('ground')
+    def ready(s): return s.v('roll_time')==0 and s.v('roll_wait')==0 and s.g.r('ground')
     def roll(s,d): s.queue=[('down','a',d)]*3+[(d,)]*3; return s.queue.pop(0)
     def go(s,x,near=3):
         d=x-s.x(); return () if abs(d)<=near else ('right',) if d>0 else ('left',)
