@@ -104,6 +104,13 @@
 ///   title    the hall of dead candles and him, the only light. {TITLE}. Menu lines at `menu` (`>` two cells before); the seven cells of `hold` fill
 ///            while A is held to erase. The flame on the I is a sprite, so nothing of WICK is missing when sprites are off but its fire. The hero is in
 ///            the sprites too, in his black suit: leave out the first eight and draw his `idle` with his feet at (80, 98) to show him as he's dressed.
+///   death    his sword in the floor, his stub at its foot, smoke going up past a round window: the ember is the first sprite. {DEATH}. The words sit where
+///            `pg_death` already writes them; keep rows 0 to 10 clear between columns 7 and 12.
+///   dawn     him on the hill, the sun coming up over the Cistern, Mothwood's and the Belfry's windows lit. {DAWN}. Rows 11 to 17 are black: use it bare
+///            for the end of the last fight, or with the totals where `pg_ending` writes them. The hero is the first eight sprites, feet at (46, 80).
+///   credits  the title's hall with every candle lit. {CREDITS}. The words are in the map already; the last line is PRESS START.
+///   mirror   himself, close to. {MIRROR}. The flame is the sprites. The suit is background palette 5 and the head palette 6 and nothing else wears those,
+///            so changing them changes his clothes. Drop the `tint` the page has now.
 namespace pepper.knight_ui
 
 pub const CARD_LINES: u8 = 69
