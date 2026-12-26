@@ -36,7 +36,7 @@ pub fn emit(mut p: pepper.sm83.Asm) {
 // ---- how much they take ----
 
 // Health, in plain hits. The engine turns a row's `hits` into quarters itself.
-const WORM_HITS: u64 = 108
+const WORM_HITS: u64 = 132
 const BELL_HITS: u64 = 98
 const DRAIN_HITS: u64 = 230
 /// What a plain hit of one is worth when it gets to a boss's `hit`: damage is in quarters.
@@ -82,8 +82,7 @@ priv fn choose(mut p: pepper.sm83.Asm, name: str, first: u8, opener: u8, third: 
 // ---- the thorn worm ----
 //
 // Under the floor of its bed until it wants you. It bursts out where you stood, ploughs the whole room at head height, or
-// rains thorns. After the plough its head lies on the floor at the far wall for a second, and blows count double: a roll
-// goes under the plough, a dash gets you to the head in time. Its head can be struck whenever it shows.
+// rains thorns. A roll goes under the plough. Any coil takes a blow, the head takes more, and its head takes double after a sweep.
 
 const WORM_FLOOR: u8 = 144
 const LEAP: u64 = 0
@@ -103,8 +102,7 @@ const FALLS: u64 = 14
 const GONE: u64 = 17
 
 const HEAD: u8 = 1
-/// The head and every other barrel: nothing fits between them.
-const COILS: u8 = 1 | 2 | 8 | 32
+const COILS: u8 = 255
 
 // Its cues.
 const C_DUST: u8 = 1
@@ -120,6 +118,7 @@ const C_ROAR: u8 = 10
 const C_RUMBLE: u8 = 11
 const C_LOCK: u8 = 12
 const C_ROCK: u8 = 13
+const C_SIDES: u8 = 14
 
 // `boss_state`: what it is up to.
 const W_ENTERS: u8 = 0
@@ -138,17 +137,20 @@ const W_MID: u64 = 5
 
 fn worm_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
-        boss: 0, name: "worm", wince: true, floor: WORM_FLOOR, acts: COILS, at: [0, 16, 20, 24, 28, 32, 36, 40],
+        boss: 0, name: "worm", wince: true, floor: WORM_FLOOR, acts: COILS, exposed: true, at: [0, 16, 20, 24, 28, 32, 36, 40],
         stay: [("thorn_1", 44), ("thorn_2", 46), ("dust_1", 48), ("dust_2", 54), ("dust_3", 60), ("flower_1", 68), ("flower_2", 72), ("flower_3", 76)],
     }
 }
 
-priv fn worm_bursting(chase: u8, wait: u8) -> Vec<pepper.knight_rig.Step> {
+priv fn worm_bursting() -> Vec<pepper.knight_rig.Step> {
     [
-    pepper.knight_rig.Step { pose: DEEP, frames: chase, vy: 40, ay: 2, flags: pepper.knight_rig.REACH | pepper.knight_rig.AIM | pepper.knight_rig.FOLLOW, cue: C_DUST },
-    pepper.knight_rig.Step { pose: DEEP, frames: wait, vy: 40, ay: 2, flags: pepper.knight_rig.REACH, cue: C_LOCK },
-    pepper.knight_rig.Step { pose: LEAP, frames: 72, vx: 20, vy: -104, ay: 44, flags: pepper.knight_rig.TRAIL, hurts: COILS, soft: HEAD, cue: C_BURST },
-    pepper.knight_rig.Step { pose: LEAP, frames: 28, vy: 48, flags: pepper.knight_rig.TRAIL, hurts: COILS, cue: C_THUD },
+    pepper.knight_rig.Step { pose: DEEP, frames: 12, vy: 40, ay: 2, flags: pepper.knight_rig.REACH | pepper.knight_rig.AIM | pepper.knight_rig.FOLLOW, cue: C_DUST },
+    pepper.knight_rig.Step { pose: DEEP, frames: 38, low: 34, vy: 40, ay: 2, flags: pepper.knight_rig.REACH, cue: C_LOCK },
+    // Only the rising head bites. The rest of the arc carries it into a harmless slump.
+    pepper.knight_rig.Step { pose: LEAP, frames: 30, vx: 16, vy: -92, ay: 44, flags: pepper.knight_rig.TRAIL, hurts: HEAD, soft: HEAD, cue: C_BURST },
+    pepper.knight_rig.Step { pose: LEAP, frames: 26, ay: 44, flags: pepper.knight_rig.TRAIL | pepper.knight_rig.KEEP, soft: HEAD },
+    pepper.knight_rig.Step { pose: FLOP, frames: 60, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
+    pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
     ]
 }
 
@@ -156,13 +158,13 @@ priv fn worm_sweeping(speed: i64, frames: u8) -> Vec<pepper.knight_rig.Step> {
     [
     pepper.knight_rig.Step { pose: DEEP, frames: 6, vy: 40, flags: pepper.knight_rig.REACH, cue: C_RUMBLE },
     pepper.knight_rig.Step { pose: STAND, frames: 24, vy: -40, flags: pepper.knight_rig.REACH, soft: HEAD, low: 18 },
-    pepper.knight_rig.Step { pose: REAR, frames: 30, vx: -5, vy: -46, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_HISS, low: 26 },
-    pepper.knight_rig.Step { pose: PLOUGH, frames: frames, vx: speed, vy: -25, ay: 2, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, hurts: HEAD, soft: HEAD, clash: HEAD },
+    pepper.knight_rig.Step { pose: REAR, frames: 36, vx: -5, vy: -46, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_HISS, low: 32 },
+    pepper.knight_rig.Step { pose: PLOUGH, frames: frames, vx: speed, vy: -25, ay: 2, flags: pepper.knight_rig.REACH, hurts: HEAD, soft: HEAD, clash: HEAD },
     pepper.knight_rig.Step { pose: FLOP, frames: 12, vx: 14, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
-    pepper.knight_rig.Step { pose: FLOP, frames: 46, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
+    pepper.knight_rig.Step { pose: FLOP, frames: 66, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
     pepper.knight_rig.Step { pose: GASP, frames: 12, vy: -11, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
     pepper.knight_rig.Step { pose: FLOP, frames: 12, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
-    pepper.knight_rig.Step { pose: DEEP, frames: 34, vy: 56, flags: pepper.knight_rig.REACH },
+    pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
     ]
 }
 
@@ -185,26 +187,23 @@ priv fn worm(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.Step { pose: STAND, frames: 30, vy: -46, flags: pepper.knight_rig.REACH, soft: HEAD },
         pepper.knight_rig.Step { pose: REAR, frames: 16, vy: -58, flags: pepper.knight_rig.REACH, soft: HEAD },
         pepper.knight_rig.Step { pose: ROAR, frames: 36, vy: -44, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, soft: HEAD, cue: C_ROAR },
-        pepper.knight_rig.Step { pose: DEEP, frames: 34, vy: 56, flags: pepper.knight_rig.REACH },
+        pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
     ])
-    pepper.knight_rig.move_table(mut p, r, "under", [pepper.knight_rig.Step { pose: DEEP, frames: 26, vy: 56, flags: pepper.knight_rig.REACH, low: 12 }])
-    pepper.knight_rig.move_table(mut p, r, "burst", worm_bursting(14, 28))
-    let two = worm_bursting(14, 26)
-    for s in worm_bursting(10, 26) { two.push(s.clone()) }
-    pepper.knight_rig.move_table(mut p, r, "burst_twice", two)
-    pepper.knight_rig.move_table(mut p, r, "sweep", worm_sweeping(48, 50))
-    pepper.knight_rig.move_table(mut p, r, "sweep_fast", worm_sweeping(60, 40))
+    pepper.knight_rig.move_table(mut p, r, "under", [pepper.knight_rig.Step { pose: DEEP, frames: 10, vy: 56, flags: pepper.knight_rig.REACH, low: 8 }])
+    pepper.knight_rig.move_table(mut p, r, "burst", worm_bursting())
+    pepper.knight_rig.move_table(mut p, r, "sweep", worm_sweeping(36, 56))
+    pepper.knight_rig.move_table(mut p, r, "sweep_fast", worm_sweeping(42, 48))
     pepper.knight_rig.move_table(mut p, r, "clashed", [
         pepper.knight_rig.Step { pose: HURT, frames: 10, vx: -20, vy: -22, ay: 1, flags: pepper.knight_rig.REACH, soft: HEAD },
         pepper.knight_rig.Step { pose: FLOP, frames: 10, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
-        pepper.knight_rig.Step { pose: FLOP, frames: 72, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
-        pepper.knight_rig.Step { pose: DEEP, frames: 34, vy: 56, flags: pepper.knight_rig.REACH },
+        pepper.knight_rig.Step { pose: FLOP, frames: 90, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
+        pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
     ])
     pepper.knight_rig.move_table(mut p, r, "rain", [
         pepper.knight_rig.Step { pose: DEEP, frames: 6, vy: 40, flags: pepper.knight_rig.REACH, cue: C_RUMBLE },
-        worm_up(TALL, 26, -78, 0), worm_up(GULP, 28, -62, C_GULP),
-        worm_up(SPIT, 10, -82, C_SPIT), worm_up(TALL, 16, -76, 0), worm_up(SPIT, 10, -82, C_SPIT), worm_up(TALL, 16, -76, 0), worm_up(SPIT, 10, -82, C_SPIT),
-        worm_up(TALL, 26, -76, 0), pepper.knight_rig.Step { pose: DEEP, frames: 34, vy: 56, flags: pepper.knight_rig.REACH },
+        worm_up(TALL, 26, -48, 0), worm_up(GULP, 34, -36, C_GULP),
+        worm_up(SPIT, 10, -52, C_SPIT), worm_up(TALL, 16, -46, 0), worm_up(SPIT, 10, -52, C_SIDES), worm_up(TALL, 16, -46, 0), worm_up(SPIT, 10, -52, C_SPIT),
+        worm_up(TALL, 26, -46, 0), pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
     ])
     pepper.knight_rig.move_table(mut p, r, "death", [
         worm_ending(WRITHE, 12, -62, C_SCREAM), worm_ending(WRITHE + 1, 12, -72, 0), worm_ending(WRITHE, 12, -62, C_SCREAM), worm_ending(WRITHE + 1, 12, -72, 0),
@@ -270,12 +269,6 @@ priv fn worm(mut p: pepper.sm83.Asm) {
     p.label("worm_go_${W_BURST}")
     p.a(W_BURST)
     p.call("worm_note")
-    p.load("boss_low")
-    p.test_a()
-    p.when(.NZ) { p =>
-        pepper.knight_rig.play(mut p, r, "burst_twice")
-        p.ret()
-    }
     pepper.knight_rig.play(mut p, r, "burst")
     p.ret()
 
@@ -299,7 +292,7 @@ priv fn worm(mut p: pepper.sm83.Asm) {
     p.label("worm_go_${W_RAIN}")
     p.a(W_RAIN)
     p.call("worm_note")
-    p.a(72)
+    p.a(52)
     p.call("worm_away")
     pepper.knight_rig.play(mut p, r, "rain")
     p.ret()
@@ -345,7 +338,7 @@ priv fn worm(mut p: pepper.sm83.Asm) {
         p.load("rig_x_2")
         p.op([0xB8, 0x3F, 0x3E, 0, 0x8F])
         p.store("rig_face")
-        dust(mut p, 48)
+        dust(mut p, 52)
         pepper.knight_rig.say(mut p, "worm_burst")
     }
     pepper.knight_rig.on(mut p, C_BURST) { p =>
@@ -366,7 +359,8 @@ priv fn worm(mut p: pepper.sm83.Asm) {
     pepper.knight_rig.on(mut p, C_HISS) { p => pepper.knight_rig.say(mut p, "worm_sweep") }
     pepper.knight_rig.on(mut p, C_GULP) { p => pepper.knight_rig.say(mut p, "thorn_rain") }
     pepper.knight_rig.on(mut p, C_ROAR) { p => pepper.knight_rig.say(mut p, "phase") }
-    pepper.knight_rig.on(mut p, C_SPIT) { p => p.call("worm_thorns") }
+    pepper.knight_rig.on(mut p, C_SPIT) { p => p.load("px"); p.op([0x47]); p.call("worm_thorn") }
+    pepper.knight_rig.on(mut p, C_SIDES) { p => p.call("worm_thorns") }
     pepper.knight_rig.on(mut p, C_SCREAM) { p => pepper.knight_rig.say(mut p, "stagger") }
     pepper.knight_rig.on(mut p, C_POP) { p =>
         p.call("worm_shards")
@@ -381,27 +375,30 @@ priv fn worm(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 
-    // Three thorns fall from the ceiling: one on the candle, one each side.
+    // Two lanes with room to stand between them. Omit a thorn beyond the edge instead of stacking it at the wall.
     p.label("worm_thorns")
-    p.op([0x3E, 212])
-    for _ in 0..3u64 {
-        p.op([0xF5])
-        p.call("random")
-        p.op([0xE6, 7, 0x47, 0xF1, 0xF5, 0x80, 0x47])
+    for left in [true, false] {
+        let skip = p.fresh()
         p.load("px")
-        p.op([0x80, 0x47])
+        if left { p.sub(36) } else { p.add(36) }
+        p.jump_if(.C, skip)
+        p.op([0x47])
         p.load("rig_min")
         p.op([0xD6, 8, 0xB8])
-        p.when(.NC) { p => p.op([0x47]) }
+        p.jump_if(.NC, skip)
         p.load("rig_max")
         p.op([0xB8])
-        p.when(.C) { p => p.op([0x47]) }
-        p.op([0x0E, 18, 0x11, 4, 0])
-        p.a(pepper.knight.GLOB)
-        p.call("throw")
-        p.when(.Z) { p => p.op([0x7D, 0xC6, 8, 0x6F, 0x36, pepper.knight_rig.tile(3, 44), 0x2C, 0x36, pepper.knight.DANGER]) }
-        p.op([0xF1, 0xC6, 48])
+        p.jump_if(.C, skip)
+        p.call("worm_thorn")
+        p.label(skip)
     }
+    p.ret()
+
+    p.label("worm_thorn")
+    p.op([0x0E, 18, 0x11, 4, 0])
+    p.a(pepper.knight.GLOB)
+    p.call("throw")
+    p.when(.Z) { p => p.op([0x7D, 0xC6, 8, 0x6F, 0x36, pepper.knight_rig.tile(3, 44), 0x2C, 0x36, pepper.knight.DANGER]) }
     p.ret()
 
     p.label("worm_shards")
@@ -432,13 +429,16 @@ priv fn worm(mut p: pepper.sm83.Asm) {
         p.ret()
     }
     p.set("rig_wince", 8)
+    p.load("part_hit")
+    p.test_a()
+    p.ret_if(.NZ)
+    // Head first in the rig. Add a quarter normally, or the full bonus after a sweep, without wrapping.
     p.load("rig_flags")
     p.and(pepper.knight_rig.OPEN)
-    p.when(.NZ) { p => p.op([0xCB, 0x20]) }
-    p.op([0x7A, 0xB7])
-    p.load("rig_x_2")
-    p.when_else(.Z, { p => p.op([0x3C, 0x3C]) }, { p => p.op([0x3D, 0x3D]) })
-    p.store("rig_x_2")
+    p.op([0x78])
+    p.when(.Z) { p => p.op([0xCB, 0x3F, 0xCB, 0x3F]) }
+    p.op([0x80, 0x47])
+    p.when(.C) { p => p.op([0x06, 255]) }
     p.ret()
 
     p.label("worm_wince")

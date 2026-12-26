@@ -85,6 +85,8 @@ struct Rig {
     more: Vec<Vec<i64>> = [],
     /// Parts the candle can ever meet, a bit each: only the first eight can.
     acts: u8,
+    /// All visible parts count, even between steps. Keep rig_soft for the move's weak spots.
+    exposed: bool = false,
     /// Parts that ring when nothing of it can be hurt. With a `rank`, whenever they themselves can't be.
     hard: u8 = 0,
     /// Parts a slash downwards bounces off, soft or not.
@@ -1052,32 +1054,40 @@ priv fn boxes(mut p: pepper.sm83.Asm, r: Rig) {
     let n = r.name
     let parts = pepper.knight_boss_art.parts(r.boss).len()
     p.label("${n}_parts")
-    // C = every part that does something.
-    p.load("rig_soft")
-    p.op([0x4F])
-    if r.hard != 0 {
-        if r.rank.len() > 0 { p.op([0xF6, r.hard, 0x4F]) } else { p.op([0xB7]); p.when(.Z) { p => p.op([0x0E, r.hard]) } }
+    if !r.exposed {
+        // C = every part that does something.
+        p.load("rig_soft")
+        p.op([0x4F])
+        if r.hard != 0 {
+            if r.rank.len() > 0 { p.op([0xF6, r.hard, 0x4F]) } else { p.op([0xB7]); p.when(.Z) { p => p.op([0x0E, r.hard]) } }
+        }
+        p.load("rig_hurts")
+        p.op([0xB1, 0x4F])
+        p.load("rig_clash")
+        p.op([0xB1, 0x4F])
     }
-    p.load("rig_hurts")
-    p.op([0xB1, 0x4F])
-    p.load("rig_clash")
-    p.op([0xB1, 0x4F])
     for place in 0..(if r.rank.len() > 0 { r.rank.len() } else { parts }) {
         let i = if r.rank.len() > 0 { r.rank[place] } else { place }
         if r.acts >> i.to_u8() & 1 == 0 { continue }
         let bit = 0x47 + (i * 8).to_u8()
         let empty = p.fresh()
         let done = p.fresh()
-        p.op([0xCB, bit - 6])
-        p.jump_if(.Z, empty)
-        // Bit 4 means nothing to the engine but that there's something to ring against.
-        p.op([0x06, if r.bounces >> i.to_u8() & 1 != 0 { 16 | pepper.knight.PART_BOUNCES } else { 16 }])
+        if r.exposed {
+            p.op([0x06, pepper.knight.PART_SOFT | pepper.knight.PART_BOUNCES])
+        } else {
+            p.op([0xCB, bit - 6])
+            p.jump_if(.Z, empty)
+            // Bit 4 means nothing to the engine but that there's something to ring against.
+            p.op([0x06, if r.bounces >> i.to_u8() & 1 != 0 { 16 | pepper.knight.PART_BOUNCES } else { 16 }])
+        }
         p.load("rig_hurts")
         p.op([0xCB, bit])
         p.when(.NZ) { p => p.op([0x04]) }
-        p.load("rig_soft")
-        p.op([0xCB, bit])
-        p.when(.NZ) { p => p.op([0x78, 0xF6, pepper.knight.PART_SOFT | pepper.knight.PART_BOUNCES, 0x47]) }
+        if !r.exposed {
+            p.load("rig_soft")
+            p.op([0xCB, bit])
+            p.when(.NZ) { p => p.op([0x78, 0xF6, pepper.knight.PART_SOFT | pepper.knight.PART_BOUNCES, 0x47]) }
+        }
         p.load("rig_clash")
         p.op([0xCB, bit])
         p.when(.NZ) { p => p.op([0xCB, 0xD0]) }
@@ -1085,7 +1095,8 @@ priv fn boxes(mut p: pepper.sm83.Asm, r: Rig) {
         p.op([0x6F, 0x3C])
         p.jump_if(.Z, empty)
         p.load_at("rig_parts", seat(i) + 3)
-        p.cp(r.floor + 12)
+        // The rising worm shows its first pixels 18 above the anchor.
+        p.cp(r.floor + (if r.boss == pepper.knight_boss_art.WORM && i == 0 { 18 } else { 12 }))
         p.jump_if(.NC, empty)
         p.op([0xC5, 0x67])
         p.load_at("rig_parts", seat(i) + 1)
@@ -1106,15 +1117,20 @@ priv fn boxes(mut p: pepper.sm83.Asm, r: Rig) {
     p.op([0xF5, 0x26, page(mut p, "${n}_looks"), 0x2A, 0x66])
     p.op([0xD6, BOX, 0x6F])
     p.when(.C) { p => p.op([0x25]) }
-    p.op([0x78, 0x12, 0x1C, 0xE6, pepper.knight.PART_SOFT, 0x3E, 0])
-    p.when(.Z) { p => p.a(2) }
-    p.store("rig_bits")
-    p.op([0x86, 0x23, 0x81, 0x12, 0x1C, 0xC1, 0x48])
-    p.load("rig_bits")
-    p.op([0x86, 0x23, 0x81, 0x12, 0x1C])
-    p.load("rig_bits")
-    p.op([0x87, 0x4F])
-    for _ in 0..2u64 { p.op([0x2A, 0x91, 0x12, 0x1C]) }
+    if r.exposed {
+        // The four bytes preceding the sprite list are the exact bounds of its ink.
+        p.op([0x78, 0x12, 0x1C, 0x2A, 0x81, 0x12, 0x1C, 0xC1, 0x2A, 0x80, 0x12, 0x1C, 0x2A, 0x12, 0x1C, 0x7E, 0x12])
+    } else {
+        p.op([0x78, 0x12, 0x1C, 0xE6, pepper.knight.PART_SOFT, 0x3E, 0])
+        p.when(.Z) { p => p.a(2) }
+        p.store("rig_bits")
+        p.op([0x86, 0x23, 0x81, 0x12, 0x1C, 0xC1, 0x48])
+        p.load("rig_bits")
+        p.op([0x86, 0x23, 0x81, 0x12, 0x1C])
+        p.load("rig_bits")
+        p.op([0x87, 0x4F])
+        for _ in 0..2u64 { p.op([0x2A, 0x91, 0x12, 0x1C]) }
+    }
     p.ret()
 }
 

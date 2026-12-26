@@ -73,10 +73,10 @@ Capital letters in the room grids mark tough creatures. Weapons start dropping i
 Every attack has a wind-up of at least 18 frames for weak creatures and 24 for tough ones. No more than two creatures may start attacks in the same half second, and none may attack from off screen. At most 6 fight at once; ambushes send more in waves.
 
 ## Bosses
-Health bar along the top. Every attack has a pose and a sound of its own at least 24 frames before it hurts. Three attacks each, faster and with one change below half health. Each has one opening that rewards the area's lesson. Aim for 60 to 90 seconds.
+Health bar along the top. Every attack has a pose and a sound of its own at least 24 frames before it hurts. Three attacks each, faster and with one change below half health. Each has an opening that rewards the area's lesson. Aim for 45 to 70 seconds in Rootwell and 60 to 90 seconds after that.
 | Boss | Attacks | Opening | Below half | Drops |
 |---|---|---|---|---|
-| **Thorn worm** (Rootwell) | bursts from the floor under you, dust first; sweeps across at head height; rains thorns | the head rests on the ground after a sweep; dash over the body to reach it | two bursts in a row | Thorn whip |
+| **Thorn worm** (Rootwell) | dust marks the burst, a low sweep crosses the room, thorns fall in alternating lanes | slash any coil, aim for the head for more damage. It rests after a burst and takes double at the head after a sweep | a quicker sweep and a shorter dust warning | Thorn whip |
 | **The great bell** (Belfry) | swings side to side; slams and sends a wave both ways; calls three flies | slash the clapper when the bell tips up; walls let you cling above the wave | the swing drops lower, waves come in pairs | Bell hammer |
 | **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | an arm sticks after a slam, hurt it to bring the head up; double jump clears the sweep | the water rises above the floor, leaving the ledges and high shelves dry | Drain jet |
 | **The great moth** (Mothwood) | dives; shakes dust that hangs in the air; beats its wings to push you to the thorns | lands and folds after three dives; shots light the dust, and burning dust hurts it | the room goes dark but for your flame and its eyes | Moth swarm |
