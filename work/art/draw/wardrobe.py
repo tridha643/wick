@@ -12,9 +12,9 @@ OUTFITS = {
     'black suit': (SUIT, FIRE),
     'plain wax': ([(12, 6, 4), (22, 16, 11), (31, 29, 23)], FIRE),
     'beeswax': ([(10, 3, 2), (31, 30, 24), (31, 22, 5)], FIRE),
-    'bell ringer': ([(13, 20, 31), (31, 24, 7), (4, 8, 20)], FIRE),
-    'moth cloak': ([(21, 12, 23), (30, 26, 21), (10, 4, 14)], FIRE),
-    'burnt out': ([(15, 14, 17), (31, 16, 3), (5, 5, 7)], BLUE_FIRE),
+    'bell ringer': ([(17, 25, 31), (31, 24, 7), (4, 8, 20)], FIRE),
+    'moth cloak': ([(21, 12, 23), (28, 22, 20), (10, 4, 14)], FIRE),
+    'burnt out': ([(19, 18, 21), (31, 16, 3), (5, 5, 7)], BLUE_FIRE),
 }
 EDGE, TRIM, CLOTH = 1, 2, 3
 unit = lambda v: v / max(1e-6, np.hypot(*v))
@@ -83,16 +83,23 @@ class Cloth:
         if 0 <= x < W and 0 <= y < H and s.a[y, x] == only: s.a[y, x] = c
 
 
+def bare(n):
+    """His body without the coat's tails, for the poses the rig drew (sitting was drawn by hand). What would reach past the suit is cut, and gets its outline."""
+    if n not in HOW or n.startswith('sit'): return None
+    on = F[n].a > 0; a = np.where(on, WICK.pose(**HOW[n] | {'tail': ()}).a, 0); a[(a > EDGE) & dil(~on)] = EDGE; return a
+
+
 def wax(c, sway=0, long=1.):
     """A candle and nothing else: no shirt, no cuffs. He's modelled by shade, and what runs off him has set in drips."""
-    a, b = c.a, c.b
+    a, b = c.a, c.b; nude = bare(c.n)
+    if nude is not None: a[:] = nude
     a[a == TRIM] = CLOTH; a[(a == EDGE) & c.inside() & c.wrists()] = CLOTH
     for m in blobs((a == EDGE) & c.inside(), 8):                             # the suit's seams go too
-        if m.sum() < 6: a[m] = CLOTH
+        a[m] = CLOTH if m.sum() < 4 else TRIM
     low = np.roll(a, -1, 0); back = np.roll(a, 1, 1); top = np.roll(a, 1, 0)
     a[(a == CLOTH) & ((low == EDGE) | (back == EDGE)) & (top != EDGE)] = TRIM
-    for side, long in ((.9, 5), (-1.2, 3)):                                 # two runs from the neck
-        for k in range(long): c.dot(b['neck'] - b['up'] * (k + .5) + b['fwd'] * side, TRIM)
+    for side, drops in ((.9, 5), (-1.2, 3)):                                # two runs from the neck
+        for k in range(drops): c.dot(b['neck'] - b['up'] * (k + .5) + b['fwd'] * side, TRIM)
 
 
 def beeswax(c, sway=0, long=1.):
@@ -100,8 +107,8 @@ def beeswax(c, sway=0, long=1.):
     b = c.b; up, fwd, neck = b['up'], b['fwd'], b['neck']; L = sum(q for _, q in trail(c.n))
     for k in (3, 5): c.dot(neck - up * k + fwd * 2.4, EDGE)
     pts = c.chain(neck - fwd * 1.6 + up * .4, bent(trail(c.n), sway), long * min(1., (15 if L == 15 else 11.5) / L))
-    at = c.along(pts); m = c.limb(pts, 1.25, 1.55); c.lay(m, np.where((at.max() - at) % 4 < 2.4, TRIM, EDGE))
-    m = c.limb([neck - fwd * 2.4 + up * .7, neck + fwd * 2.3 + up * .3], 1.35, 1.35); c.lay(m, np.where(np.floor((c.X - neck[0]) * fwd[0] + (c.Y - neck[1]) * fwd[1]) % 3 == 0, EDGE, TRIM))
+    at = c.along(pts); m = c.limb(pts, 1.25, 1.55); c.lay(m, np.where((at.max() - at) % 6 < 3.4, TRIM, EDGE))
+    m = c.limb([neck - fwd * 2.4 + up * .7, neck + fwd * 2.3 + up * .3], 1.35, 1.35); c.lay(m, TRIM)
 
 
 def ringer(c, sway=0, long=1.):
@@ -110,7 +117,7 @@ def ringer(c, sway=0, long=1.):
     a[(a == TRIM) & ~c.wrists()] = CLOTH
     for k in (2.5, 4.5, 6.5): c.dot(neck - up * k + fwd * 1.5, TRIM)
     links = bent(trail(c.n)[:2], sway); collar = c.limb([neck - fwd * 2.2 - up * .1, neck + fwd * 1.8 - up * .3], 1.4, 1.1)
-    if c.fast(): m = collar | c.limb([neck - fwd * 2.2 + up * .8, neck - fwd * 3.4 - up * .6], 1.9, 1.7) | c.limb(c.chain(neck - fwd * 3, links, .7 * long), 1.6, .6)
+    if c.fast(): m = collar | c.limb([neck - fwd * 2.2 + up * .8, neck - fwd * 3.4 - up * .6], 1.9, 1.7) | c.limb(c.chain(neck - fwd * 3, links, .5 * long), 1.7, 1.1)
     else:
         back = V(*F[c.n].head[0]) - fwd * 2.7
         m = collar | c.limb([back + up * 1.7 + fwd * .4, back - up * .6, neck - fwd * 1.5 - up * .4], 1.35, 1.7) | c.limb(c.chain(back + up * 1.2 - fwd * .6, links, .6 * long), 1.3, .5)
@@ -128,6 +135,7 @@ def moth(c, sway=0, long=1.):
         root = neck + fwd * k * .7; out = unit(fwd * k * .5 - up * 1.1 + wind * .9); m |= c.limb([root, root + out * (3.6 if k % 2 else 2.4)], .95, .45)
     m |= c.limb([neck - fwd * 2.4, neck + fwd * 2.2], 1.2, 1.2); c.over[m] = TRIM
     for k in (-2, 0, 2): p = neck + fwd * k * 1.1 - up * .6 + wind * .6; c.over[c.near(p, .72)] = CLOTH
+    if c.n not in SHELL: h, x, y = head_of(F[c.n]); c.over[y + GY:y + GY + 8, x + CX:x + CX + 8][h > 0] = 0      # his chin stays clear of it
 
 
 def burnt(c, sway=0, long=1.):
@@ -145,7 +153,7 @@ def burnt(c, sway=0, long=1.):
 DRESS = {'plain wax': wax, 'beeswax': beeswax, 'bell ringer': ringer, 'moth cloak': moth, 'burnt out': burnt}
 def char(h):
     """The crown of his head, where the flame's light soaked into the wax, burnt black, with embers along the edge of what's left."""
-    crown = h == 3; edge = crown & dil(h == 2); Y, X = np.mgrid[0:8, 0:8]; h = h.copy(); h[crown] = 1; h[edge & ((X + Y) % 2 == 0)] = 3; return h
+    crown = h == 3; edge = crown & dil(h == 2); Y, X = np.mgrid[0:8, 0:8]; h = h.copy(); h[crown] = 1; h[edge & ((X + Y) % 3 != 0)] = 3; return h
 
 
 def price(n, sway, long):

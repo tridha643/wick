@@ -32,8 +32,8 @@ def head_of(f):
     return HEAD[f.look if f.look in ('shut', 'mean', 'out', 'away') or str(f.look).startswith('spin') else 'fwd' if tilt > 9 else 'back' if tilt < -9 else 'up'], x - 4, y - 4
 
 
-F = {}
-def f(n, **k): F[n] = WICK.pose(**k)
+F = {}; HOW = {}
+def f(n, **k): F[n] = WICK.pose(**k); HOW[n] = k
 R, SL, DG, ST, DN = 0, 27, 45, 63, 90        # the blade's angles: level, slanting, diagonal, steep, straight down
 # Idle: upright and unhurried. A breath lifts the chest and the tails drift after it.
 for i, (b, t) in enumerate(((0, 0), (1, 6), (2, 14), (1, 10))):

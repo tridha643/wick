@@ -8,6 +8,8 @@ SIDE = 160                                                                 # a f
 TRAILS = ('beeswax', 'bell ringer')                                        # the outfits with something long enough to need bending
 ONE_SHAPE = ('idle', 'run', 'run_fire', 'fall', 'stream', 'plunge', 'cling', 'dash', 'bolt', 'sit', 'heal', 'slash_a', 'slash_b', 'slash_c')      # poses that follow each other bend alike
 
+CROWDED = ('air_b2',)                                                      # under the Thorn whip's slash, so no line may hold more of him than before
+
 
 def field(a, x=-CX, y=-GY):
     m = np.zeros((SIDE, SIDE), a.dtype); m[y + 80:y + 80 + a.shape[0], x + 80:x + 80 + a.shape[1]] = a; return m
@@ -58,6 +60,7 @@ def jobs_of(E):
     jobs = {}
     for n in E.order:
         (limit, _), ls = E.plain[n]; body = next(l for l in ls if l[0] == 'body'); rest = [r + sum((lines(l[4]) for l in ls if l[0] != 'body'), np.zeros(SIDE, int)) for r in E.others(n)]
+        if n in CROWDED: rest = [limit - lines(body[4])]
         few = [w for w in E.ways(*body[1:4]) if len(w) <= len(body[4])]; jobs[n] = ([body[4]] + few[:5], rest, limit)
     return jobs
 
