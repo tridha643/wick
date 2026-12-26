@@ -1895,11 +1895,11 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         p.load("lit")
         p.and(0x1E)
         p.op([0x06, 0])
-        p.label("count_lamps")
+        p.label("count_great_lamps")
         p.op([0xCB, 0x3F])
         p.when(.C) { p => p.op([0x04]) }
         p.test_a()
-        p.jump_if(.NZ, "count_lamps")
+        p.jump_if(.NZ, "count_great_lamps")
         p.hl("crossing_pages")
         p.op([0x48, 0x06, 0, 0x09, 0x7E])
         p.store("palette_page")
