@@ -17,6 +17,7 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | Select opens the map; a fork's two pictures (`forks.png`) | done, a proof each |
 | The smoke in the Hall's chase rooms | done, seven proofs. ENGINE.md, Rooms and the run |
 | The old candle's line in the Crossing | done, three proofs. ENGINE.md, Rooms and the run |
+| No late frame and no creature gone for more than 2 frames in a full room | done, two proofs, and `work/final/check --points 5`. ENGINE.md, sections 6 and 11. The fight tester of `beasts_joined.patch` stops on the frame the last one falls, and `tell_kill` comes a frame later, so now and then it calls a won fight "lost" |
 | Music | joined: 19 songs by `work/music/HANDOFF.md`. Not used: `music_duck`, `music_ping` and the hooks. They were for new effects, and the current ones stay |
 | B1b Flare, B1c flood, B1d a scripted run | not started |
 

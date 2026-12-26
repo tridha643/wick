@@ -175,6 +175,11 @@ const LADDER: [[u8; 8]; 7] = [
     [2, 0, 1, 1, 0, 2, 0, 0],
 ]
 const STAGGER: u8 = 14
+/// Of the 154 lines a frame has: when a swing's second victim has to wait for the freeze, and when the next has in there.
+const STRIKE_BY: u8 = 45
+const SETTLE_BY: u8 = 80
+/// What was put off is only to count and pay for a kill.
+const FELL: u8 = 8
 /// Nobody has attacked for this long: the nearest one does.
 const TOO_QUIET: u8 = 90
 /// A body flies at the nearest creature up to this far ahead.
@@ -223,6 +228,7 @@ const KILLED_BY_BOSS: u8 = 0x40
 const ROOM_BYTES: u64 = 11
 /// Where an actor keeps its state and its stun.
 const F_STATE: u8 = 6
+const F_VY: u8 = 12
 const F_OPEN: u8 = 15
 /// A creature's row: the bytes copied to `k_`, one of which is what it becomes in a lit area, then its loops.
 const K_BYTES: u64 = 30
@@ -676,9 +682,13 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("go new_kind new_x new_y new_hits new_flag lamp_x lamp_y near_lamp burned lighting")
     p.vars("shot_life shot_x shot_y shot_vx shot_vy shot_back waves wave_wait ambush rain had_life")
     p.array("waves_at", 2)
-        p.vars("qx qy q_read q_write rows wide list_end oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first fx_next fx_x fx_y fx_kind count at_x at_y digit")
+        p.vars("qx qy q_read q_write rows wide list_end oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first drawn_1 drawn_2 fx_next fx_x fx_y fx_kind count at_x at_y digit")
     for i in 0..FX_SLOTS { p.array("fx$i", 4) }
     p.vars("drain_page")
+    // Who a swing has yet to hurt, or with FELL who it killed and has yet to pay for, and how many. `settled`: it has hurt
+    // someone this frame.
+    p.array("owed", ACTOR_SLOTS.to_u64())
+    p.vars("owing settled settle_for")
     // `smoke_side` is the door it came by. `smoke_x` counts pixels from there. `smoke_due`: 1 new tiles to send, 2 columns too.
     p.vars("smoke smoke_side smoke_x smoke_part smoke_wait smoke_back smoke_step smoke_col smoke_due smoke_at smoke_look")
     p.array("smoke_src", 2)
@@ -1732,7 +1742,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     }
 
     p.op([0xAF])
-    for name in ["boss", "boss_phase", "split", "slow", "white", "throws_n", "front_n", "back_n", "q_read", "q_write", "spark_half", "leave", "shake", "stop", "near_lamp", "near_weapon", "hit_on", "waves", "ambush", "rain", "had_life", "doors_on", "wet", "held", "worn_bg", "worn_obj", "bg_busy", "bg_half", "bgq_n", "send_rows", "placed", "taking"] { p.store(name) }
+    for name in ["boss", "boss_phase", "split", "slow", "white", "throws_n", "front_n", "back_n", "q_read", "q_write", "spark_half", "leave", "shake", "stop", "owing", "near_lamp", "near_weapon", "hit_on", "waves", "ambush", "rain", "had_life", "doors_on", "wet", "held", "worn_bg", "worn_obj", "bg_busy", "bg_half", "bgq_n", "send_rows", "placed", "taking"] { p.store(name) }
     p.load("room_clear")
     p.op([0x47])
     p.load("room_waves")
@@ -5832,7 +5842,7 @@ priv fn dead_state(mut p: pepper.sm83.Asm) {
 
 priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.label("actors_update")
-    zero(mut p, "m_i k_loaded near_lamp near_weapon near_gift ready_ember arm_near back_n front_n")
+    zero(mut p, "settled settle_for m_i k_loaded near_lamp near_weapon near_gift ready_ember arm_near back_n front_n")
     p.tick_down("turn_1")
     p.tick_down("turn_2")
     // Who was nearest last frame, and how long it's been since anyone on screen attacked.
@@ -5866,26 +5876,29 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.load("m_i")
             p.op([0x6F, 0x26, 0xC4])
         }
-        p.de("m_kind")
-        for _ in 0..16u64 { p.op([0x2A, 0x12, 0x1C]) }
-        // The same kind as the last one: its row is still here.
-        p.load("m_kind")
-        p.cp_var("k_loaded")
-        p.when(.NZ) { p =>
-            p.load("m_kind")
-            p.store("k_loaded")
-            p.call("creature_row")
-            p.de("k_hits")
-            for _ in 0..K_BYTES { p.op([0x2A, 0x12, 0x1C]) }
+        // A weapon lying out of reach only gets every other frame.
+        p.op([0x7E])
+        p.cp(kind_of("weapon"))
+        p.when(.Z) { p =>
+            p.load("frame")
+            p.op([0xCB, 0x37, 0xAD, 0xE6, 16])
+            p.when(.Z) { p =>
+                p.load("px")
+                p.op([0x2C, 0x96, 0x2D])
+                p.add(14)
+                p.cp(29)
+                p.when(.NC) { p =>
+                    p.op([0x7D, 0xC6, F_VY, 0x6F, 0x56, 0x7D, 0xD6, F_VY, 0x6F, 0x7A, 0xB7])
+                    p.jump_if(.Z, "actor_next")
+                }
+            }
         }
+        p.call("actor_in")
         p.call("actor")
         p.load("m_kind")
         p.test_a()
         p.when(.NZ) { p => p.call("look") }
-        p.load("m_i")
-        p.op([0x5F, 0x16, 0xC4])
-        p.hl("m_kind")
-        for _ in 0..16u64 { p.op([0x2A, 0x12, 0x1C]) }
+        p.call("actor_out")
     }
     p.label("actor_next")
     p.load("m_i")
@@ -5893,6 +5906,98 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.store("m_i")
     p.cp(ACTOR_SLOTS * 16)
     p.jump_if(.NZ, "actor_loop")
+    p.ret()
+
+    // The actor at HL into `m_`, and its row into `k_`.
+    p.label("actor_in")
+    p.de("m_kind")
+    for _ in 0..16u64 { p.op([0x2A, 0x12, 0x1C]) }
+    // The same kind as the last one: its row is still here.
+    p.load("m_kind")
+    p.cp_var("k_loaded")
+    p.ret_if(.Z)
+    p.load("m_kind")
+    p.store("k_loaded")
+    p.call("creature_row")
+    p.de("k_hits")
+    for _ in 0..K_BYTES { p.op([0x2A, 0x12, 0x1C]) }
+    p.ret()
+
+    p.label("actor_out")
+    p.load("m_i")
+    p.op([0x5F, 0x16, 0xC4])
+    p.hl("m_kind")
+    for _ in 0..16u64 { p.op([0x2A, 0x12, 0x1C]) }
+    p.ret()
+
+    // A = the lines gone since the last picture was done.
+    p.label("lines_gone")
+    p.op([0xF0, 0x44, 0xD6, 144])
+    p.ret_if(.NC)
+    p.op([0xC6, 154])
+    p.ret()
+
+    // Puts what happens to this one off until the freeze. With C, what's put off is FELL and how it went.
+    p.label("owe")
+    p.op([0x0E, 0])
+    p.label("owe_for")
+    p.load("m_i")
+    p.op([0xB1, 0x47])
+    p.load("owing")
+    p.op([0x5F, 0x16, 0])
+    p.hl("owed")
+    p.op([0x19, 0x70, 0xB7])
+    p.when(.NZ) { p =>
+        // It may be the last one put off already.
+        p.op([0x2B, 0x7E, 0xB8])
+        p.ret_if(.Z)
+    }
+    p.inc("owing")
+    p.ret()
+
+    // The rest of a swing that met too many for one frame. It runs while the world stands still, and what it adds to the
+    // freeze counts from the frame the swing landed on.
+    p.label("settle")
+    zero(mut p, "k_loaded")
+    p.inc("settle_for")
+    p.load("stop")
+    p.add_var("settle_for")
+    p.store("stop")
+    p.label("settle_next")
+    p.dec("owing")
+    p.op([0x5E, 0x16, 0])
+    p.hl("owed")
+    p.op([0x19, 0x7E, 0xF5, 0xE6, 0xF0])
+    p.store("m_i")
+    p.op([0x6F, 0x26, 0xC4])
+    p.call("actor_in")
+    p.op([0xF1, 0xE6, 15, 0x4F])
+    p.when_else(.NZ, { p => p.call("pay_kill") }, { p =>
+        p.load("m_hits")
+        p.test_a()
+        p.when_else(.Z, { p =>
+            p.call("kept_cause")
+            p.call("kill")
+        }, { p => p.call("strike") })
+    })
+    // Its picture shows the blow. What else that draws was drawn already.
+    for list in ["front_n", "back_n"] { p.load(list); p.op([0xF5]) }
+    p.load("m_kind")
+    p.test_a()
+    p.when(.NZ) { p => p.call("look") }
+    for list in ["back_n", "front_n"] { p.op([0xF1]); p.store(list) }
+    p.call("actor_out")
+    p.call("lines_gone")
+    p.cp(SETTLE_BY)
+    p.when(.C) { p =>
+        p.load("owing")
+        p.test_a()
+        p.jump_if(.NZ, "settle_next")
+    }
+    p.load("stop")
+    p.sub_var("settle_for")
+    p.when(.C) { p => p.a(0) }
+    p.store("stop")
     p.ret()
 
     // `.C` when the smoke has gone over this one. It stands still in there, unseen, until the smoke draws off.
@@ -5936,16 +6041,13 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         zero(mut p, "m_kind")
         p.ret()
     }
-    // Resolve secondary damage once, before gravity.
+    // Something other than a blow finished it, like a body thrown at it. It dies in a freeze of its own.
     p.load("k_traits")
     p.and(ALIVE)
     p.when(.NZ) { p =>
         p.load("m_hits")
         p.test_a()
-        p.when(.Z) { p =>
-            p.call("power_cause")
-            p.jump("kill")
-        }
+        p.jump_if(.Z, "owe")
         more(mut p, M_SLASHED)
         p.op([0x7E, 0xB7])
         p.when(.NZ) { p => p.op([0x35]) }
@@ -6073,6 +6175,18 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.when(.NZ) { p =>
             p.call("overlaps_hit")
             p.when(.C) { p =>
+                // The first one a swing meets takes it at once. When the frame is full the rest take it in the freeze.
+                p.load("cut_id")
+                p.cp_var("m_cut")
+                p.when(.NZ) { p =>
+                    p.load("settled")
+                    p.test_a()
+                    p.when(.NZ) { p =>
+                        p.call("lines_gone")
+                        p.cp(STRIKE_BY)
+                        p.jump_if(.NC, "owe")
+                    }
+                }
                 p.call("strike")
                 // A shot may be inside it too, and it only dies once.
                 p.call("gone")
@@ -6569,6 +6683,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.call("wall_between")
         p.ret_if(.C)
     }
+    p.set("settled", 1)
     p.assign("blow", "cut_aim")
     p.assign("fx_x", "m_x")
     p.assign("fx_y", "m_y")
@@ -6693,6 +6808,21 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     zero(mut p, "crit soft")
     p.ret()
 
+    // Remembers what did it, a slash too, for `kept_cause`.
+    p.label("keep_cause")
+    p.load("m_i")
+    p.op([0xCB, 0x37, 0xC6, 0x64, 0x6F, 0x26, 0xCA])
+    p.load("blow")
+    p.op([0xF6, 0x80, 0x77])
+    p.ret()
+
+    p.label("kept_cause")
+    p.call("power_cause")
+    p.load("blow")
+    p.and(0x7F)
+    p.store("blow")
+    p.ret()
+
     // What a blow of C comes to in A, by `blow` and `crit`: twice as much when it's critical, whoever said so.
     p.label("weigh")
     p.load("crit")
@@ -6761,8 +6891,24 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.load("m_kind")
     p.cp(kind_of("smoke"))
     p.when(.Z) { p => p.op([0x0E, 16]) }
-    p.call("tell_kill")
-    p.jump("dies")
+    p.hl("k_dies")
+    p.op([0x2A, 0xB6])
+    p.when(.NZ) { p =>
+        p.call("tell_kill")
+        p.jump("dies")
+    }
+    // It's thrown now, and counted and paid for in the freeze.
+    p.op([0x79, 0xF6, FELL, 0x4F])
+    p.call("owe_for")
+    p.call("keep_cause")
+    p.label("body_flies")
+    p.set("m_state", FLUNG)
+    // The first victim's slot stays on this body, even if it throws another one.
+    p.assign("m_cut", "cut_id")
+    p.set("m_rest", 255)
+    p.set("m_hits", 1)
+    zero(mut p, "m_wait m_open m_vy")
+    p.ret()
 
     // C = 1 tough, 4 the last, 8 a boss.
     p.label("tell_kill")
@@ -6894,36 +7040,34 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     // Power has already counted the kill and dropped its wax.
     p.label("dies")
     p.hl("k_dies")
-    p.op([0x7E, 0x23, 0xB6, 0x2B])
-    p.jump_if(.NZ, "own_routine")
-    // A kill pays at once: glow, speed, and every way of moving back.
+    p.jump("own_routine")
+
+    // C = FELL and how it went. A kill pays glow, speed, and every way of moving back.
+    p.label("pay_kill")
+    p.op([0x79, 0xEE, FELL, 0x4F, 0xC5])
+    p.call("kept_cause")
+    p.op([0xC1])
+    p.call("tell_kill")
     p.call("gain_glow")
     p.assign("haste", "power_rush")
     zero(mut p, "dashed winged roll_wait")
     // An ambush pays at its end instead.
     p.load("ambush")
     p.test_a()
-    p.jump_if(.NZ, "body_flies")
-    p.load("k_drops")
-    p.cp(NO_WEAPON)
-    p.when(.NZ) { p =>
-        ask_run(mut p, "drop")
-        p.when(.C) { p =>
-            p.op([0x0E, 0])
-            p.call("leave_weapon")
+    p.when(.Z) { p =>
+        p.load("k_drops")
+        p.cp(NO_WEAPON)
+        p.when(.NZ) { p =>
+            ask_run(mut p, "drop")
+            p.when(.C) { p =>
+                p.op([0x0E, 0])
+                p.call("leave_weapon")
+            }
         }
     }
-    p.label("body_flies")
     p.op([0x0E, MOVE_THROW])
-    p.call("power_move")
-    p.set("m_state", FLUNG)
-    // The first victim's slot stays on this body, even if it throws another one.
-    p.assign("m_cut", "cut_id")
-    p.set("m_rest", 255)
-    p.set("m_hits", 1)
-    zero(mut p, "m_wait m_open m_vy")
+    p.jump("power_move")
 
-    p.ret()
     p.label("aim_body")
     // The nearest one ahead of it, within 30 degrees, is what it's thrown at.
     p.set("aim_d", BODY_REACH)
@@ -9783,41 +9927,83 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.load("back_n")
     p.jump("draw_list")
 
+    // A line shows ten sprites. The first two creatures to be seen go first, and the next two on the frame after, so none of
+    // six is gone for more than two frames. Then everything else.
     p.label("draw_actors")
-    // Keep the five-slot stride, advancing by two occupied slots per frame.
     zero(mut p, "arm_count")
+    p.a(0xFF)
+    p.store("drawn_1")
+    p.store("drawn_2")
     p.load("draw_first")
     p.store("draw_i")
     p.set("rows", ACTOR_SLOTS)
-    p.label("draw_actor_loop")
+    p.label("draw_turns")
+    p.load("draw_i")
+    p.op([0x6F, 0x26, 0xC4, 0x7E, 0x3D])
+    p.cp(kind_of("smoke"))
+    p.when(.C) { p =>
+        p.load("oam_i")
+        p.op([0xF5])
+        p.call("draw_actor")
+        p.op([0xC1])
+        p.load("oam_i")
+        p.op([0xB8])
+        p.when(.NZ) { p =>
+            p.load("drawn_1")
+            p.op([0x3C])
+            p.jump_if(.NZ, "draw_second")
+            p.assign("drawn_1", "draw_i")
+        }
+    }
+    p.call("draw_on")
+    p.jump_if(.NZ, "draw_turns")
+    p.jump("draw_others")
+    p.label("draw_second")
+    p.assign("drawn_2", "draw_i")
+    p.call("draw_on")
+    p.load("draw_i")
+    p.store("draw_first")
+    p.label("draw_others")
+    p.set("rows", ACTOR_SLOTS)
+    p.label("draw_others_loop")
     p.load("draw_i")
     p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
     p.when(.NZ) { p =>
-        p.op([0x26, 0xDC, 0x7D, 0xC6, M_X, 0x6F, 0x2A, 0x47, 0x2A, 0x4F, 0x2A, 0x57, 0x5E, 0x1C])
+        p.load("drawn_1")
+        p.op([0xBD])
         p.when(.NZ) { p =>
-            p.inc("arm_count")
-            p.op([0x7E])
-            p.cp(3)
-            p.when(.Z) { p => p.assign("draw_first", "draw_i") }
-            p.op([0x1D])
-            p.call("to_screen")
-            p.op([0xCB, 0x63])
-            p.when(.NZ) { p =>
-                p.op([0xCB, 0xA3, 0xC5, 0xD5, 0x79, 0xD6, 16, 0x4F])
-                p.call("pair")
-                p.op([0xD1, 0xC1, 0x7A, 0xC6, 4, 0x57])
-            }
-            p.call("pair")
+            p.load("drawn_2")
+            p.op([0xBD])
+            p.when(.NZ) { p => p.call("draw_actor") }
         }
     }
+    p.call("draw_on")
+    p.jump_if(.NZ, "draw_others_loop")
+    p.ret()
+
+    // Five slots on, which meets each of the twelve once. Adding first would run past 255. `.Z` after the twelfth.
+    p.label("draw_on")
     p.load("draw_i")
-    // Five slots on, which meets each of the twelve once. Adding first would run past 255.
     p.sub((ACTOR_SLOTS - 5) * 16)
     p.when(.C) { p => p.add(ACTOR_SLOTS * 16) }
     p.store("draw_i")
     p.dec("rows")
-    p.jump_if(.NZ, "draw_actor_loop")
     p.ret()
+
+    // The picture of the actor in slot L.
+    p.label("draw_actor")
+    p.op([0x26, 0xDC, 0x7D, 0xC6, M_X, 0x6F, 0x2A, 0x47, 0x2A, 0x4F, 0x2A, 0x57, 0x5E, 0x1C])
+    p.ret_if(.Z)
+    p.inc("arm_count")
+    p.op([0x1D])
+    p.call("to_screen")
+    p.op([0xCB, 0x63])
+    p.when(.NZ) { p =>
+        p.op([0xCB, 0xA3, 0xC5, 0xD5, 0x79, 0xD6, 16, 0x4F])
+        p.call("pair")
+        p.op([0xD1, 0xC1, 0x7A, 0xC6, 4, 0x57])
+    }
+    p.jump("pair")
 
     // Hide the hardware sprites this frame left over from the last.
     p.label("hide_rest")
@@ -10718,9 +10904,13 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
         call_far(mut p, "drain_quarter")
     }
     p.load("stop")
-    p.test_a()
+    p.hl("owing")
+    p.op([0xB6])
     p.when(.NZ) { p =>
-        p.dec("stop")
+        p.tick_down("stop")
+        p.load("owing")
+        p.test_a()
+        p.when(.NZ) { p => call_far(mut p, "settle") }
         // Sparks and stars go on while everything else stands still.
         p.set("frozen", 1)
         call_far(mut p, "draw_sprites")
@@ -10763,10 +10953,11 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
             p.jump("main_loop")
         }
     }
+    zero(mut p, "rung")
     for name in ["player", "shots_update", "actors_update"] { call_far(mut p, name) }
     for name in ["boss_update", "throws_update"] { call_far(mut p, name) }
     p.call("waves_update")
-    zero(mut p, "press rung")
+    zero(mut p, "press")
     for event in [("lost", "die"), ("burned", "scorch"), ("leave", "change_room"), ("lighting", "light_area"), ("taking", "take_it")] {
         p.load(event.0)
         p.test_a()
