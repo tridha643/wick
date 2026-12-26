@@ -15,10 +15,23 @@ def rooms():
 
 def enter(room):
     number,area,name,side,_ = room
+    if "g" not in CACHE: lab()  # Always take the same saved-state path, even for the first fight.
     g = lab()
+    # The slice stub shuts every pool door. Open the declared entrance before
+    # the engine finds the floor, or it puts the hero inside the left wall.
+    def arrival(_):
+        g.p.memory[SYM['run_exits']+side]=1
+        g.p.memory[SYM['run_locks']+side]=0
+    g.p.hook_register(BANK['set_doors'],SYM['set_doors'],arrival,None)
+    g.w('masks_max',5)
+    g.w('masks',5)
     g.w('run_exits',number,side^1)
     g.w('leave',(side^1)+1)
-    g.step(45)
+    g.step(28)
+    g.p.hook_deregister(BANK['set_doors'],SYM['set_doors'])
+    # No run graph in this build. Disable return travel after the entry.
+    g.w('run_exits',255,side)
+    g.step()
     assert (g.r('room'),g.r('area'),g.r('run_arrive'))==(number,area,side), (name,g.info())
     return g
 

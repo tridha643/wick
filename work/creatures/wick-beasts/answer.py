@@ -35,6 +35,14 @@ def unhurt(g): ok(g.r('masks')==4,'hurt')
 def crawler():
     g=go('crawler',30,4); until(g,1); g.step(22); roll(g,'right'); until(g,3); chase(g); unhurt(g); return 'rolled through, struck while tired'
 @test
+def fly():
+    g=go('fly',40,12); until(g,1); g.step(23); roll(g,'right'); until(g,3); chase(g); unhurt(g)
+    return 'rolled through the dive, struck on landing'
+@test
+def lit_wisp():
+    g=go('lit_wisp',50,12); until(g,1); g.step(19); roll(g,'right'); until(g,3); chase(g); unhurt(g)
+    return 'rolled through, caught it after the rush'
+@test
 def hopper():
     g=go('hopper',45,4); until(g,2); g.step(8); roll(g,'right'); until(g,3); f=chase(g); unhurt(g); return f'rolled under, struck after {f}'
 @test
@@ -106,7 +114,12 @@ def dropper():
 @test
 def dropper_shot():
     g=go('dropper',4,4,90); until(g,7,safe=True); g.step(20); g.w('px',60); g.w('dir',0); g.w('face',0); g.a(0,'rest',90); g.a(0,'y',150); g.w('glow',9); g.w('embers',5); g.step(2); 
-    ok(state(g)[0]==7,state(g)); y=g.a(0,'y'); return f'hangs at {y}'
+    ok(state(g)[0]==7,state(g))
+    g.hold('a','b')
+    until(g,4,36)
+    ok(g.r('shots_n') and g.a(0,'open')==100,'no Spark cut',state(g))
+    unhurt(g)
+    return 'jumped and fired, cut down for 100 frames'
 @test
 def tough_dropper():
     g=go('tough_dropper',4,16); until(g,1); g.step(16); roll(g,'right'); until(g,3); f=chase(g); unhurt(g); until(g,7,300,safe=True); return f'struck after {f}, then climbs back up'
@@ -121,13 +134,17 @@ def gunner():
     g=go('gunner',50,40); until(g,1); g.step(30); g.hold('right','a'); g.step(20); g.hold('right'); until(g,3,80); h=hits(g); f=chase(g); unhurt(g); ok(h-hits(g)==4,'crit',h-hits(g)); return f'jumped the line, {h-hits(g)} a slash while it reloads'
 @test
 def gunner_slashed():
-    g=go('gunner',60,40); until(g,1); n=0; h=g.r('glow')
+    g=go('gunner',60,40); until(g,1)
+    returns=[]
+    g.p.hook_register(BANK['throw_back'],SYM['throw_back'],lambda _:returns.append(f),None)
     for f in range(110):
         near=[1 for a in SHOTS if g.p.memory[a] and abs(g.p.memory[a+1]-g.r('px'))<34]
         if near and f%6<3: g.hold('right','b')
         else: g.hold()
         g.step(1)
-    unhurt(g); return 'unhurt while slashing at the volley'
+    g.p.hook_deregister(BANK['throw_back'],SYM['throw_back'])
+    ok(len(returns)>=2 and hits(g)<40,'returned bolts',returns,hits(g))
+    unhurt(g); return f'{len(returns)} bolts returned, took {40-hits(g)}'
 @test
 def ringer():
     g=go('ringer',60,24); until(g,1); until(g,2); 

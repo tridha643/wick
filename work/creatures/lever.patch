@@ -1,0 +1,100 @@
+--- a/knight.blood
++++ b/knight.blood
+@@ -630,6 +630,7 @@
+     p.array("cleared", FLAG_BYTES)
+         p.vars("qx qy q_read q_write rows wide oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first fx_next fx_x fx_y fx_kind count at_x at_y digit")
+     for i in 0..FX_SLOTS { p.array("fx$i", 4) }
++    p.vars("drain_page")
+ }
+
+ /// A boss's own colours and its background: "wear", "unwear", "bg_place", "bg_show", "bg_stamp", "bg_wipe".
+@@ -1525,6 +1526,7 @@
+     // Unpacks room `run_room` into work memory, turned round when `run_flip` says so, and wakes what lives there.
+     // Nothing reaches the screen yet.
+     p.label("load_room")
++    zero(mut p, "drain_page")
+     p.op([0x0E, 0])
+     p.call("power_reset")
+     p.assign("room_flip", "run_flip")
+@@ -1831,6 +1833,11 @@
+     // Pulls the lever in cell C: every lever gate opens and all the water goes. The map in memory is right afterwards,
+     // and the screen once `send_map` is 2. Overwrites everything.
+     p.label("pull_lever")
++    p.call("lever_cells")
++    p.hl("map_tiles")
++    p.jump("drain_from")
++
++    p.label("lever_cells")
+     p.call("turn_cell")
+     p.a(pepper.knight_rooms.LEVERGATE)
+     p.call("open_all")
+@@ -1841,10 +1848,16 @@
+     p.when(.Z) { p => p.op([0x36, 0]) }
+     p.op([0x2C])
+     p.jump_if(.NZ, "drain_cells")
+-    // Every tile of water becomes the wall behind it, under ledges and levers too.
++    p.ret()
++
++    // During the lever's stop, replace a quarter of the picture per frame.
++    // Loading a room still drains the whole map before showing it.
++    p.label("drain_quarter")
++    p.load("drain_page")
++    p.op([0x67, 0x2E, 0])
++    p.label("drain_from")
+     p.load("wet_tiles")
+     p.op([0x4F])
+-    p.hl("map_tiles")
+     p.label("drain_tiles")
+     p.op([0x7E, 0xD6, pepper.knight_rooms.TOY_TILES.to_u8(), 0xB9])
+     p.when(.C) { p =>
+@@ -1866,8 +1879,19 @@
+         p.when(.NZ) { p => p.op([0xEE, 0x20]) }
+         p.op([0x77, 0xCB, 0x94])
+     }
+-    p.op([0x23, 0x7C, 0xFE, 0xD4])
++    p.op([0x2C])
+     p.jump_if(.NZ, "drain_tiles")
++    p.op([0x24, 0x7C, 0xFE, 0xD4])
++    p.when(.NZ) { p =>
++        p.load("drain_page")
++        p.test_a()
++        p.jump_if(.Z, "drain_tiles")
++        p.inc("drain_page")
++        p.ret()
++    }
++    p.load("drain_page")
++    p.test_a()
++    p.when(.NZ) { p => zero(mut p, "drain_page"); p.set("send_map", 2) }
+     // The whole map goes out, so the cells waiting needn't.
+     zero(mut p, "q_read q_write")
+     p.ret()
+@@ -3650,8 +3674,8 @@
+     p.op([0xCB, 0x37, 0x4F])
+     p.load("m_y")
+     p.op([0xB1, 0x4F])
+-    call_far(mut p, "pull_lever")
+-    p.set("send_map", 2)
++    call_far(mut p, "lever_cells")
++    p.set("drain_page", 0xD0)
+     p.a(2)
+     p.ret()
+
+@@ -8775,6 +8799,18 @@
+     p.load("shake")
+     p.test_a()
+     p.when(.Z) { p => p.set("shake_by", 2) }
++    // A later hit on the lever frame may have shortened the stop.
++    p.load("drain_page")
++    p.test_a()
++    p.when(.NZ) { p =>
++        p.cp(0xD0)
++        p.when(.Z) { p =>
++            p.load("stop")
++            p.cp(6)
++            p.when(.C) { p => p.set("stop", 6) }
++        }
++        call_far(mut p, "drain_quarter")
++    }
+     p.load("stop")
+     p.test_a()
+     p.when(.NZ) { p =>
