@@ -11,17 +11,17 @@ reached. Any change of the drawing moves both, so both builds are given still on
 import glob, os, random, shutil, subprocess, sys, tempfile
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); BLADES = 'pin needles match scissors hook whip hammer cap'.split()
-DRAWN = set('''oam_i oam_was s_x s_y s_tile s_attr p_x p_y p_tile p_flip p_paint arc_wide arc_high qx qy at_x at_y feet_x feet_y fx_kind count digit rows wide list_end draw_i draw_first drawn_1 drawn_2
+DRAWN = set('''oam_i oam_was s_x s_y s_tile s_attr p_x p_y p_tile p_flip p_paint arc_wide arc_high qx qy at_x at_y feet_x feet_y fx_kind fx_x fx_y fx_next count digit rows wide list_end draw_i draw_first drawn_1 drawn_2
  anim_now anim_left anim_shown anim_count anim_steps anim_loops anim_mood anim_start mood_now mood_left mood_step mood_first mood_steps mood_hold fidget send_n send_blocks send_src send_dst shown worn_obj
- palette_dirty arm_arc arm_body arm_extras arm_gives arm_skip arm_mark marks_due arm_count marks_from marks_to marks_ahead pips_from w_moves pw_at pw_front pw_shown
+ pw_x pw_y palette_dirty arm_arc arm_body arm_extras arm_gives arm_skip arm_mark marks_due arm_count marks_from marks_to marks_ahead pips_from pips_to arm_keeps w_moves pw_at pw_front pw_shown
  kick_left kick_row kick_flags kick_x kick_y kick_flip drop idle l_fx fx0 fx1 fx2 fx3 fx4 fx5'''.split())
 PLACES = set('bank_next bank_now w_crit w_crit_2 e_crit e_crit_2 body_at body pictures anim_at sends k_bank bk_bank'.split())     # where things lie in the ROM
 
 def still(rom):
     """The clock out of the dice, `random` and `dust`, and the line of the screen out of `lines_gone` and the wax, by which a busy frame leaves work to the next."""
     rom = bytearray(rom)
-    for was, now, n in ((b'\xC6\x2F\x47\xF0\x04\xA8', b'\xC6\x2F\x47\xAF\x00\xA8', 1), (b'\xF0\x04\x57\xFA', b'\xAF\x00\x57\xFA', 1), (b'\xF0\x44\xD6\x90', b'\x3E\x98\xD6\x90', 2)):
-        assert rom.count(was) == n, (was, rom.count(was)); rom = rom.replace(was, now)
+    for was, now, n in ((b'\xC6\x2F\x47\xF0\x04\xA8', b'\xC6\x2F\x47\xAF\x00\xA8', 1), (b'\xF0\x04\x57\xFA', b'\xAF\x00\x57\xFA', 1), (b'\xF0\x44\xD6\x90', b'\x3E\x98\xD6\x90', None)):
+        assert rom.count(was) == (n or rom.count(was)) > 0, (was, rom.count(was)); rom = rom.replace(was, now)
     return rom
 def symbols(root):
     out = {}

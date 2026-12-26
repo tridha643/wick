@@ -38,6 +38,21 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 |---|---|
 | Match spear | he drives the burning match ahead of him like a lance. Ordinary creatures ride along on it and end up together in front of the next thrust; heavy ones are run through. The floor behind him burns |
 
+## What each gun looks like
+Looks only: `knight_shots.blood` reads the shots and never changes them. The art is in `work/art/draw/guns.py`. Every gun kicks in its own way, and only one gun's sprites are in video memory at a time.
+
+| Ember | Muzzle | Shot | Hit |
+|---|---|---|---|
+| Spark | white burst with loose arcs | a crackling bolt that forks as it goes | lightning forks over the body and breaks into bits |
+| Scatter | a big fan of fire | lumps of coal, cooling from white to ash | a ragged star that comes apart into four |
+| Gob | a slow spit | a glob with a hot belly, longer the faster it falls | a splat with fingers, then a spout that comes down as drops |
+| Long needle | a thin cross | a white needle with a glint running down it | a tall thin gleam, while the needle goes on through |
+| Halo | an arc that spreads | a ring that turns over, its near edge bright | rings out like a bell and breaks into arcs |
+| Drain jet | a hot tap that spits | a wave of fire, swelling as it leaves | flames climb the body and lift off |
+
+**When the screen is full**, creatures come first, then the shot, then the hit and the muzzle, then trails. With one creature about, the hit goes in front of it for its first frames.
+**To check a change:** `work/weapons/guns_same.py OLD NEW --still` plays two builds with the same buttons and compares all memory but the looks. Without `--still` the clock is real, and a hit in a full frame may land one frame later. `guns_seen.py` measures how much light each gun puts on the screen.
+
 ## Dithered UI
 ui-mockup.png is the target look (ui-mockup.py draws it). Depth comes from dithering, in three layers:
 1. Back: near-black fading to deep blue by ordered (Bayer) dither.

@@ -139,12 +139,13 @@ def scatter():
                 a = math.degrees(math.atan2(y, x)) % 45; r = math.hypot(x, y) / np.interp(a, (0, 22.5, 45), (10.5, 4, 9.6))
                 if r < 1: p.dot(x, y, 3 if r < .85 else 2)
     def h1(p): [ray(p, a, 2, 9.2, 2.6) for a in (188, 216, 246, 272)]; p.blob(0, 0, 4, 4, 3)
-    def h2(p): p.blob(-5.5, -5.5, 2, 2, 2).blob(-5.5, -5.5, 1, 1, 3).dots((-1, -7, 2), (-1, -6, 3), (-7, -1, 3), (-6, -1, 2), (-3, -3, 1), (-3, -7, 1), (-7, -3, 1))
-    def h3(p): p.dots((-7, -6, 1), (-6, -6, 2), (-3, -7, 1), (-7, -2, 1))
+    # splinters, each along the way it flies
+    def h2(p): p.line(-7, -5, -5, -4, 2).line(-6, -5, -5, -4, 3).line(-3, -7, -2, -5, 2).dots((-3, -6, 3), (-7, 0, 2), (-6, 0, 3), (-5, 0, 2), (-4, -2, 1), (-1, -3, 1), (-6, -7, 1))
+    def h3(p): p.dots((-7, -5, 1), (-6, -4, 2), (-3, -7, 1), (-3, -6, 1), (-7, 0, 1))
     s = raised(2, [ember(k, r) for k in range(4) for r in range(2)] + [ember(4, 0)] + [tail(k) for k in range(2)]) + [upright(shift16(tail(k))) for k in range(2)] + [both(f) for f in (h0, h1, h2, h3)]
     # On its first frame it's still in the flash.
     look = age(9, lambda a: '.aBCDEFGH'[a], 'IIG')
-    return dict(art=s, side=look, up=look, tail=age(9, lambda a: '.JJJKKKKK'[a], '..K'), tail_up=age(9, lambda a: '.LLLMMMMM'[a], '..M'), hit='NNOOPPPQQ', hot=1, on=4, sink=6)
+    return dict(art=s, side=look, up=look, tail=age(9, lambda a: '.JJJKKKKK'[a], '..K'), tail_up=age(9, lambda a: '.LLLMMMMM'[a], '..M'), hit='NNOOPPPQQ', hot=1, on=8, sink=6)
 
 def gob():
     "a fat glob with a hot belly, longer the faster it falls. It stands up in a crown, whose points come off as drops"
@@ -166,7 +167,7 @@ def gob():
             for c, r in ((1, 2.6), (2, 1.7), (3, .7)): p.path([(12, 22), (9, 16), (7, 12.5), (4.5, 11.5), (2.5, 13), (1.5, 16)], c) if r < 1 else [p.blob(X, Y, r, r, c) for X, Y in ((12, 21), (11, 19), (10, 17), (9, 15), (8, 13.4), (6.6, 12.2), (5, 11.6), (3.4, 12.2), (2.4, 13.8))]
             p.tongue(x, 24, x, 5, 6, 0, 1.5); drop(x, 2, 1.9)
             p.blob(x, 24.4, 11, 6, 1).blob(x, 24.4, 9.6, 5, 2).blob(x, 23.8, 7.6, 4.2, 3)
-        if k == 2: drop(2, 19, 1.9); drop(9, 10, 2); drop(14.5, 3, 1.8); drop(6, 14, 1.4); drop(12, 17, 1.6); p.blob(x, 27, 9, 2.4, 1).blob(x, 27, 7.4, 1.5, 2).blob(x, 27, 4, .8, 3)
+        if k == 2: drop(2, 19, 1.9); drop(9, 10, 2); drop(14.5, 3, 1.8); drop(6, 14, 1.4); drop(12, 17, 1.6); drop(13, 27, 1.9); drop(8, 24, 1.7); drop(4, 28, 1.5); drop(10, 30, 1)
         return p.a
     # Above, then below. The inner column first.
     pieces = [Pic(8, 16) for _ in range(10)]
@@ -174,7 +175,7 @@ def gob():
     # By how fast it falls, -8 to 7, and then again for its other wobble.
     side = 'AAAAAABABCDDEEFF' + 'BBBBBABACCDDEEFF'
     tail = '......GGH.GGGGGG' + '......HHG.HHHHHH'
-    return dict(art=[wax(k) for k in range(6)] + [drip(k) for k in range(2)] + pieces, side=side * 2, up=side * 2, tail=tail * 2, tail_up=tail * 2, hit='IIOOPPQQQ', hot=0, mode='fall', blast=['..IJ', 'KLMN', 'OPQR', '..QR'], blast_at='333222221111111100')
+    return dict(art=[wax(k) for k in range(6)] + [drip(k) for k in range(2)] + pieces, side=side * 2, up=side * 2, tail=tail * 2, tail_up=tail * 2, hit='IIOOPPQQQ', hot=0, mode='fall', blast=['..IJ', 'KLMN', 'OPQR', '..QR'], blast_at='333222221111111100', blast_dy='000321101100112300')
 
 def needle():
     "a long needle with a glint running down it. It goes through with a tall thin gleam"
@@ -194,7 +195,7 @@ def needle():
         return p
     s = raised(3, [third(k, n) for n in (2, 1) for k in range(3)]) + [tall(k, 0) for k in range(3)] + [tall(k, 1) for k in range(2)] + [gleam(k) for k in range(4)]
     return dict(art=s, side=age(30, lambda a: 'ABC'[a // 2 % 3] if a else 'a'), up=age(30, lambda a: 'GHI'[a // 2 % 3] if a else 'g'), tail=age(30, lambda a: 'DEF'[a // 2 % 3] if a else '.'),
-                tail_up=age(30, lambda a: '.' if a < 2 else 'JK'[a // 2 % 2]), hit='LLMMMNNOO', hot=1, thin=1, on=6, sink=8, front=1)
+                tail_up=age(30, lambda a: '.' if a < 2 else 'JK'[a // 2 % 2]), hit='LLMMMNNOO', hot=1, thin=1, on=9, sink=8, front=1)
 
 def halo():
     "a ring that turns over as it goes, its near edge bright. It rings out like a bell"
@@ -208,7 +209,7 @@ def halo():
     def h2(p): p.arc(0, 0, 8, 16, 196, 226, 2, 1.6).arc(0, 0, 8, 16, 240, 275, 2, 1.6).arc(0, 0, 5.6, 11, 200, 262, 1)
     def h3(p): p.arc(0, 0, 8, 16, 205, 222, 1).arc(0, 0, 8, 16, 250, 262, 1)
     look = age(38, lambda a: 'ABCDEDCB'[a // 2 % 8] if a else 'a'); tail = age(38, lambda a: '.' if a < 2 else 'FGH'[a % 3])
-    return dict(art=[ring(k) for k in range(5)] + [ghost(k) for k in range(3)] + [quarter(f) for f in (h0, h1, h2, h3)], side=look, up=look, tail=tail, tail_up=tail, hit='IIJJJKKLL', hot=1, mode='turn', tall=1, on=4, sink=8, front=1)
+    return dict(art=[ring(k) for k in range(5)] + [ghost(k) for k in range(3)] + [quarter(f) for f in (h0, h1, h2, h3)], side=look, up=look, tail=tail, tail_up=tail, hit='IIJJJKKLL', hot=1, mode='turn', tall=1, on=8, sink=8, front=1)
 
 def jet():
     "a wave of fire that swells from the nozzle on. It climbs whatever it meets"
@@ -404,7 +405,7 @@ def emit():
         s = look[g]; G = g.upper()
         out.append('        Look {\n            shots: %s_SHOTS, mode: %s,\n' % (G, dict(fall='FALLS', turn='TURNS').get(s.get('mode'), 'FLIES')))
         for k in ('side', 'up', 'tail', 'tail_up'): out.append('            %s: "%s",\n' % (k, s[k]))
-        out.append('            hit: "%s", hit_right: "%s", hot: %d, tall: %s, thin: %s, lift: %d, sink: %d, on: %d, front: %d, blast: "%s", blast_at: "%s",\n' % (s['hit'], s.get('hit_right', s['hit']), s.get('hot', 0), 'true' if s.get('tall') else 'false', 'true' if s.get('thin') else 'false', s.get('lift', 0), s.get('sink', 0) % 256, s.get('on', 1), s.get('front', 255), ''.join(s.get('blast', [])), s.get('blast_at', '')))
+        out.append('            hit: "%s", hit_right: "%s", hot: %d, tall: %s, thin: %s, lift: %d, sink: %d, on: %d, front: %d, blast: "%s", blast_at: "%s", blast_dy: "%s",\n' % (s['hit'], s.get('hit_right', s['hit']), s.get('hot', 0), 'true' if s.get('tall') else 'false', 'true' if s.get('thin') else 'false', s.get('lift', 0), s.get('sink', 0) % 256, s.get('on', 1), s.get('front', 255), ''.join(s.get('blast', [])), s.get('blast_at', ''), s.get('blast_dy', '')))
         out.append('            flash: %s_FLASH, flash_at: "%s", flashes: [\n%s            ],\n' % (G, FLASH[g][1], ''.join('                %s,\n' % pic(*q) for q in flashes(g))))
         out.append('            held: [%s_HELD_RIGHT, %s_HELD_UP, %s_HELD_DOWN], held_at: "%s", holds: [\n%s            ],\n        },\n' % (G, G, G, HELD[g], ''.join('                %s,\n' % pic(*held(g, aim, k)) for aim in range(3) for k in range(8))))
     out.append('    ]\n}\n')

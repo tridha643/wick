@@ -1,13 +1,14 @@
 """Do the nine guns still play the same? Two builds, the same buttons on the same frames, and everything the game keeps in memory.
 
-    guns_same.py OLD NEW [--table FILE] [--guns 8,14]
+    guns_same.py OLD NEW [--still] [--table FILE] [--guns 8,14]
 
 OLD and NEW are folders with a build/ in them. One emulator each. Every gun, both ways he faces, aimed level, up, up in the air,
 down, level in the air, on the run, off a wall, on one tap and held down, at nobody, a crawler, a brute, a fly, four of them
 at once and the boss.
 Compared after every frame of the game: all its memory but LOOKS, every sound register, every blow with its damage and whether
-it's critical. A frame that comes late, a freeze or a shake shows up as well. The table is what the old build does, in numbers."""
-import os, sys, pickle, zlib, subprocess
+it's critical. A frame that comes late, a freeze or a shake shows up as well. With --still both
+play without the two clocks that any change of the drawing moves: see `still`. The table is what the old build does, in numbers."""
+import os, sys, pickle, zlib, shutil, subprocess, tempfile
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.join(HERE, '../engine/tools')
 NAMES = dict(zip(range(8, 17), 'spark scatter gob needle mines halo jet moths bow'.split()))
@@ -17,8 +18,23 @@ LOOKS = dict(bank_now=1, bank_next=1, room_bank=1, idle=1, anim_now=16, p_x=35, 
              draw_i=8, draw_first=3, fx_next=4, count=4, wide=1, fx0=24, bx_art=15, bg_bank=1, sheet_bank=3, arm_body=1, arm_extras=1, arm_flash=1, pw_at=1, pw_shown=1, fire_x=4,
              sparks=64, sends=80, oam_i=1, gun_age=22, redraw=128, own=128, wax_x=1, wax_y=1,
              # Addresses in the cartridge, which move when anything is added to it.
-             body_at=2, anim_at=4, w_crit=2, e_crit=2, k_bank=1, bk_bank=1)
+             body_at=2, anim_at=4, w_crit=2, e_crit=2, k_bank=1, bk_bank=1, fidget=1,
+             # The numbers of his animations, which move when one is added.
+             w_moves=8,
+             # Where the parts of the sprite list begin.
+             marks_from=2, pips_from=1, pips_to=1)
+# The words over his head. A hint waits for a picture with few sprites in it, so it may come a little later.
+WORDS = dict(pw_draw_at=1, pw_delay=1, power_pop=1, pw_life=1, pw_follow=1, pw_wide=1, pw_src=1, pw_src_hi=1, pw_badge=1, pw_split=1)
 SOUND = range(0xFF10, 0xFF40)
+
+def still(root, out):
+    """A copy of a build whose dice don't read the clock, and whose frames are never too full for one more hit. Any change of the
+    drawing moves both by a hair, and with them a throw of the dice or a hit by a frame."""
+    shutil.copytree(root, out, ignore=lambda at, names: [n for n in names if not n.endswith('.blood')])
+    os.makedirs(out + '/build'); rom = bytearray(open(root + '/build/wick-knight.gbc', 'rb').read()); text = open(root + '/build/wick-knight.sym').read(); open(out + '/build/wick-knight.sym', 'w').write(text)
+    for was, now in ((b'\xC6\x2F\x47\xF0\x04\xA8', b'\xC6\x2F\x47\xAF\x00\xA8'), (b'\xF0\x04\x57\xFA', b'\xAF\x00\x57\xFA')): assert rom.count(was) == 1; rom = rom.replace(was, now)
+    at = next(int(l[3:7], 16) for l in text.split('\n') if l.endswith(' lines_gone')); assert rom[at:at + 4] == b'\xF0\x44\xD6\x90'; rom[at:at + 2] = b'\x3E\x98'
+    open(out + '/build/wick-knight.gbc', 'wb').write(rom); return out
 
 def record(out, guns):
     "in a process of its own, with WORK set: every scene, as memory after each frame of the game"
@@ -120,7 +136,7 @@ def main(old, new, guns, where):
         at = i if n is None else new.get(n, 0) - v + i
         if n is None or n in new and not any(new[n] < q <= at + 0xC000 for q in mine): keep.append(i); there.append(at)
     called = lambda i: f'sound {0xFF10 + i - 0x2000:04x}' if i >= 0x2000 else max((v, n) for v, n in names if v <= i + 0xC000)[1] + f' ({i + 0xC000:04x})'
-    bad = 0; total = 0; hits = 0; row = [0, 0]; lost = {}; late = []
+    bad = 0; total = 0; hits = 0; row = [0, 0]; lost = {}; late = []; hints = []; words = {sym[n] - 0xC000 for n in WORDS}
     for key in a['logs']:
         (n, za, ha), (m, zb, hb) = a['logs'][key], b['logs'][key]; total += n; hits += len(ha); why = None
         if n != m: why = f'{n} frames of the game against {m}'
@@ -130,10 +146,12 @@ def main(old, new, guns, where):
             if key[3] != 'boss': lost[key[0]] = [r + cut(q, sym['arm_extras'] - 0xC000) for r, q in zip(lost.get(key[0], (0, 0)), (x, y))]
             x, y = x[:, keep], y[:, there]; d = np.argwhere(x != y)
             if len(d) and put_off(x, y, d, [keep.index(sym[v] - 0xC000) for v in ('stop', 'pw_hold')]): late.append(' '.join(key))
+            elif len(d) and {keep[i] for i in d[:, 1]} <= words: hints.append(' '.join(key))
             elif len(d): t = d[0][0]; why = f'frame {t}: ' + ', '.join(f'{called(keep[i])} {x[t, i]} now {y[t, i]}' for u, i in d if u == t)[:300]
         if why: bad += 1; print('DIFFERENT', *key, why) if bad < 25 else 0
     print(f'{len(a["logs"])} scenes, {total} frames, {hits} blows, {len(keep)} bytes a frame compared: {bad} differ. The glow over his head shows on {row[0]} of them, now on {row[1]}. Lines of creatures the console leaves out: ' + ', '.join(f'{g} {a}, now {b}' for g, (a, b) in lost.items()))
     if late: print(f'{len(late)} more where a hit waits for the freeze it causes, as the engine has it when a frame is full, and all is the same after it:', ', '.join(late))
+    if hints: print(f'{len(hints)} more where only a hint over his head comes at another frame:', ', '.join(hints))
     if where: open(where, 'w').write(table(sym, a['logs']))
     return bad
 
@@ -142,4 +160,6 @@ if __name__ == '__main__':
     if v[0] == '--record': record(v[1], [int(n) for n in v[2].split(',')])
     else:
         opt = lambda k, e: v[v.index(k) + 1] if k in v else e
-        sys.exit(1 if main(v[0], v[1], [int(n) for n in opt('--guns', '8,9,10,11,12,13,14,15,16').split(',')], opt('--table', None)) else 0)
+        with tempfile.TemporaryDirectory() as t:
+            old, new = (still(b, f'{t}/{i}') for i, b in enumerate(v[:2])) if '--still' in v else v[:2]
+            sys.exit(1 if main(old, new, [int(n) for n in opt('--guns', '8,9,10,11,12,13,14,15,16').split(',')], opt('--table', None)) else 0)

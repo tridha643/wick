@@ -8,8 +8,8 @@
 namespace pepper.knight_shots
 
 const GUNS: u64 = 6
-/// Which ember each is. The others are drawn as they ever were, by knight_arms, and so are those at 0xFF for now.
-const EMBERS: [u8; 6] = [8, 0xFF, 0xFF, 0xFF, 0xFF, 14]
+/// Which ember each is. The others are drawn as they ever were, by knight_arms.
+const EMBERS: [u8; 6] = [8, 9, 10, 11, 13, 14]
 const NEEDLE: u8 = 3
 const HALO: u8 = 4
 const JET: u8 = 5
@@ -30,8 +30,11 @@ pub const HIT: u8 = 5
 const BLAST: u8 = 6
 const BLAST_LASTS: u8 = 18
 /// Trails give way to time as well: none is drawn from this line of the frame on.
-const TRAIL_BY: u8 = 104
+pub const TRAIL_BY: u8 = 104
 const FLASH_BY: u8 = 83
+/// A frame that has come this far before anything but him is drawn shows no hit and no muzzle. What the shots struck is still in
+/// their slots for the next one.
+pub const FRONT_BY: u8 = 90
 
 /// How a gun's shots pick their picture. FLIES has one for each axis and a trail that joins on. The rest look the same whichever
 /// way they go and leave their trail where they were: FALLS goes by how fast it falls.
@@ -49,8 +52,8 @@ struct Look {
     // that and, below, the same turned round. A `thin` one is a sprite wide and as tall, the same both ways. `on` is how far past
     // the shot it sits, `lift` how far above, `sink` how much further down when the shot came from above. It's in front of the
     // creature for as long as it has `front` frames left. A blast is four sprites a picture, its left half: above and below,
-    // the inner one first.
-    hit: str, hit_right: str, hot: u8, tall: bool, thin: bool, lift: u8, sink: u8, on: u8, front: u8, blast: str, blast_at: str,
+    // the inner one first, with the upper ones `blast_dy` lower.
+    hit: str, hit_right: str, hot: u8, tall: bool, thin: bool, lift: u8, sink: u8, on: u8, front: u8, blast: str, blast_at: str, blast_dy: str,
     // By age: which picture, 0 for none.
     flash: str, flash_at: str, flashes: Vec<Spot>,
     held: [str; 3], held_at: str, holds: Vec<Spot>,
@@ -451,6 +454,13 @@ pub fn carry(mut p: pepper.sm83.Asm) {
     }
 }
 
+/// Carry when the frame is past this line of the screen. It begins at 144. Overwrites A.
+pub fn late(mut p: pepper.sm83.Asm, line: u8) {
+    p.op([0xF0, 0x44])
+    p.sub(line)
+    p.cp(144 - line)
+}
+
 /// NZ when there's a gun of these in his hand. Overwrites A.
 fn armed(mut p: pepper.sm83.Asm) {
     p.load_at("body", 10)
@@ -567,8 +577,8 @@ pub fn code(mut p: pepper.sm83.Asm) {
         let look = all[g].clone()
         if look.blast.len() == 0 { continue }
         p.label("gun_blast_at$g")
-        assert look.blast_at.len() == BLAST_LASTS.to_u64()
-        for i in 0..look.blast_at.len() { p.op([(look.blast_at.byte(i) - '0') * 4]) }
+        assert look.blast_at.len() == BLAST_LASTS.to_u64() && look.blast_dy.len() == BLAST_LASTS.to_u64()
+        for i in 0..look.blast_at.len() { p.op([(look.blast_at.byte(i) - '0') * 4 + (look.blast_dy.byte(i) - '0') * 16]) }
         p.label("gun_blasts$g")
         for i in 0..look.blast.len() { p.op([letter(look.blast.byte(i), false).0]) }
     }
@@ -618,10 +628,10 @@ pub fn code(mut p: pepper.sm83.Asm) {
         p.hl("fx$i")
         p.op([0x2A, 0xB7])
         p.jump_if(.Z, next)
-        p.op([0x7E, 0xFE, HIT])
-        p.when(.NC) { p =>
-            p.op([0x0C, 0xFE, BLAST])
-            p.when(.Z) { p => p.op([0xCB, 0xF9]) }
+        p.op([0x7E, 0xD6, HIT, 0xFE, 2])
+        p.when(.C) { p =>
+            p.op([0x0C, 0xB7])
+            p.when(.NZ) { p => p.op([0xCB, 0xF9]) }
         }
         p.label(next)
     }
@@ -667,13 +677,6 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.op([0x3C])
     p.ret_if(.Z)
     hits(mut p, FRONT)
-    p.ret()
-
-    // The shots themselves, one sprite each as ever.
-    p.label("gun_draw")
-    p.load("shots_n")
-    p.test_a()
-    p.when(.NZ) { p => p.call("gun_heads") }
     p.ret()
 
     // Blasts come before the stars, which are for later on a full line.
@@ -727,7 +730,8 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.label("gun_flashes")
     hits(mut p, BEHIND)
     // The trails have begun by the time it fades.
-    p.call("gun_tails")
+    late(mut p, TRAIL_BY)
+    p.when(.NC) { p => p.call("gun_tails") }
     p.jump("gun_flash")
 
     // Without any, the trails are last of all.
@@ -745,10 +749,8 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.load("arm_count")
     p.cp(2)
     p.ret_if(.Z)
-    p.op([0xF0, 0x44])
-    p.cp(TRAIL_BY)
-    p.ret_if(.NC)
     for part in ["trail", "heads"] {
+        // The shots themselves, one sprite each as ever.
         if part == "heads" { p.label("gun_heads") }
         p.load("gun_n")
         p.op([0x4F, 0x87])
@@ -892,7 +894,9 @@ pub fn code(mut p: pepper.sm83.Asm) {
     } }
     p.ret()
     p.label("gun_bursts")
-    p.op([0x78, 0x85, 0x6F, 0x8C, 0x95, 0x67, 0x7E, 0x83, 0x6F, 0x8A, 0x95, 0x67])
+    p.op([0x78, 0x85, 0x6F, 0x8C, 0x95, 0x67, 0x7E, 0xCB, 0x37, 0xE6, 15])
+    p.store("gun_page")
+    p.op([0x7E, 0xE6, 15, 0x83, 0x6F, 0x8A, 0x95, 0x67])
     for n in 0..4u8 {
         let next = p.fresh()
         p.op([0x2A, 0xB7])
@@ -904,7 +908,11 @@ pub fn code(mut p: pepper.sm83.Asm) {
             // The middle is four dots into the shot. Inner ones either side of it, then the outer.
             p.op([0xC6, byte((if n % 2 == 0 { 4i64 } else { 12 }) * (side.to_i64() * 2 - 1)), 0x47])
             p.load("s_y")
-            if n < 2 { p.sub(16) }
+            if n < 2 {
+                p.op([0xC6, 240, 0x4F])
+                p.load("gun_page")
+                p.op([0x81])
+            }
             p.op([0x4F])
             p.call("gun_dot")
         }
@@ -931,10 +939,24 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.load("oam_i")
     p.cp(160)
     p.ret_if(.Z)
-    p.op([0x6F, 0x26, 0xC0, 0x71, 0x2C, 0x70, 0x2C, 0x72, 0x2C, 0x73, 0x2C, 0x7D])
-    p.store("oam_i")
+    listed(mut p)
     p.ret()
     p.label("gun_end")
+}
+
+/// A = where a sprite goes on the screen, from a place in the room. To `off` when nothing of it is in view.
+fn on_screen(mut p: pepper.sm83.Asm, off: str, camera: str, edge: u8, last: u8) {
+    p.sub_var(camera)
+    p.add(edge - 1)
+    p.cp(last)
+    p.jump_if(.NC, off)
+    p.op([0x3C])
+}
+
+/// The sprite at (B, C), tile D, colours E goes into the list at A.
+fn listed(mut p: pepper.sm83.Asm) {
+    p.op([0x6F, 0x26, 0xC0, 0x71, 0x2C, 0x70, 0x2C, 0x72, 0x2C, 0x73, 0x2C, 0x7D])
+    p.store("oam_i")
 }
 
 /// HL on by A.
@@ -958,6 +980,10 @@ fn hits(mut p: pepper.sm83.Asm, part: u8) {
         p.op([0x47])
         p.load_at("fx$i", 1)
         p.op([0x4F])
+        if part == BEHIND {
+            p.cp(BLAST + 1)
+            p.jump_if(.NC, next)
+        }
         p.cp(if part == BLASTS { BLAST } else { HIT })
         p.jump_if(if part == BEHIND { .C } else { .NZ }, next)
         if part != BEHIND {
@@ -1008,13 +1034,17 @@ fn marks(mut p: pepper.sm83.Asm) {
             p.addr(0x21, "shots", i * 8 + 1)
             p.when(.NZ) { p => p.call("gun_blast") }
         }, { p =>
-            // Gone, with more than a frame left.
+            // Gone, with more than a frame left. The halo is only caught.
             p.op([0x7E, 0xB7])
             p.when(.Z) { p =>
                 p.op([0x78])
                 p.cp(2)
                 p.addr(0x21, "shots", i * 8 + 1)
-                p.when(.NC) { p => p.call("gun_struck") }
+                p.when(.NC) { p =>
+                    p.load("gun_n")
+                    p.cp(HALO)
+                    p.when(.NZ) { p => p.call("gun_struck") }
+                }
             }
         })
     }
@@ -1116,11 +1146,21 @@ fn shot(mut p: pepper.sm83.Asm, i: u64, mode: u8, tail: bool) {
     p.jump_if(.Z, done)
     p.op([0x57, 0x24, 0x7E, 0xAB, 0x5F])
     if !tail {
-        p.load_at("shots", at + 1)
-        p.op([0x47])
+        // `gun_spot` without the call, as six of these may come at the end of a full frame.
         p.load_at("shots", at + 2)
+        on_screen(mut p, done, "cam_y", 16, 159)
         p.op([0x4F])
-    } else if mode == FLIES {
+        p.load_at("shots", at + 1)
+        on_screen(mut p, done, "cam_x", 8, 167)
+        p.op([0x47])
+        p.load("oam_i")
+        p.cp(160)
+        p.ret_if(.Z)
+        listed(mut p)
+        p.label(done)
+        return
+    }
+    if mode == FLIES {
         // It joins on behind.
         p.load_at("shots", at + 1)
         p.op([0x47])
@@ -1248,22 +1288,22 @@ const SPARK_HELD_DOWN: str = """
     """
 
 const SCATTER_SHOTS: str = """
-    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .1222221 ..12221. .......2 ....11.1 ..2..... ........
-    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .1122211 ...222.. .22....3 ....2212 .232.1.2 .....1..
-    ...222.. ...222.. ........ ........ ........ ........ ........ ........ ........ ........ ........ ..12221. ...222.. ..332.23 11..2322 23332..3 .12.....
-    ..22332. ..22332. ..22222. ..22222. ...1111. ..1111.. ....11.. ...11... ........ .2....11 ........ ..122212 ...121.. ..233223 .2221333 .232.... ........
-    .2333332 .2333332 .2233312 .2133332 .1122211 .1122211 ..11221. ..12211. ....11.. ...11112 ..1....1 ..12221. ....2... ...33323 .1232333 ..2..... ........
-    22333333 22333333 .2333333 22313333 .1223322 .1213321 .1122221 .1112221 ...1121. 11122222 ....1222 ...121.. ..1.1... ...23333 ..133333 .1...1.. ........
-    22333333 22333333 22333333 22333333 .1233332 .1233332 .1223321 .1223321 ..11221. 12222222 ..122222 .2.121.. ........ .2222333 22223333 ........ .1......
-    22333333 22333333 22313333 .2333333 .1213321 .1223322 .1112221 .1122221 ..1121.. 11122222 1...1222 ...111.1 .....1.. 33333333 22333333 .32..... ........
-    .2333332 .2333332 .2133332 .2233312 .1122211 .1122211 ..12211. ..11221. ...11... ...11112 .......1 ........ ........ 33333333 22333333 .32..... ........
-    ..22332. ..22332. ..22222. ..22222. ..1111.. ...1111. ...11... ....11.. ........ 1...2.11 ........ ........ ........ .2222333 22223333 ........ .1......
-    ...222.. ...222.. ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ...23333 ..133333 .1...1.. ........
-    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ...33323 .1232333 ..2..... ........
-    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ..233223 .2221333 .232.... ........
-    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ..332.23 11..2322 23332..3 .12.....
-    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .22....3 ....2212 .232.1.2 .....1..
-    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .......2 ....11.1 ..2..... ........
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .1222221 ..12221. .......2 ....11.1 ........ ........
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .1122211 ...222.. .22....3 ....2212 ..1..2.. .....1..
+    ...222.. ...222.. ........ ........ ........ ........ ........ ........ ........ ........ ........ ..12221. ...222.. ..332.23 11..2322 .....3.. .....1..
+    ..22332. ..22332. ..22222. ..22222. ...1111. ..1111.. ....11.. ...11... ........ .2....11 ........ ..122212 ...121.. ..233223 .2221333 .23...2. .1......
+    .2333332 .2333332 .2233312 .2133332 .1122211 .1122211 ..11221. ..12211. ....11.. ...11112 ..1....1 ..12221. ....2... ...33323 .1232333 ...3.... ..2.....
+    22333333 22333333 .2333333 22313333 .1223322 .1213321 .1122221 .1112221 ...1121. 11122222 ....1222 ...121.. ..1.1... ...23333 ..133333 .......1 ........
+    22333333 22333333 22333333 22333333 .1233332 .1233332 .1223321 .1223321 ..11221. 12222222 ..122222 .2.121.. ........ .2222333 22223333 ....1... ........
+    22333333 22333333 22313333 .2333333 .1213321 .1223322 .1112221 .1122221 ..1121.. 11122222 1...1222 ...111.1 .....1.. 33333333 22333333 ........ ........
+    .2333332 .2333332 .2133332 .2233312 .1122211 .1122211 ..12211. ..11221. ...11... ...11112 .......1 ........ ........ 33333333 22333333 ........ ........
+    ..22332. ..22332. ..22222. ..22222. ..1111.. ...1111. ...11... ....11.. ........ 1...2.11 ........ ........ ........ .2222333 22223333 ....1... ........
+    ...222.. ...222.. ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ...23333 ..133333 .......1 ........
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ...33323 .1232333 ...3.... ..2.....
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ..233223 .2221333 .23...2. .1......
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ..332.23 11..2322 .....3.. .....1..
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .22....3 ....2212 ..1..2.. .....1..
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .......2 ....11.1 ........ ........
     """
 
 const SCATTER_FLASH: str = """
@@ -1344,16 +1384,16 @@ const GOB_SHOTS: str = """
     ........ ........ ........ ........ ...11... ...121.. ........ ........ 221...12 ......12 ......12 ........ .1232233 ........ .....123 ........ ....1... .232....
     ........ ........ ........ ..111... ...22... ...222.. ........ ........ 331..123 .1....12 .......1 ........ .1232333 ........ .....122 ........ ........ .121....
     ........ ..1111.. ..1111.. ..2211.. ..1221.. ..12221. ........ .....2.. 33311133 .121..12 ........ ........ 12333333 .......1 ......11 ........ ........ .111....
-    .112211. .122221. .122221. .12221.. ..1221.. ..12221. ........ .....1.. 33332233 .1221.12 .......1 ........ 23333333 ......11 ........ ........ ........ ........
-    12322221 .232222. 12322221 .122221. .122221. ..22221. ...2.... ........ 33333333 ..233112 ......11 ........ 23333333 .....112 ........ ........ ........ ........
-    12233221 12233321 12233321 12322221 .122221. .122221. ...32... ........ 33333333 ..133333 ......11 ........ 33333333 .....122 111..... ........ ........ ........
-    12333321 12333321 12333321 12233321 .232222. .132321. ...22... ........ 33333333 ..133333 ......12 .....1.. 23333333 .....122 222..... ........ ...11111 ........
-    12333331 12333321 12333331 12333321 12233321 .223332. ........ ...21... 33333333 ...33333 .....112 ...11211 22333333 .....112 2321.... .......1 11222222 ........
-    12333321 .233332. 12333321 12333321 12333321 12333321 ........ ........ 33333333 ...13333 11...112 ..122222 22233333 ......11 222..... ........ 12223333 .......1
-    .112211. .123321. .123321. 12333321 12333321 .233332. ........ ........ 33333333 ....1333 211..122 .1223332 12222222 .......1 111..... ......1. 11222222 ........
-    ........ ..1111.. ..1111.. .123321. .233332. .123331. ........ ........ 23333333 .....112 221.1123 12232223 .1112222 ........ ........ .....121 ...11111 ........
-    ........ ........ ........ ..1111.. .123321. .123321. ........ ........ 12222222 .......1 32211123 12322112 ....1111 ........ ........ .....131 ........ ........
-    ........ ........ ........ ........ ..1111.. ..1221.. ........ ........ ..111111 ........ 32211223 .1321.11 ........ ........ ....1... .....121 ........ ........
+    .112211. .122221. .122221. .12221.. ..1221.. ..12221. ........ .....1.. 33332233 .1221.12 .......1 ........ 23333333 ......11 ........ ........ 1....... ........
+    12322221 .232222. 12322221 .122221. .122221. ..22221. ...2.... ........ 33333333 ..233112 ......11 ........ 23333333 .....112 ........ ........ 21...... .......1
+    12233221 12233321 12233321 12322221 .122221. .122221. ...32... ........ 33333333 ..133333 ......11 ........ 33333333 .....122 111..... ........ 32...... .......2
+    12333321 12333321 12333321 12233321 .232222. .132321. ...22... ........ 33333333 ..133333 ......12 .....1.. 23333333 .....122 222..... ........ 21..111. .......1
+    12333331 12333321 12333331 12333321 12233321 .223332. ........ ...21... 33333333 ...33333 .....112 ...11211 22333333 .....112 2321.... .......1 1...121. ....1...
+    12333321 .233332. 12333321 12333321 12333321 12333321 ........ ........ 33333333 ...13333 11...112 ..122222 22233333 ......11 222..... ........ ....232. ...121..
+    .112211. .123321. .123321. 12333321 12333321 .233332. ........ ........ 33333333 ....1333 211..122 .1223332 12222222 .......1 111..... ......1. ....121. ...131..
+    ........ ..1111.. ..1111.. .123321. .233332. .123331. ........ ........ 23333333 .....112 221.1123 12232223 .1112222 ........ ........ .....121 ..1.111. ...121..
+    ........ ........ ........ ..1111.. .123321. .123321. ........ ........ 12222222 .......1 32211123 12322112 ....1111 ........ ........ .....131 .131.... ....1...
+    ........ ........ ........ ........ ..1111.. ..1221.. ........ ........ ..111111 ........ 32211223 .1321.11 ........ ........ ....1... .....121 ..1..... ........
     """
 
 const GOB_FLASH: str = """
@@ -1675,7 +1715,7 @@ fn looks() -> Vec<Look> {
             up: "DDFFEEDDFFEEDDFFEEDDFFEEDddddddddddddddddddddddddddddddddddddddd",
             tail: "GGHHGGHHGGHHGGHHGGHHGGHHG.......................................",
             tail_up: "IIJJIIJJIIJJIIJJIIJJIIJ.........................................",
-            hit: "KKMMMOOQQ", hit_right: "LLNNNPPRR", hot: 1, tall: true, thin: false, lift: 0, sink: 252, on: 8, front: 2, blast: "", blast_at: "",
+            hit: "KKMMMOOQQ", hit_right: "LLNNNPPRR", hot: 1, tall: true, thin: false, lift: 0, sink: 252, on: 8, front: 2, blast: "", blast_at: "", blast_dy: "",
             flash: SPARK_FLASH, flash_at: "11223300", flashes: [
                 Spot { x: 5, y: -10, at: [(5, -8), (13, -10), (13, 6), (21, -2)] },
                 Spot { x: 6, y: -13, at: [(5, -9), (13, -13), (13, 5)] },
@@ -1717,7 +1757,7 @@ fn looks() -> Vec<Look> {
             up: "IIGEDCBa........................................................",
             tail: "..KKKJJJ........................................................",
             tail_up: "..MMMLLL........................................................",
-            hit: "NNOOPPPQQ", hit_right: "NNOOPPPQQ", hot: 1, tall: false, thin: false, lift: 0, sink: 6, on: 4, front: 255, blast: "", blast_at: "",
+            hit: "NNOOPPPQQ", hit_right: "NNOOPPPQQ", hot: 1, tall: false, thin: false, lift: 0, sink: 6, on: 8, front: 255, blast: "", blast_at: "", blast_dy: "",
             flash: SCATTER_FLASH, flash_at: "11223344", flashes: [
                 Spot { x: 6, y: -11, at: [(3, -7), (11, -9), (19, -11), (19, 5), (27, -9)] },
                 Spot { x: 9, y: -12, at: [(9, -7), (17, -9), (25, -12), (25, 4), (33, -2)] },
@@ -1761,7 +1801,7 @@ fn looks() -> Vec<Look> {
             up: "AAAAAABABCDDEEFFBBBBBABACCDDEEFFAAAAAABABCDDEEFFBBBBBABACCDDEEFF",
             tail: "......GGH.GGGGGG......HHG.HHHHHH......GGH.GGGGGG......HHG.HHHHHH",
             tail_up: "......GGH.GGGGGG......HHG.HHHHHH......GGH.GGGGGG......HHG.HHHHHH",
-            hit: "IIOOPPQQQ", hit_right: "IIOOPPQQQ", hot: 0, tall: false, thin: false, lift: 0, sink: 0, on: 1, front: 255, blast: "..IJKLMNOPQR..QR", blast_at: "333222221111111100",
+            hit: "IIOOPPQQQ", hit_right: "IIOOPPQQQ", hot: 0, tall: false, thin: false, lift: 0, sink: 0, on: 1, front: 255, blast: "..IJKLMNOPQR..QR", blast_at: "333222221111111100", blast_dy: "000321101100112300",
             flash: GOB_FLASH, flash_at: "11223344", flashes: [
                 Spot { x: 4, y: -9, at: [(4, -8), (12, -9), (20, -7)] },
                 Spot { x: 6, y: -7, at: [(6, -4), (14, -7)] },
@@ -1805,7 +1845,7 @@ fn looks() -> Vec<Look> {
             up: "IIHHGGIIHHGGIIHHGGIIHHGGIIHHGggggggggggggggggggggggggggggggggggg",
             tail: "FFEEDDFFEEDDFFEEDDFFEEDDFFEED...................................",
             tail_up: "JJKKJJKKJJKKJJKKJJKKJJKKJJKK....................................",
-            hit: "LLMMMNNOO", hit_right: "LLMMMNNOO", hot: 1, tall: false, thin: true, lift: 0, sink: 8, on: 6, front: 1, blast: "", blast_at: "",
+            hit: "LLMMMNNOO", hit_right: "LLMMMNNOO", hot: 1, tall: false, thin: true, lift: 0, sink: 8, on: 9, front: 1, blast: "", blast_at: "", blast_dy: "",
             flash: NEEDLE_FLASH, flash_at: "11223344", flashes: [
                 Spot { x: 12, y: -13, at: [(12, -13), (12, 3), (20, -4), (28, -3), (36, -2)] },
                 Spot { x: 15, y: -10, at: [(15, -10), (15, 6), (23, -2), (31, -2), (39, -2)] },
@@ -1849,7 +1889,7 @@ fn looks() -> Vec<Look> {
             up: "CCBBAABBCCDDEEDDCCBBAABBCCDDEEDDCCBBAaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             tail: "GFHGFHGFHGFHGFHGFHGFHGFHGFHGFHGFHGFH............................",
             tail_up: "GFHGFHGFHGFHGFHGFHGFHGFHGFHGFHGFHGFH............................",
-            hit: "IIJJJKKLL", hit_right: "IIJJJKKLL", hot: 1, tall: true, thin: false, lift: 0, sink: 8, on: 4, front: 1, blast: "", blast_at: "",
+            hit: "IIJJJKKLL", hit_right: "IIJJJKKLL", hot: 1, tall: true, thin: false, lift: 0, sink: 8, on: 8, front: 1, blast: "", blast_at: "", blast_dy: "",
             flash: HALO_FLASH, flash_at: "11223300", flashes: [
                 Spot { x: 8, y: -12, at: [(8, -12), (8, 4), (16, -7)] },
                 Spot { x: 9, y: -13, at: [(6, -10), (14, -13), (14, 3)] },
@@ -1891,7 +1931,7 @@ fn looks() -> Vec<Look> {
             up: "KKKJJIIJJIIHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH",
             tail: ".MMMMMMMMLLL....................................................",
             tail_up: "................................................................",
-            hit: "NNPPPRRRR", hit_right: "OOQQQRRRR", hot: 1, tall: false, thin: false, lift: 5, sink: 9, on: 3, front: 6, blast: "", blast_at: "",
+            hit: "NNPPPRRRR", hit_right: "OOQQQRRRR", hot: 1, tall: false, thin: false, lift: 5, sink: 9, on: 3, front: 6, blast: "", blast_at: "", blast_dy: "",
             flash: JET_FLASH, flash_at: "11223000", flashes: [
                 Spot { x: 9, y: -10, at: [(8, -10), (16, -8)] },
                 Spot { x: 9, y: -9, at: [(9, -9), (17, 5)] },

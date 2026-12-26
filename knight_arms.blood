@@ -247,8 +247,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
                  ("fire_x",28),("fire_y",29),("fire_age",30),("fire_run",31),("arm_gives",47),("jump_x",44),("jump_y",45),("jump_left",46),("jump_far",9)] {
         p.place(item.0, 0xCF00 + item.1)
     }
-    // How far into a stroke its pictures start, the mark it leaves, and whether the blade's tiles still have to be sent. Then where in the sprite list the marks begin and end, and the pips over him.
-    p.vars("arm_skip arm_mark marks_due marks_from marks_to marks_ahead pips_from arm_keeps")
+    // How far into a stroke its pictures start, the mark it leaves, and whether the blade's tiles still have to be sent. Then where in the sprite list the marks begin and end, and the pips over him begin and end.
+    p.vars("arm_skip arm_mark marks_due marks_from marks_to marks_ahead pips_from pips_to arm_keeps")
     pepper.knight_rack.memory(mut p)
 
     p.label("arms_look")
@@ -1792,7 +1792,14 @@ pub fn fight(mut p: pepper.sm83.Asm) {
         p.ret_if(.NC)
         p.load("ember")
         p.cp(pepper.knight_weapons.MOTHS)
-        p.when(.NZ) { p => pepper.knight_shots.ours(mut p); p.ret_if(.Z) }
+        p.when(.NZ) { p =>
+            pepper.knight_shots.ours(mut p)
+            p.ret_if(.Z)
+            // A boss's own sprites take too long to count, and few of them may go.
+            p.load("boss_phase")
+            p.test_a()
+            p.ret_if(.NZ)
+        }
     }
     p.load("oam_i")
     p.cp(41)
@@ -1803,7 +1810,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.op([0x21,0x30,0xCF,0xAF])
     for _ in 0..80u64 { p.op([0x22]) }
     // Budget the name of a new combo first, body and both neighbours next, then the firm part of the stroke, the pips over him,
-    // what gives way of the stroke, the cuts, and effects.
+    // what gives way of the stroke, the cuts, shots and effects, and last the flashes and trails of a gun.
     // Preserve OAM order for overlaps. E and B are the start and end offsets.
     p.op([0x11,0,0xC0])
     p.load("pw_front")
@@ -1817,7 +1824,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.Z,plain)
     budget(mut p,"pw_front","arm_gives")
-    budget(mut p,"pips_from","oam_i")
+    budget(mut p,"pips_from","pips_to")
     // The other blades' are in the order they're to go, and always go in that order, or a full line would make them blink.
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
@@ -1834,12 +1841,13 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.jump(extras)
     p.label(plain)
     budget(mut p,"pw_front","arm_body")
-    budget(mut p,"pips_from","oam_i")
+    budget(mut p,"pips_from","pips_to")
     p.label(extras)
     budget(mut p,"marks_from","marks_to")
-    p.load("arm_extras")
+    budget(mut p,"arm_extras","pips_from")
+    p.load("pips_to")
     p.op([0x5F])
-    p.load("pips_from")
+    p.load("oam_i")
     p.label("arm_range")
     p.op([0x47,0xBB])
     p.ret_if(.Z)

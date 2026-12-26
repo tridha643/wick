@@ -190,10 +190,12 @@ def in_the_air():
     g=armed(); g.hold('up'); g.step(10); g.hold('up','b'); g.step(4); eq(g.r('ground'),0); assert arrows(g)
 @proof
 def another_gun_gets_its_pictures_back():
+    def tiles(g): return bytes(g.p.memory[1,0x8000+82*16+i] for i in range(36*16))
+    def needle(g): g.put(0,WEAPON,g.r('px'),160,11); g.q.append((0xDD02,1)); g.step(3); g.press('select',n=2); g.step(30); eq(g.r('ember'),11)
+    never=arena(room=WIDE,x=112,y=160); never.w('layout',1); never.step(30); needle(never)
     for beam in (0,1):
-        g=armed(); m=g.p.memory; tiles=lambda:bytes(m[1,0x8000+82*16+i] for i in range(36*16)); mine=tiles(); g.w('bow_count',4 if beam else 0); g.hold('b'); g.step(8); g.hold()
-        g.put(0,WEAPON,g.r('px'),160,11); g.q.append((0xDD02,1)); g.step(3); g.press('select',n=2); g.step(30); eq(g.r('ember'),11)
-        a=(BANK['arc_data']*0x4000-0x4000+SYM['arc_data']); rom=open(ROOT+'.gbc','rb').read(); assert tiles()==rom[a+82*16:a+118*16]!=mine; eq((g.r('bow_sun'),g.r('bow_ray')),(0,0)); wall_is_whole(g,'after the swap')
+        g=armed(); mine=tiles(g); g.w('bow_count',4 if beam else 0); g.hold('b'); g.step(8); g.hold()
+        needle(g); assert tiles(g)==tiles(never)!=mine; eq((g.r('bow_sun'),g.r('bow_ray')),(0,0)); wall_is_whole(g,'after the swap')
 @proof
 def a_door_or_a_page_in_the_middle_of_a_beam():
     for frames in range(1,16,2):
