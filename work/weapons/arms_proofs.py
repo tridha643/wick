@@ -124,7 +124,7 @@ def pair(i,d):
   actors={o[k+2]//8 for k in range(0,160,4) if 0<o[k]<160 and 0<o[k+1]<168 and o[k+2]<56 and not o[k+3]&8}
   eq(actors,{0,1},f'both neighbours {i}/{d} frame {t}')
 # Blades with pictures and poses of their own.
-TRAILS=(0,3,6)
+TRAILS=(0,3,6,7)
 def pixels(i,d):
  g=equip(i,d);g.step(24);m=g.p.memory;seen=set()
  g.p.hook_deregister(0,SYM['after_vblank'])

@@ -288,3 +288,114 @@ MOVES['scissors'] = dict(
     heavy=Stroke(7, run(snip_wind, range(4), (2, 2, 2, 1)) + run(snip, range(6), (2, 1, 2, 2, 2, 3), 'heavy', 'c', (41, -20), 0), [('snip_w1', 4), ('snip_w2', 3), ('snip_c1', 3), ('snip_c2', 9)], 'flare', [('snip_air_c', 12)]),
     up=Stroke(0, run(snip, range(5), (2, 1, 2, 2, 2), 'up', 'up', (0, -55), 1), [('snip_up', 9), ('up_3', 5)], 'rise'),
     down=Stroke(0, run(snip, range(5), (2, 1, 2, 2, 2), 'down', 'down', (2, 15), -1), [('snip_down', 12)], 'fall'))
+
+# ==== The Snuffer's cap: a long pole, a deep brass cone and the smoke trapped under its rolled lip ====
+pose('cap_a1', torso=43, near=(-60, -75), far=(86, -6), arm=(19, 102), off=(-35, 103), x=1, tail=((-106, 4), (-129, 4), (-149, 4)), look='mean')
+pose('cap_a2', torso=55, near=(-58, -72), far=(96, -2), arm=(14, 80), off=(-5, 75), x=2, tail=((-92, 4), (-80, 4), (-68, 4)), look='shut')
+pose('cap_b1', torso=7, near=(-49, -63), far=(70, 8), arm=(100, 128), off=(-104, -75), x=2, tail=((-50, 4), (-38, 4), (-16, 4)), look='mean')
+pose('cap_b2', torso=-17, near=(-24, -42), far=(38, 4), arm=(132, 154), off=(-71, -24), tail=((-18, 4), (-2, 4), (22, 4)), look='mean', head=-6)
+pose('cap_w1', torso=-26, near=(-31, -49), far=(46, 5), arm=(142, 176), off=(128, 168), x=-2, tail=((8, 4), (18, 4), (35, 4)), look='mean')
+pose('cap_w2', torso=-18, near=(-55, -75), far=(84, 5), arm=(-58, -115), off=(-58, -115), x=-1, tail=((24, 4), (46, 4), (80, 4)), look='shut')
+pose('cap_c1', torso=28, near=(-46, -62), far=(80, 3), arm=(115, 124), off=(102, 116), x=2, tail=((-116, 4), (-128, 4), (-128, 4)), look='mean')
+pose('cap_c2', torso=63, near=(-34, -79), far=(108, 2), arm=(20, 92), off=(31, 86), x=1, tail=((-125, 4), (-151, 4), (-178, 4)), look='shut')
+pose('cap_c3', torso=41, near=(-48, -70), far=(87, -3), arm=(49, 88), off=(38, 103), x=1, tail=((-89, 4), (-70, 4), (-53, 4)), look='mean')
+pose('cap_up', torso=-14, near=(-26, -48), far=(48, 9), arm=(135, 174), off=(146, 176), tail=((-25, 4), (-8, 4), (8, 4)), head=-6, look='mean')
+pose('cap_down', torso=36, near=(74, -92), far=(100, -47), arm=(0, 2), off=(5, -12), y=15, tail=((-131, 5), (-148, 5), (-165, 4)), foot=(26, 38), look='shut')
+airborne('cap_air_a', 'cap_a1'); airborne('cap_air_b', 'cap_b1'); airborne('cap_air_c', 'cap_c2')
+
+def snuffer(r):
+    """The crown is at the pole. Brass flares out to a white lip with a black mouth inside."""
+    def shape(u, v):
+        x = abs(u)/r; y = v/r; a = np.zeros(u.shape, np.uint8)
+        side = .22 + .72*np.clip((y+.26)/1.49, 0, 1)**1.4
+        cone = (y > -.28) & (y < 1.17) & (x < side)
+        a[cone] = 2; a[cone & (abs(u/r + .52*side) < .115)] = 3
+        a[cone & (u > 0) & (x > side*.74)] = 1
+        a[cone & (abs(y-.82) < .065)] = 1
+        a[(x < .32) & (abs(y+.1) < .1)] = 3
+        a[(x < 1) & (abs(y-1.15+.16*x*x) < .19)] = 3
+        a[(x*x + ((y-1.25)/.15)**2 < .79)] = 1
+        return a
+    return shape
+
+def cap_at(p, h, crown, angle=0, r=8):
+    """The pole trails the cap as it rocks on its pin."""
+    p.line(h, crown, 1, 1.85); p.line(h, crown, 2, 1.15); p.line(h, crown, 3)
+    p.thing(snuffer(r), crown, angle, sharp=True)
+    p.ang = math.degrees(math.atan2(crown[1]-h[1], crown[0]-h[0]))
+
+def cap_ink(p, name, late):
+    l, r, t, b = boxes()[70 + 2*NAMES.index(name) + late]
+    outside = (X < l) | (X > r+1) | (Y < t) | (Y > b+1)
+    p.steel_faint[outside] = np.maximum(p.steel_faint[outside], p.steel[outside]); p.steel[outside] = 0
+    return p
+
+def cap_swing(k, back):
+    """A pendulum. The rim scuffs the ground, swings back up, then hangs ready to fall."""
+    p = Pic(); name = 'second' if back else 'first'; h = hand('cap_' + ('b' if back else 'a') + ('1' if k < 2 else '2'))
+    if back:
+        if k < 3: p.moon((15, -20), 22, 92, -75, (15, 12, 8)[k], peak=.61, eaten=(0, .25, .49)[k], white=.7)
+        if k in (2, 3): p.leaf((32, -18-5*k), (24, -36-4*k), 5, -4, faint=True)
+        crown = ((26, -28), (24, -32), (19, -37), (16, -40), (14, -39), (14, -37))[k]
+        angle = (-114, -132, -152, -178, -210, -234)[k]
+    else:
+        if k < 3: p.moon((10, -19), 24, -142, 46, (8.5, 8, 6)[k], peak=.52, eaten=(0, .38, .61)[k], white=.7)
+        crown = ((23, -14), (24, -11), (23, -11), (24, -13), (26, -15), (26, -16))[k]
+        angle = (-21, -7, 0, 9, 22, 34)[k]
+        if k in (2, 3, 4): p.leaf((26+3*k, -1), (34+4*k, -3*k), 7-k, -2, faint=True)
+    cap_at(p, h, crown, angle)
+    return cap_ink(p, name, k > 0)
+
+def cap_wind(k):
+    p = Pic(); h = hand('cap_w2' if k == 2 else 'cap_w1')
+    crown = ((6, -43), (-16, -39), (-23, -18), (13, -44))[k]
+    if k == 0: p.moon((0, -21), 31, 10, -88, 10, peak=.75, white=.68)
+    cap_at(p, h, crown, (146, 95, 20, -12)[k], 7.5 if k == 2 else 9)
+    if k == 3: p.moon((0, -30), 26, -136, -52, 7, peak=.83)
+    return p
+
+def cap_smoke(p, x, y, k):
+    """Smoke rolls out under the rim in a widening ring, then curls back on itself."""
+    r = 12 + 2*k
+    if k < 4: p.arc((x, y), r, 0, 359, 4.5-k, 3, True, squash=.22)
+    for s in (-1, 1):
+        u = x + s*(r-1); v = y-2-2*k
+        pts = [(u-7*s, y+1), (u, v+2), (u+2*s, v-1), (u+s, v-4), (u-3*s, v-4), (u-4*s, v-2), (u-2*s, v)]
+        p.path(pts[k:], 2, (2.6-.36*k, .7), True)
+        p.path(pts[k:], 3, (1.6-.25*k, .5), True)
+
+def cap_clap(k, name):
+    """The great clap, or straight up and down. A column of light collapses into the lip."""
+    p = Pic(); up = name == 'up'; big = name == 'heavy'
+    x, y, s = (28, -3, 1) if big else (0, -62, -1) if up else (4, 18, 1)
+    h = hand(('cap_c1' if k == 0 else 'cap_c2' if k < 5 else 'cap_c3') if big else 'cap_'+name)
+    rim = y + s*((-7, -2, 0, -1, -2, -3, -5)[k] if big else (0, 5, 5, 4, 2, 0, -2)[k])
+    if k < 3:
+        height = (49, 33, 18)[k] if big else (38, 34, 19)[k]
+        for side in (-1, 1):
+            p.leaf((x+side*(6 if big else 3), y-s*height + (side*4 if big else 0)), (x+side*(12 if big else 14), rim+s*6), (21 if big else 17)-2*k, -s*side*((6 if big else 5)-k), peak=.53, core=.72)
+        if big and k < 2: p.leaf((17, -52+13*k), (31, rim-10), 6, 5, core=.7)
+        p.leaf((x, y-s*(height-4)), (x, rim+s*4), (19 if big else 16)-k*3, core=1)
+    if big and k == 3:
+        # The clap flattens it for a beat. The smoke squeezes out at floor level.
+        p.arc((x, -4), 15, 0, 359, 2.5, 3, True, squash=.2)
+        for side in (-1, 1): p.arc((x+side*15, -8), 2.5, -170, 170, 1, 3, True)
+        cap_at(p, h, (x, -12), 0, 10)
+        return cap_ink(p, name, True)
+    if 1 <= k < 6: cap_smoke(p, x, -4 if big else y, k-1)
+    cap_at(p, h, (x, rim-s*13), 180 if up else 0, 11)
+    return cap_ink(p, name, k > 0)
+
+def cap_marks(p, k, a, b):
+    """The lip prints a ring. When a light goes out, the last curl lifts away."""
+    if a[1] == b[1]:
+        p.arc((8, 8), 7, 0, 359, 1.9, squash=.46); p.line((1, 5), (3, 2), 3); p.edge(); return
+    path = [(7, 15), (10, 12), (10, 10), (5, 7), (5, 4), (8, 1), (11, 1), (13, 4), (12, 6), (10, 6)]
+    p.path(path[k*3:], 2, (2.1-k*.8, 1)); p.path(path[k*3:], 3, (1.2-k*.5, .5)); p.edge()
+MARKS['cap'] = cap_marks
+MOVES['cap'] = dict(
+    first=Stroke(0, run(cap_swing, range(6), (3, 2, 2, 2, 3, 3), False), [('cap_a1', 5), ('cap_a2', 12)], 'swing', [('cap_air_a', 15)]),
+    second=Stroke(0, run(cap_swing, range(6), (3, 2, 2, 2, 3, 3), True), [('cap_b1', 5), ('cap_b2', 12)], 'swing', [('cap_air_b', 15)]),
+    heavy=Stroke(7, run(cap_wind, range(4), (2, 2, 2, 1)) + run(cap_clap, range(7), (3, 2, 2, 2, 2, 2, 3), 'heavy'), [('cap_w1', 4), ('cap_w2', 2), ('cap_w1', 1), ('cap_c1', 3), ('cap_c2', 8), ('cap_c3', 5)], 'flare', [('cap_air_c', 16)]),
+    up=Stroke(0, run(cap_clap, range(6), (3, 2, 2, 2, 2, 2), 'up'), [('cap_up', 13), ('up_3', 4)], 'rise'),
+    down=Stroke(0, run(cap_clap, range(6), (3, 2, 2, 2, 2, 2), 'down'), [('cap_down', 13)], 'fall'))

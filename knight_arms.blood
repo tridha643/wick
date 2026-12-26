@@ -119,12 +119,13 @@ const MARKS: [[u8; 5]; 8] = [
     [0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0],
     [CUT_MARK, CUT_MARK, CUT_MARK | MARK_LEVEL, CUT_MARK, CUT_MARK],
-    [0, 0, 0, 0, 0],
+    [CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL],
 ]
 const CUT_MARK: u8 = 0x80
 const MARK_FLIP: u8 = 0x20
 const MARK_LEVEL: u8 = 1
 const BACK_SNIP: u8 = CUT_MARK | MARK_LEVEL | 2
+const SNUFFED: u8 = CUT_MARK | 4
 
 /// The first of the animations that go with those blades' pictures; whatever comes after it is one of them too.
 const FIRST_LOOK: str = "pin_a"
@@ -188,7 +189,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         pepper.knight.Blade {
             id: pepper.knight_weapons.CAP, name: "Snuffer's cap", says: "SNUFFS THE WEAK", crit: "arm_ready",
             damage: 3, heavy: 4, every: 17, pause: 21, knock: 3, shove: 5,
-            near: box(9,38,26,37), far: box(16,40,24,40), moves: ["slash_a","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(9,38,26,37), far: box(16,40,24,40), moves: looks("cap"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight_fists.blade(arc.clone()),
     ]
@@ -1034,6 +1035,15 @@ fn marks(mut p: pepper.sm83.Asm) {
     p.op([0x79])
     // One of them, at (`s_x`, `s_y`): A = which, B = how many frames it has left. It's whole for five, then it breaks up.
     p.label("draw_mark")
+    // The last curl rises above the cap as its nine frames run out.
+    p.cp(SNUFFED)
+    p.when(.Z) { p =>
+        p.load("s_y")
+        p.sub(42)
+        p.op([0x80,0x80])
+        p.store("s_y")
+        p.a(SNUFFED)
+    }
     // The split cross flashes above its back, clear of the white blades.
     p.cp(BACK_SNIP)
     p.when(.Z) { p =>
@@ -1418,26 +1428,24 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z, "arm_felt")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.NZ) { p =>
-        // A snip from behind leaves a split cross, its two halves flying apart.
-        p.cp(pepper.knight_weapons.SCISSORS)
-        p.when(.Z) { p =>
-            p.load("cut_crit")
-            p.test_a()
-            p.when(.NZ) { p =>
-                p.load("blow")
-                p.and(127)
-                p.cp(pepper.knight.BLOW_DOWN+1)
-                p.when(.C) { p => p.set("l_fx",BACK_SNIP); p.ret() }
-            }
+        p.load("blow")
+        p.and(127)
+        p.cp(pepper.knight.BLOW_DOWN+1)
+        p.ret_if(.NC)
+        // A snip from behind splits the cross. A weak creature snuffed under the rim gives up one curl of smoke.
+        p.load("cut_crit")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("blade")
+            p.cp(pepper.knight_weapons.SCISSORS)
+            p.when(.Z) { p => p.set("l_fx",BACK_SNIP); p.ret() }
+            p.cp(pepper.knight_weapons.CAP)
+            p.when(.Z) { p => p.set("l_fx",SNUFFED); p.ret() }
         }
         // A plain hit of any other shows the cut instead of a star.
         p.load("l_fx")
         p.cp(1)
         p.ret_if(.NZ)
-        p.load("blow")
-        p.and(127)
-        p.cp(pepper.knight.BLOW_DOWN+1)
-        p.ret_if(.NC)
         p.load("arm_mark")
         p.test_a()
         p.when(.NZ) { p => p.store("l_fx") }
