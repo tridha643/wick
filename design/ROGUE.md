@@ -32,6 +32,7 @@ Two buttons, so the slice ships two layouts and the player picks by playing. Sta
 | Jump, double jump, wings (hold for higher) | B | Up |
 | Slash | A | A |
 | Shoot | keep holding A | hold B |
+| Dash, from the start: on the ground for everyone, in the air with the air dash, once until he lands | tap a side twice | tap a side twice |
 | Roll, or air dash in the air | Down+direction+B; Down+B also rolls on solid ground | Down+direction+B; Down+B also rolls on solid ground |
 | Drop through a ledge | Down+B | Down+B |
 | Slash up / down | Up+A / in the air, Down+A | in the air, Up+A / Down+A |

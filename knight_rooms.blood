@@ -84,7 +84,7 @@ const DECOR: [(str, str, u64, u64); 12] = [
 /// Words carved in the wall: room, column, row in tiles, text.
 const CARVINGS: [(str, u64, u64, str); 10] = [
     ("waking", 3, 3, "B JUMP"), ("waking", 3, 5, "B B HIGHER"), ("waking", 13, 11, "A SLASH"),
-    ("small lamp", 7, 4, "DOWN B"), ("small lamp", 7, 6, "ROLL"),
+    ("small lamp", 5, 3, "DOWN B ROLL"), ("small lamp", 2, 5, "RIGHT RIGHT DASH"),
     ("broken hall", 20, 14, "HOLD A"), ("broken hall", 20, 16, "SHOOT"),
     ("needle pit", 3, 6, "IN AIR"), ("needle pit", 3, 8, "DOWN A"), ("great hall", 9, 18, "DOWN A HEALS"),
 ]

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# ROM may name an existing .gbc/.sym pair (without the extension).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+export PYTHONDONTWRITEBYTECODE=1
+if [[ -z ${ROM:-} ]]; then
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    cp "$here"/../../*.blood "$scratch/"
+    (cd "$scratch" && "${BLOOD:-$HOME/.blood/bin/blood}" run)
+    export ROM="$scratch/build/wick-knight"
+fi
+sha256sum "$ROM.gbc"
+"${PY:-$HOME/.wick-py/bin/python}" "$here/playthrough.py" "$@"

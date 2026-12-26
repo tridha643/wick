@@ -1,6 +1,6 @@
 """Proofs on the real ROM. ./py proofs.py [name...]"""
 from klib import *
-import traceback,ledge
+import traceback,re,ledge
 from ledge import LAST
 WAKING,LAMP_ROOM,HALL,PIT,GREAT_HALL=range(92,97)
 def arena(boot=150,room=LAMP_ROOM,x=60,y=80,**k):
@@ -575,6 +575,57 @@ def rooms_turn_round_and_so_does_what_changes_in_them():
                     else: g.w('waves',1); g.clear(); g.w('wave_wait',1); g.step(30); eq(g.r('ambush'),0)
                 x,y=room_state(a),room_state(b); eq(any(0x85 in r for r in x[0]),bool(want),'doors')
                 for n,p,q in zip(('cells','tiles','colours'),turned(x),y): eq(q,p,f'doors {want} {n}')
+def taps(g,side,gap=4,keep=True,then=()):
+    "the same side twice: three frames down, `gap` up, and down again"
+    g.hold(side,*then); g.step(3); g.hold(*then); g.step(gap); g.hold(side,*then); g.step(2)
+    if not keep: g.hold(*then)
+@proof
+def two_taps_dash_from_the_start():
+    for layout in (0,1):
+        for side,sign in (('right',1),('left',-1)):
+            g=arena(x=80); g.w('layout',layout); g.w('abilities',0); g.step(2); taps(g,side,keep=False); assert g.r('dash_time'),(layout,side); x=g.r('px'); t=g.r('dash_time'); n=0
+            while g.r('dash_time'): g.step(1); n+=1
+            far=(g.r('px')-x)*sign; eq(n,t); assert 3*t<far<4*t,far; eq(g.r('face'),side=='left')
+    # slow taps, one tap, and one each way are only steps
+    for name,keys in dict(slow=[('right',3),('',14),('right',6)],one=[('right',12)],both=[('right',3),('',3),('left',6)]).items():
+        g=arena(x=80); g.w('abilities',0)
+        for k,n in keys: g.hold(*([k] if k else [])); g.step(n); eq(g.r('dash_time'),0,name)
+    # one after the other needs a rest between, and holding on runs on
+    g=arena(x=20); taps(g,'right'); g.step(14); eq(g.r('dash_time'),0); eq(g.r('speed'),21,'out at a run'); g.hold(); g.step(2); taps(g,'right',3); eq(g.r('dash_time'),0,'too soon'); g.step(8); assert g.r('dash_time'),'kept until he has rested'
+    # a jump and a slash come straight out of it
+    g=arena(x=40); taps(g,'right'); g.hold('right','a'); g.step(3); eq((g.r('dash_time'),g.r('ground')),(0,0)); assert g.r('py')<80
+    g=arena(x=40); taps(g,'right'); g.hold('right','b'); g.step(3); eq(g.r('dash_time'),0); assert g.r('cut')
+@proof
+def only_the_ability_dashes_in_the_air():
+    for ab in (0,1):
+        g=arena(x=60); g.w('abilities',ab); g.hold('a'); g.step(14); g.hold(); g.step(1); taps(g,'right',3); eq(g.r('dash_time')>0,bool(ab),f'abilities {ab}')
+        if ab: g.step(12); taps(g,'right',3); eq(g.r('dash_time'),0,'one until he lands')
+    # Down, a side and the jump button in the air go the way he holds, whatever was tapped before
+    for layout,jump in ((0,'a'),(1,'b')):
+        for side in ('left','right'):
+            for stale in (0,1,2,3):
+                g=arena(x=80); g.w('layout',layout); g.w('abilities',1); g.w('vy',0xC3); g.w('ground',0); g.hold(side); g.step(16); g.hold(side,'down'); g.step(2); g.w('tap_side',stale); g.w('tap_wait',0); g.hold(side,'down',jump); g.step(2); assert g.r('dash_time'),(layout,side); eq(g.r('dir'),side=='left',(layout,side,stale))
+    # asked for just above the floor, it starts as he lands
+    g=arena(x=60); g.w('abilities',0); g.w('py',74); g.w('vy',10); g.w('ground',0); g.step(1); taps(g,'right',1); g.step(4); assert g.r('dash_time'),'kept for the floor'
+    # begun on the ground, it ends at the edge, whoever does it, and he falls at once
+    for ab in (0,1):
+        g=ledge.bench({12:'########........',13:'########........'}); g.w('abilities',ab); g.w('px',84); g.w('py',176); g.w('dash_rest',0); g.step(3); taps(g,'right'); assert g.r('dash_time'); far=0
+        for _ in range(14):
+            g.step(1)
+            if not g.r('ground'): far+=1
+            if far==3: break
+        eq((far,g.r('dash_time')),(3,0),f'over the edge, abilities {ab}'); g.step(4); assert g.r('py')>176
+@proof
+def never_stuck_in_a_shut_doorway():
+    # every room with a doorway at the side, both ways round, come into with nowhere to go back to
+    t=open(os.path.dirname(ROOT)+'/../knight_pool.blood').read(); rooms=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)", (\w+), (\w+)',t,re.M); g=G(boot=150); bad=[]; n=0
+    for i,(name,*sides) in enumerate(rooms):
+        for way in sides:
+            if way not in('LEFT','RIGHT'): continue
+            for flip in (0,1):
+                side=(way=='RIGHT')^flip; g.w('inv',255); g.w('masks',6); g.door(i,flip=flip,side=side,exits=(255,)*4); g.step(45); g.clear(); g.w('waves',0); g.w('ambush',0); g.step(2); x=g.r('px'); g.hold('left' if side else 'right'); g.step(16); g.hold(); g.step(2); n+=1
+                if abs(g.r('px')-x)<2: bad.append((name,way,flip,x,g.r('px'),g.r('py')))
+    print('   doorways',n); eq(bad,[])
 @proof
 def doors_go_where_the_run_says():
     # nowhere to go on the left: shut, though the room has a doorway there. A lock shuts one too, whoever asks
@@ -987,7 +1038,7 @@ def the_lift_goes_only_where_he_can_stand():
         eq(lift({},left,20,12)[0],False,'too far below')
         for rows,why in (({9:'........^^^^^^^^'},'spikes'),({9:'........vvvvvvvv'},'hot wax'),({8:'........########'},'too low to stand'),({10:'........--------',11:'.'*16},"a one-way ledge's side")):
             for vy,below in ((0,3),(-20,9)): eq(lift(rows,left,vy,below),(False,4),f'{why}, left {left}, speed {vy}')
-        for busy in ('stagger','dash_time'): eq(lift({},left,20,3,**{busy:16})[0],False,busy)
+        for busy in (dict(stagger=16),dict(dash_time=16,dashed=1)): eq(lift({},left,20,3,**busy)[0],False,busy)
 def one(n):
     import io,contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')
