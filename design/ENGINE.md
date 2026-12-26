@@ -68,18 +68,22 @@ Traps:
 
 | Bank | Holds | Free |
 |---|---|---|
-| 0 | shared routines | 1,991 bytes, engine only |
-| 64 | `hero_lists`, the hero's sprite lists | 9,300 bytes |
-| 65 | `hero_frames`, animation steps and drawing | 4,979 bytes |
-| 66 | what he holds, `arm_pose`, `draw_held` | 5,233 bytes |
-| 67 | his moves, swings and shots | 5,532 bytes |
-| 70 | who hits whom | 625 bytes |
-| 71 | crawler, fly, smoke, lamps, toys | 13 KB |
-| 72 | **all of `knight_beasts.blood`** | 11 KB |
-| 73–76 | the husk and **`knight_bosses.blood`** | |
-| 78, 79 | **`knight_bosses_late.blood`** | |
+| 0 | shared routines | 1,610 bytes, engine only |
+| 27 | how the guns' shots, flashes and hits are drawn | 4,898 bytes |
+| 67 | `hero_lists`, the hero's sprite lists | 8,280 bytes |
+| 68 | `hero_frames`, animation steps and drawing | 3,168 bytes |
+| 69 | what he holds, `arm_pose`, `draw_held`, which stroke shows when (`arm_shows`) | 7,455 bytes |
+| 70 | the strokes' pictures, `weapon_arcs` and their sprite lists | 7,147 bytes |
+| 71 | his moves, swings and shots | 3,788 bytes |
+| 74 | who hits whom | 119 bytes |
+| 75 | crawler, fly, smoke, lamps, toys | 13 KB |
+| 76 | **all of `knight_beasts.blood`** | 11 KB |
+| 77–80 | the husk and **`knight_bosses.blood`** | |
+| 82, 83 | **`knight_bosses_late.blood`** | |
 
-Numbers move as the game grows. See the `_end` labels in the symbol file.
+Numbers move as the game grows. See the `_end` labels in the symbol file. The build stops when what he holds or his strokes no longer fit.
+
+A stroke is drawn from bank 0: `p.jump("arm_placed")` with a row of `weapon_arcs` in A, or `match_stroke` for the Match. Both leave the strokes' bank selected, so go there last. `stroke_burst` comes back.
 
 ### Adding a pose
 

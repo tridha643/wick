@@ -208,6 +208,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     while p.rom.len() % pepper.sm83.BANK_SIZE < 0x3C00 { p.op([0]) }
     p.label("fists_rows")
     for name in ["hero_kicks", "weapon_moves"] { assert (p.labels.get_cloned(name) ?? 0xFFFF) + 0x200 < (p.labels.get_cloned("fists_rows") ?? 0) }
+    assert (p.labels.get_cloned("strokes_end") ?? 0xFFFF) <= (p.labels.get_cloned("fists_rows") ?? 0)
     for i in 0..all.len() {
         let n = all[i].wax.len() + all[i].fire.len()
         assert n <= if i < HALVES + 4 { 3 } else { 11 }

@@ -12043,9 +12043,29 @@ fn word(mut p: pepper.sm83.Asm, target: str) {
     p.op([(at & 255).to_u8(), (at >> 8).to_u8()])
 }
 
-/// Emits every table in the current bank. Call it after `art`.
+/// Emits every table but the strokes' in the current bank. Call it after `art`.
 pub fn tables(mut p: pepper.sm83.Asm) {
-    let all = groups()
+    let all: Vec<(str, Vec<Part>)> = []
+    for group in groups() { if group.0 != STROKES { all.push(group.clone()) } }
+    lists(mut p, all)
+    rows(mut p, all)
+    p.label("weapon_moves")
+    for m in cuts() {
+        p.op([pepper.knight_hero.animation_id(m.animation), m.start, signed(m.left), signed(m.top), m.w, m.h, signed(m.left + m.w.to_i64() * 2 / 3), 0])
+    }
+}
+
+/// The strokes' lists and rows, for a bank of their own. A row starts at a multiple of eight, so none crosses a page.
+pub fn stroke_tables(mut p: pepper.sm83.Asm) {
+    let all: Vec<(str, Vec<Part>)> = []
+    for group in groups() { if group.0 == STROKES { all.push(group.clone()) } }
+    lists(mut p, all)
+    while p.rom.len() % 8 != 0 { p.op([0]) }
+    rows(mut p, all)
+}
+const STROKES: str = "arcs"
+
+fn lists(mut p: pepper.sm83.Asm, all: Vec<(str, Vec<Part>)>) {
     for group in all {
         for i in 0..group.1.len() {
             p.label("weapon_sprites_${group.0}$i")
@@ -12057,6 +12077,9 @@ pub fn tables(mut p: pepper.sm83.Asm) {
             }
         }
     }
+}
+
+fn rows(mut p: pepper.sm83.Asm, all: Vec<(str, Vec<Part>)>) {
     for group in all {
         p.label("weapon_${group.0}")
         for i in 0..group.1.len() {
@@ -12067,10 +12090,6 @@ pub fn tables(mut p: pepper.sm83.Asm) {
             word(mut p, "weapon_sprites_${group.0}$i")
             p.op([group.1[i].firm.to_u8(), 0])
         }
-    }
-    p.label("weapon_moves")
-    for m in cuts() {
-        p.op([pepper.knight_hero.animation_id(m.animation), m.start, signed(m.left), signed(m.top), m.w, m.h, signed(m.left + m.w.to_i64() * 2 / 3), 0])
     }
 }
 

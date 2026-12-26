@@ -12842,6 +12842,10 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_arms.tables(mut p)
     emit_held(mut p)
     p.label("held_end")
+    assert_held_bank_fits(p)
+    p.bank(next_bank(mut p))
+    pepper.knight_arms.strokes(mut p)
+    assert_strokes_bank_fits(p)
     p.bank(next_bank(mut p))
     p.label("combat_start")
     emit_moves(mut p)
@@ -12937,6 +12941,14 @@ fn assert_hero_bank_fits(p: pepper.sm83.Asm) {
     assert p.banks.get_cloned("hero_kicks") == p.banks.get_cloned("hero_end")
 }
 
+fn assert_held_bank_fits(p: pepper.sm83.Asm) {
+    assert p.banks.get_cloned("weapon_sprites_held0") == p.banks.get_cloned("held_end")
+}
+
+fn assert_strokes_bank_fits(p: pepper.sm83.Asm) {
+    assert p.banks.get_cloned("weapon_sprites_arcs0") == p.banks.get_cloned("strokes_end")
+}
+
 fn assert_combat_bank_fits(p: pepper.sm83.Asm) {
     assert p.banks.get_cloned("combat_start") == p.banks.get_cloned("combat_end")
 }
@@ -12951,9 +12963,6 @@ test "it builds, and the parts that must stay visible fit in bank 0" {
     assert (p.labels.get_cloned("mu_row") ?? 0) >= pepper.sm83.BANK_SIZE
     // Variables stop short of the guns', the fists' and the bow's, and those of the fixed tables at 0xC400.
     assert p.banks.get_cloned("home_end") == .Some(1)
-    assert p.banks.get_cloned("held_end") == p.banks.get_cloned("weapon_held")
-    // A stroke and a kick take turns at one place in `pictures`, which only knows them by address.
-    assert (p.labels.get_cloned("hero_kicks_end") ?? 0xFFFF) <= (p.labels.get_cloned("weapon_arcs") ?? 0)
     for name in ["fx5", "mu_notes", "mu_stride", "noise"] { assert (p.labels.get_cloned(name) ?? 0xFFFF) < (p.labels.get_cloned("gun_age") ?? 0) }
     assert p.finish("WICK")?.len() >= pepper.sm83.ROM_SIZE
 }

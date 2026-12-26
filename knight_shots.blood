@@ -511,9 +511,6 @@ fn drawing(mut p: pepper.sm83.Asm) {
 /// The tables `carry` and `hand` read, in the same bank.
 pub fn tables(mut p: pepper.sm83.Asm) {
     let all = looks()
-    // `show_picture` knows a row by its address alone, whatever its bank, and these share a place with the blades' strokes.
-    assert (p.labels.get_cloned("hero_kicks_end") ?? 0xFFFF) <= (p.labels.get_cloned("gun_flash_rows") ?? 0)
-    assert (p.labels.get_cloned("gun_tables_end") ?? 0xFFFF) <= (p.labels.get_cloned("weapon_arcs") ?? 0)
     p.label("gun_grips")
     // The low half of a pose's number is enough among the few of a stance.
     for g in GRIPS { p.op([(pepper.knight_hero.frame_id(g.0) & 255).to_u8(), g.1, g.2]) }

@@ -1,5 +1,5 @@
 /// Wick's two hands. The row number is the number on the art, the save and the card.
-/// Emit fixed in bank zero, tables in a bank of their own with `draw_held`, combat beside player, fight beside strike.
+/// Emit fixed in bank zero, tables in a bank of their own with `draw_held`, strokes in another, combat beside player, fight beside strike.
 /// The engine handles input, swing clocks, glow, knock, burn, the ladder and all level scaling.
 namespace pepper.knight_arms
 
@@ -290,6 +290,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     assert at <= 0xC100
     pepper.knight_rack.memory(mut p)
 
+    draw_strokes(mut p)
+
     p.label("arms_look")
     p.op([0x79])
     p.call("is_blade")
@@ -433,16 +435,74 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
+/// The sprite lists from `first` to `last` number their palettes from nought. The engine's are spread among the rest.
+fn colours(mut p: pepper.sm83.Asm, first: u64, last: u64) {
+    for i in 0..(last-first)/4 {
+        let at = first + i*4 + 3
+        p.rom.items.set(at, pepper.knight_art.HERO_PALETTES[p.rom[at].to_u64()])
+    }
+}
+
+/// Every picture of every stroke, in a bank with nothing else. `draw_strokes` in bank zero reads them.
+pub fn strokes(mut p: pepper.sm83.Asm) {
+    let first = p.rom.len()
+    pepper.knight_weapons.stroke_tables(mut p)
+    colours(mut p, first, pepper.knight_rooms.place(p,"weapon_arcs"))
+    p.label("strokes_end")
+    // Kicks, flashes and strokes take turns at one place in `pictures`, which knows a row by its address alone, whatever its bank.
+    // The fists' come after them all.
+    for pair in [("hero_kicks_end", "gun_flash_rows"), ("gun_tables_end", "weapon_arcs")] {
+        assert (p.labels.get_cloned(pair.0) ?? 0xFFFF) <= (p.labels.get_cloned(pair.1) ?? 0)
+    }
+}
+
+/// Row L of the strokes in HL, with their bank selected.
+fn stroke_row(mut p: pepper.sm83.Asm) {
+    p.select_bank("weapon_arcs")
+    p.op([0x26,0,0x29,0x29,0x29])
+    p.de("weapon_arcs")
+    p.op([0x19])
+}
+
+/// In bank zero, as the strokes are in another bank than whoever asks for one. They leave that bank selected: go there last of
+/// all with a jump, and `far` puts back the bank of whoever called.
+fn draw_strokes(mut p: pepper.sm83.Asm) {
+    // The needles' burst, which comes with more.
+    p.label("stroke_burst")
+    p.call("arm_placed")
+    pepper.knight.own_bank(mut p)
+    p.ret()
+    // Row A of the strokes, for the Match. All but its first two sprites give way to whoever is about.
+    p.label("match_stroke")
+    p.op([0x6F])
+    p.load("oam_i")
+    p.add(8)
+    p.store("arm_gives")
+    stroke_row(mut p)
+    p.jump("arm_picture")
+    // Row A of the strokes, for the others. What only trails after the blade gives way on a full line.
+    p.label("arm_placed")
+    p.op([0x6F])
+    stroke_row(mut p)
+    p.op([0x7D,0xF6,6,0x4F,0x44,0x0A,0x87,0x87,0x47])
+    p.load("oam_i")
+    p.op([0x80])
+    p.store("arm_gives")
+    p.label("arm_picture")
+    p.addr(0x01,"pictures",12)
+    p.set("p_tile",pepper.knight_art.HERO_TILES[2])
+    p.call("show_picture")
+    // Kicks use the same tiles.
+    p.set("kick_left",0)
+    p.ret()
+}
+
 /// The two hands have twelve tiles together, a stroke has 22. The engine
 /// queues the chosen picture and its sprite list together for VBlank.
 pub fn tables(mut p: pepper.sm83.Asm) {
     let first = p.rom.len()
     pepper.knight_weapons.tables(mut p)
-    let last = pepper.knight_rooms.place(p,"weapon_held")
-    for i in 0..(last-first)/4 {
-        let at = first + i*4 + 3
-        p.rom.items.set(at, pepper.knight_art.HERO_PALETTES[p.rom[at].to_u64()])
-    }
+    colours(mut p, first, pepper.knight_rooms.place(p,"weapon_held"))
     // Reuse the obsolete arc sheet in tile bank one: 64 tiles of floor drops, then
     // compact projectiles. Each shot uses one sprite so that the volley fits.
     let sheet = pepper.knight_rooms.place(p,"arc_data") + ICON.to_u64() * 16
@@ -539,14 +599,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.load("cut_face")
     p.call("face_by")
     p.op([0xF1])
-    p.label("arm_placed")
-    picture(mut p,"weapon_arcs")
-    // What only trails after the blade gives way on a full line.
-    p.op([0xE5,0x11,6,0,0x19,0x7E,0x87,0x87])
-    p.add_var("oam_i")
-    p.store("arm_gives")
-    p.op([0xE1])
-    p.jump("arm_picture")
+    p.jump("arm_placed")
     // The needles' last two rows of times: how he pulls, and the burst itself where they all met, his needles still in his hands.
     p.label("pose_pulls")
     p.load("burst_age")
@@ -554,17 +607,15 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ,"pose_bursts")
     p.load("pull")
     p.op([0x47,0x3E,PULL+1,0x90,0x4F,0x06,0])
-    p.a(129)
-    picture(mut p,"arm_shows")
+    p.addr(0x21,"arm_shows",129*8)
     p.op([0x09,0x7E])
     p.cp(255)
     p.jump_if(.NZ,"arm_shown")
     p.jump("draw_held")
     p.label("pose_bursts")
-    p.op([0x3D,0x4F,0x06,0])
-    p.a(126)
-    picture(mut p,"arm_shows")
-    p.op([0x09,0x7E,0xF5])
+    p.op([0x4F,0x06,0])
+    p.addr(0x21,"arm_shows",126*8-1)
+    p.op([0x09,0x56])
     p.load("frozen")
     p.test_a()
     p.when(.Z) { p =>
@@ -582,28 +633,10 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         p.add(axis.2)
         p.store(axis.3)
     }
-    p.op([0xF1])
-    p.cp(255)
-    p.when(.NZ) { p => p.call("arm_placed") }
-    p.jump("draw_held")
-    // Row A of the strokes.
-    p.label("arm_stroke")
-    picture(mut p,"weapon_arcs")
-    p.label("arm_picture")
-    p.addr(0x01,"pictures",12)
-    p.set("p_tile",pepper.knight_art.HERO_TILES[2])
-    p.call("show_picture")
-    // Kicks use the same tiles.
-    p.set("kick_left",0)
-    p.ret()
-    // Row A of the strokes, for the Match. All but its first two sprites give way to whoever is about.
-    p.label("match_stroke")
-    p.op([0x57])
-    p.load("oam_i")
-    p.add(8)
-    p.store("arm_gives")
     p.op([0x7A])
-    p.jump("arm_stroke")
+    p.cp(255)
+    p.when(.NZ) { p => p.call("stroke_burst") }
+    p.jump("draw_held")
 }
 
 /// The Match has a picture for every three frames of a move, from the press to the end, where the other blades have three
@@ -654,25 +687,24 @@ fn match_pose(mut p: pepper.sm83.Asm) {
     p.cp(MATCH_ARCS+7)
     p.when(.Z) { p => p.call("match_roars") }
     p.load("cut_face")
-    p.op([0xC5])
+    p.op([0x50])
     p.call("face_by")
-    p.op([0xC1,0x78])
-    p.call("match_stroke")
     // His whole body goes with it: back two pixels before the strike, forward two with each hit.
+    let still = p.fresh()
     p.load("arm_delay")
     p.test_a()
-    p.ret_if(.Z)
+    p.jump_if(.Z,still)
     p.op([0x47])
     p.load("cut")
     p.op([0x3D,0x90])
     p.when_else(.C,{ p =>
         p.load("heavy")
         p.test_a()
-        p.ret_if(.Z)
+        p.jump_if(.Z,still)
         p.op([0x0E,254])
     },{ p =>
         p.cp(6)
-        p.ret_if(.NC)
+        p.jump_if(.NC,still)
         p.op([0x0E,2])
     })
     p.load("cut_face")
@@ -681,7 +713,9 @@ fn match_pose(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p => p.op([0x2F,0x3C]) }
     p.add_var("feet_x")
     p.store("feet_x")
-    p.ret()
+    p.label(still)
+    p.op([0x7A])
+    p.jump("match_stroke")
     p.label("match_roars")
     p.load("frozen")
     p.test_a()
