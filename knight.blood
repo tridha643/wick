@@ -3565,9 +3565,6 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.set("shake", 16)
     p.set("stagger", HURT_PUSH + 2)
     zero(mut p, "kindle cut cut_wait cut_next hit_on dash_time dash_long leaping flow slip roll_time kick_time bounce vfrac kills hang step_in haste streak shelf_wait jump_down")
-    p.load("b_use")
-    p.cp(B_HEAL)
-    p.when(.Z) { p => p.set("b_use", B_SPENT) }
     p.load("masks")
     p.test_a()
     p.when(.Z) { p => p.set("lost", 1); p.ret() }
@@ -4933,6 +4930,15 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.op([0x06, B_GUN])
     p.cp(AIM_DOWN)
     p.when(.Z) { p =>
+        // The hop from a hit is not a request for a downward slash.
+        p.load("stagger")
+        p.test_a()
+        p.when(.NZ) { p =>
+            zero(mut p, "cut_wait")
+            p.set("b_hold", KINDLE_HOLD)
+            p.set("b_use", B_HEAL)
+            p.ret()
+        }
         p.load("ground")
         p.test_a()
         p.when(.NZ) { p => p.op([0x06, B_HEAL]) }
@@ -6222,6 +6228,13 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
                 p.ret()
             }
             p.call("end_roll")
+            // A slash can end a roll before running has read the new direction.
+            p.call("sides")
+            p.when(.NZ) { p =>
+                p.and(KEY_LEFT)
+                p.when(.NZ) { p => p.a(1) }
+                p.store("dir")
+            }
         }
         zero(mut p, "cut_wait cut_spent stop_used glow_used finishing arrival")
         p.set("cut", 1)
@@ -6468,14 +6481,14 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.load("roll_time")
     p.test_a()
     p.jump_if(.NZ, "stop_kindling")
+    // Like walking, a hit or its hop interrupts progress but leaves the hold live.
     p.load("ground")
     p.test_a()
-    p.jump_if(.Z, "stop_kindling")
+    p.jump_if(.Z, "wait_to_heal")
     p.load("push")
-    p.op([0x47])
-    p.load("stagger")
-    p.op([0xB0])
-    p.jump_if(.NZ, "stop_kindling")
+    p.hl("stagger")
+    p.op([0xB6])
+    p.jump_if(.NZ, "wait_to_heal")
     p.load("kindle")
     p.test_a()
     p.when(.Z) { p =>
@@ -6528,8 +6541,9 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
         call_far(mut p, "pw_empty")
     }
     p.label("stop_kindling")
-    zero(mut p, "kindle")
     p.set("b_use", B_SPENT)
+    p.label("wait_to_heal")
+    zero(mut p, "kindle")
     p.ret()
 
     // The ember gun: one glow buys three shots.

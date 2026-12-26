@@ -102,9 +102,27 @@ def three_hits_buy_one_heal():
     for i in range(3): g.press('b',n=3); g.step(24); g.a(0,'x',82); g.a(0,'rest',200); g.w('px',60); g.w('inv',0); g.step(1)
     eq(g.r('glow'),3); g.clear(); g.w('masks',2); g.w('smoulder',0); g.step(30); g.hold('down','b'); g.step(70); eq((g.r('masks'),g.r('glow')),(3,0))
 @proof
+def held_input_on_recovery():
+    for mode in ('hit','roll','cancel','heal','resume'):
+        g=arena(x=42); g.w('glow',9); g.step(2)
+        if mode=='resume': g.hold('down','b'); g.step(30); assert g.r('kindle')
+        if mode in ('roll','cancel'): g.hold('down','a'); g.step(4); assert g.r('roll_time')
+        else:
+            g.put(0,CRAWLER,50,80); g.step(4); g.clear(); assert g.r('stagger')
+            if mode=='heal': g.step(10) # already airborne
+        heal=mode in ('heal','resume')
+        g.hold(*(('down','b') if heal else ('left','b') if mode=='cancel' else ('left',)))
+        for i in range(45):
+            g.step()
+            if not (g.r('roll_time') or g.r('stagger') or heal and not g.r('ground')): break
+        assert i<44,mode
+        if heal: eq(fields(g,'kindle','cut','embers'),(1,0,0),mode)
+        else: eq(g.r('face'),1,mode)
+        if mode=='cancel': eq(fields(g,'cut','cut_face'),(1,1))
+@proof
 def hit_cancels_heal():
     g=arena(); g.w('glow',9); g.w('masks',3); g.step(2); g.hold('down','b'); g.step(30); assert g.r('kindle')
-    g.put(0,CRAWLER,64,80,30,1); g.step(6); eq(g.r('kindle'),0); g.clear(); g.step(60); eq(g.r('masks'),2,'no heal'); eq(g.r('embers'),0,'and no shot')
+    g.put(0,CRAWLER,64,80,30,1); g.step(6); eq(g.r('kindle'),0); g.hold(); g.clear(); g.step(60); eq(g.r('masks'),2,'released during hit'); eq(g.r('embers'),0,'and no shot')
 @proof
 def tap_never_shoots_hold_never_slashes_twice():
     for n in(1,2,4,8,11):
