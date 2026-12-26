@@ -54,8 +54,10 @@ flames = {}
 for m in MOODS:
     for i in range(len(MOODS[m][0])):
         for s in SIZES:
-            q, ox, oy = roll_flame(i, s) if m == 'roll' else (small(m, i, s), -8, -15); oy -= max(0, q.shape[0] - 16); a, x, y = crop(q)
-            ws = ways(a, x + ox, y + oy); two = [w for w in ws if len(w) <= 2]; flames[m, i, s] = (a, x + ox, y + oy, high(two or ws))
+            if m in LAG: a, x, y = LAG[m](i, s); ox = oy = 0
+            else: q, ox, oy = roll_flame(i, s) if m == 'roll' else (small(m, i, s), -8, -15); oy -= max(0, q.shape[0] - 16); a, x, y = crop(q)
+            ws = ways(a, x + ox, y + oy); two = [w for w in ws if len(w) <= 2] or [w for w in ws if len(w) <= 3]; flames[m, i, s] = (a, x + ox, y + oy, high(two or ws))
+            assert len(flames[m, i, s][3]) <= 3, (m, i, s, a.shape)
 blades = {}
 for an in ANGLES:
     a, x, y = pin(*an); blades[an] = (a, x, y, ways(a, x, y))
@@ -67,13 +69,15 @@ for k, v in ARCS.items():
     for i, (p, x, y) in enumerate(v):
         a, cx, cy = crop(p.a); arcs[k, i] = (a, x + cx, y + cy, ways(a, x + cx, y + cy))
 
-shows = {}                                                            # frame -> the (mood, arc) pairs it is seen with
+kicks = {(k, i): (a, x, y, ways(a, x, y)[0]) for k, v in KICKS.items() for i, (a, x, y) in enumerate(v[3])}
+shows = {}                                                            # frame -> the (mood, arc, kick) it is seen with
 for k, (mood, _, st) in A.items():
     i = 0
     for n, h in st:
         for _ in range(h):
             q = (i - STRIKE[k]) // 3 if k in ARCS else -1
-            shows.setdefault(n, set()).add((mood, (k, q) if 0 <= q < 3 else None)); i += 1
+            j = i // KICKS[KICK_OF[k]][1] if k in KICK_OF else 9
+            shows.setdefault(n, set()).add((mood, (k, q) if 0 <= q < 3 else None, (KICK_OF[k], j, int(risen(KICK_OF[k], i))) if j < 3 else None)); i += 1
 
 pick_blade = {k: 0 for k in blades}; pick_arc = {k: 0 for k in arcs}; frames = {}
 def held_of(n):
@@ -83,17 +87,18 @@ def held_of(n):
 def flame_at(n):
     g = F[n]
     if n.startswith('roll'): return 0, 0
-    _, hx, hy = head_of(g); return hx + (5 if g.head[1] > 9 else 4), hy + (3 if g.look == 'out' else 0)
+    return flame_root(n)
 def others(n):
     """Line counts of everything drawn over or under this frame, for each way it is seen."""
     out = []
-    for mood, arc_ in shows[n]:
+    for mood, arc_, kick in shows[n]:
         l = np.zeros(160, int)
         if mood and flame_at(n):
-            l = np.max([line_of(flames[mood, i, z][3], flame_at(n)[1]) for i in range(len(MOODS[mood][0])) if mood != 'roll' or i == int(n[-1]) - 1 for z in SIZES], 0)
+            l = np.max([line_of(flames[mood, i, z][3], flame_at(n)[1]) for i in range(len(MOODS[mood][0])) if mood not in ('roll', 'flip') or i == int(n[-1]) - 1 for z in SIZES], 0)
         if arc_: l = l + line_of(arcs[arc_][3][pick_arc[arc_]])
         else:
             for w, (hx, hy), _ in held_of(n): l = l + line_of(w, hy)
+        if kick: l = l + line_of(kicks[kick[:2]][3], kick[2])
         out.append(l)
     return out
 def best(n, tries=10):
@@ -124,7 +129,7 @@ for m, i, s in list(flames):                                          # a flame 
         if t < had[0]: had = (t, w, r)
     flames[m, i, s] = (a, x, y, had[1]); frames.update(had[2])
 for k in list(arcs):                                                  # and the packings of an arc
-    on = [n for n in order if any(a == k for _, a in shows[n])]
+    on = [n for n in order if any(a == k for _, a, _ in shows[n])]
     if all(frames[n][0][0] <= 6 for n in on): continue
     bestq = (99,)
     for q in range(len(arcs[k][3])):
@@ -136,7 +141,7 @@ for n in order: frames[n] = best(n, 30)
 worst = {n: b[0] for n, b in frames.items() if b[0][0] > 5}
 print('over 5 a line:', worst)
 print('most sprites in a frame:', max(b[0][1] for b in frames.values()), 'sprites in all:', sum(b[0][1] for b in frames.values()))
-print('flames', max(len(v[3]) for v in flames.values()), 'blades', max(len(v[3][0]) for v in blades.values()), 'arcs', max(len(v[3][0]) for v in arcs.values()))
+print('flames', max(len(v[3]) for v in flames.values()), 'blades', max(len(v[3][0]) for v in blades.values()), 'arcs', max(len(v[3][0]) for v in arcs.values()), 'kicks', max(len(v[3]) for v in kicks.values()))
 def art(name, a, note=''):
     return (f'/// {note}\n' if note else '') + f'const {name}: str = """\n' + '\n'.join('    ' + ''.join('.123'[v] for v in r) for r in a) + '\n    """\n'
 def spots(w): return '[' + ', '.join(f'({x}, {y})' for x, y in w) + ']'
@@ -169,6 +174,7 @@ fb += [f'        part(FIRE, {const(f"FLAME_{m.upper()}_{i + 1}_4", q[0])}, {q[1]
 bb = [f'        part(STEEL, {const(f"PIN_{k}", blades[an][0])}, {blades[an][1]}, {blades[an][2]}, {spots(blades[an][3][pick_blade[an]])}),' for k, an in enumerate(ANGLES)]
 gb = [f'        part(STEEL, {const(f"GUN_{k.upper()}", guns[k][0])}, {guns[k][1]}, {guns[k][2]}, {spots(guns[k][3][0])}),' for k in GUNN]
 ab = [f'        part(FIRE, {const(f"ARC_{k[0][-1].upper()}_{k[1] + 1}", v[0])}, {v[1]}, {v[2]}, {spots(v[3][pick_arc[k]])}),' for k, v in arcs.items()]
+kb = [f'        part({KICKS[k][0]}, {const(f"KICK_{k.upper()}_{i + 1}", v[0])}, {v[1]}, {v[2]}, {spots(v[3])}),' for (k, i), v in kicks.items()]
 nl = '\n'
 out.append(f'''// ---- the tables ----
 
@@ -207,6 +213,17 @@ fn arcs() -> Vec<Part> {{
     ]
 }}
 
+/// What his feet, his second jump and his wings leave behind, three pictures each: {', '.join(KICKS)}. Offsets are from the feet.
+fn kicks() -> Vec<Part> {{
+    [
+{nl.join(kb)}
+    ]
+}}
+
+/// For each kick, the frames each of its pictures shows, and whether it rides with him.
+const KICK_TIMES: Vec<(u64, bool)> = [{', '.join(f'({v[1]}, {str(v[2]).lower()})' for v in KICKS.values())}]
+const KICKS: Vec<str> = [{', '.join(chr(34) + k + chr(34) for k in KICKS)}]
+
 fn moods() -> Vec<Mood> {{
     [
 {nl.join(f'        Mood {{ name: "{m}", steps: {len(v[0])}, hold: {v[1]} }},' for m, v in MOODS.items())}
@@ -215,7 +232,7 @@ fn moods() -> Vec<Mood> {{
 
 fn animations() -> Vec<Animation> {{
     [
-{nl.join(f'        Animation {{ name: "{k}", mood: "{m or ""}", loops: {"true" if l else "false"}, arc: {list(ARCS).index(k) * 3 if k in ARCS else "NONE"}, strike: {STRIKE.get(k, 0)}, steps: [{", ".join(f"({chr(34)}{n}{chr(34)}, {h})" for n, h in st)}] }},' for k, (m, l, st) in A.items())}
+{nl.join(f'        Animation {{ name: "{k}", mood: "{m or ""}", loops: {"true" if l else "false"}, arc: {list(ARCS).index(k) * 3 if k in ARCS else "NONE"}, strike: {STRIKE.get(k, 0)}, kick: {list(KICKS).index(KICK_OF[k]) * 3 if k in KICK_OF else "NONE"}, steps: [{", ".join(f"({chr(34)}{n}{chr(34)}, {h})" for n, h in st)}] }},' for k, (m, l, st) in A.items())}
     ]
 }}
 ''')
