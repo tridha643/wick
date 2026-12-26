@@ -118,6 +118,8 @@ pub fn player(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ,"pw_bit")
     p.op([0x47,0xA6])
     p.when(.NZ) { p => p.op([0xC1,0xE1,0x37,0xC9]) }
+    p.call("shot_waits")
+    p.when(.C) { p => p.op([0xC1,0xE1,0xC9]) }
     p.op([0x78,0xB6,0x77,0x79,0xB7])
     p.when(.Z) { p => p.op([0xC1,0xE1,0xC9]) }
     p.label("pw_spent")

@@ -1308,6 +1308,19 @@ def a_big_swing_ends_in_the_freeze():
         print('   first on',first,'last on',late,'the freeze ends',end,'alone',freeze(one,at)); assert six[first][1] and late<=end==freeze(one,at),(late,end)
         eq(six[late][0],[one[-1][0][0]]*6,'each once'); eq(six[late][2] if hits>1 else 0,six[first][2] if hits>1 else 0,'nobody moved'); eq(kills,[] if hits>1 else [0]*6,'six kills, each by the slash')
 @proof
+def many_shots_end_in_the_freeze():
+    "six shots that go through six at once: the first is hurt on the same frame as one alone, everyone by as much as one alone, and no frame is lost"
+    def volley(who,hits):
+        g=arena(); g.w('ember',13); g.w('power_pierce',1); g.w('inv',250); [g.put(i,CRAWLER,80+i*2,80,hits,1,rest=250) for i in who]; g.step(2); kills=[]; g.p.hook_register(BANK['pw_kill'],SYM['pw_kill'],lambda _:kills.append(g.p.memory[SYM['blow']]),None)
+        for i in range(6): g.q+=[(SYM['shots']+i*8+o,v) for o,v in enumerate((20,84+i,84,32,0,0,0,0))]
+        l,t=g.logic,g.t; film=[]
+        for f in range(40): g.step(1); film.append(([g.a(i,'hits') if g.a(i,'state')!=5 else 0 for i in who],g.r('owing')))
+        eq(g.logic-l,g.t-t,'no frame lost'); return film,next(f for f,(h,*_) in enumerate(film) if h[0]!=hits),kills
+    for hits in (200,1):
+        alone=[volley([i],hits) for i in range(6)]; at=alone[0][1]; six,first,kills=volley(range(6),hits); waits=[f for f in range(40) if six[f][1]]
+        print('   first on',first,'alone',at,'some wait on',waits,'left',six[-1][0]); eq(first,at,'on the same frame'); assert waits,'some wait'
+        eq(six[-1][0],[film[-1][0][0] for film,*_ in alone],'each by as much as alone'); eq(len(kills),0 if hits>1 else 6)
+@proof
 def six_on_one_line_take_turns():
     "a line shows ten sprites. Two creatures go first each frame, so none of six is gone for more than two"
     g=arena(); [g.put(i,CRAWLER,70+i*10,80,200,1,rest=250) for i in range(6)]; g.put(7,WEAPON,72,80); g.w('blade',6); g.w('inv',250); g.step(8); gone=[0]*6; worst=0
