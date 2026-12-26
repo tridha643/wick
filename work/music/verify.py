@@ -2,7 +2,7 @@ from build import *
 import io
 from pyboy import PyBoy
 rom,s=load('.')
-def boot(n=1,lit=False,lamps=0):
+def boot(n=1,lit=False,lamps=0,watch=None):
  r=bytearray(rom)
  r[s['select_song']+1]=n
  if n==0:
@@ -15,6 +15,7 @@ def boot(n=1,lit=False,lamps=0):
  if lit:r[s['light']:s['light']+3]=bytes([205])+s['music_lit'].to_bytes(2,'little')
  p=PyBoy(io.BytesIO(r),window='null',cgb=True,sound_emulated=True)
  p.set_emulation_speed(0)
+ if watch:watch(p)
  for j in range(180):
   p.tick(1,False,True)
   if p.memory[s['mu_wait']] and p.memory[s['mu_bar']]==0 and p.memory[s['mu_rows']]==15:break
