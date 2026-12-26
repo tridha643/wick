@@ -353,15 +353,15 @@ priv fn rootwell() -> Vec<PoolRoom> {
             ###########..#
         """).door(DOWN, 0),
 
-        // The thorn worm's bed: open floor to be hunted on, two shelves to breathe on, a door across a long gap.
+        // The worm hunts on the open floor. Two shelves offer a breather and a run at the molten sill.
         room(ROOTWELL, BOSS, "thorn bed", LEFT, RIGHT, """
             ################
-            #......#####....
-            #...............
-            #............###
-            #.---.......-###
-            #............###
-            #.--.........###
+            #..............#
+            #..............#
+            #...........vv.#
+            #...........##..
+            #...........##..
+            #.--..----...###
             .............###
             ....G....B...###
             ################
@@ -401,21 +401,21 @@ priv fn rootwell() -> Vec<PoolRoom> {
 
 priv fn belfry() -> Vec<PoolRoom> {
     [
-        // You come up through the floor under the first bell, with a door across a gap that a jump can't cross.
+        // The first bell hangs beneath the runway. Dash over the wax to find a door under the rafters.
         room(BELFRY, ENTRANCE, "under the bells", DOWN, RIGHT, """
             ##############
             ##############
             ##############
-            ##############
-            ########.....#
-            ..........b..#
-            .............#
-            ##-.......--.#
-            ##......f....#
-            ##............
-            ##............
-            ##........####
-            ##.......#####
+            #...........##
+            #............#
+            #....vv......#
+            .....##......#
+            .....##..f...#
+            #######..##--#
+            ####....b.....
+            ####..........
+            ####......####
+            ####.....#####
             ####..########
         """).door(LEFT, DASH),
 
@@ -586,15 +586,15 @@ priv fn belfry() -> Vec<PoolRoom> {
         // The roof over the stairwell has gone, and shields climb while divers drop past them.
         room(BELFRY, FIGHT, "open stairwell", LEFT, DOWN, """
             ##############
-            #.....########
-            ..............
-            ..............
-            ##--.......-##
             #............#
             #............#
-            #--..........#
-            #.d..........#
-            #......f...k.#
+            #......vv....#
+            .......##.....
+            .......##.....
+            ##--#..#######
+            #...d........#
+            #............#
+            #---...f...k.#
             #......b...--#
             #--..........#
             #...--...--..#
@@ -621,17 +621,17 @@ priv fn belfry() -> Vec<PoolRoom> {
 
         // You fall past a cold window to a lamp, with a six-cell slick flue in the corner.
         room(BELFRY, LAMP, "window seat", UP, RIGHT, """
-            #######..#####
-            ~~~~~......###
-            ....~.......##
-            ....~.---...##
-            ~~..~........#
-            ~~..~.....--.#
-            ~~..~........#
-            ~~..~..--....#
-            ~~......-.....
-            ~~........L...
-            ##############
+            #########..#####
+            ~~~~~~~......###
+            ......~.......##
+            ......~.---...##
+            ~~~~..~........#
+            ~~~~..~.....--.#
+            ~~~~..~........#
+            ~~~~..~..--....#
+            ~~~~......-.....
+            ~~~~........L...
+            ################
         """).door(LEFT, WINGS),
 
         // The great bell swings the width of the hall, and only the shelves on the walls are above its wave.
@@ -874,14 +874,14 @@ priv fn cistern() -> Vec<PoolRoom> {
         // You climb out of a flooded cellar past spitters, and the lever at half height empties it behind you.
         room(CISTERN, FIGHT, "flooded cellar", LEFT, UP, """
             #..###########
-            #.....########
-            #.............
-            #.............
-            #---.......-##
             #............#
-            #.h..........#
             #--..........#
-            #............#
+            #.........vv.#
+            #.........##..
+            #........v##..
+            #..--###.#####
+            #..h.........#
+            #---.........#
             #....K..s.!..#
             #.---------.##
             #...........##
@@ -894,17 +894,17 @@ priv fn cistern() -> Vec<PoolRoom> {
         room(CISTERN, LAMP, "dry dock", DOWN, RIGHT, """
             ##############
             ##############
-            ##############
-            ##############
-            ########.....#
-            ..............
-            ..........L...
-            ##-.......-###
-            ##.........###
-            ##.........###
-            ##.........###
-            ##........-###
-            ##.........###
+            #............#
+            #............#
+            #.vv.........#
+            ..##..........
+            ..##.....L....
+            ####..--######
+            ####.......###
+            ####..--...###
+            ###........###
+            ###......--###
+            ###........###
             ###..#########
         """).door(LEFT, DASH),
 
@@ -1182,15 +1182,15 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #......P.......#
             ...............#
             .............$.#
-            ###----i---~~~~~
-            #.....p--p.~....
-            #..........~....
-            #..---.....~..~~
-            #........s.~..~~
-            #......---.~..~~
-            #..........~..~~
-            #....---......~~
-            #.........s...~~
+            ###----i--~~~~~~
+            #.....p--p~.....
+            #.........~.....
+            #..---....~..~~~
+            #........s~..~~~
+            #......---~..~~~
+            #.........~..~~~
+            #....---.....~~~
+            #.........s..~~~
             ####..##########
         """).door(RIGHT, WINGS),
 
@@ -1245,22 +1245,22 @@ priv fn mothwood() -> Vec<PoolRoom> {
 
         // Out over the wax, up the slick wall, then back over the wax to the prize.
         room(MOTHWOOD, TRIAL, "there and back", LEFT, NO_SIDE, """
-            ##############
-            #............#
-            #............#
-            #............#
-            #*...........#
-            ###vvvvv~~...~
-            ########~~...~
-            #.......~~...~
-            #.......~~...~
-            #.......~~...~
-            #.........---~
-            #............~
-            #............~
-            .............~
-            ..vvvvv......~
-            ##############
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #*.............#
+            ###vvvvv~~~~...~
+            ########~~~~...~
+            #.......~~~~...~
+            #.......~~~~...~
+            #.......~~~~...~
+            #...........---~
+            #..............~
+            #..............~
+            ...............~
+            ..vvvvv........~
+            ################
         """).takes(WINGS),
     ]
 }
@@ -1666,9 +1666,9 @@ pub const PROPS: [(str, str, u8, u8, u8); 446] = [
     ("the larder", "husk", 8, 8, 1), ("the larder", "bulb", 20, 14, 1),
     ("thorn hurdles", "husk", 16, 6, 1), ("thorn hurdles", "root", 10, 2, 1), ("thorn hurdles", "bulb", 4, 2, 1),
     ("thorn hurdles", "root", 25, 2, 1),
-    ("under the bells", "rope", 14, 2, 1), ("under the bells", "bell", 9, 3, 1),
+    ("under the bells", "rope", 14, 2, 1), ("under the bells", "bell", 11, 5, 1),
     ("under the bells", "window", 20, 9, 1), ("under the bells", "rope", 2, 6, 2),
-    ("under the bells", "knot", 2, 8, 1), ("under the bells", "window", 8, 14, 1),
+    ("under the bells", "knot", 2, 8, 1), ("under the bells", "window", 8, 18, 1),
     ("valley of shields", "wheel", 6, 3, 1), ("valley of shields", "bell", 15, 2, 1),
     ("valley of shields", "rope", 28, 6, 6), ("valley of shields", "knot", 28, 12, 1),
     ("clock teeth", "wheel", 2, 4, 1), ("clock teeth", "window", 14, 4, 1), ("clock teeth", "rope", 27, 4, 8),
@@ -1693,12 +1693,12 @@ pub const PROPS: [(str, str, u8, u8, u8); 446] = [
     ("broken stair", "rope", 24, 2, 4), ("broken stair", "knot", 24, 6, 1),
     ("heart of the tower", "bell", 8, 2, 1), ("heart of the tower", "wheel", 19, 12, 1),
     ("heart of the tower", "rope", 24, 2, 6), ("heart of the tower", "knot", 24, 8, 1),
-    ("open stairwell", "bell", 10, 2, 1), ("open stairwell", "wheel", 13, 12, 1),
-    ("open stairwell", "rope", 2, 10, 4), ("open stairwell", "knot", 2, 14, 1),
+    ("open stairwell", "bell", 3, 2, 1), ("open stairwell", "wheel", 13, 12, 1),
+    ("open stairwell", "rope", 2, 12, 4), ("open stairwell", "knot", 2, 16, 1),
     ("open stairwell", "window", 5, 13, 1),
     ("two holes", "rope", 16, 10, 1), ("two holes", "bell", 11, 11, 1), ("two holes", "wheel", 22, 10, 1),
     ("two holes", "rope", 28, 2, 2), ("two holes", "knot", 28, 4, 1), ("two holes", "window", 2, 10, 1),
-    ("window seat", "rope", 15, 0, 2), ("window seat", "bell", 10, 2, 1), ("window seat", "wheel", 4, 12, 1),
+    ("window seat", "rope", 19, 0, 2), ("window seat", "bell", 14, 2, 1), ("window seat", "wheel", 8, 12, 1),
     ("window seat", "rope", 1, 10, 2), ("window seat", "knot", 1, 12, 1),
     ("the bell chamber", "window", 21, 2, 1), ("the bell chamber", "wheel", 21, 11, 1),
     ("the bell chamber", "rope", 8, 2, 4), ("the bell chamber", "knot", 8, 6, 1),
@@ -1731,7 +1731,7 @@ pub const PROPS: [(str, str, u8, u8, u8); 446] = [
     ("drowned stair", "pipe", 22, 10, 18), ("drowned stair", "flange", 22, 19, 1),
     ("flooded cellar", "tap", 2, 15, 1), ("flooded cellar", "fall", 17, 10, 18),
     ("flooded cellar", "outfall", 14, 4, 1),
-    ("dry dock", "tap", 4, 14, 1),
+    ("dry dock", "tap", 7, 14, 1),
     ("the last drain", "fall", 24, 8, 10), ("the last drain", "outfall", 21, 2, 1),
     ("the last drain", "tap", 1, 2, 1),
     ("strongroom", "fall", 9, 8, 14), ("strongroom", "outfall", 6, 2, 1), ("strongroom", "pipe", 19, 2, 6),
