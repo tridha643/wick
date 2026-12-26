@@ -1912,7 +1912,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         p.store("boss_x")
         p.load("room_clear")
         p.test_a()
-        p.when(.Z) { p => p.set("boss_phase", WAITING) }
+        p.when_else(.Z, { p => p.set("boss_phase", WAITING) }, { p => p.call("safe_arena") })
     }
     p.load("boss")
     p.op([0x87, 0x5F, 0x16, 0])
@@ -6122,6 +6122,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     }
     p.ret()
     p.label("burn")
+    p.load("boss_phase")
+    p.cp(DYING)
+    p.ret_if(.Z)
     p.set("burned", 1)
     p.assign("carry_lost", "carry")
     p.ret()
@@ -8629,7 +8632,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.op([0x0E, 13])
     p.call("tell_kill")
     // Retire the current part too. 'gone' stops the remaining shots and it can no longer hurt on contact.
-    zero(mut p, "m_kind part_does")
+    zero(mut p, "m_kind part_does burned")
     p.set("boss_phase", DYING)
     p.set("boss_wait", DEATH_FRAMES)
     p.set("stop", 24)
@@ -9317,8 +9320,22 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.op([0xB8])
     p.ret()
 
-    // The boss is gone: its wax and its weapon, open doors, and the area's own song.
+    // A won room stays safe on re-entry too. Clear the pictures as well as the cells.
+    p.label("safe_arena")
+    p.hl("cells")
+    p.label("safe_arena_cell")
+    p.op([0x7E, 0xD6, pepper.knight_rooms.SPIKES, 0xFE, 2])
+    p.when(.C) { p =>
+        p.op([0xE5, 0x4D])
+        p.call("clear_cell")
+        p.op([0xE1])
+    }
+    p.op([0x2C])
+    p.jump_if(.NZ, "safe_arena_cell")
+    p.ret()
+
     p.label("boss_over")
+    p.call("safe_arena")
     // The room as it was, in its own colours.
     p.a(BG_NONE)
     p.call("bg_show")

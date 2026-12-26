@@ -160,8 +160,10 @@ def hero_dies_midfight():
     enter(g,b,0); hx,hy=START[b]; g.w('px',hx); g.w('py',hy); g.w('masks',5); g.step(20); assert g.r('boss_phase')==2 and g.hp()==g.r('boss_most')|g.r('boss_most',1)<<8 and g.r('boss_low')==0,(g.r('boss_phase'),g.hp(),g.r('boss_low'))
 @proof
 def room_restored():
-    "after the last blow the room is as it was, but for open doors, whether or not it ever got below half"
-    ref=G(boot=150); enter(ref,b,0); rm=ref.p.memory; was=bytes(rm[0xD000:0xD800]); cells=bytes(rm[SYM['cells']:SYM['cells']+176])
+    "after the last blow the room matches a return visit, whether or not it ever got below half"
+    ref=G(boot=150); room=enter(ref,b,0)
+    ref.goto(room,kind=BOSS,state=2,exits=[ref.r('run_exits',i) for i in range(4)])
+    rm=ref.p.memory; was=bytes(rm[0xD000:0xD800]); cells=bytes(rm[SYM['cells']:SYM['cells']+176])
     for low in(0,1):
         g=B(b,0,god=True); h=H(g); m=g.p.memory
         for i in range(400):

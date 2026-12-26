@@ -1033,6 +1033,20 @@ def hits_on_one_frame_share_one_sound():
     lost=[a-g.a(i,'hits') for i,a in enumerate(hp)]; assert all(lost) and all(flash),(lost,flash)
     eq(n,{'burst':1,'say_hit':1}); g.step(8); shoot(); eq(n,{'burst':2,'say_hit':2})
 @proof
+def every_boss_exit_is_safe():
+    g=G(boot=150)
+    for area,name in enumerate(('thorn bed','the bell chamber','the last drain',"the moth's bed",'his room'),1):
+        for flip in (0,1):
+            room=pool_room(name)
+            g.goto(room,kind=BOSS,area=area,flip=flip,side=flip)
+            traps=[i for i in range(256) if g.r('cells',i) in (2,3)]
+            assert bool(traps)==(area in (1,4)),(name,traps)
+            g.goto(room,kind=BOSS,area=area,flip=flip,side=flip,state=2)
+            assert not any(g.r('cells',i) in (2,3) for i in range(256)),(name,flip)
+            for i in traps:
+                hp=g.r('masks'); g.w('arrival',0); g.w('inv',0); g.w('px',16*(i%16)); g.w('py',i&240); g.w('vy',0); g.step(8)
+                eq(g.r('masks'),hp,(name,flip,i))
+@proof
 def the_last_blow_wins_the_run():
     g=G(boot=150); g.crossing(5); g.walk(node_of(g,BOSS)); g.hold('right' if g.r('px')<100 else 'left'); n=0
     while g.r('boss_phase')!=2 and n<90: g.w('inv',99); g.step(1); n+=1

@@ -267,7 +267,9 @@ def hero_dies():
 def room_restored():
     "after the last blow the room is lit and whole again, from the light and from the dark"
     for flip in(0,1):
-        ref=calm(flip); a=console(ref)
+        ref=calm(flip)
+        ref.goto(ref.r('room'),flip=flip,side=flip,kind=BOSS,state=2,exits=[ref.r('run_exits',i) for i in range(4)])
+        a=console(ref)
         for low in(0,1):
             g=B(b,flip,x=100); h=H(g); g.step(200)
             if low: g.w('boss_low',1)
