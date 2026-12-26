@@ -1872,6 +1872,8 @@ priv fn notices(mut p: pepper.sm83.Asm) {
             })
         }
     }
+    // Until here it's the last picture's count, which tells a first tip whether there's room.
+    clear(mut p,"oam_i")
     p.load("power_pop")
     p.cp(3)
     p.ret_if(.NZ)

@@ -67,7 +67,7 @@
 /// Plus and minus. These wear palettes with a dark ink so they read on lit walls: HEAD (hero, white over orange), DANGER (red), STEEL (grey).
 ///   ui_points        POINTS numbers with their plus, HEAD, 3 sprites kept for each; ui_point_wide says how many are used: 2, or 3 from 100 up.
 ///                    ui_point_of: 18 bytes for each of 10, 50, 100 and 1000: which picture, by multiplier less one.
-///   ui_words         HEAD, three sprites each: BODY CLASH BELL WALL BACK.
+///   ui_words         HEAD, three sprites each: FLUNG CLASH BELL WALL BACK.
 ///   ui_pairs         one sprite with two characters: 00-99, then blank and 0-9 (100), + and 0-9 (110), - and 0-9 (120). So +250 is `+2` `50`. 130 for HEAD,
 ///                    then 130 for DANGER or STEEL. +1 beside a coin for wax, -25 in STEEL for wax spent.
 ///   ui_coin          one sprite, four frames, HEAD, 4 game frames each. Mirror it on the way back.

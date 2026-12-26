@@ -23,7 +23,7 @@ Freeze stops the hero and the thing hit. Sound, sparks and numbers keep running.
 ## Points
 - Weak 10, tough 50, boss 1,000, smoke 100. Multiplied by the chain.
 - **Chain:** x1 to x9, up one step every 2 kills. Holds 2 seconds after a kill, and a hit on anything keeps it for at least half a second more. Shown as a big digit beside the wax count with a bar that burns down. Being hurt ends it.
-- **Style doubles that kill, and says which in one tiny word:** BODY (killed by a thrown body), CLASH (finisher), BELL, WALL (into a hazard or wall), BACK (own shot sent back). One word on screen at most.
+- **Style doubles that kill, and says which in one tiny word:** FLUNG (killed by a thrown body), CLASH (finisher), BELL, WALL (into a hazard or wall), BACK (own shot sent back). One word on screen at most.
 - **The number** pops at the body, rises 12 px in 24 frames, and is gone by 30. Two sprites wide at most. New ones replace the oldest; three at once at most. They are the first thing dropped when a line has too many sprites.
 - **Points are worth something:** a rest room turns every 100 points of that area into 1 wax, counted up fast with a rising tick. The run's total goes on the candle's shelf, with the best one marked.
 
@@ -74,7 +74,7 @@ Each boss's last blow uses the same five beats, slower and larger.
 | **+1** and a coin of wax | each drop reaching the hero | small, orange, at the wax count, which bumps | coin ting, rising while they keep coming |
 | **+1** and a flame | full glow, or a health point won back or healed | white, above the hero | soft double ping |
 | **x2, x3 ... x9** | the chain steps up | big digit, stamps in at twice its size for 3 frames | two-note rise |
-| **BODY, CLASH, BELL, WALL, BACK** | style kill | the word, then the doubled number | the ping plus a sparkle |
+| **FLUNG, CLASH, BELL, WALL, BACK** | style kill | the word, then the doubled number | the ping plus a sparkle |
 | **-1** and a flame | the hero is hurt | **red, drops down** from him and falls away | low buzz under the hurt sound |
 | **chain breaks** | hurt, or too slow | the digit cracks in two and falls | short falling pair |
 | **-25** | wax spent | a small pouch drops from the count and lands with a bounce, coins spilling towards the seller; the count runs down | **a bag of coins handed over**: a loose jingle, a rattle as it lands, one last coin settling. Longer for bigger prices. Pleased, never a buzz |

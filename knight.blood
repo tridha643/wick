@@ -10302,7 +10302,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("draw_sprites")
-    zero(mut p, "oam_i arm_body")
+    zero(mut p, "arm_body")
     p.call("power_banner")
     p.hl("front")
     p.load("front_n")

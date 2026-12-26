@@ -1286,7 +1286,7 @@ def hints():
         [(3,10,'HOLD INTO WALL'),(3,12,'TO SLIDE'),(3,14,'B KICK OFF','UP KICK OFF'),
          (20,8,'HOLD A','B SHOOT'),(20,10,'SHOOT','     ')],
         [(3,4,'IN AIR'),(3,6,'DOWN A TO'),(3,8,'BOUNCE ON'),(3,10,'LANTERN')],
-        [(9,15,'HOLD DOWN'),(9,17,'A TO HEAL')],
+        [(9,15,'DOWN + A'),(9,17,'HOLD TO HEAL')],
     ]
     for i,words in enumerate(signs):
         if i:
@@ -1297,7 +1297,7 @@ def hints():
             assert layout == (i+j)%2
             for x,y,*lines in words:
                 text = lines[layout%len(lines)].ljust(max(map(len,lines)))
-                tiles = [0 if c==' ' else 170+ord(c)-65 for c in text]
+                tiles = [{' ':0,'+':186}.get(c,170+ord(c)-65) for c in text]
                 for key,expected in [('map_tiles',tiles),('map_colours',[14]*len(text))]:
                     start = SYM[key]+32*y+x
                     assert g.p.memory[start:start+len(text)]==expected,(i,layout,text,key)
