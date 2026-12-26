@@ -128,4 +128,10 @@ for i, n in enumerate(PX.PICTURES):
         k = b[13]; mv = rd(w(11), 2 + rd(w(11), 1, b[0])[0] * k * 4, b[0]); assert (mv[0], mv[1]) == PX.PICTURES[n][2:4]; sp = px(rd(w(8), b[10] * 32, b[0])); pal4 = [[un(64 + p * 8 + z * 2) for z in range(1, 4)] for p in range(4)]; g = np.zeros((144, 160, 3), np.uint8); no = np.zeros((144, 160), bool)
         for f in range(mv[0]):
             l = [mv[2 + (f * k + j) * 4:][:4] for j in range(k)]; got = Screen(160, 144).show(g, no, [(x - 8, y - 16, np.vstack(sp[t:t + 2]), a & 7, bool(a & 32)) for y, x, t, a in l if y], pal4); assert (got == Screen(160, 144).show(g, no, *cast(f))).all(), (n, f); done += 1
+for k, v in MN.MENU_ART.items():
+    at_, bank_ = T['ui_' + k]
+    for a in v: same(pic(rd(at_, a.size // 4, bank_), a.shape[1] // 8), a, k); at_ += a.size // 4
+for k, v in MN.MENU_SPRITES.items():
+    for i, a in enumerate(v): same(sprites(blk(k, i, 32), 1), a, k)
+m = blk('cupboard_map', 0, 162); q = px(blk('cupboard', 0, 16 * len(MN.CUPBOARD))); same(np.vstack([np.hstack([q[m[y * 18 + x]] for x in range(18)]) for y in range(9)]), MN.cupboard(), 'cupboard')
 print(done, 'pictures and pages match; banks', T['banks'][0], 'base tiles', len(BASE), 'frame', FRAME)
