@@ -266,9 +266,9 @@ priv fn modifiers(mut p: pepper.sm83.Asm) {
 // T turn, I body impact, F finisher, L floor slam, ? any landed blow.
 // Generate the suffix tests by last move and descending length at build time.
 // A signature wins a tie. Air strings take priority over plain triples.
-// The last six are asked for by name, so they have no moves here: four come out of a dash, in `pw_through`, `pw_dashing` and
-// `pw_wildfire`, and two are throws, in `knight_throw`.
-const BOOK: [(str,str,u8);29] = [
+// The six before the last are asked for by name, so they have no moves here: four come out of a dash, in `pw_through`, `pw_dashing` and
+// `pw_wildfire`, and two are throws, in `knight_throw`. The last is the signature of the wax fists.
+const BOOK: [(str,str,u8);30] = [
     ("TRIPLE","SSS",10), ("BEHIND YOU","RS",20), ("UPPERCUT","SSU",20),
     ("JUGGLE","??",30), ("HANGTIME","SSS",30), ("PINBALL","BBB",40),
     ("DRIVE-BY","GGG",20), ("SKEET","UG",30), ("NO LOOK","SG",40),
@@ -279,7 +279,10 @@ const BOOK: [(str,str,u8);29] = [
     ("BELL HAMMER","LS",50), ("SNUFFER'S CAP","SSD",50),
     ("SKEWER","",30), ("WILDFIRE","",50), ("LEAPFROG","",20), ("PARTING SHOT","",30),
     ("STRIKE","",40), ("ALLEY OOP","",50),
+    ("WAX FISTS","SSUD",50),
 ]
+const THROWS: u8 = 27
+const FISTS_BOOK: u64 = 29
 const MOVES: str = "SUDG-RB-T--FLI"
 
 priv fn ring(mut p: pepper.sm83.Asm, offset: u8) {
@@ -385,13 +388,13 @@ priv fn matches(mut p: pepper.sm83.Asm) {
         if c == '-' || c == 'T' { continue }
         p.label("pw_end$i")
         for size in [6u64,5,4,3,2] {
-            for id in [15u64,16,17,18,19,20,21,22,14,12,4,5,9,6,8,10,11,0,1,2,7,13,3] {
+            for id in [15u64,16,17,18,19,20,21,22,FISTS_BOOK,14,12,4,5,9,6,8,10,11,0,1,2,7,13,3] {
                 if id == 5 { continue }
                 let pattern = BOOK[id].1
                 if pattern.len() != size || (pattern.byte(size-1) != c && !(id == 3 && i <= 3)) { continue }
                 let next = p.fresh()
                 if size > 2 { p.load("pw_len"); p.cp(size.to_u8()); p.jump_if(.C,next) }
-                if id >= 15 { p.load("blade"); p.cp((id-15).to_u8()); p.jump_if(.NZ,next) }
+                if id >= 15 { p.load("blade"); p.cp(if id == FISTS_BOOK { pepper.knight_fists.FISTS } else { (id-15).to_u8() }); p.jump_if(.NZ,next) }
                 if pattern.byte(0) != '?' && id != 13 {
                     ring(mut p,0x81)
                     for k in 1..size {
@@ -485,8 +488,7 @@ priv fn payment(mut p: pepper.sm83.Asm) {
 
     p.label("pw_win")
     p.store("pw_match")
-    p.sub(15)
-    p.cp(8)
+    p.call("pw_signed")
     p.when(.C) { p => p.set("pw_crit",1); p.call("pw_signature") }
     p.load("pw_match")
     p.cp(14)
@@ -535,8 +537,7 @@ priv fn payment(mut p: pepper.sm83.Asm) {
         reward(mut p,11)
     },{ p =>
         p.load("pw_match")
-        p.sub(15)
-        p.cp(8)
+        p.call("pw_signed")
         p.when_else(.C,{ p => p.add(3) },{ p =>
             p.load("pw_bonus")
             p.op([0x06,0])
@@ -552,6 +553,14 @@ priv fn payment(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.ret_if(.Z)
     p.jump("pw_run_earn")
+
+    // Carry when combo A is a blade's signature, and A = whose sound it has. The fists' is the hammer's.
+    p.label("pw_signed")
+    p.cp(FISTS_BOOK.to_u8())
+    p.when(.Z) { p => p.a(15+pepper.knight_weapons.HAMMER) }
+    p.sub(15)
+    p.cp(8)
+    p.ret()
 
     p.label("pw_step")
     p.set("pw_hold",120)
@@ -590,7 +599,7 @@ priv fn payment(mut p: pepper.sm83.Asm) {
     // Z while a throw's own word is up. It stays, whatever dies of the throw. Keeps B.
     p.label("pw_thrown")
     p.load("pw_badge")
-    p.sub(BOOK.len().to_u8()-2)
+    p.sub(THROWS)
     p.and(0xFE)
     p.ret_if(.NZ)
     p.load("power_pop")
@@ -1301,8 +1310,8 @@ priv fn signatures(mut p: pepper.sm83.Asm) {
     p.cp(192)
     p.jump_if(.C,"pw_spread")
     p.ret()
-    p.data("pw_width",[36,32,72,0,32,0,48,30])
-    p.data("pw_height",[16,32,10,0,32,0,48,80])
+    p.data("pw_width",[36,32,72,0,32,0,48,30,0,0,0,0,0,0,0,0,0,40])
+    p.data("pw_height",[16,32,10,0,32,0,48,80,0,0,0,0,0,0,0,0,0,40])
     p.label("pw_heavies")
     for k in pepper.knight.creatures() { p.op([k.traits & pepper.knight.HEAVY]) }
 }
@@ -1880,6 +1889,8 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.cp(4)
     p.when(.NC) { p =>
         p.load("blade")
+        p.cp(pepper.knight_fists.FISTS)
+        p.when(.Z) { p => p.a(FISTS_ICON) }
         p.call("pw_icon")
         p.op([0x3E,199,0x22])
     }
@@ -2274,7 +2285,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     }
     // 194..198: two glow pips per sprite, then the last odd one.
     for dots in ["oo","@o","@@","o ","@ "] { pair(mut p,dots.byte(0),dots.byte(1)) }
-    // 199: level II. 200..249: the 16 weapons and 9 oils, column first for OBJ.
+    // 199: level II. 200..249: the first 16 weapons and 9 oils, column first for OBJ.
     pair(mut p,'I','I')
     let bank = p.banks.get_cloned("ui_slots") ?? 0
     let slots = p.labels.get_cloned("ui_slots") ?? 0
@@ -2285,7 +2296,10 @@ priv fn notices(mut p: pepper.sm83.Asm) {
             for j in 0..16u64 { p.op([p.rom[src+tile*16+j]]) }
         }
     }
+    // 250: the wax fists.
+    p.op(pepper.knight_fists.icon())
 }
+const FISTS_ICON: u8 = 25
 // A Keen weapon keeps its own rule. Time windows are extended, aim and
 // spacing tests get a wider margin. Weapon order is knight_weapons order.
 priv fn keen(mut p: pepper.sm83.Asm) {

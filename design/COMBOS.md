@@ -66,6 +66,7 @@ Shown as a bigger stamp in the weapon's colour. It ends in a special hit that co
 | Scissors | roll through, slash, slash | snips: weak ones die |
 | Fishhook | hook, up slash, shoot | the catch bursts over the rest |
 | Thorn whip | slash, up slash, down slash | thorns stay on the floor for 2 seconds |
+| Wax fists | hook, hook, uppercut, down slash onto the floor | the landing hits everything close to him |
 | Bell hammer | down slash onto the floor, slash | rings like a bell: stuns within three cells |
 | Snuffer's cap | slash, slash, down slash | puts out every weak creature under it |
 
@@ -91,4 +92,4 @@ At WICKED the music adds its drum layer until the chain ends. His flame always s
 - Combos never change how far the hero can move, so rooms stay proven.
 
 ## Building it
-Every landed move writes one code into a ring of the last 6, with its frame. After each, one routine compares the ring's end with a table of rows: moves, extra condition, name, bonus, weapon. Longest match wins, and DANCE beats the shorter combos inside it. One match a move. Everything is data, so more combos are only rows. Saved: 27 bits for the book. The last four are the top half of `run_version`, so old saves still load.
+Every landed move writes one code into a ring of the last 6, with its frame. After each, one routine compares the ring's end with a table of rows: moves, extra condition, name, bonus, weapon. Longest match wins, and DANCE beats the shorter combos inside it. One match a move. Everything is data, so more combos are only rows. Saved: 30 bits for the book. 23 to 26 are the top half of `run_version`, 27 (STRIKE) is bit 23 of `power_book`, 28 (ALLEY OOP) bit 3 of `run_version`, and 29 (WAX FISTS) the top bit of `run_found`, so old saves still load. `rx_combo_bit` knows them all. Another combo needs a new byte in the save.

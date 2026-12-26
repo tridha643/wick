@@ -210,6 +210,7 @@ const ARCH_TILES: u64 = 37
 const RACK: u64 = pepper.knight_rack.FIRST_EXTRA
 const ALL: u8 = pepper.knight_rack.WEAPONS.to_u8()
 const EXTRA_WORDS: u8 = 41
+const FISTS_WORDS: u8 = EXTRA_WORDS+pepper.knight_fists.FISTS-pepper.knight_rack.FIRST_EXTRA.to_u8()
 const EXTRA_Y: u64 = 11
 /// One in the middle, or two side by side.
 fn extra_x(id: u64) -> u64 {
@@ -606,6 +607,11 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             p.op([p.rom[at+2*j]|(255-upper),upper])
         }
     }
+    let fists = pepper.knight_fists.icon()
+    for tile in [0u64,2,1,3] { for j in 0..8u64 {
+        let upper = fists[tile*16+2*j+1]
+        p.op([fists[tile*16+2*j]|(255-upper),upper])
+    } }
     // The letter tiles are the only part of the old pause HUD still needed outside
     // the compositor. Leave tile zero, the boss bar and boss overflow slots alone.
     let base = source(p,"ui_base")
@@ -655,6 +661,12 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             for k in 0..15u64 { p.op([if k<n { p.rom[at+begin+k] } else { 0u8 }]) }
         }
     }
+    p.label("pg_book")
+    let book = source(p,"ui_book")
+    for i in 0..29*32u64 { p.op([p.rom[book+i]]) }
+    // The wax fists' signature: its name, then its moves by number.
+    ink(mut p,"WAX FISTS    ")
+    p.op([9,0,4,0,0,1,2,255,255,255,255,0,0,0,0,0,0,0,0])
     p.bank(p.rom.len()/0x4000+1)
     p.label("pg_assets")
     for i in 0..SKINS.len() {
@@ -691,7 +703,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     }
     p.label("pg_bars")
     for i in 0..ALL { p.op([pepper.knight_arms.bars(i)[0]]) }
-    for pair in [("words_of",41*32u64),("slot_palettes",67u64),("book",928),("move_palettes",12)] {
+    for pair in [("words_of",41*32u64),("slot_palettes",67u64),("move_palettes",12)] {
         let from = source(p,"ui_${pair.0}")
         p.label("pg_${pair.0}")
         for j in 0..pair.1 { p.op([p.rom[from+j]]) }
@@ -1221,6 +1233,14 @@ fn video(mut p: pepper.sm83.Asm) {
     p.call("pg_wait")
     p.label("pg_flip")
     p.assign("split","pg_saved_split")
+    // The Weapons page has the extras' icons where the blade's marks were.
+    p.load("page_up")
+    p.test_a()
+    p.when_else(.Z,{ p => p.call("send_marks") },{ p =>
+        p.load("pg_id")
+        p.cp(WEAPONS)
+        p.when(.Z) { p => p.call("loan_page"); p.set("marks_due",1) }
+    })
     dma(mut p,PICS,0x8800,72,false)
     p.io(0x4F,1)
     p.load("pg_extra")
@@ -2030,7 +2050,12 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.Z) { p =>
         for i in 0..3u64 { p.load_at("pg_book_bits",i); p.store_at("pg_read0",i) }
-        p.assign("pg_read3","run_version")
+        p.load_at("run_found",2)
+        p.op([0x07,0xE6,1,0x47])
+        p.load("run_version")
+        p.and(0xF8)
+        p.op([0xB0])
+        p.store("pg_read3")
     }
     p.load("pg_choice")
     p.op([0x3C])
@@ -2559,7 +2584,7 @@ fn choices(mut p: pepper.sm83.Asm) {
             p.load("pg_code")
             p.cp(pepper.knight_run.PAYS_START)
             p.load_at("run_offer",i)
-            p.when(.NZ) { p => p.add(16) }
+            p.when_else(.NZ,{ p => p.add(16) },{ p => p.call("pg_words_at") })
         },{ p =>
             p.load_at("run_oils",i)
             p.cp(255)
@@ -2657,7 +2682,7 @@ fn goods(mut p: pepper.sm83.Asm) {
         p.load("run_sold")
         p.and((1u64<<i).to_u8())
         p.jump_if(.NZ,skip)
-        if i < 3 { p.load_at("run_offer",i); p.cp(255); p.jump_if(.Z,skip) }
+        if i < 3 { p.load_at("run_offer",i); p.cp(255); p.jump_if(.Z,skip); p.call("pg_words_at") }
         else if i == 3 { p.a(pepper.knight_ui.icon("health")) }
         else {
             p.load_at("run_offer",3)
@@ -2667,6 +2692,7 @@ fn goods(mut p: pepper.sm83.Asm) {
         }
         p.store("pg_temp")
         if i==3 { p.a(25) }
+        if i<3 { p.cp(FISTS_WORDS); p.when(.Z) { p => p.a(26) } }
         tile_set(mut p,"shop_goods",4,4+i*4)
         p.load_at("run_prices",i*2)
         p.store("pg_cost")
@@ -2811,7 +2837,8 @@ fn goods(mut p: pepper.sm83.Asm) {
     p.label("pg_enough")
     p.set("pg_tone",4)
     p.load("pg_temp")
-    get(mut p,"pg_slot_palettes")
+    p.cp(EXTRA_WORDS)
+    p.when_else(.NC,{ p => p.a(1) },{ p => get(mut p,"pg_slot_palettes") })
     p.store("pg_color")
     p.ret()
     p.label("pg_price")
@@ -3307,17 +3334,25 @@ fn book(mut p: pepper.sm83.Asm) {
     p.set("pg_row",3)
     p.label("pg_entry")
     p.load("pg_i")
-    p.cp(29)
+    p.cp(30)
     p.ret_if(.NC)
     p.op([0x47])
     pepper.knight.call_far(mut p,"rx_combo_bit")
     p.op([0x47,0xE6,7])
     get(mut p,"pg_masks")
-    p.op([0x4F,0x78,0x0F,0x0F,0x0F,0xE6,3])
+    p.op([0x4F,0x78,0x0F,0x0F,0x0F,0xE6,7])
     p.op([0x47])
-    p.cp(3)
-    p.when_else(.Z,{ p => p.load("run_version") },{ p => get(mut p,"pg_book_bits") })
-    p.op([0xA1,0x4F,0x78])
+    p.cp(4)
+    p.when_else(.Z,{ p =>
+        // The last is in `run_found`. Whether it was seen before is where the version is in `pg_read3`.
+        p.load_at("run_found",2)
+        p.op([0x07,0xE6,1,0x4F,0x06,3])
+    },{ p =>
+        p.cp(3)
+        p.when_else(.Z,{ p => p.load("run_version") },{ p => get(mut p,"pg_book_bits") })
+        p.op([0xA1,0x4F])
+    })
+    p.op([0x78])
     get(mut p,"pg_read0")
     // 0 locked, 1 already seen, 2 first look. Mark only this leaf.
     p.op([0xA1,0x47,0x79,0xB7])
@@ -3329,7 +3364,11 @@ fn book(mut p: pepper.sm83.Asm) {
     p.load("pg_i")
     p.op([0x6F,0x26,0,0x29,0x29,0x29,0x29,0x29])
     p.de("pg_book")
-    p.op([0x19])
+    p.op([0x19,6,2])
+    word(mut p,0x11,PICS+80*16)
+    p.bank_of("pg_book")
+    p.call("pg_copy")
+    word(mut p,0x21,PICS+80*16)
     p.load("pg_row")
     p.call("pg_row_de")
     p.op([0x13,6,13])

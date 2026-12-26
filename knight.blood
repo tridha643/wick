@@ -48,7 +48,7 @@ const POGO: u8 = 0xCE
 
 /// Frames a press of the slash button is kept, by blade: the slow ones remember longer. A swing this long after the last
 /// still belongs to its chain.
-const CUT_BUFFER: [u8; 8] = [8, 6, 6, 6, 6, 6, 10, 6]
+const CUT_BUFFER: [u8; 18] = [8, 6, 6, 6, 6, 6, 10, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10]
 const CHAIN_WAIT: u8 = 30
 const CLASH_STOP: u8 = 7
 const FLASH: u8 = 8
@@ -340,7 +340,7 @@ pub fn creatures() -> Vec<Creature> {
     for row in pepper.knight_beasts.creatures() {
         let c = row.clone()
         match c.name {
-            "tough hopper" => c.drops = "Scatter",
+            "tough hopper" => c.drops = "Wax fists",
             "tough charger" => c.drops = "Match spear",
             "shield bearer" | "tough shield bearer" => c.drops = "Scissors",
             "lunger" => c.drops = "Fishhook",
@@ -623,6 +623,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
 
     pepper.knight_run.memory(mut p, 0xC800)
     pepper.knight_bow.memory(mut p)
+    pepper.knight_fists.memory(mut p)
 
     p.vars("bank_now bank_next")
     p.vars("keys press frame stop shake seed resting saved lost asleep")
@@ -1380,15 +1381,27 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.NZ, "send_tiles_quarter")
 
+    // The bow's sheet or beam, or a ring, which waits for the rows of the last one. One test for all: this is a frame's last line.
     p.load("bow_sheet")
     p.hl("bow_paint")
-    p.op([0xB6])
+    p.op([0xB6, 0x2E, pepper.knight_fists.TILES_LOW, 0xB6])
     p.when(.NZ) { p =>
-        p.hl("bow_send")
-        p.bank_of("bow_send")
-        p.jump("far")
+        p.load("bow_sheet")
+        p.hl("bow_paint")
+        p.op([0xB6])
+        p.when(.NZ) { p =>
+            p.hl("bow_send")
+            p.bank_of("bow_send")
+            p.jump("far")
+        }
+        p.load("send_rows")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.hl("fists_send")
+            p.bank_of("fists_send")
+            p.jump("far")
+        }
     }
-
     p.load("smoke_due")
     p.test_a()
     p.jump_if(.NZ, "send_smoke")
@@ -1707,7 +1720,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     // Unpacks room `run_room` into work memory, turned round when `run_flip` says so, and wakes what lives there.
     // Nothing reaches the screen yet.
     p.label("load_room")
-    zero(mut p, "drain_page fire_age jump_left carry throw_time hurled")
+    zero(mut p, "drain_page fire_age jump_left carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
     p.op([0x0E, 0])
     p.call("power_reset")
     p.assign("room_flip", "run_flip")
@@ -4436,6 +4449,8 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.when(.C) { p => p.op([0x16, pepper.knight_art.sprite("smoke_rear")]) }
     p.jump("show")
 
+    pepper.knight_rack.look(mut p)
+
     // A weapon on the ground bobs, under an arrow when it can be taken.
     p.label("look_weapon")
     p.load("m_x")
@@ -4445,21 +4460,19 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.load("m_y")
     p.op([0x92, 0x4F, 0x1E, 0x0B])
     p.load("m_hits")
-    p.op([0x87, 0x87, 0xC6, pepper.knight_arms.ICON, 0x57])
-    for id in pepper.knight_rack.FIRST_EXTRA..pepper.knight_rack.WEAPONS {
-        p.load("m_hits")
-        p.cp(id.to_u8())
-        p.when(.Z) { p => p.op([0x16, pepper.knight_rack.icon(id)]) }
-    }
-    p.load("m_hits")
     p.cp(pepper.knight_bow.BOW)
     p.when(.Z) { p =>
         // Where it hangs it is as tall as he is.
         p.load("bow_sent")
         p.cp(3)
-        p.when(.Z) { p => p.op([0x11, 0x13, pepper.knight_bow.HANGS]) }
+        p.when(.Z) { p => p.op([0x11, 0x13, pepper.knight_bow.HANGS]); p.jump("weapon_there") }
     }
+    p.load("m_hits")
+    p.call("loan_tile")
+    p.jump_if(.NC, "weapon_shown")
+    p.label("weapon_there")
     p.call("show")
+    p.label("weapon_shown")
     p.load("m_hits")
     p.op([0x3C])
     p.cp_var("near_weapon")
@@ -6318,6 +6331,9 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.call("clear_cell")
     p.call("burst")
     p.call("burst")
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.jump_if(.Z, "say_wall")
     p.set("stop", 3)
     p.set("shake", 8)
     p.jump("say_wall")
@@ -11348,6 +11364,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         // A word goes before them too, or it would lose letters.
         p.call("power_draw")
         call_far(mut p, "bow_show")
+        p.call("draw_fists")
         // A full list advances the effects without adding sprites.
         p.op([0xF0, 0x44])
         p.cp(pepper.knight_bow.HEADS_ONLY)
@@ -11402,6 +11419,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         })
         p.call("boss_lines")
     })
+    p.call("draw_fists")
     call_far(mut p, "match_floor")
     p.call("draw_beads")
     p.call("draw_sparks")
@@ -11417,6 +11435,17 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     }
     p.call("arm_lines")
     p.jump("hide_rest")
+
+    // The fist behind him and the ring, which outlives a swap.
+    p.label("draw_fists")
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => call_far(mut p, "fists_behind"); p.ret() }
+    p.load("fi_ring")
+    p.test_a()
+    p.ret_if(.Z)
+    call_far(mut p, "fists_ring")
+    p.ret()
 
     p.label("draw_extras")
     p.call("draw_throws")
@@ -12793,6 +12822,9 @@ pub fn program() -> pepper.sm83.Asm {
     let bow_bank = next_bank(mut p)
     p.bank(bow_bank)
     pepper.knight_bow.data(mut p)
+    let fists_bank = next_bank(mut p)
+    p.bank(fists_bank)
+    pepper.knight_fists.data(mut p)
     let words_bank = next_bank(mut p)
     p.bank(words_bank)
     pepper.knight_power.pictures(mut p)
@@ -12827,12 +12859,12 @@ test "it builds, and the parts that must stay visible fit in bank 0" {
     let p = program()
     assert (p.labels.get_cloned("code_end") ?? 0xFFFF) < pepper.sm83.BANK_SIZE
     assert (p.labels.get_cloned("mu_row") ?? 0) >= pepper.sm83.BANK_SIZE
-    // Variables stop short of the bow's, and those of the fixed tables at 0xC400.
+    // Variables stop short of the fists' and the bow's, and those of the fixed tables at 0xC400.
     assert p.banks.get_cloned("home_end") == .Some(1)
     assert p.banks.get_cloned("held_end") == p.banks.get_cloned("weapon_held")
     // A stroke and a kick take turns at one place in `pictures`, which only knows them by address.
     assert (p.labels.get_cloned("hero_kicks_end") ?? 0xFFFF) <= (p.labels.get_cloned("weapon_arcs") ?? 0)
-    for name in ["fx5", "mu_notes", "mu_stride", "noise"] { assert (p.labels.get_cloned(name) ?? 0xFFFF) < 0xC3C0 }
+    for name in ["fx5", "mu_notes", "mu_stride", "noise"] { assert (p.labels.get_cloned(name) ?? 0xFFFF) < (p.labels.get_cloned("fi_tiles") ?? 0) }
     assert p.finish("WICK")?.len() >= pepper.sm83.ROM_SIZE
 }
 

@@ -1,0 +1,3455 @@
+/// The wax fists: two gauntlets nearly as big as he is, three punches, an uppercut, a dive and the rocket punch out of a
+/// dash, and the ring that a punch opens on the wall behind it.
+///
+/// The code and the pictures have a bank of their own, `data`. The engine reaches it with `far`, from one line in each place
+/// that asks `blade` for FISTS. Everything a punch does to the world it does once: one freeze, one shake, one ring.
+///
+/// The ring is background. For as long as it's up, its cells in video memory hold tiles FIRST_TILE and on, and `map_tiles`
+/// still has what was there, which is how it goes away again. Only palette GLOW lends it colours.
+namespace pepper.knight_fists
+
+pub const FISTS: u8 = 17
+
+const LEFT: u8 = 0
+const RIGHT: u8 = 1
+const BIG: u8 = 2
+const UP: u8 = 3
+const DOWN: u8 = 4
+const ROCKET: u8 = 5
+
+/// Frames from the press to the hit, by move.
+const WAITS: [u8; 6] = [2, 2, 8, 2, 2, 0]
+/// How long the world stops for a punch that lands, however many it lands on.
+const STOPS: [u8; 6] = [2, 2, 6, 3, 4, 3]
+/// Until when he is seen punching, whatever else he does.
+const SEEN: [u8; 6] = [10, 10, 18, 12, 14, 9]
+/// The big one shakes the screen this long, by a pixel less from halfway.
+const SHAKE: u8 = 10
+/// Where each move hits, from the corner of his cell, facing right: x, width, y, height. The big one, and the dive when it
+/// lands, hit in their ring instead.
+const BOXES: [[u8; 4]; 6] = [[10, 35, 236, 36], [10, 35, 234, 38], [0, 0, 0, 0], [0, 36, 218, 66], [0, 24, 6, 26], [8, 0, 250, 22]]
+/// Where the ring opens, from the same corner: x, y.
+const OPENS: [[u8; 2]; 6] = [[37, 249], [37, 7], [38, 2], [15, 228], [8, 12], [0, 5]]
+/// Half the width and height of what the great ring hits: its circle without the corners.
+const HALF_WIDE: u8 = 36
+const HALF_TALL: u8 = 32
+/// How far ahead of him the rocket punch is on each frame. It stays where it hit the end of its wire while he catches up.
+const LEADS: [u8; 12] = [22, 33, 41, 42, 41, 39, 37, 34, 32, 30, 28, 26]
+/// A creature this close to a wall, the floor or another creature is punched into it.
+const INTO: u8 = 22
+const BESIDE: u8 = 30
+/// Frames that a blow carries something light upwards.
+const RISES: u8 = 9
+const HOPS: u8 = 4
+/// Frames that the big one throws something light, four pixels each.
+const FLIES: u8 = 15
+/// By then the last one hit is down again.
+const ALOFT: u8 = 16
+/// How long one that the rocket punch takes along stays helpless.
+const DRIVEN: u8 = 44
+const FALL_TOP: u8 = 40
+/// Frames the fist behind him stays away once a line was too full for it.
+const THIN: u8 = 8
+/// After this many lines there's no time left to count for it.
+const CROWDED: u8 = 104
+/// He was drawn this late when a punch hit somebody: the next ones wait for the freeze.
+const LATE: u8 = 30
+
+/// Background tiles in bank zero that no ordinary room uses.
+const FIRST_TILE: u8 = 82
+const GLOW: u8 = 6
+/// The ring's own colour and its white, as the palette takes them.
+const HEAT: [u8; 4] = [0x5F, 0x05, 0xFF, 0x6B]
+/// Frames of each ring by the picture they show, 1 and up.
+const STAGES: [[u8]; 2] = [
+    [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 5],
+    [1, 1, 2, 2, 2, 3, 3, 4, 4],
+]
+/// It's on the wall, but nothing shows yet.
+const ARMED: u8 = 128
+/// It's off the wall, and next frame its colours go back too.
+const GONE: u8 = 126
+/// Its cells are being listed, over four frames for the great one and two for the small: all at once takes a third of one.
+const LISTED: u8 = 127
+/// The low byte of where `fi_tiles` is. The high one is the bow's.
+pub const TILES_LOW: u8 = 0xBF
+/// Work memory that nothing else uses: the ring's cells wait here for the blank.
+const LIST: u64 = 0xD000
+const LIST_BANK: u8 = 2
+
+const HEAVY: u8 = pepper.knight.HEAVY
+const FLUNG: u8 = pepper.knight.FLUNG
+const BURST: u8 = pepper.knight.BURST
+const SOLID: u8 = pepper.knight_rooms.SOLID
+const LEDGE: u8 = pepper.knight_rooms.LEDGE
+const CRUMBLE: u8 = pepper.knight_rooms.CRUMBLE
+const CROSSING: u8 = pepper.knight_run.CROSSING
+const CHASE: u8 = pepper.knight_run.CHASE
+
+const HAND: u64 = 0
+const PALM: u64 = 1
+const STROKE: u64 = 2
+const HALVES: u64 = 21
+
+struct Picture { art: str, wide: u64, x: i64, y: i64, wax: Vec<(i64, i64)>, fire: Vec<(i64, i64)> }
+
+pub fn blade(arc: pepper.knight.Arc) -> pepper.knight.Blade {
+    pepper.knight.Blade {
+        id: FISTS, name: "Wax fists", says: "PUNCH INTO WALLS", crit: "arm_ready",
+        damage: 2, heavy: 7, every: 12, pause: 34, active: 4, knock: 2, shove: 12, stun: 14,
+        near: pepper.knight.Body { x: 10, w: 35, y: 244, h: 27 }, far: pepper.knight.Body { x: 10, w: 60, y: 226, h: 46 },
+        moves: ["quick_a", "quick_b", "thrust", "air_a", "air_b", "thrust", "up", "down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+    }
+}
+
+/// Wax that glows from inside.
+pub fn tint() -> Vec<u8> { [0, 0, 0x28, 0x0C, 0x7F, 0x0D, 0x7F, 0x3F] }
+
+pub fn memory(mut p: pepper.sm83.Asm) {
+    // Between the sprite list and the variables.
+    let at: u64 = 0xC0B0
+    for name in "fi_move fi_on fi_age fi_down fi_felt fi_lead fi_ring fi_kind fi_col fi_row fi_up fi_paint fi_n fi_stage fi_flip fi_way fi_back fi_bx fi_by fi_stroke fi_sx fi_quad fi_i fi_any fi_want fi_half fi_thin fi_first fi_sp fi_sp_2".split(" ") {
+        p.place(name, at)
+        at += 1
+    }
+    p.place("fi_lift", at)
+    assert at + 12 <= 0xC100
+    p.place("fi_tiles", 0xC300 + TILES_LOW.to_u64())
+}
+
+fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
+fn byte(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
+fn signed(n: u8) -> i64 { if n < 128 { n.to_i64() } else { n.to_i64() - 256 } }
+
+/// What lies on the floor, as two sprites.
+pub fn icon() -> Vec<u8> {
+    let out: Vec<u8> = []
+    let px = pepper.art.pixels(ICON)
+    for x in [0u64, 8] { for y in [0u64, 8] { for b in pepper.art.tile(px, 16, x, y) { out.push(b) } } }
+    out
+}
+
+/// The part with a bank of its own.
+pub fn data(mut p: pepper.sm83.Asm) {
+    let all = pictures()
+    let floor = pepper.knight_rooms.place(p, "arc_data") + pepper.knight_rack.icon(FISTS.to_u64()).to_u64() * 16
+    let small = icon()
+    for i in 0..small.len() { p.rom.items.set(floor + i, small[i]) }
+    // For the pages: on its slab, and without it for the forge.
+    let slab = pepper.art.pixels(SLAB)
+    for bare in [false, true] {
+        p.label(if bare { "fists_shelf" } else { "fists_big" })
+        for tile in 0..16u64 {
+            let bytes = pepper.art.tile(slab, 32, tile % 4 * 8, tile / 4 * 8)
+            for i in 0..8u64 {
+                let (low, high) = (bytes[i * 2], bytes[i * 2 + 1])
+                p.op([if bare { low | 255 - high } else { low }, high])
+            }
+        }
+    }
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    for i in 0..all.len() {
+        p.label("fists_art$i")
+        for wax in [true, false] {
+            let spots = if wax { all[i].wax.clone() } else { all[i].fire.clone() }
+            for n in 0..spots.len() { p.op(sprite(all[i], spots, n, wax)) }
+        }
+    }
+    for k in 0..2u64 { emit_ring(mut p, k) }
+    for k in 0..2u64 {
+        p.label("fists_pieces$k")
+        for piece in pieces(k) { p.op([piece.0.to_u8(), piece.1.to_u8()]) }
+        p.op([255])
+    }
+    for i in 0..all.len() {
+        p.label("fists_list$i")
+        for spot in all[i].wax { p.op([byte(spot.1), byte(spot.0)]) ; p.op([0, pepper.knight_art.HERO_PALETTES[3]]) }
+        for spot in all[i].fire { p.op([byte(spot.1), byte(spot.0)]) ; p.op([0, pepper.knight_art.HERO_PALETTES[2]]) }
+        let list = pepper.knight_rooms.place(p, "fists_list$i")
+        for n in 0..all[i].wax.len() + all[i].fire.len() { p.rom.items.set(list + n * 4 + 2, (n * 2).to_u8()) }
+    }
+    moves(mut p)
+    looks(mut p)
+    ring_code(mut p)
+    p.label("fists_cels")
+    for cel in CELS { for n in cel { p.op([byte(n)]) } }
+    p.label("fists_times")
+    for list in TIMES { for i in 0..32u64 { p.op([if i < list.len() { list[i] } else { 255 }]) } }
+    // Both fists for every pose there is. A new one has them a little further out than its hands.
+    p.label("fists_holds")
+    let frames = pepper.knight_rooms.place(p, "hero_frames")
+    let count = (pepper.knight_rooms.place(p, "hero_flames") - frames) / 16
+    let own = holds()
+    for i in 0..count {
+        let row = frames + i * 16
+        let found: Vec<u8> = []
+        for h in own { if h.0 != "guard" && pepper.knight_hero.frame_id(h.0) == i { for n in h.1 { found.push(byte(n)) } } }
+        if found.is_empty() {
+            for hand in [(8u64, 0u8), (11, 8)] {
+                let x = signed(p.rom[row + hand.0])
+                let y = signed(p.rom[row + hand.0 + 1])
+                let way = octant(x - signed(p.rom[row + 14]), y - signed(p.rom[row + 15]) - 2)
+                let low = y + STEPS[way].1
+                for n in [way.to_u8() + hand.1, byte(x + STEPS[way].0), byte(if low > -8 { -8 } else { low })] { found.push(n) }
+            }
+            // Dashing he's as wide as he gets, so only the fist ahead shows, and creatures go before it.
+            if i >= pepper.knight_hero.frame_id("dash_1") && i <= pepper.knight_hero.frame_id("bolt_6") {
+                let lead = if signed(found[1]) > signed(found[4]) { 0u64 } else { 3 }
+                found = [255, 0, 0, found[lead] % 8, found[lead + 1], found[lead + 2]]
+            }
+        }
+        p.op(found)
+    }
+    // And four rows more for standing still, for when somebody's there.
+    assert pepper.knight_hero.frame_id("idle_1") == 0 && pepper.knight_hero.frame_id("idle_4") == 3
+    for h in own { if h.0 == "guard" { for n in h.1 { p.op([byte(n)]) } } }
+    p.label("fists_code_end")
+    // `pictures` knows a picture by where its row is, whatever its bank. Nobody else has rows this high.
+    while p.rom.len() % pepper.sm83.BANK_SIZE < 0x3C00 { p.op([0]) }
+    p.label("fists_rows")
+    for name in ["hero_kicks", "weapon_moves"] { assert (p.labels.get_cloned(name) ?? 0xFFFF) + 0x200 < (p.labels.get_cloned("fists_rows") ?? 0) }
+    for i in 0..all.len() {
+        let n = all[i].wax.len() + all[i].fire.len()
+        assert n <= if i < HALVES + 4 { 3 } else { 11 }
+        let art = pepper.knight_rooms.place(p, "fists_art$i")
+        let list = pepper.knight_rooms.place(p, "fists_list$i") % pepper.sm83.BANK_SIZE + pepper.sm83.BANK_SIZE
+        let at = art % pepper.sm83.BANK_SIZE + pepper.sm83.BANK_SIZE
+        p.op([(art / pepper.sm83.BANK_SIZE).to_u8(), (at & 255).to_u8(), (at >> 8).to_u8(), n.to_u8(), (list & 255).to_u8(), (list >> 8).to_u8(), 0, 0])
+    }
+}
+
+/// The way from his shoulder to a hand, an eighth of a turn at a time from straight ahead by way of down.
+fn octant(x: i64, y: i64) -> u64 {
+    let ax = if x < 0 { -x } else { x }
+    let ay = if y < 0 { -y } else { y }
+    if ay * 5 <= ax * 2 { return if x >= 0 { 0 } else { 4 } }
+    if ax * 5 <= ay * 2 { return if y >= 0 { 2 } else { 6 } }
+    if y >= 0 { return if x >= 0 { 1 } else { 3 } }
+    if x >= 0 { 7 } else { 5 }
+}
+const STEPS: [(i64, i64); 8] = [(6, 0), (4, 4), (0, 6), (-4, 4), (-6, 0), (-4, -4), (0, -6), (4, -4)]
+
+/// The 32 bytes of sprite `n`, in wax or in fire. A dot two of them cover goes to the first.
+fn sprite(q: Picture, spots: [(i64, i64)], n: u64, wax: bool) -> Vec<u8> {
+    let px: Vec<u8> = []
+    for i in 0..q.art.len() { let c = q.art.byte(i); if c != '\n' && c != ' ' { px.push(c) } }
+    let out: Vec<u8> = []
+    for v in 0..16i64 {
+        let low: u8 = 0
+        let high: u8 = 0
+        for u in 0..8i64 {
+            let x = spots[n].0 + u
+            let y = spots[n].1 + v
+            let c: u8 = 0
+            if x >= q.x && x < q.x + q.wide.to_i64() && y >= q.y {
+                let i = (y - q.y).to_u64() * q.wide + (x - q.x).to_u64()
+                if i < px.len() {
+                    if wax && px[i] >= '1' && px[i] <= '3' { c = px[i] - '0' }
+                    if !wax && px[i] >= 'a' { c = px[i] - 'a' + 1 }
+                }
+            }
+            for k in 0..n { if x >= spots[k].0 && x < spots[k].0 + 8 && y >= spots[k].1 && y < spots[k].1 + 16 { c = 0 } }
+            low = low << 1 | c & 1
+            high = high << 1 | c >> 1
+        }
+        out.push(low)
+        out.push(high)
+    }
+    out
+}
+
+fn stages(kind: u64) -> Vec<str> { if kind == 0 { [RING_A_1, RING_A_2, RING_A_3, RING_A_4, RING_A_5] } else { [RING_B_1, RING_B_2, RING_B_3, RING_B_4] } }
+fn side(kind: u64) -> u64 { if kind == 0 { 40 } else { 16 } }
+
+/// Which 8x8 pieces of a quarter have anything on them, at any time.
+fn pieces(kind: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let wide = side(kind)
+    let arts = [pepper.art.pixels(s) for s in stages(kind)]
+    for y in 0..wide / 8 { for x in 0..wide / 8 {
+        let used = false
+        for px in arts { for v in 0..8u64 { for u in 0..8u64 { if px[(y * 8 + v) * wide + x * 8 + u] != 0 { used = true } } } }
+        if used { out.push((x, y)) }
+    } }
+    out
+}
+
+/// Its tiles for each stage: those over air, then the same over rock.
+fn emit_ring(mut p: pepper.sm83.Asm, kind: u64) {
+    let wide = side(kind)
+    let used = pieces(kind)
+    assert used.len() * 2 <= 34
+    p.label("fists_ring$kind")
+    let arts = [pepper.art.pixels(s) for s in stages(kind)]
+    for art in arts {
+        for rock in [false, true] {
+            for piece in used {
+                for v in 0..8u64 {
+                    let low: u8 = 0
+                    let high: u8 = 0
+                    for u in 0..8u64 {
+                        let c = art[(piece.1 * 8 + v) * wide + piece.0 * 8 + u]
+                        // The wall is colour 0 of the palette, and the rock colour 2.
+                        let ink: u8 = if c == 0 { if rock { 2 } else { 0 } } else if c == 1 { 1 } else { 3 }
+                        low = low << 1 | ink & 1
+                        high = high << 1 | ink >> 1
+                    }
+                    p.op([low, high])
+                }
+            }
+        }
+    }
+}
+
+/// A picture of his, row A of `fists_rows`, in place `slot` at (D, E) from his feet.
+fn show(mut p: pepper.sm83.Asm, slot: u64) {
+    let tile = pepper.knight_art.HERO_TILES[slot]
+    code(mut p, "
+            push af
+            call attach
+            pop af
+            ld h,0
+            ld l,a
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld bc,fists_rows
+            add hl,bc
+            ld bc,pictures+${slot * 6}
+            ld a,$tile
+            ld [p_tile],a
+            call show_picture")
+}
+
+/// What his fists do: called where the engine asks the other blades' own file.
+fn moves(mut p: pepper.sm83.Asm) {
+    for list in [("fists_waits", WAITS), ("fists_stops", STOPS), ("fists_seen", SEEN)] { p.data(list.0, list.1) }
+    p.label("fists_boxes")
+    for b in BOXES { p.op(b) }
+    p.label("fists_opens")
+    for b in OPENS { p.op(b) }
+    p.data("fists_leads", LEADS)
+    code(mut p, "
+        ; A punch begins. B = its place in the string.
+        fists_start:
+            ld a,[cut_aim]
+            or a
+            jp z,.level
+            add $BIG
+            jp .move
+        .level:
+            ld a,[heavy]
+            or a
+            ld a,$BIG
+            jp nz,.move
+            ld a,b
+            and 1
+        .move:
+            ld [fi_move],a
+            get fists_waits
+            ld [arm_delay],a
+            clr arm_arc
+            jp fists_fresh
+
+        ; Out of a dash. The engine has seen to the string.
+        fists_launch:
+            ld a,$ROCKET
+            ld [fi_move],a
+        fists_fresh:
+            xor a
+            ld [fi_age],a
+            ld [fi_felt],a
+            ld [fi_down],a
+            ; A ring that waited for the last punch won't open for this one.
+            ld [fi_lead],a
+            ld a,[fi_ring]
+            cp $LISTED
+            ret c
+            xor a
+            ld [fi_ring],a
+            ret
+
+        ; Every frame that it can hit.
+        fists_active:
+            ld a,[fi_move]
+            cp $DOWN
+            jp z,.dives
+            cp $ROCKET
+            jp z,.flies
+            call fists_box
+            ld hl,arm_delay
+            ld a,[cut]
+            dec a
+            sub [hl]
+            jp z,.first
+            dec a
+            ret nz
+            jp fists_break
+        .first:
+            ld a,[fi_move]
+            cp $BIG
+            ret nz
+            ld a,$SHAKE
+            ld [shake],a
+            ld a,1
+            ld [fi_want],a
+            jp say_slam
+
+        ; Fist first, as fast as he can fall, until there's something under it.
+        .dives:
+            ld a,[fi_down]
+            or a
+            jp nz,.landed
+            ld a,[ground]
+            or a
+            jp nz,.lands
+            ld a,[vy]
+            bit 7,a
+            jp z,.falls
+            ; It bounced him off something, or he jumped again.
+            ld a,[fi_felt]
+            or a
+            jp nz,.lands
+            ld a,40
+            ld [cut],a
+            clr hit_on
+            ret
+        .falls:
+            ld a,$FALL_TOP
+            ld [vy],a
+            clr hang
+            ld a,4
+            ld [cut],a
+            ld hl,fi_age
+            inc [hl]
+            jp fists_box
+        .lands:
+            ld a,1
+            ld [fi_down],a
+            ld [fi_want],a
+            ld a,9
+            ld [cut],a
+            dec a
+            ld [arm_delay],a
+            call say_slam
+            jp fists_box
+        .landed:
+            call fists_box
+            ld a,[cut]
+            cp 10
+            ret nz
+            jp fists_break
+
+        ; The fist is at the end of its wire, or on the way there.
+        .flies:
+            ld a,[cut]
+            cp 3
+            jp nc,fists_box
+            ld hl,fi_age
+            ld a,[hl]
+            cp ${LEADS.len() - 1}
+            jp nc,.taut
+            inc [hl]
+        .taut:
+            get fists_leads
+            call fists_reach
+            jp fists_box
+
+        ; The rocket punch gets A pixels ahead, or as far as the wall there.
+        fists_reach:
+            ld [fi_lead],a
+            add 6
+            ld b,a
+            ld a,[cut_face]
+            or a
+            ld a,b
+            jp z,.right
+            cpl
+            inc a
+        .right:
+            add 8
+            ld c,a
+            ld a,[px]
+            add c
+            ld [qx],a
+            ld a,[py]
+            add 6
+            call probe_row
+            cp $SOLID
+            ret c
+            cp $CRUMBLE
+            jp z,.smash
+            ld a,[fi_lead]
+            sub 8
+            cp 14
+            jp nc,fists_reach
+            ret
+        .smash:
+            ld a,[py]
+            add 6
+            ld [qy],a
+            ld c,l
+            jp fists_smash
+
+        ; Where this move's ring opens: `fi_col` and `fi_row` are the tile its middle is the corner of.
+        fists_place:
+            ld a,[fi_move]
+            add a
+            ld hl,fists_opens
+            add l
+            ld l,a
+            ld a,h
+            adc 0
+            ld h,a
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            ld a,[fi_move]
+            cp $ROCKET
+            jp nz,.ready
+            ld a,[fi_lead]
+            add 12
+            ld b,a
+        .ready:
+            ld a,[cut_face]
+            or a
+            jp z,.right
+            ld a,16
+            sub b
+            ld b,a
+        .right:
+            ld a,[px]
+            call .corner
+            ld [fi_col],a
+            ld b,c
+            ld a,[py]
+            call .corner
+            ld [fi_row],a
+            ret
+        ; A + B, but never past the edge of the map, in tiles.
+        .corner:
+            bit 7,b
+            jp nz,.back
+            add b
+            jp nc,.on
+            ld a,248
+            jp .on
+        .back:
+            add b
+            jp c,.on
+            xor a
+        .on:
+            add 4
+            jp nc,.near
+            ld a,248
+        .near:
+            srl a
+            srl a
+            srl a
+            ret
+
+        ; What it hits, into `hit_x` and on.
+        fists_box:
+            ld a,[fi_move]
+            cp $BIG
+            jp z,.ring
+            cp $DOWN
+            jp nz,.plain
+            ld a,[fi_down]
+            or a
+            jp nz,.ring
+        .plain:
+            ld a,[fi_move]
+            add a
+            add a
+            ld hl,fists_boxes
+            add l
+            ld l,a
+            ld a,h
+            adc 0
+            ld h,a
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            ld c,a
+            or a
+            jp nz,.wide
+            ; As long as the wire is.
+            ld a,[fi_lead]
+            add 9
+            ld c,a
+        .wide:
+            ld a,[cut_face]
+            or a
+            jp z,.right
+            ld a,16
+            sub b
+            sub c
+            ld b,a
+        .right:
+            ld a,[px]
+            add b
+            ld [hit_x],a
+            ld a,c
+            ld [hit_w],a
+            ld a,[py]
+            add [hl]
+            ld [hit_y],a
+            inc hl
+            ld a,[hl]
+            ld [hit_h],a
+            ret
+        .ring:
+            ld a,[fi_col]
+            ld b,$HALF_WIDE
+            call .across
+            ld [hit_x],a
+            ld a,c
+            ld [hit_w],a
+            ld a,[fi_row]
+            ld b,$HALF_TALL
+            call .across
+            ld [hit_y],a
+            ld a,c
+            ld [hit_h],a
+            ret
+        ; From B before tile corner A to B after it: A = where, C = how much of that is on the map.
+        .across:
+            add a
+            add a
+            add a
+            ld c,a
+            sub b
+            jp c,.edge
+            ld d,a
+            ld a,c
+            add b
+            jp nc,.end
+            ld a,255
+        .end:
+            sub d
+            ld c,a
+            ld a,d
+            ret
+        .edge:
+            ld a,c
+            add b
+            ld c,a
+            xor a
+            ret
+
+        ; Weak rock in the box gives way. What he stands on only does when he comes down on it.
+        fists_break:
+            ld a,[hit_x]
+            and 0xF0
+            swap a
+            ld b,a
+            ld a,[hit_x]
+            ld hl,hit_w
+            add [hl]
+            jp nc,.right
+            ld a,255
+        .right:
+            and 0xF0
+            swap a
+            sub b
+            inc a
+            ld d,a
+            ld a,[hit_y]
+            and 0xF0
+            ld c,a
+            ld a,[hit_y]
+            ld hl,hit_h
+            add [hl]
+            jp nc,.low
+            ld a,255
+        .low:
+            and 0xF0
+            ld e,a
+            ld a,[fi_move]
+            cp $DOWN
+            jp z,.row
+            ld a,[py]
+            add 8
+            and 0xF0
+            cp e
+            jp nc,.row
+            ld e,a
+        .row:
+            ld a,c
+            or b
+            ld l,a
+            ld h,0xC7
+            push de
+        .cell:
+            ld a,[hl]
+            cp $CRUMBLE
+            call z,.gives
+            inc l
+            dec d
+            jp nz,.cell
+            pop de
+            ld a,c
+            cp e
+            ret nc
+            add 16
+            ld c,a
+            jp .row
+        .gives:
+            push hl
+            push bc
+            push de
+            ld a,l
+            and 0xF0
+            ld [qy],a
+            ld c,l
+            ld a,l
+            swap a
+            and 0xF0
+            ld [qx],a
+            call fists_smash
+            pop de
+            pop bc
+            pop hl
+            ret
+
+        ; Cell C breaks, at (qx, qy).
+        fists_smash:
+            ld a,1
+            ld [cut_spent],a
+            call clear_cell
+            call burst
+            jp say_wall
+
+        ; A punch landed, for the first time or again. The shove is done.
+        fists_lands:
+            ; He takes longer to draw than others do, so the rest of a crowd is hit in the freeze.
+            call lines_gone
+            cp $LATE
+            jp c,.early
+            ld a,1
+            ld [full],a
+        .early:
+            ld a,[fi_move]
+            cp $BIG
+            jp z,.throws
+            ld c,a
+            ld a,1
+            ld [fi_want],a
+            ld a,c
+            cp $UP
+            ld b,$RISES
+            jp z,.lifts
+            cp $ROCKET
+            ret nz
+            ld a,$DRIVEN
+            ld [m_open],a
+            ld a,[k_traits]
+            and $HEAVY
+            ret nz
+            ld a,7
+            ld [m_knock],a
+            ret
+        .throws:
+            ld b,${128 + HOPS}
+        .lifts:
+            ld a,[k_traits]
+            and $HEAVY
+            ret nz
+            bit 7,b
+            jp z,.up
+            ld a,$FLIES
+            ld [m_knock],a
+        .up:
+            ld hl,fi_any
+            ld a,[hl]
+            or a
+            jp nz,.known
+            ; Nobody is in the air: nor is anyone left over from the last room.
+            ld hl,fi_lift
+            ld c,12
+        .fresh:
+            ld [hl+],a
+            dec c
+            jp nz,.fresh
+        .known:
+            ld a,$ALOFT
+            ld [fi_any],a
+            call fists_slot
+            ld [hl],b
+            ret
+        fists_slot:
+            ld a,[m_i]
+            swap a
+            at fi_lift
+            ret
+
+        ; It goes up on its own for a while, and one that was thrown flies twice as fast as a knock. Every frame for each
+        ; that does.
+        fists_carry:
+            call fists_slot
+            ld a,[hl]
+            bit 7,a
+            jp z,.rises
+            ld a,[m_knock]
+            or a
+            jp nz,.flies
+            ld [hl],a
+            ret
+        .flies:
+            ld a,[m_knock_dir]
+            ld [go],a
+            push hl
+            call go_step
+            call go_step
+            pop hl
+            ld a,[hl]
+            and 127
+            ret z
+        .rises:
+            dec [hl]
+            ld a,[m_x]
+            add 8
+            ld [qx],a
+            ld a,[m_y]
+            sub 4
+            ret c
+            call probe_row
+            cp $SOLID
+            ret nc
+            clr m_vy
+            ld a,[m_y]
+            sub 4
+            ld [m_y],a
+            ret
+
+        ; NZ when there's a wall, the floor or somebody else for this one to be punched into.
+        fists_into:
+            ld a,[cut]
+            or a
+            ; Before a punch it's a level one, the way he looks.
+            ld a,[face]
+            jp z,.level
+            ld a,[fi_move]
+            cp $DOWN
+            jp z,.floor
+            cp $UP
+            jp z,.ceiling
+            ld a,[cut_face]
+        .level:
+            ld [fi_way],a
+            or a
+            ld d,${INTO - 10}
+            ld e,18
+            jp z,.side
+            ld d,${255 - (INTO - 10) + 1}
+            ld e,254
+        .side:
+            ; Twice, for a wall as thin as one cell.
+            ld a,[m_x]
+            add e
+            ld [qx],a
+            push de
+            ld a,[m_y]
+            add 8
+            call probe_row
+            pop de
+            cp $SOLID
+            jp nc,.yes
+            ld a,[qx]
+            add d
+            ld [qx],a
+            ld a,[m_y]
+            add 8
+            call probe_row
+            cp $SOLID
+            jp nc,.yes
+            ; C = where one that's next to him can begin.
+            ld a,[fi_way]
+            or a
+            ld a,[m_x]
+            jp z,.ahead
+            sub ${BESIDE - 1}
+        .ahead:
+            ld c,a
+            ld hl,0xC401
+            ld b,12
+        .each:
+            ld a,[hl]
+            sub c
+            cp $BESIDE
+            jp c,.near
+        .next:
+            ld a,l
+            add 16
+            ld l,a
+            dec b
+            jp nz,.each
+            xor a
+            ret
+        .near:
+            dec l
+            ld a,[m_i]
+            cp l
+            jp z,.not
+            ld a,[hl]
+            dec a
+            cp ${pepper.knight.kind_of("smoke") - 1}
+            jp nc,.not
+            push hl
+            inc l
+            inc l
+            ld e,[hl]
+            inc l
+            inc l
+            ld a,[hl+]
+            inc l
+            or a
+            jp z,.dead
+            ld a,[hl]
+            cp $FLUNG
+            jp z,.dead
+            cp $BURST
+            jp z,.dead
+            ld a,[m_y]
+            sub e
+            add 18
+            cp 37
+            jp nc,.dead
+            pop hl
+        .yes:
+            ld a,1
+            or a
+            ret
+        .dead:
+            pop hl
+        .not:
+            inc l
+            jp .next
+        .floor:
+            ld a,[m_y]
+            add 18
+            jp .stands
+        .ceiling:
+            ld a,[m_y]
+            sub 12
+            jp c,.yes
+        .stands:
+            ld b,a
+            ld a,[m_x]
+            add 8
+            ld [qx],a
+            ld a,b
+            call probe_row
+            cp $SOLID
+            jp nc,.yes
+            cp $LEDGE
+            jp z,.yes
+            xor a
+            ret
+
+        ; One freeze for a punch, whoever it lands on.
+        fists_stop:
+            ld hl,fi_felt
+            ld a,[hl]
+            or a
+            ret nz
+            inc a
+            ld [hl],a
+            ld [stop_used],a
+            ld a,[fi_move]
+            get fists_stops
+            ld [stop],a
+            ret
+    ")
+}
+
+fn anim(name: str) -> u8 { pepper.knight_hero.animation_id(name) }
+
+/// How he looks with them.
+fn looks(mut p: pepper.sm83.Asm) {
+    let guard = (pepper.knight_rooms.place(p, "hero_flames") - pepper.knight_rooms.place(p, "hero_frames")) / 16
+    p.data("fists_moves", [anim("fist_left"), anim("fist_right"), anim("fist_big"), anim("fist_up"), anim("fist_down"), anim("fist_rocket")])
+    code(mut p, "
+        ; Carry, and his animation in A, while a punch is what he's seen doing.
+        fists_animation:
+            ld a,[cut]
+            or a
+            jp z,.no
+            dec a
+            ld b,a
+            ld a,[fi_move]
+            get fists_seen
+            ld c,a
+            ld a,b
+            cp c
+            jp c,.yes
+            ; Then only while he stands still.
+            ld a,[speed]
+            or a
+            jp nz,.no
+            ld a,[ground]
+            or a
+            jp nz,.yes
+        .no:
+            xor a
+            ld [fi_on],a
+            ret
+        .yes:
+            ld a,1
+            ld [fi_on],a
+            ld a,[fi_move]
+            cp $DOWN
+            jp z,.down
+            cp $ROCKET
+            jp z,.rocket
+        .plain:
+            get fists_moves
+            scf
+            ret
+        .down:
+            ld a,[fi_down]
+            or a
+            ld a,$DOWN
+            jp z,.plain
+            ld a,${anim("fist_floor")}
+            scf
+            ret
+        .rocket:
+            ld a,[cut]
+            cp 3
+            ld a,$ROCKET
+            jp c,.plain
+            ld a,${anim("brace")}
+            scf
+            ret
+
+        ; The fist in front, as he is drawn. The other one and the stroke wait for `fists_behind`.
+        fists_pose:
+            ld a,255
+            ld [fi_back],a
+            ld [fi_stroke],a
+            ld a,[cut]
+            or a
+            jp z,.held
+            ld a,[fi_on]
+            or a
+            jp z,.held
+            call .moment
+            cp 32
+            jp nc,.held
+            ld b,a
+            ld a,[fi_move]
+            swap a
+            add a
+            add b
+            get fists_times
+            cp 255
+            jp z,.held
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,fists_cels
+            add hl,de
+            ld a,[hl+]
+            ld [fi_stroke],a
+            ld b,[hl]
+            inc hl
+            ld d,[hl]
+            inc hl
+            ld e,[hl]
+            inc hl
+            ld a,[hl+]
+            ld [fi_back],a
+            ld a,[hl+]
+            ld [fi_bx],a
+            ld a,[hl+]
+            ld [fi_by],a
+            ; He leans into it.
+            ld c,[hl]
+            ld a,[cut_face]
+            or a
+            ld a,c
+            jp z,.leans
+            cpl
+            inc a
+        .leans:
+            ld hl,feet_x
+            add [hl]
+            ld [hl],a
+            ; The rocket punch is as far ahead as it is.
+            xor a
+            ld [fi_sx],a
+            ld a,[fi_move]
+            cp $ROCKET
+            jp nz,.placed
+            ld a,[cut]
+            cp 3
+            jp nc,.placed
+            ld a,[fi_lead]
+            sub d
+            ld [fi_sx],a
+            add d
+            ld d,a
+        .placed:
+            ld a,[cut_face]
+            push bc
+            push de
+            call face_by
+            pop de
+            pop bc
+            ld a,[fi_stroke]
+            cp 255
+            jp z,.quiet
+            clr kick_left
+        .quiet:
+            ld a,b
+            push af
+            call .front
+            pop af
+            ; Both halves of the great fist go in front.
+            cp $HALVES
+            jp c,.flip
+            ld a,[fi_back]
+            ld de,0
+            call fists_palm
+            ld a,255
+            ld [fi_back],a
+        .flip:
+            ld a,[p_flip]
+            ld [fi_flip],a
+            ret
+
+        ; A = the frame of its move to show.
+        .moment:
+            ld a,[fi_move]
+            cp $DOWN
+            jp z,.down
+            cp $ROCKET
+            jp z,.rocket
+        .counts:
+            ld a,[cut]
+            dec a
+            ret
+        .down:
+            ld a,[fi_down]
+            or a
+            jp nz,.counts
+            ld a,[fi_age]
+            or a
+            jp z,.counts
+            cp 4
+            ld a,2
+            ret c
+            ld a,[fi_age]
+            and 2
+            add 4
+            ret
+        .rocket:
+            ld a,[cut]
+            cp 3
+            jp nc,.stops
+            ld a,[fi_age]
+            and 2
+            ret
+        .stops:
+            inc a
+            ret
+
+        ; Each pose has a place for both. In the air they lag behind him, unless one has to hold somebody.
+        .held:
+            ld a,[face]
+            call face_by
+            ld a,[ground]
+            ld hl,carry
+            or [hl]
+            ld a,0
+            jp nz,.still
+            ld a,[vy]
+            sra a
+            sra a
+            sra a
+            cpl
+            inc a
+        .still:
+            ld c,a
+            ld hl,anim_shown
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+            ld a,h
+            or a
+            jp nz,.row
+            ld a,l
+            cp 4
+            jp nc,.row
+            ld a,[arm_count]
+            or a
+            jp z,.row
+            ld de,$guard
+            add hl,de
+        .row:
+            add hl,hl
+            ld d,h
+            ld e,l
+            add hl,hl
+            add hl,de
+            ld de,fists_holds
+            add hl,de
+            ld b,[hl]
+            inc hl
+            ld d,[hl]
+            inc hl
+            ld a,[hl+]
+            add c
+            ld e,a
+            ld a,[hl+]
+            ld [fi_back],a
+            ld a,[hl+]
+            ld [fi_bx],a
+            ld a,[hl]
+            add c
+            ld [fi_by],a
+            ; They glow once a second while a punch would hurt twice as much. The other blades' pulse would be a flicker on
+            ; something this big.
+            ld a,[arm_flash]
+            or a
+            jp z,.plain
+            ld a,[frame]
+            and 48
+            jp nz,.plain
+            ld a,2
+            ld [p_paint],a
+        .plain:
+            ld a,b
+            cp 255
+            call nz,.front
+            jp .flip
+        .front:")
+    show(mut p, HAND)
+    code(mut p, "
+            ret
+        fists_palm:")
+    show(mut p, PALM)
+    code(mut p, "
+            ret
+
+        ; Every picture's last call, frozen or not: the stroke and the fist behind him, which give way to everybody, then the ring.
+        fists_behind:
+            ; Beside a fist there may only be room for one creature, and going two by two the second of a pair would wait for
+            ; ever. So two or three of them take turns one by one, as do four at a rocket punch, or whenever the same one went
+            ; first twice.
+            ld a,[drawn_2]
+            cp 255
+            jp z,.many
+            ld b,a
+            ld hl,fi_first
+            ld c,[hl]
+            ld a,[drawn_1]
+            ld [hl],a
+            cp c
+            jp z,.turns
+            ld a,[arm_count]
+            cp 4
+            jp c,.turns
+            jp nz,.many
+            ld a,[cut]
+            or a
+            jp z,.many
+            ld a,[fi_move]
+            cp $ROCKET
+            jp nz,.many
+        .turns:
+            ld a,b
+            ld [draw_first],a
+        .many:
+            ld hl,fi_any
+            ld a,[frozen]
+            or a
+            jp nz,.stands
+            or [hl]
+            jp z,.stands
+            dec [hl]
+        .stands:
+            ld a,[fi_flip]
+            ld [p_flip],a
+            ld a,[fi_stroke]
+            cp 255
+            jp z,fists_other
+            ld b,a
+            ld a,[fi_sx]
+            ld d,a
+            ld e,0
+            ld a,b")
+    show(mut p, STROKE)
+    code(mut p, "
+        fists_other:
+            ld a,[fi_back]
+            cp 255
+            jp z,fists_ring
+            ld b,a
+            ld a,[fi_bx]
+            ld d,a
+            ld a,[fi_by]
+            ld e,a
+            ; It shows whole or not at all, and once a line was too full for it, not for a moment.
+            ld hl,fi_thin
+            ld a,[hl]
+            or a
+            jp z,.room
+            dec [hl]
+            jp fists_ring
+        .room:
+            ; Nor when a crowd has had the frame.
+            call lines_gone
+            cp $CROWDED
+            jp nc,.away
+            push de
+            ld a,[oam_i]
+            push af
+            ld a,b
+            call fists_palm
+            pop af
+            pop de
+            push af
+            ; B and C = two lines of it, as the list counts them. D and E = how many sprites are on each.
+            ld a,[feet_y]
+            add e
+            sub 5
+            ld b,a
+            add 11
+            ld c,a
+            ld de,0
+            ld hl,0xC000
+        .each:
+            ld a,b
+            sub [hl]
+            cp 16
+            jp nc,.lower
+            inc d
+        .lower:
+            ld a,c
+            sub [hl]
+            cp 16
+            jp nc,.next
+            inc e
+        .next:
+            ld a,l
+            add 4
+            ld l,a
+            ld a,[oam_i]
+            cp l
+            jp nz,.each
+            pop bc
+            ld a,d
+            cp 11
+            jp nc,.hide
+            ld a,e
+            cp 11
+            jp c,fists_ring
+        .hide:
+            ld a,b
+            ld [oam_i],a
+            ld l,a
+            ld b,3
+        .out:
+            ld [hl],0
+            ld a,l
+            add 4
+            ld l,a
+            dec b
+            jp nz,.out
+        .away:
+            ld a,$THIN
+            ld [fi_thin],a
+            jp fists_ring
+    ")
+}
+
+/// The ring: put together in work memory, sent in the blank, and taken away again from the copy of the map.
+fn ring_code(mut p: pepper.sm83.Asm) {
+    for kind in 0..2u64 {
+        p.label("fists_stages$kind")
+        p.op(STAGES[kind])
+        p.op([0])
+    }
+    let most = pieces(0).len() * 4
+    let shine = 0x80 + GLOW * 8
+    code(mut p, "
+        ; One frame of it, frozen or not.
+        fists_ring:
+            ld a,[fi_move]
+            cp $BIG
+            jp nz,.steady
+            ld a,[shake]
+            cp ${SHAKE / 2}
+            jp nz,.steady
+            ld a,1
+            ld [shake_by],a
+        .steady:
+            ld a,[fi_ring]
+            or a
+            jp z,.none
+            cp $GONE
+            jp nz,.up
+            ld a,[send_rows]
+            or a
+            ret nz
+            ld [fi_ring],a
+            inc a
+            ld [palette_dirty],a
+            jp .none
+        .up:
+            cp $LISTED
+            jp z,.lists
+            cp $ARMED
+            jp nz,.step
+            ld a,[fi_want]
+            or a
+            jp nz,.opens
+            ; It waits for a punch that didn't land, or that never came.
+            ld a,[cut]
+            or a
+            jp z,fists_wipe
+            ld hl,arm_delay
+            sub [hl]
+            ret c
+            cp 6
+            ret c
+            jp fists_wipe
+        .none:
+            ld a,[fi_want]
+            or a
+            jp nz,.now
+            ; By the frame before a punch hits, its ring is ready.
+            ld a,[cut]
+            or a
+            ret z
+            ld b,a
+            ld a,[fi_move]
+            cp $DOWN
+            ret nc
+            inc b
+            cp $BIG
+            jp nz,.due
+            inc b
+            inc b
+        .due:
+            ld a,[arm_delay]
+            cp b
+            ret nz
+            ld a,[frozen]
+            or a
+            ret nz
+        .now:
+            call fists_place
+            call fists_list
+            jp nc,fists_never
+            ld a,$LISTED
+            ld [fi_ring],a
+        .lists:
+            ld hl,cut
+            ld a,[fi_want]
+            or [hl]
+            jp z,fists_never
+            call fists_quarter
+            jp nz,.listed
+            ; Two quarters of the small one, and a late one takes what the frame has left.
+            ld a,[fi_quad]
+            cpl
+            ld hl,fi_kind
+            and [hl]
+            jp nz,.lists
+            ld a,[fi_want]
+            or a
+            ret z
+            call lines_gone
+            cp 110
+            jp c,.lists
+            ret
+        .listed:
+            ld a,[fi_want]
+            or a
+            jp nz,.opens
+            ld a,$ARMED
+            ld [fi_ring],a
+            ; The great one's tiles go ahead of its cells: one blank is too short for both.
+            ld a,[fi_kind]
+            or a
+            ret nz
+            ld a,2
+            ld [fi_tiles],a
+            ret
+        .opens:
+            ld a,1
+            ld [fi_paint],a
+            xor a
+            ld [fi_stage],a
+            ld hl,fi_ring
+            ld b,[hl]
+            ld [hl],a
+            ld a,[fi_kind]
+            or a
+            jp nz,.step
+            ld a,b
+            cp $ARMED
+            jp nz,.step
+            ld hl,fi_tiles
+            ld a,[hl]
+            or a
+            jp nz,.step
+            ld [hl],$ARMED
+            ld a,1
+            ld [fi_stage],a
+        .step:
+            clr fi_want
+            ld a,[fi_kind]
+            or a
+            ld hl,fists_stages0
+            jp z,.kind
+            ld hl,fists_stages1
+        .kind:
+            ld a,[fi_ring]
+            ld e,a
+            ld d,0
+            add hl,de
+            ld a,[hl]
+            or a
+            jp z,fists_wipe
+            ld hl,fi_ring
+            inc [hl]
+            ld hl,fi_stage
+            cp [hl]
+            ret z
+            ld [hl],a
+            inc a
+            ld [fi_tiles],a
+            ret
+
+        fists_never:
+            xor a
+            ld [fi_ring],a
+            ld [fi_want],a
+            ret
+
+        ; The wall comes back.
+        fists_wipe:
+            ld a,[fi_up]
+            or a
+            jp z,.gone
+            ld a,[send_rows]
+            ld hl,send_map
+            or [hl]
+            ret nz
+            ld a,[fi_kind]
+            or a
+            ld b,${side(0) / 8}
+            jp z,.kind
+            ld b,${side(1) / 8}
+        .kind:
+            ld a,[fi_row]
+            sub b
+            jp nc,.top
+            xor a
+        .top:
+            ld [send_row],a
+            ld c,a
+            ld a,[fi_row]
+            add b
+            cp 32
+            jp c,.end
+            ld a,32
+        .end:
+            sub c
+            ld [send_rows],a
+            ld a,$GONE
+            jp .off
+        .gone:
+            xor a
+        .off:
+            ld [fi_ring],a
+            xor a
+            ld [fi_up],a
+            ld [fi_paint],a
+            ld [fi_tiles],a
+            ret
+
+        ; Begins on the cells of this move's ring. NC where there can't be one: those rooms use the same tiles, or change
+        ; the map under it.
+        fists_list:
+            ld a,[fi_move]
+            cp $BIG
+            jp z,.great
+            cp $DOWN
+            jp z,.great
+            ld a,1
+            jp .sized
+        .great:
+            xor a
+        .sized:
+            ld [fi_kind],a
+            ld a,[tile_set]
+            cp 6
+            ret nc
+            ld a,[run_kind]
+            cp $CROSSING
+            jp z,.never
+            cp $CHASE
+            jp z,.never
+            ld a,[drain_page]
+            ld hl,send_map
+            or [hl]
+            ld hl,words
+            or [hl]
+            jp nz,.never
+            ld [fi_n],a
+            ld a,3
+            ld [fi_quad],a
+            ld a,[fi_kind]
+            or a
+            ld a,${pieces(0).len()}
+            jp z,.half
+            ld a,${pieces(1).len()}
+        .half:
+            ld [fi_half],a
+            scf
+            ret
+        .never:
+            xor a
+            ret
+        ; Another quarter of them. NZ after the last.
+        fists_quarter:
+            clr fi_i
+            ld a,[fi_kind]
+            or a
+            ld de,fists_pieces0
+            jp z,.piece
+            ld de,fists_pieces1
+        .piece:
+            ld a,[de]
+            inc de
+            cp 255
+            jp z,.turn
+            ld b,a
+            ld a,[de]
+            inc de
+            ld c,a
+            push de
+            ld a,[fi_quad]
+            ld d,a
+            ld a,[fi_col]
+            bit 0,d
+            jp nz,.west
+            add b
+            jp .column
+        .west:
+            dec a
+            sub b
+        .column:
+            ld b,a
+            ld a,[room_w]
+            add a
+            dec a
+            cp b
+            jp c,.skip
+            ld a,[fi_row]
+            bit 1,d
+            jp nz,.north
+            add c
+            jp .row
+        .north:
+            dec a
+            sub c
+        .row:
+            ld l,a
+            ld a,[room_h]
+            add a
+            dec a
+            cp l
+            jp c,.skip
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,l
+            or b
+            ld l,a
+            ld a,h
+            add 0xD4
+            ld h,a
+            bit 3,[hl]
+            jp z,.skip
+            sub 4
+            ld h,a
+            ; Only wall and rock without a mark on it. The ring goes behind the edge of a floor, and what hangs, stands or
+            ; flows there stays.
+            ld a,[hl]
+            ld b,0
+            cp 116
+            jp c,.free
+            cp 128
+            jp nz,.skip
+            ld a,[fi_half]
+            ld b,a
+        .free:
+            ld a,[fi_i]
+            add b
+            add $FIRST_TILE
+            ld b,a
+            ld a,d
+            swap a
+            add a
+            or $GLOW
+            ld c,a
+            ld a,h
+            sub 0x38
+            ld d,a
+            ld e,l
+            ld a,[fi_n]
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            ld a,h
+            add ${LIST >> 8}
+            ld h,a
+            ld a,$LIST_BANK
+            ld [0xFF70],a
+            ld a,e
+            ld [hl+],a
+            ld a,d
+            ld [hl+],a
+            ld a,b
+            ld [hl+],a
+            ld [hl],c
+            ld a,1
+            ld [0xFF70],a
+            ld hl,fi_n
+            inc [hl]
+        .skip:
+            pop de
+            ld hl,fi_i
+            inc [hl]
+            jp .piece
+        .turn:
+            ld hl,fi_quad
+            dec [hl]
+            bit 7,[hl]
+            ret
+
+        ; In the blank: this stage's tiles, and the first time the cells too. The great one's cells take a blank of
+        ; their own.
+        fists_send:
+            ld a,[0xFF44]
+            cp 149
+            ret nc
+            ld hl,fi_tiles
+            ld a,[hl]
+            ld [hl],0
+            cp $ARMED
+            jp z,.cells
+            sub 2
+            ld c,a
+            ld a,[fi_kind]
+            or a
+            ld hl,fists_ring0
+            ld de,${pieces(0).len() * 32}
+            ld b,${pieces(0).len() * 2 - 1}
+            jp z,.stage
+            ld hl,fists_ring1
+            ld de,${pieces(1).len() * 32}
+            ld b,${pieces(1).len() * 2 - 1}
+        .stage:
+            ld a,c
+            or a
+            jp z,.copy
+        .on:
+            add hl,de
+            dec a
+            jp nz,.on
+        .copy:
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,${0x10 + (FIRST_TILE >> 4)}
+            ld [0xFF53],a
+            ld a,${(FIRST_TILE & 15) << 4}
+            ld [0xFF54],a
+            ld a,b
+            ld [0xFF55],a
+            ld a,${shine + 2}
+            ld [0xFF68],a
+            ld a,${HEAT[0]}
+            ld [0xFF69],a
+            ld a,${HEAT[1]}
+            ld [0xFF69],a
+            ld a,${shine + 6}
+            ld [0xFF68],a
+            ld a,${HEAT[2]}
+            ld [0xFF69],a
+            ld a,${HEAT[3]}
+            ld [0xFF69],a
+            ; Its rock is the rock all round it, whatever light that's in.
+            ld bc,0xFF69
+            ld a,18
+            ld [0xFF68],a
+            ld a,[bc]
+            ld d,a
+            ld a,${shine + 4}
+            ld [0xFF68],a
+            ld a,d
+            ld [bc],a
+            ld a,19
+            ld [0xFF68],a
+            ld a,[bc]
+            ld d,a
+            ld a,${shine + 5}
+            ld [0xFF68],a
+            ld a,d
+            ld [bc],a
+            ld a,[fi_paint]
+            or a
+            ret z
+            ld a,[fi_kind]
+            or a
+            jp nz,.cells
+            ld a,$ARMED
+            ld [fi_tiles],a
+            ret
+        .cells:
+            clr fi_paint
+            ld a,[fi_n]
+            or a
+            ret z
+            ld a,1
+            ld [fi_up],a
+            ld a,$LIST_BANK
+            ld [0xFF70],a
+            call fists_paint
+            ld a,1
+            ld [0xFF4F],a
+            call fists_paint
+            xor a
+            ld [0xFF4F],a
+            inc a
+            ld [0xFF70],a
+            ret
+
+        ; Straight through the list with the stack pointer: eight cycles a cell. HL = the place in the run for this many.
+        fists_paint:
+            ld a,[fi_n]
+            ld c,a
+            ld a,$most
+            sub c
+            ld c,a
+            ld b,0
+            ld hl,fists_tiles
+            ld a,[0xFF4F]
+            and 1
+            jp z,.which
+            ld hl,fists_colours
+        .which:
+            add hl,bc
+            add hl,bc
+            add hl,bc
+            ld b,h
+            ld c,l")
+    // DE = where to go on. The stack pointer waits in `fi_sp`.
+    p.op([0xF3])
+    p.addr(0x08, "fi_sp", 0)
+    p.op([0x31, (LIST & 255).to_u8(), (LIST >> 8).to_u8()])
+    p.op([0x60, 0x69, 0xE9])
+    for half in [("fists_tiles", 0x73u8), ("fists_colours", 0x72)] {
+        p.label(half.0)
+        for _ in 0..most { p.op([0xE1, 0xD1, half.1]) }
+        p.load("fi_sp")
+        p.op([0x6F])
+        p.load("fi_sp_2")
+        p.op([0x67, 0xF9, 0xFB, 0xC9])
+    }
+}
+
+// ---- drawn by work/art/draw/wax_fists.py ----
+
+const F0: str = """
+    ........11111....
+    .......1333331...
+    ..11..132212231..
+    .133113222122231.
+    13331122221222331
+    12221122221111111
+    12221122221222331
+    12221122221222331
+    12221122221222331
+    12221122221222331
+    12221122221111111
+    12221122221222331
+    .122112222122231.
+    ..11..122212221..
+    .......1222221...
+    ........11111....
+    """
+
+const F45: str = """
+    .....111..........
+    ....1333..........
+    ...1323321........
+    ..132223111111....
+    .12222211333331...
+    1222221122222231..
+    12222112222221231.
+    122211222222112231
+    122112222221122231
+    .11122222211122331
+    ...122222112213331
+    ...122221122231321
+    ...12221112233311.
+    ...1221122133321..
+    ....12222231321...
+    .....122233311....
+    ......1233321.....
+    .......11111......
+    """
+
+const F90: str = """
+    ....11111111....
+    ...1222222231...
+    ..122222222321..
+    ..122222222321..
+    ...1111111111...
+    ...1111111111...
+    ..122222222221..
+    .12222222222221.
+    1222222222222221
+    1222222222222221
+    1211111111111121
+    1222212222122221
+    1222212222122221
+    .12221222212221.
+    ..133133331331..
+    ...1313333131...
+    ....11111111....
+    """
+
+const F135: str = """
+    ..........111.....
+    ..........3331....
+    ........1233231...
+    ....111111322221..
+    ...13333311222221.
+    ..1322222211222221
+    .13212222221122221
+    132211222222112221
+    132221122222211221
+    13322111222222111.
+    133312211222221...
+    123132221122221...
+    .11333221112221...
+    ..1233312211221...
+    ...12313222221....
+    ....113332221.....
+    .....1233321......
+    ......11111.......
+    """
+
+const F180: str = """
+    ....11111........
+    ...1333331.......
+    ..132212231..11..
+    .132221222311331.
+    13322212222113331
+    11111112222112221
+    13322212222112221
+    13322212222112221
+    13322212222112221
+    13322212222112221
+    11111112222112221
+    13322212222112221
+    .132221222211221.
+    ..122212221..11..
+    ...1222221.......
+    ....11111........
+    """
+
+const F225: str = """
+    ......11111.......
+    .....1333331......
+    ....113332231.....
+    ...13313222231....
+    ..1233312211231...
+    .11333221112221...
+    123132221122221...
+    133312211222221...
+    13322111222222111.
+    132221122222211331
+    122211222222113321
+    .12212222221122331
+    ..1222222211222231
+    ...12222211222221.
+    ....111111222221..
+    ........1222221...
+    ..........2221....
+    ..........111.....
+    """
+
+const F270: str = """
+    ....11111111....
+    ...1313333131...
+    ..133133331331..
+    .13221222212221.
+    1322212222122221
+    1322212222122221
+    1311111111111121
+    1322222222222221
+    1322222222222221
+    .13222222222221.
+    ..132222222221..
+    ...1111111111...
+    ...1111111111...
+    ..133222222221..
+    ..133222222221..
+    ...1322222221...
+    ....11111111....
+    """
+
+const F315: str = """
+    .......11111......
+    ......1333331.....
+    .....132233311....
+    ....13222231331...
+    ...1321122133321..
+    ...12221112233311.
+    ...122221122231321
+    ...122222112213331
+    .11122222211122331
+    133112222221122231
+    123311222222112221
+    13322112222221221.
+    1322221122222221..
+    .12222211222221...
+    ..122222111111....
+    ...1222221........
+    ....1222..........
+    .....111..........
+    """
+
+const B0: str = """
+    ........11111....
+    .......1222221...
+    ..11..122212221..
+    .122112222122221.
+    12221122221222221
+    12221122221111111
+    12221122221222221
+    12221122221222221
+    12221122221222221
+    12221122221222221
+    12221122221111111
+    12221122221222221
+    .122112222122221.
+    ..11..122212221..
+    .......1222221...
+    ........11111....
+    """
+
+const B45: str = """
+    .....111..........
+    ....1222..........
+    ...1222221........
+    ..122222111111....
+    .12222211222221...
+    1222221122222221..
+    12222112222221221.
+    122211222222112221
+    122112222221122221
+    .11122222211122221
+    ...122222112212221
+    ...122221122221221
+    ...12221112222211.
+    ...1221122122221..
+    ....12222221221...
+    .....122222211....
+    ......1222221.....
+    .......11111......
+    """
+
+const B90: str = """
+    ....11111111....
+    ...1222222221...
+    ..122222222221..
+    ..122222222221..
+    ...1111111111...
+    ...1111111111...
+    ..122222222221..
+    .12222222222221.
+    1222222222222221
+    1222222222222221
+    1211111111111121
+    1222212222122221
+    1222212222122221
+    .12221222212221.
+    ..122122221221..
+    ...1212222121...
+    ....11111111....
+    """
+
+const B135: str = """
+    ..........111.....
+    ..........2221....
+    ........1222221...
+    ....111111222221..
+    ...12222211222221.
+    ..1222222211222221
+    .12212222221122221
+    122211222222112221
+    122221122222211221
+    12222111222222111.
+    122212211222221...
+    122122221122221...
+    .11222221112221...
+    ..1222212211221...
+    ...12212222221....
+    ....112222221.....
+    .....1222221......
+    ......11111.......
+    """
+
+const B180: str = """
+    ....11111........
+    ...1222221.......
+    ..122212221..11..
+    .122221222211221.
+    12222212222112221
+    11111112222112221
+    12222212222112221
+    12222212222112221
+    12222212222112221
+    12222212222112221
+    11111112222112221
+    12222212222112221
+    .122221222211221.
+    ..122212221..11..
+    ...1222221.......
+    ....11111........
+    """
+
+const B225: str = """
+    ......11111.......
+    .....1222221......
+    ....112222221.....
+    ...12212222221....
+    ..1222212211221...
+    .11222221112221...
+    122122221122221...
+    122212211222221...
+    12222111222222111.
+    122221122222211221
+    122211222222112221
+    .12212222221122221
+    ..1222222211222221
+    ...12222211222221.
+    ....111111222221..
+    ........1222221...
+    ..........2221....
+    ..........111.....
+    """
+
+const B270: str = """
+    ....11111111....
+    ...1212222121...
+    ..122122221221..
+    .12221222212221.
+    1222212222122221
+    1222212222122221
+    1211111111111121
+    1222222222222221
+    1222222222222221
+    .12222222222221.
+    ..122222222221..
+    ...1111111111...
+    ...1111111111...
+    ..122222222221..
+    ..122222222221..
+    ...1222222221...
+    ....11111111....
+    """
+
+const B315: str = """
+    .......11111......
+    ......1222221.....
+    .....122222211....
+    ....12222221221...
+    ...1221122122221..
+    ...12221112222211.
+    ...122221122221221
+    ...122222112212221
+    .11122222211122221
+    122112222221122221
+    122211222222112221
+    12222112222221221.
+    1222221122222221..
+    .12222211222221...
+    ..122222111111....
+    ...1222221........
+    ....1222..........
+    .....111..........
+    """
+
+const H0: str = """
+    ........11111....
+    .......1333331...
+    ..11..132212331..
+    .133113222123331.
+    13331122333333331
+    12221122333333331
+    12221122333333331
+    12221122333333331
+    12221122333333331
+    12221122333333331
+    12221122333333331
+    12221122333333331
+    .122112222123331.
+    ..11..122212331..
+    .......1222231...
+    ........11111....
+    """
+
+const H45: str = """
+    .....111..........
+    ....1333..........
+    ...1323321........
+    ..132223111111....
+    .12222211333331...
+    1222221122322231..
+    12222112233321231.
+    122211223333312331
+    122112233333333331
+    .11122333333333331
+    ...123333333333331
+    ...122333333333331
+    ...12223333333331.
+    ...1221133333331..
+    ....12223333331...
+    .....123333331....
+    ......1333331.....
+    .......11111......
+    """
+
+const H90: str = """
+    ....11111111....
+    ...1222222231...
+    ..122222222321..
+    ..122222222321..
+    ...1111111111...
+    ...1111111111...
+    ..122222222221..
+    .12222222233221.
+    1222333333332221
+    1222333333332221
+    1211333333331121
+    1222333333332221
+    1333333333333331
+    .13333333333331.
+    ..133333333331..
+    ...1333333331...
+    ....11111111....
+    """
+
+const H180: str = """
+    ....11111........
+    ...1333331.......
+    ..133212231..11..
+    .133321222311331.
+    13333333322113331
+    13333333322112221
+    13333333322112221
+    13333333322112221
+    13333333322112221
+    13333333332112221
+    13333333332112221
+    13333333332112221
+    .133321222211221.
+    ..133212221..11..
+    ...1322221.......
+    ....11111........
+    """
+
+const H270: str = """
+    ....11111111....
+    ...1333333331...
+    ..133333333331..
+    .13333333333331.
+    1333333333333331
+    1322333333332221
+    1311333333331121
+    1322333333332221
+    1322333333332221
+    .13233322222221.
+    ..132222222221..
+    ...1111111111...
+    ...1111111111...
+    ..133222222221..
+    ..133222222221..
+    ...1322222221...
+    ....11111111....
+    """
+
+const HUGE_A1: str = """
+    ..........1111111......
+    .........1333333311....
+    ..111...132221123331...
+    ..111...132221123331...
+    1133311132222112333311.
+    33333111223333333333331
+    33333111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    """
+
+const HUGE_B1: str = """
+    1122211122222112333311
+    1122211122222112333311
+    ..111...122221123331..
+    .........1222222311...
+    .........1222222311...
+    ..........1111111.....
+    """
+
+const HUGE_A2: str = """
+    ..........1111111......
+    .........1333333311....
+    ..111...132221123331...
+    ..111...132221123331...
+    1133311132222112333311.
+    33333111223333333333331
+    33333111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    22222111223333333333331
+    """
+
+const HUGE_B2: str = """
+    1122211122222112333311
+    1122211122222112333311
+    ..111...122221123331..
+    .........1222222311...
+    .........1222222311...
+    ..........1111111.....
+    """
+
+const LEFT_1: str = """
+    ...............................1111................
+    ..............................13333................
+    ..............................12222................
+    ..............................12222................
+    ..............................12222................
+    ..............................12222................
+    ..............................12222................
+    ..............................12222................
+    ..............................12222................
+    ...............................1111..........bccccb
+    .............................................bccccb
+    ............................................bcccccb
+    ...........................................bccccccb
+    .........................................bbcccccccb
+    ........................................bbcccccccbb
+    ......................................bbcccccccccb.
+    .....................................bbcccccccccbb.
+    ....................................bbccccccccccb..
+    ....................................bccccccccccbb..
+    ...................................bcccccccccccb...
+    ..................................bcccccccccccb....
+    .................................bcccccccccccb.....
+    .b.............................bbcccccccccccb......
+    bcbbb........................bbccccccccccccb.......
+    .bbccbbb...................bbccccccccccccbb........
+    ..bbccccbbbb..........bbbbccccccccccccccbb.........
+    ....bbcccccccbbbbbbbbcccccccccccccccccbb...........
+    ......bbccccccccccccccccccccccccccccbb.............
+    .........bbccccccccccccccccccccccbb................
+    ............bbbbccccccccccccbbbb...................
+    .................bbbbbbbbbb........................
+    """
+
+const LEFT_2: str = """
+    ....1111................
+    ...13333................
+    ...12222................
+    ...12222................
+    ...12222................
+    ...12222................
+    ...12222................
+    ...12222................
+    ...12222................
+    ....1111............bccb
+    ...................bcccb
+    ..................bccccb
+    .................bbccccb
+    ................bbcccccb
+    ................bcccccbb
+    ...............bbcccccb.
+    ...............bcccccbb.
+    ...............bcccccb..
+    ..............bbccccbb..
+    ..............bcccccb...
+    .............bcccccb....
+    ............bcccccb.....
+    ...........bbccccb......
+    ..........bcccccb.......
+    .........bccccbb........
+    .......bbccccbb.........
+    .....bbccccbb...........
+    ...bbccccbb.............
+    bbbcccbb................
+    cbbbb...................
+    """
+
+const RIGHT_1: str = """
+    bbb.......................
+    bccbbbbb..................
+    .bcccccbbbb...............
+    ..bbccccccbbb.............
+    ....bccccccccbb...........
+    .....bbcccccccbb..........
+    ......bbccccccccbb........
+    ........bcccccccccb.......
+    .........bcccccccccb......
+    ..........bcccccccccb.....
+    ..........bbcccccccccb....
+    ...........bccccccccccb...
+    ............bccccccccccb..
+    ............bccccccccccbb.
+    .............bccccccccccb.
+    .............bcccccccccccb
+    ..............bbbccccccccb
+    ..................bbcccccb
+    .....................b....
+    ..........................
+    ..........................
+    ..........................
+    ..........................
+    ..........................
+    ..........................
+    ..........................
+    ..........................
+    .......1111...............
+    ......13333...............
+    ......12222...............
+    ......12222...............
+    ......12222...............
+    ......12222...............
+    ......12222...............
+    ......12222...............
+    ......12222...............
+    .......1111...............
+    """
+
+const RIGHT_2: str = """
+    .....bb.............
+    .....bcbb...........
+    .....bbcbb..........
+    ......bbccbb........
+    .......bccccb.......
+    ........bccccb......
+    .........bccccb.....
+    .........bbccccb....
+    ..........bcccccb...
+    ..........bbcccccb..
+    ...........bcccccbb.
+    ...........bccccccb.
+    ............bccccccb
+    .............bbccccb
+    ...............bbccb
+    ....................
+    ....................
+    ....................
+    ....................
+    ....................
+    ....................
+    ....................
+    ....................
+    ....................
+    .1111...............
+    13333...............
+    12222...............
+    12222...............
+    12222...............
+    12222...............
+    12222...............
+    12222...............
+    12222...............
+    .1111...............
+    """
+
+const BIG_1: str = """
+    bbbbbbbbbb....................................
+    bccccccccccccbbbbb............................
+    ..bbbcccccccccccccccbbb.......................
+    ......bbccccccccccccccccbb....................
+    .........bbccccccccccccccccbb.................
+    ............bbcccccccccccccccbb...............
+    ..............bbcccccccccccccccbb.............
+    ................bccccccccccccccccbb...........
+    ..................bccccccccccccccccbb.........
+    ...................bcccccccccccccccccb........
+    ....................bcccccccccccccccccb.......
+    .....................bcccccccccccccccccb......
+    ......................bcccccccccccccccccbb....
+    .......................bcccccccccccccccccb....
+    .......................bccccccccccccccccccb...
+    ........................bccccccccccccccccccb..
+    ........................bccccccccccccccccccb..
+    ........................bcccccccccccccccccccb.
+    ........................bcccccccccccc.......b.
+    ..........................bbccccccccc.......bb
+    ..............................bccccc..........
+    .................................bc...........
+    ..............................................
+    ....................111111....................
+    ...................13333331...................
+    ...................13333331...................
+    ...................12222221...................
+    ...................12222221...................
+    ...................12222221...................
+    ...................12222221...................
+    ...................12222221...................
+    ...................12222221...................
+    ...................12222221...................
+    ...................12222221...................
+    ...................12222221...................
+    ....................111111....................
+    ....................111111....................
+    """
+
+const BIG_2: str = """
+    b....................................
+    bcccbbbbb............................
+    ..bbbccccccbbb.......................
+    ......bbcccccccbb....................
+    .........bbcccccccbb.................
+    ...........bbcccccccbb...............
+    .............bbcccccccbb.............
+    ...............bbcccccccbb...........
+    .................bccccccccbb.........
+    ..................bcccccccccb........
+    ...................bbccccccccb.......
+    ....................bbccccccccb......
+    .....................bcccccccccbb....
+    ......................bcccccccccb....
+    .......................bcccccccccb...
+    .......................bccccccccccb..
+    ........................bcccccccccb..
+    ........................bccccccccccb.
+    .........................bccc........
+    ..........................bbc.......b
+    .....................................
+    .....................................
+    .....................................
+    ............111111...................
+    ...........13333331..................
+    ...........13333331..................
+    ...........12222221..................
+    ...........12222221..................
+    ...........12222221..................
+    ...........12222221..................
+    ...........12222221..................
+    ...........12222221..................
+    ...........12222221..................
+    ...........12222221..................
+    ...........12222221..................
+    ............111111...................
+    ............111111...................
+    """
+
+const BIG_3: str = """
+    ..cbbb.......................
+    ...bbccbb....................
+    ......bbccbb.................
+    ........bbccbb...............
+    ..........bbccbb.............
+    ............bbccbb...........
+    ..............bcccbb.........
+    ...............bbcccb........
+    ................bbcccb.......
+    .................bbcccb......
+    ..................bbcccbb....
+    ...................bbcccb....
+    ....................bccccb...
+    .....................bccccb..
+    .....................bccccb..
+    ......................bccccb.
+    ......................bccccb.
+    ......................bccccbb
+    .......................bccccb
+    .......................bccccb
+    ........................bcccb
+    ........................bcccb
+    ........................bbccb
+    .........................bccb
+    .........................bcbb
+    .............................
+    .............................
+    .............................
+    .............................
+    .............................
+    ..11..1111...................
+    .133113333...................
+    1322312222...................
+    1222212222...................
+    1222212222...................
+    1222212222...................
+    1222212222...................
+    1222212222...................
+    .122112222...................
+    ..11..1111...................
+    """
+
+const UP_1: str = """
+    ....b.................
+    ....bbb...............
+    ....cbbb..............
+    ...ccccbb.............
+    ...cccccbb............
+    ...ccccccbb...........
+    ...cccccccbb..........
+    ..bccccccccbb.........
+    ..bcccccccccbb........
+    ...bcccccccccbb.......
+    ...bccccccccccb.......
+    ...bccccccccccbb......
+    ....bccccccccccb......
+    ....bcccccccccccb.....
+    ....bcccccccccccbb....
+    ....bccccccccccccb....
+    ....bccccccccccccb....
+    .....ccccccccccccbb...
+    .....bccccccccccccb...
+    .....bccccccccccccbb..
+    1322222221cccccccccb..
+    1322222221cccccccccb..
+    1322222221cccccccccb..
+    1322222221cccccccccbb.
+    .11111111cccccccccccb.
+    .13222221cccccccccccb.
+    1322222221ccccccccccb.
+    1322222221ccccccccccbb
+    .13222221bbcccccccccbb
+    ..111111..bccccccccccb
+    ...........bcccccccccb
+    ...........bcccccccccb
+    ............bccccccccb
+    ............bccccccccb
+    ............bccccccccb
+    .............bcccccccb
+    .............bcccccccb
+    .............bcccccccb
+    .............bcccccccb
+    .............bbccccccb
+    ..............bccccccb
+    ..............bccccccb
+    ..............bccccccb
+    ..............bcccccbb
+    ..............bcccccbb
+    ..............bcccccb.
+    ..............bcccccb.
+    ..............bcccccb.
+    ..............bccccbb.
+    ..............bccccb..
+    ..............bccccb..
+    .............bbccccb..
+    .............bccccbb..
+    .............bccccb...
+    .............bcccbb...
+    .............bcccb....
+    ............bbcccb....
+    ............bcccbb....
+    ............bcccb.....
+    ............bccb......
+    ...........bbcbb......
+    ...........bccb.......
+    ...........bcbb.......
+    ...........bbb........
+    ...........bb.........
+    """
+
+const UP_2: str = """
+    ....b.................
+    ....bbb...............
+    ...cccbbb.............
+    ...bccccbb............
+    ...bccccccbb..........
+    ....bccccccbb.........
+    ....bbccccccbb........
+    .....bcccccccbb.......
+    ......bcccccccbb......
+    ......bccccccccb......
+    .......bccccccccb.....
+    ........bbccccccbb....
+    .........bbccccccb....
+    ..........bbcccccbb...
+    ...........bbcccccb...
+    ............bbccccbb..
+    .............bbccccb..
+    1322222221....bbcccb..
+    1322222221.....bccccb.
+    1322222221.....bbcccb.
+    1322222221......bcccb.
+    .11111111.......bbccbb
+    .13222221........bcccb
+    1322222221.......bbccb
+    1322222221........bccb
+    .13222221.........bccb
+    ..111111..........bccb
+    ..................bbcb
+    ...................bcb
+    ...................bcb
+    ...................bcb
+    ...................bcb
+    ...................bbb
+    """
+
+const UP_3: str = """
+    1322222221
+    1322222221
+    1322222221
+    1322222221
+    .11111111.
+    """
+
+const DOWN_1: str = """
+    bbbbbbbbbbbb.................
+    bccccccccccbbbb..............
+    .bbbbbccccccccbbb............
+    .....bbbbcccccccbbb..........
+    .........bbcccccccbb.........
+    ...........bbccccccbb........
+    ............bbcccccccb.......
+    ..............bbccccccb......
+    ...............bbccccccb.....
+    ................bccccccbb....
+    .................bccccccbb...
+    .................bbccccccb...
+    ..................bccccccbb..
+    ...................bccccccb..
+    ............bb.....bccccccbb.
+    .............bb....bbccccccb.
+    ..............bb....bccccccb.
+    ...............b....bccccccbb
+    ...............bb...bcccccccb
+    ................b...bcccccccb
+    ................b...bcccccccb
+    ................b...bcccccccb
+    ................bb..bcccccccb
+    ................bb.bbcccccccb
+    ................b..bccccccccb
+    ................b..bccccccccb
+    ................b.bbccccccccb
+    .........11111111.bcccccccccb
+    ........1222222231bccccccccbb
+    ........1222222231cccccccccb.
+    ........1222222231cccccccccb.
+    ........1222222231ccccccccbb.
+    .................bccccccccb..
+    .................bcccccccbb..
+    .................bcccccccb...
+    ................bcccccccbb...
+    ................bccccccbb....
+    ...............bbccccccb.....
+    ...............bccccccb......
+    ...............ccccccb.......
+    ...............ccccbb........
+    ................ccbb.........
+    ................bbb..........
+    """
+
+const FALL_1: str = """
+    .....................b......
+    ............................
+    ............................
+    ............................
+    ........b...................
+    ............................
+    ............................
+    ............................
+    ............................
+    ..........................a.
+    .a........................a.
+    aa........................a.
+    aa.......................aa.
+    ab.......................aa.
+    ab.......................aa.
+    aba......................ba.
+    aba.....................aba.
+    aba.....................aba.
+    aba.....................bba.
+    acb.....................bba.
+    acb....................abca.
+    abba...................abca.
+    abca...................acba.
+    abcb...................acca.
+    abcb.......11111111....bcca.
+    .bcba.....1222222231...bcca.
+    .bcca.....1222222231...bcca.
+    .bccb.....1222222231...bcca.
+    .accba....1222222231..abcca.
+    .accba................abccb.
+    .abcca................abccb.
+    .abccb................abccb.
+    .abccba...............abccb.
+    ..bccca...............abccba
+    ..acccb...............abccba
+    ..abccba..............abccba
+    ..abccba..............abccba
+    ...bbbb................bbbb.
+    ....aa..................aa..
+    """
+
+const FALL_2: str = """
+    ......b............b........
+    ............................
+    .a..........................
+    .a........................aa
+    .a........................aa
+    .aa.......................aa
+    .aa.......................aa
+    .aa.......................aa
+    .aa.......................ba
+    .ab......................aba
+    .aba.....................aba
+    .aba.....................aba
+    .aba.....................aba
+    .abb.....................aba
+    .acb.....................bca
+    .abba....................bca
+    .acba...................abba
+    .abca...................acba
+    .abca...................acba
+    .acca...................bcba
+    .abcb..................abcba
+    .accb....11111111......abcb.
+    .accb...1222222231.....accb.
+    .accb...1222222231.....bccb.
+    .accba..1222222231....abcca.
+    .accba..1222222231....abcca.
+    .bccba................accba.
+    .bccba................bccba.
+    .bccba...............abccba.
+    abccba...............abccb..
+    abccba...............bcccb..
+    abccba...............bccca..
+    abccba..............abccba..
+    abccba..............abccba..
+    .bbbb................bbbb...
+    ..aa..................aa....
+    """
+
+const WIRE_1: str = """
+    .cccccccccccccccccccccc
+    .......................
+    .......................
+    .......................
+    .................cccccc
+    ...b...................
+    ...bbb.............bb..
+    ...cccb...........bcc..
+    ...ccccbbb.bb..bbbccc..
+    ...cccccccbbcbbcccccc..
+    ...cccccccccccccccccc..
+    ...bbcbbccbbcbbcbbbcb..
+    ...bbb..bb.bbb.bb.bbb..
+    .....b......b..........
+    ..........bbbbbbbbbbbbb
+    .......................
+    .......................
+    bbbbbbbbbbbbbbbbbbbbbbb
+    """
+
+const WIRE_2: str = """
+    ........bbbbbbbbbbbbbbbbb
+    .........................
+    .........................
+    .........................
+    .................bbbbbbbb
+    .....b.b......b......b...
+    .....bbcbbbbbbbbbbbbbcb..
+    .....ccccbccbbcbbccbccc..
+    .....cccccccccccccccccc..
+    .....cccccccbbcbbcccccc..
+    .....cccbbbb..b..bbbbcc..
+    .....bbb.............bb..
+    .....b.b.............b...
+    .........................
+    ..........ccccccccccccccc
+    .........................
+    .........................
+    ccccccccccccccccccccccccc
+    """
+
+const WIND_1: str = """
+    1111.
+    33331
+    22221
+    22221
+    22221
+    22221
+    22221
+    22221
+    22221
+    1111.
+    """
+
+const WIND_2: str = """
+    1111..11..
+    333311331.
+    2222132231
+    2222122221
+    2222122221
+    2222122221
+    2222122221
+    2222122221
+    222211221.
+    1111..11..
+    """
+
+/// Fists by themselves: eight ways in front, eight behind, then five white hot. After those the great one, in halves, and the strokes.
+fn pictures() -> Vec<Picture> {
+    [
+        Picture { art: F0, wide: 17, x: -9, y: -8, wax: [(-3, -8), (0, -8), (-9, -9)], fire: [] },
+        Picture { art: F45, wide: 18, x: -9, y: -9, wax: [(-4, -7), (-9, -9), (1, -7)], fire: [] },
+        Picture { art: F90, wide: 16, x: -8, y: -9, wax: [(-4, -9), (-8, -8), (0, -8)], fire: [] },
+        Picture { art: F135, wide: 18, x: -9, y: -9, wax: [(-4, -7), (1, -9), (-9, -7)], fire: [] },
+        Picture { art: F180, wide: 17, x: -8, y: -8, wax: [(-6, -8), (-8, -8), (1, -9)], fire: [] },
+        Picture { art: F225, wide: 18, x: -9, y: -9, wax: [(-4, -9), (1, -7), (-9, -10)], fire: [] },
+        Picture { art: F270, wide: 16, x: -8, y: -8, wax: [(-4, -8), (-8, -7), (0, -7)], fire: [] },
+        Picture { art: F315, wide: 18, x: -9, y: -9, wax: [(-4, -9), (-9, -7), (1, -10)], fire: [] },
+        Picture { art: B0, wide: 17, x: -9, y: -8, wax: [(-3, -8), (0, -8), (-9, -9)], fire: [] },
+        Picture { art: B45, wide: 18, x: -9, y: -9, wax: [(-4, -7), (-9, -9), (1, -7)], fire: [] },
+        Picture { art: B90, wide: 16, x: -8, y: -9, wax: [(-4, -9), (-8, -8), (0, -8)], fire: [] },
+        Picture { art: B135, wide: 18, x: -9, y: -9, wax: [(-4, -7), (1, -9), (-9, -7)], fire: [] },
+        Picture { art: B180, wide: 17, x: -8, y: -8, wax: [(-6, -8), (-8, -8), (1, -9)], fire: [] },
+        Picture { art: B225, wide: 18, x: -9, y: -9, wax: [(-4, -9), (1, -7), (-9, -10)], fire: [] },
+        Picture { art: B270, wide: 16, x: -8, y: -8, wax: [(-4, -8), (-8, -7), (0, -7)], fire: [] },
+        Picture { art: B315, wide: 18, x: -9, y: -9, wax: [(-4, -9), (-9, -7), (1, -10)], fire: [] },
+        Picture { art: H0, wide: 17, x: -9, y: -8, wax: [(-3, -8), (0, -8), (-9, -9)], fire: [] },
+        Picture { art: H45, wide: 18, x: -9, y: -9, wax: [(-4, -7), (-9, -9), (1, -7)], fire: [] },
+        Picture { art: H90, wide: 16, x: -8, y: -9, wax: [(-4, -9), (-8, -8), (0, -8)], fire: [] },
+        Picture { art: H180, wide: 17, x: -8, y: -8, wax: [(-6, -8), (-8, -8), (1, -9)], fire: [] },
+        Picture { art: H270, wide: 16, x: -8, y: -8, wax: [(-4, -8), (-8, -7), (0, -7)], fire: [] },
+        Picture { art: HUGE_A1, wide: 23, x: 24, y: -25, wax: [(40, -25), (32, -25), (24, -25)], fire: [] },
+        Picture { art: HUGE_B1, wide: 22, x: 24, y: -9, wax: [(40, -9), (32, -9), (24, -9)], fire: [] },
+        Picture { art: HUGE_A2, wide: 23, x: 25, y: -25, wax: [(41, -25), (33, -25), (25, -25)], fire: [] },
+        Picture { art: HUGE_B2, wide: 22, x: 25, y: -9, wax: [(41, -9), (33, -9), (25, -9)], fire: [] },
+        Picture { art: LEFT_1, wide: 51, x: -16, y: -30, wax: [(14, -30)], fire: [(28, -21), (20, -18), (12, -11), (4, -6), (-4, -4), (-12, -7), (-20, -8)] },
+        Picture { art: LEFT_2, wide: 24, x: 11, y: -30, wax: [(14, -30)], fire: [(27, -21), (19, -15), (11, -5)] },
+        Picture { art: RIGHT_1, wide: 26, x: 8, y: -39, wax: [(14, -12)], fire: [(32, -26), (24, -33), (16, -37), (8, -39)] },
+        Picture { art: RIGHT_2, wide: 20, x: 14, y: -36, wax: [(14, -12)], fire: [(27, -31), (19, -36)] },
+        Picture { art: BIG_1, wide: 46, x: -3, y: -44, wax: [(16, -21)], fire: [(37, -32), (29, -38), (21, -41), (21, -25), (13, -43), (5, -44), (-3, -44)] },
+        Picture { art: BIG_2, wide: 37, x: 6, y: -44, wax: [(17, -21)], fire: [(38, -32), (30, -37), (22, -41), (14, -43), (6, -44)] },
+        Picture { art: BIG_3, wide: 29, x: 14, y: -42, wax: [(8, -11), (16, -12)], fire: [(38, -32), (30, -37), (22, -41), (14, -42)] },
+        Picture { art: UP_1, wide: 22, x: 2, y: -55, wax: [(0, -35), (8, -35)], fire: [(20, -38), (20, -22), (20, -6), (12, -50), (12, -34), (12, -18), (12, -2), (4, -55), (4, -39)] },
+        Picture { art: UP_2, wide: 22, x: 2, y: -52, wax: [(0, -35), (8, -35)], fire: [(16, -45), (16, -29), (8, -51), (0, -52)] },
+        Picture { art: UP_3, wide: 10, x: 2, y: -31, wax: [(0, -31), (8, -31)], fire: [] },
+        Picture { art: DOWN_1, wide: 29, x: -9, y: -37, wax: [(-1, -10), (7, -10)], fire: [(13, -30), (13, -14), (5, -36), (5, -20), (5, -4), (-3, -37), (-11, -37)] },
+        Picture { art: FALL_1, wide: 28, x: -11, y: -34, wax: [(-1, -10), (7, -10)], fire: [(11, -25), (11, -9), (3, -34), (-5, -30), (-5, -2), (-13, -24), (-13, -8)] },
+        Picture { art: FALL_2, wide: 28, x: -9, y: -31, wax: [(-1, -10), (7, -10)], fire: [(15, -28), (15, -12), (7, -31), (7, -11), (-9, -31), (-9, -15), (-9, 1)] },
+        Picture { art: WIRE_1, wide: 23, x: 9, y: -20, wax: [], fire: [(24, -20), (24, -3), (16, -20), (16, -3), (8, -20), (8, -3)] },
+        Picture { art: WIRE_2, wide: 25, x: 7, y: -20, wax: [], fire: [(24, -20), (24, -3), (16, -20), (16, -3), (8, -20), (8, -3), (0, -3)] },
+        Picture { art: WIND_1, wide: 5, x: -11, y: -30, wax: [(-11, -30)], fire: [] },
+        Picture { art: WIND_2, wide: 10, x: -17, y: -30, wax: [(-17, -30), (-9, -29)], fire: [] },
+    ]
+}
+
+/// Every moment of a punch: its stroke, the fist in front and where it is, the one behind, and how far he leans.
+const CELS: [[i64; 8]; 27] = [
+    [255, 3, -14, -7, 8, 13, -25, -1],
+    [25, 16, 28, -25, 12, -13, -7, 2],
+    [26, 0, 28, -25, 12, -13, -7, 2],
+    [255, 0, 20, -25, 11, -12, -7, 0],
+    [255, 4, -16, -25, 8, 14, -7, -1],
+    [27, 16, 28, -7, 12, -14, -25, 2],
+    [28, 0, 28, -7, 12, -14, -25, 2],
+    [255, 0, 20, -7, 12, -13, -25, 0],
+    [40, 4, -20, -25, 8, 18, -7, -1],
+    [41, 19, -26, -25, 8, 19, -7, -3],
+    [29, 21, 0, 0, 22, 0, 0, 3],
+    [30, 23, 0, 0, 24, 0, 0, 3],
+    [31, 0, 33, -7, 12, -15, -25, 2],
+    [255, 0, 21, -7, 12, -13, -25, 0],
+    [255, 17, 12, -7, 13, -13, -25, 0],
+    [32, 20, 7, -44, 11, -13, -7, 0],
+    [33, 6, 7, -44, 11, -13, -7, 0],
+    [34, 6, 7, -40, 11, -13, -7, 0],
+    [255, 20, 13, -29, 13, -12, -25, 0],
+    [35, 18, 4, 4, 13, -12, -27, 0],
+    [36, 18, 4, 4, 14, -11, -28, 0],
+    [37, 18, 4, 4, 14, -11, -29, 0],
+    [255, 18, 13, -7, 13, -14, -25, 0],
+    [38, 16, 42, -11, 12, -17, -12, 0],
+    [39, 16, 42, -11, 12, -17, -12, 0],
+    [255, 16, 25, -7, 12, -15, -25, 0],
+    [255, 0, 21, -7, 12, -13, -25, 0],
+]
+
+/// Which of them each frame of a move shows, from the press.
+const TIMES: [[u8]; 6] = [
+    [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3],
+    [4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7],
+    [8, 8, 8, 9, 9, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13],
+    [14, 14, 15, 15, 15, 16, 16, 16, 17, 17, 17, 17, 17, 17],
+    [18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22],
+    [23, 23, 24, 24, 25, 25, 25, 26, 26, 26, 26],
+]
+
+/// Poses whose hands say too little: the fist in front, then the one behind.
+fn holds() -> Vec<(str, [i64; 6])> {
+    [
+        ("idle_1", [2, 13, -7, 10, -13, -8]),
+        ("idle_2", [2, 13, -8, 10, -13, -7]),
+        ("idle_3", [2, 13, -9, 10, -13, -8]),
+        ("idle_4", [2, 13, -8, 10, -13, -9]),
+        ("tie_1", [6, 14, -13, 10, -13, -7]),
+        ("tie_2", [6, 14, -13, 10, -13, -7]),
+        ("tie_3", [6, 14, -13, 10, -13, -7]),
+        ("cuff_1", [6, 14, -13, 10, -13, -7]),
+        ("cuff_2", [6, 14, -13, 10, -13, -7]),
+        ("melt_4", [2, 15, -7, 10, -15, -7]),
+        ("melt_5", [2, 16, -7, 10, -16, -7]),
+        ("melt_6", [2, 16, -7, 10, -16, -7]),
+        ("run_1", [0, 15, -7, 12, -14, -25]),
+        ("run_fire_1", [0, 15, -7, 12, -14, -25]),
+        ("run_2", [0, 10, -7, 12, -12, -26]),
+        ("run_fire_2", [0, 10, -7, 12, -12, -26]),
+        ("run_3", [2, 0, -7, 12, -10, -25]),
+        ("run_fire_3", [2, 0, -7, 12, -10, -25]),
+        ("run_4", [4, -9, -7, 12, -8, -26]),
+        ("run_fire_4", [4, -9, -7, 12, -8, -26]),
+        ("run_5", [4, -13, -7, 12, -7, -25]),
+        ("run_fire_5", [4, -13, -7, 12, -7, -25]),
+        ("run_6", [4, -9, -7, 12, -8, -26]),
+        ("run_fire_6", [4, -9, -7, 12, -8, -26]),
+        ("run_7", [2, 0, -7, 12, -10, -25]),
+        ("run_fire_7", [2, 0, -7, 12, -10, -25]),
+        ("run_8", [0, 10, -7, 12, -12, -26]),
+        ("run_fire_8", [0, 10, -7, 12, -12, -26]),
+        ("roll_1", [0, 13, -11, 12, -13, -11]),
+        ("roll_2", [1, 7, -8, 13, -7, -20]),
+        ("roll_3", [3, -6, -8, 15, 6, -20]),
+        ("roll_4", [4, -13, -11, 8, 13, -11]),
+        ("roll_5", [5, -7, -20, 9, 7, -8]),
+        ("roll_6", [7, 7, -20, 11, -7, -8]),
+        ("flip_1", [7, 9, -23, 11, -9, -9]),
+        ("flip_2", [1, 9, -9, 13, -9, -23]),
+        ("flip_3", [3, -9, -9, 15, 9, -23]),
+        ("flip_4", [5, -9, -23, 9, 9, -9]),
+        ("scoop_2", [6, 20, -25, 12, -14, -25]),
+        ("scoop_3", [6, 12, -34, 10, -13, -7]),
+        ("scoop_4", [6, 7, -37, 10, -13, -7]),
+        ("carry_run_3", [6, 9, -36, 10, -13, -7]),
+        ("carry_run_4", [6, 9, -36, 10, -13, -7]),
+        ("carry_run_7", [6, 9, -36, 10, -13, -7]),
+        ("carry_run_8", [6, 9, -36, 10, -13, -7]),
+        ("carry_run_1", [6, 7, -36, 10, -13, -7]),
+        ("carry_run_2", [6, 7, -36, 10, -13, -7]),
+        ("carry_run_5", [6, 7, -36, 10, -13, -7]),
+        ("carry_run_6", [6, 7, -36, 10, -13, -7]),
+        ("carry_dash_1", [6, 5, -36, 12, -16, -7]),
+        ("carry_dash_2", [6, 5, -36, 12, -16, -7]),
+        ("carry_dash_3", [6, 5, -36, 12, -16, -7]),
+        ("carry_dash_4", [6, 5, -36, 12, -16, -7]),
+        ("aloft_1", [6, 6, -36, 10, -13, -7]),
+        ("aloft_2", [6, 6, -36, 10, -13, -7]),
+        ("aloft_3", [6, 6, -36, 10, -13, -7]),
+        ("loft_1", [6, 4, -35, 10, -13, -7]),
+        ("loft_2", [6, 1, -32, 10, -13, -7]),
+        ("carry_1", [6, 12, -38, 14, -12, -38]),
+        ("carry_2", [6, 12, -39, 14, -12, -39]),
+        ("heft_1", [6, 6, -37, 14, -18, -37]),
+        ("heft_2", [6, 3, -34, 14, -21, -34]),
+        ("hoist_1", [6, 12, -34, 14, -12, -34]),
+        ("hoist_2", [6, 12, -32, 14, -12, -32]),
+        ("dunk_1", [6, 12, -40, 14, -12, -40]),
+        ("scoop_1", [0, 16, -25, 12, -14, -25]),
+        ("hurl_1", [0, 24, -25, 12, -14, -25]),
+        ("hurl_2", [0, 27, -25, 12, -14, -25]),
+        ("hurl_3", [1, 19, -25, 13, -12, -25]),
+        ("fling_1", [0, 23, -15, 12, -14, -30]),
+        ("fling_2", [1, 23, -9, 12, -14, -30]),
+        ("fling_3", [1, 17, -20, 13, -12, -28]),
+        ("hoist_3", [6, 10, -42, 14, -10, -42]),
+        ("hoist_4", [6, 11, -45, 14, -11, -45]),
+        ("hoist_5", [0, 17, -25, 12, -14, -25]),
+        ("dunk_2", [2, 13, -25, 13, -12, -25]),
+        ("dunk_3", [2, 12, -25, 13, -12, -25]),
+        ("spike_1", [2, 6, 1, 13, -12, -27]),
+        ("spike_2", [2, 9, -4, 13, -12, -25]),
+        ("guard", [2, 13, -7, 13, -9, -26]),
+        ("guard", [2, 13, -8, 13, -9, -25]),
+        ("guard", [2, 13, -9, 13, -9, -26]),
+        ("guard", [2, 13, -8, 13, -9, -27]),
+    ]
+}
+
+/// A quarter of each ring, its middle at the top left: the great one and then the small one. One is its colour and two its white.
+const RING_A_1: str = """
+    ..........................112222221.....
+    ..........................112222221.....
+    ..........................112222221.....
+    ..........................112222221.....
+    ..........................112222211.....
+    ..........................112222211.....
+    ..........................122222211.....
+    .........................1122222211.....
+    .........................112222221......
+    .........................112222211......
+    ........................1122222211......
+    ........................1122222211......
+    .......................1122222211.......
+    .......................1122222211.......
+    ......................1122222211........
+    .....................11122222211........
+    .....................1122222211.........
+    ....................11222222211.........
+    ...................11222222211..........
+    ..................112222222211..........
+    .................112222222211...........
+    ...............1112222222211............
+    ..............1112222222211.............
+    ............111122222222111.............
+    ..........1111222222222111..............
+    .......111112222222222111...............
+    111111111122222222222111................
+    1111112222222222222211..................
+    222222222222222222111...................
+    22222222222222221111....................
+    222222222222221111......................
+    2222222222221111........................
+    22222222211111..........................
+    222211111111............................
+    11111111................................
+    ........................................
+    ........................................
+    ........................................
+    ........................................
+    ........................................
+    """
+
+const RING_A_2: str = """
+    ...........................1222222222211
+    ..............................222111....
+    ..............................222111....
+    ..............................222111....
+    .............................1222111....
+    .............................1222111....
+    .............................1222111....
+    .............................122211.....
+    .............................222111.....
+    ............................1222111.....
+    ............................1222111.....
+    ...........................1222111......
+    ...........................1222111......
+    .......................11..2222111......
+    .......................1221222111.......
+    .........................12212111.......
+    .........................1122211........
+    ........................12221222........
+    .......................12222111221......
+    ......................122221111.111.....
+    ......................12221111...1......
+    .....................12222111...........
+    ...................112222111............
+    .............11...1222221111............
+    .............12..1222221111.............
+    ..............211222221111..............
+    ..............12122211111...............
+    1..........1122222211111................
+    2........1122221211111..................
+    2...11112222222222111...................
+    22222222222222111211....................
+    2222222222211111122.....................
+    2222222211111111..21....................
+    21111111111111....111...................
+    21111111111........1....................
+    2111111.................................
+    2.......................................
+    2.......................................
+    1.......................................
+    1.......................................
+    """
+
+const RING_A_3: str = """
+    ............................122222222211
+    ................................2211....
+    ................................2211....
+    ................................2211....
+    ...............................12211....
+    ...............................12211....
+    ...............................12111....
+    ...............................22111....
+    ...............................2211.....
+    ..............................12211.....
+    ..............................12111.....
+    ..............................2211......
+    .............................12211......
+    .............................22111......
+    ........................121.12211.......
+    .........................12212111.......
+    ..........................122211........
+    ..........................121222........
+    ..........................22211221......
+    .........................122111.111.....
+    ........................122111...1......
+    .......................122111...........
+    ......................122211............
+    .....................1222111............
+    ..............1.....1222111.............
+    ..............21...1222111..............
+    ..............12112221111...............
+    ...............222221111................
+    1.............11212111..................
+    2...........122222111...................
+    2........11222211211....................
+    2...111222222111122.....................
+    2222222222111111..21....................
+    22222211111111....111...................
+    21111111111........1....................
+    21111111................................
+    2.......................................
+    2.......................................
+    1.......................................
+    1.......................................
+    """
+
+const RING_A_4: str = """
+    ...............................111111111
+    ..................................11....
+    ..................................11....
+    ..................................11....
+    .................................111....
+    .................................111....
+    .................................111....
+    .................................111....
+    .................................11.....
+    ................................111.....
+    ................................111.....
+    ................................11......
+    ...............................111......
+    ...............................111......
+    ..............................111.......
+    ...........................11.111.......
+    ..........................111111........
+    ............................1111........
+    ............................111111......
+    ...........................1111.111.....
+    ...........................111...1......
+    ..........................111...........
+    .........................111............
+    ........................1111............
+    .......................1111.............
+    ......................1111..............
+    ................1....1111...............
+    ...............11..11111................
+    ...............1111111..................
+    ................11111...................
+    ..............111111....................
+    1...........1111111.....................
+    1........1111111..11....................
+    1...1111111111....111...................
+    11111111111........1....................
+    11111111................................
+    1.......................................
+    1.......................................
+    1.......................................
+    1.......................................
+    """
+
+const RING_A_5: str = """
+    ........................................
+    ........................................
+    ........................................
+    ........................................
+    ...................................11...
+    ...................................11...
+    ...................................11...
+    ..................................111...
+    ..................................111...
+    ..................................11....
+    ..................................11....
+    .................................111....
+    .................................11.....
+    .................................11.....
+    ..................................1.....
+    ........................................
+    ........................................
+    ........................................
+    ........................................
+    ........................................
+    ........................................
+    ............................1...........
+    ...........................111..........
+    ..........................111...........
+    .........................111............
+    ........................111.............
+    .......................1111.............
+    ......................111...............
+    .....................111................
+    ......................1.................
+    ........................................
+    ........................................
+    ........................................
+    ...........111..........................
+    .......11111111.........................
+    ....11111111............................
+    ....11111...............................
+    ........................................
+    ........................................
+    ........................................
+    """
+
+const RING_B_1: str = """
+    ....11222221....
+    ....11222221....
+    ....12222221....
+    ...112222211....
+    111122222211....
+    11222222221.....
+    22222222211.....
+    2222222211......
+    222222211.......
+    22222211........
+    2221111.........
+    11111...........
+    ................
+    ................
+    ................
+    ................
+    """
+
+const RING_B_2: str = """
+    .......122222211
+    .........1221...
+    .........1221...
+    ......11.2211...
+    ......1221211...
+    .......12221....
+    ...11..121221...
+    1..12112211111..
+    2...222211...1..
+    2112121111......
+    22222221........
+    22211121........
+    21111.11........
+    2......11.......
+    1...............
+    1...............
+    """
+
+const RING_B_3: str = """
+    ..........111111
+    ............11..
+    ............11..
+    ...........111..
+    .........1.11...
+    ........11111...
+    .........1111...
+    .........11111..
+    .....1..111..1..
+    ....111111......
+    1....1111.......
+    1..11111........
+    11111111........
+    1111...11.......
+    1...............
+    1...............
+    """
+
+const RING_B_4: str = """
+    ................
+    ................
+    .............11.
+    .............1..
+    ............11..
+    ................
+    ................
+    ................
+    ..........1.....
+    .........11.....
+    ........111.....
+    ................
+    ....1...........
+    ..111...........
+    ..1.............
+    ................
+    """
+
+/// The floor's, then the pages' on a slab.
+const ICON: str = """
+    ....1111111.....
+    ...131222121....
+    ..13313331331...
+    .1333133313331..
+    132221222122221.
+    132221222122221.
+    131111111111121.
+    132222222222221.
+    132222222222221.
+    .1322222222221..
+    ..13222222221...
+    ...111111111....
+    ..13322222221...
+    ..13322222221...
+    ..13322222221...
+    ...111111111....
+    """
+
+const SLAB: str = """
+    .......1...1...1...1...1.1.1.1.1
+    1.1.11111111111.1.1.1.1.1.1.1.1.
+    .1..131222221211.1.1.1.1.1.1.1.1
+    1.113313333313311.1.1.1.1.1.111.
+    ..133313333313331..1.1.1.1.1.1.1
+    1133331333331333311.1.1.1.1.1.1.
+    13222212222212222211.1.1.1.1.1.1
+    132222122222122211111111111.111.
+    1322221222221221321222212211.1.1
+    13111111111111133313333133311.11
+    132222222222213333133331333311.1
+    1322222222221333331333313333311.
+    13222222222132222212222122222211
+    13222222222132222212222122222211
+    .1322222222132222212222122222211
+    1.132222222132111111111111112211
+    ...11111111132222222222222222211
+    1.111111111132222222222222222211
+    .1133322222132222222222222222211
+    1.133322222213222222222222222111
+    ..1333222222213222222222222211.1
+    1.113322222222132222222222211.11
+    .1.1111111111111111111111111.1.1
+    1.1.1.1.111.11111111111111111111
+    .1.1.1.1.1.1.113332222222221.1.1
+    1.1.1.1.1.1.11323322222222221111
+    .1.1.1.1.1.1.13233222222222211.1
+    1.1.111.111.11133322222222211111
+    .1.1.1.1.1.1.1.1111111111111.1.1
+    1.1.1.1.1.111.111.111.1111111111
+    .1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
+    111.111.111.11111111111111111111
+    """

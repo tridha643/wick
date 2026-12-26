@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'work/engine/tools'))
 os.environ.setdefault("WORK", str(ROOT))
-from klib import G, BANK, SYM, REST, CHANDLER, BOSS, WEAPON, K, CRAWLER
+from klib import G, BANK, SYM, REST, CHANDLER, BOSS, WEAPON, K, CRAWLER, BLADES
 from proofs import node_of, ram
 
 (MAP, ARMS, OILS, BOOK, CONTROLS, CARD, SHOP, FORGE, CHOOSE, CABINET, PRIZES,
@@ -90,6 +90,10 @@ def alignment(g, n, name):
                     # Only a bracket sprite may extend into the left margin.
                     edge = bounds(y,0,1)
                     assert line(g,y)[0]==' ' and (not edge or edge[0]>=4)
+                    continue
+                if n==ARMS and x==19 and 10<=y<=13 and read(g,'pg_choice')==17:
+                    edge = bounds(y,19)
+                    assert line(g,y)[19]==' ' and (not edge or edge[1]<=155)
                     continue
                 if n==SHOP and 5<=y<=8 and x==(0 if read(g,'pg_choice')==0 else 19):
                     assert line(g,y)[x]==' '
@@ -358,6 +362,8 @@ def rest(full=False):
 def shop():
     g = game(2)
     g.walk(node_of(g,CHANDLER))
+    for i,weapon in enumerate((1,9)):  # whatever the pool holds
+        g.w('run_offer',weapon,i)
     return g
 
 
@@ -523,7 +529,7 @@ def repeat(g, expected, keys, n=50):
 def rooms():
     g = game(1)
     g.step(3)
-    for n,keys in enumerate([[],['right'],['right']*6,['left','left'],['left']]):
+    for n,keys in enumerate([[],['right'],['right']*7,['left','left'],['left']]):
         repeat(g,n,['start']+keys)
     weapon(g)
     repeat(g,CARD,['start'])
@@ -552,7 +558,7 @@ def fight():
         g.w('inv',255)
         g.step(3)
         assert g.r('boss_phase') == 2 and g.r('split')
-        ordinary(g,['start']+['right']*8,CONTROLS,'start' if i%2 else 'b')
+        ordinary(g,['start']+['right']*9,CONTROLS,'start' if i%2 else 'b')
         assert g.closed == i+2 and not g.errors, g.errors[:3]
     finish(g)
     g = game(1)
@@ -580,6 +586,8 @@ def fight():
 
 def check_ending():
     g = win()
+    g.w('run_found',0x82,2)  # the fists and their combo, which count for nothing in how much is done
+    g.step(1)
     state = save_state(g)
     wait_for(g,ENDING,3000)
     g.step(18)
@@ -803,6 +811,9 @@ def revised(g, ref, art):
         for x,y in ([(48,48),(64,48),(72,48),(72,128)] if classic else [(144,96)]):
             mark(x,y,up)
     elif ref.startswith('weapons'):
+        if ref=='weapons.png':
+            for x in (104,136):  # two extras take the tempers' place, and those go up onto the board
+                art.paste(art.crop((x,88,x+16,104)),(x,72))
         art.paste(art.crop((48,0,104,16)),(52,0))
         art.paste(bg,(48,0,52,16))
         write(8,8,'BLADE')
@@ -963,7 +974,7 @@ def oil_rack():
         g.w('run_oils',v,i)
     g.step(3)
     tap(g,'start')
-    for _ in range(6):
+    for _ in range(7):
         turn(g,'right')
     turn(g,'down')
     art_match(g,'oils.png')
@@ -973,7 +984,7 @@ def oil_rack():
     for i in range(3):
         g.w('run_oils',255,i)
     tap(g,'start')
-    for _ in range(6):
+    for _ in range(7):
         turn(g,'right')
     shot(g,OILS,'Empty oil slot')
     assert line(g,12).strip()=='EMPTY SLOT' and not line(g,14).strip()
@@ -1108,6 +1119,7 @@ def rack():
     for i,mask in enumerate((0x77,0x2b)):
         g.w('run_found',mask,i)
     g.w('blade',2)
+    g.w('marks_due',1)  # closing the pages brings its marks back
     g.w('ember',11)
     g.w('run_blade_level',3)
     g.w('run_blade_temper',33)
@@ -1116,7 +1128,7 @@ def rack():
     turn(g,'right')
     for ref in ('weapons_2.png','weapons.png'):
         turn(g,'down')
-        art_match(g,ref,omit=[(120,88,136,104)])  # the bow's place
+        art_match(g,ref,omit=[(104,88,120,104),(136,88,152,104)])  # the bow's place and the fists'
     shot(g,ARMS,'In hand')
     marks = []
     for _ in range(32):
@@ -1141,6 +1153,7 @@ def menus():
     for i in range(3):
         g.w('run_oils',i,i)
     g.w('lit',g.r('lit')|0x80)  # the bow is his
+    g.w('run_found',0x82,2)  # and the fists, with their combo
     g.step(3)
     tap(g,'start')
     shot(g,MAP,'Map')
@@ -1149,9 +1162,9 @@ def menus():
     assert line(g,16)[2]=='9' and line(g,16)[13:19]=='000000'
     turn(g,'right')
     shot(g,ARMS,'Weapons')
-    for i in range(17):
+    for i in range(18):
         assert read(g,'pg_choice') == read(g,'pg_item') == i
-        x,y = (8+24*(i//4),28+20*(i%4)) if i<16 else (120,88)
+        x,y = (8+24*(i//4),28+20*(i%4)) if i<16 else (104+32*(i-16),88)
         brackets(g.p.screen.image.convert("RGB"),x,y)
         for j in range(4):
             assert g.p.memory[0xfe00+4*j:0xfe04+4*j]==[y+13+6*(j//2),x+5+14*(j%2),128,32*j]
@@ -1172,14 +1185,14 @@ def menus():
             turn(g,'down')
     turn(g,'left')
     shot(g,MAP)
-    for _ in range(6):
+    for _ in range(7):
         turn(g,'right')
     shot(g,OILS)
-    for col in (4,3,2,1,0):
+    for i in (17,16,12,8,4,0):
         turn(g,'left')
-        assert page(g)==ARMS and read(g,'pg_choice')==col*4
+        assert page(g)==ARMS and read(g,'pg_choice')==i
     turn(g,'up')
-    assert read(g,'pg_choice')==16
+    assert read(g,'pg_choice')==17
     turn(g,'right')
     shot(g,OILS,'Oils')
     turn(g,'up')
@@ -1197,7 +1210,7 @@ def menus():
                 entries.append(name)
 
         turn(g,'down')
-    assert len(set(entries))==29, entries
+    assert len(set(entries))==30, entries
     for i,name in enumerate(('Chain','Style kills'),11):
         assert f'{i}/12' in line(g,1)
         shot(g,BOOK,name)
@@ -1274,10 +1287,10 @@ def hints():
     assert read(g,'pg_choice')==1
     tap(g,'a',60)
     tap(g,'start')
-    for _ in range(6):
+    for _ in range(7):
         turn(g,'right')
     shot(g,BOOK)
-    for _ in range(8):
+    for _ in range(9):
         turn(g,'right')
         alignment(g,page(g),'Four tabs')
     shot(g,BOOK)
@@ -1441,7 +1454,7 @@ def first_tips():
         g.step(4)
         weapon(g,i)
         tap(g,'up')
-        assert g.r('blade' if i<8 else 'ember')==i
+        assert g.r('blade' if i in BLADES else 'ember')==i
         wait(g,i)
     g.clear()
     g.step(4)
@@ -1632,6 +1645,7 @@ def take():
         g.clear()
         hand = ('blade','ember')[layout]
         g.w(hand,held)
+        g.w('marks_due',1)  # closing the pages brings its marks back
         g.w('layout',layout)
         g.w('run_'+hand+'_level',held_level)
         g.w('run_'+hand+'_temper',held_bits)
@@ -1643,7 +1657,7 @@ def take():
         before = g.p.screen.image.convert('RGB')
         # The rolled power and the side arrows are dynamic.
         art_match(g,('compare.png','compare_2.png')[layout],(0,8,160,128))
-        for _ in range(10):
+        for _ in range(11):
             turn(g,'right')
         assert page(g)==CARD and before.tobytes()==g.p.screen.image.convert('RGB').tobytes()
         if layout:

@@ -6,7 +6,7 @@ The module is at the repository root. The labelled sheet in [pages.png](pages.pn
 
 The floor pickup hook and the matching power proof are already in main.
 
-[Before](before.png) and [after](after.png) show the second playtest changes at console resolution. Left and Right move along a weapon row until the cursor reaches an edge. The next press turns the page. A switches Standard and Classic on Controls. Combos 9 and 10 explain chain ranks and style kills. From the first spread, Up goes straight to the last.
+[Before](before.png) and [after](after.png) show the second playtest changes at console resolution. Left and Right move along a weapon row until the cursor reaches an edge. The next press turns the page. A switches Standard and Classic on Controls. Combos 11 and 12 explain chain ranks and style kills. From the first spread, Up goes straight to the last.
 
 Run the checks on the joined tree.
 

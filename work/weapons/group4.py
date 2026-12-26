@@ -17,4 +17,4 @@ def rate(i,d,at,k=BRUTE):
 def row(i):return i,[rate(i,d,at) for at in ((24,),(16,28,42,58),(16,34,52,70)) for d in (0,1)]
 if __name__=='__main__':
  with Pool(2) as p:
-  for r in p.imap(row,[int(x) for x in sys.argv[1:]] or range(8)):print(*r,flush=True)
+  for r in p.imap(row,[int(x) for x in sys.argv[1:]] or BLADES):print(*r,flush=True)

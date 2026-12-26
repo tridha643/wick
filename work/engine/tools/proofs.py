@@ -252,7 +252,7 @@ def ambush_runs_and_pays():
     g.step(200); assert g.wax()-was>=15,(was,g.wax()); here=lambda:[(g.a(i,'x'),g.a(i,'y'),g.a(i,'hits')) for i in g.find(WEAPON)]; two=here(); eq([k for _,_,k in two],offer,'both offers'); assert abs(two[0][0]-two[1][0])>=32 or two[0][1]!=two[1][1],two
     g.walk(0); g.walk(at); g.step(30); eq((g.r('ambush'),here()),(0,two),'still there after a walk')
     # taking one: the other goes, and the old weapon lies in its place
-    x,y,k=two[1]; slot='blade' if k<8 else 'ember'; old=g.r(slot); g.w('px',x); g.w('py',y); g.w('vy',0); g.step(4); g.press('up',n=2); g.step(6); eq((g.r(slot),g.r('run_'+slot+'_level'),here(),g.r('run_reward')),(k,g.r('run_level'),[(x,y,old)],0))
+    x,y,k=two[1]; slot='blade' if k in BLADES else 'ember'; old=g.r(slot); g.w('px',x); g.w('py',y); g.w('vy',0); g.step(4); g.press('up',n=2); g.step(6); eq((g.r(slot),g.r('run_'+slot+'_level'),here(),g.r('run_reward')),(k,g.r('run_level'),[(x,y,old)],0))
     g.walk(0); g.walk(at); eq(here(),[],'paid once')
 @proof
 def tough_ones_drop_weapons_once():
@@ -1058,7 +1058,7 @@ def a_rest_room_gives_an_oil_and_a_shop_sells():
     stand_at(g,oils[1]); assert g.r('run_oil_mask',offer[1]//8)>>offer[1]%8&1,'the one he took'; eq([i for i in oils if g.a(i,'kind')==K['gift']],[],'and the others go')
     # a stall: too dear, then sold, and the old weapon at his feet
     g=G(boot=150); g.w('run_met',255); g.crossing(2); g.walk(node_of(g,CHANDLER)); goods=g.find(K['gift']); print('   goods',[(g.p.memory[0xDD01+i*16]) for i in goods],'offers',[g.r('run_offer',i) for i in range(4)]); assert len(goods)>=3
-    new=g.r('run_offer'); slot='blade' if new<8 else 'ember'; old=g.r(slot); g.w('masks',2); stand_at(g,goods[0]); eq((g.r(slot),g.r('run_sold')),(old,0),'too dear'); g.p.button('b'); g.step(8); g.w('wax',1); g.step(1); stand_at(g,goods[0]); eq((g.r(slot),g.r('run_sold'),g.a(goods[0],'kind')),(new,1,K['stand'])); eq([g.a(i,'hits') for i in g.find(WEAPON)],[old]); left=g.wax(); assert 0<left<1000,left
+    new=g.r('run_offer'); slot='blade' if new in BLADES else 'ember'; old=g.r(slot); g.w('masks',2); stand_at(g,goods[0]); eq((g.r(slot),g.r('run_sold')),(old,0),'too dear'); g.p.button('b'); g.step(8); g.w('wax',1); g.step(1); stand_at(g,goods[0]); eq((g.r(slot),g.r('run_sold'),g.a(goods[0],'kind')),(new,1,K['stand'])); eq([g.a(i,'hits') for i in g.find(WEAPON)],[old]); left=g.wax(); assert 0<left<1000,left
     heart=next(i for i in goods if g.p.memory[0xDD01+i*16]==65); stand_at(g,heart); eq((g.r('masks'),g.a(heart,'kind')),(3,K['stand'])); assert g.wax()<left
 @proof
 def a_short_press_gets_onto_a_ledge_two_up():

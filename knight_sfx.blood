@@ -58,6 +58,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     let weapons = [
         "cut", "spear", "twins", "shot", "scatter", "scissors", "hook", "whip",
         "hammer", "cap", "gob", "needle", "mines", "halo", "jet", "swarm", "bow", "sun",
+        "hammer", // the wax fists
     ]
     p.label("fx_crit")
     p.jump("fx_ting")

@@ -3,10 +3,10 @@
 /// in `design/ENGINE.md`, section 7.
 namespace pepper.knight_rack
 
-/// How many there are. Numbers up to 23 fit the sets and the save.
-pub const WEAPONS: u64 = 17
+/// How many there are. Numbers up to 22 fit the sets and the save: the last bit of `run_found` is a combo's.
+pub const WEAPONS: u64 = 18
 /// A bit for each that goes in the blade hand. The rest are guns.
-pub const BLADES: u64 = 0xFF
+pub const BLADES: u64 = 0xFF | 1 << pepper.knight_fists.FISTS.to_u64()
 /// A bit for each that no prize, shop or creature gives, and that never counts as found.
 pub const APART: u64 = 1 << pepper.knight_bow.BOW.to_u64()
 /// Bytes in a set of weapons.
@@ -18,6 +18,7 @@ pub struct Extra { first: str, last: str, big: str, shelf: str }
 pub fn extras() -> Vec<Extra> {
     [
         Extra { first: "DAWN", last: "BOW", big: "bow_big", shelf: "bow_shelf" },
+        Extra { first: "WAX", last: "FISTS", big: "fists_big", shelf: "fists_shelf" },
     ]
 }
 pub const FIRST_EXTRA: u64 = 16
@@ -25,6 +26,7 @@ pub const FIRST_EXTRA: u64 = 16
 pub fn is_blade(id: u64) -> bool { BLADES >> id & 1 == 1 }
 pub fn is_apart(id: u64) -> bool { APART >> id & 1 == 1 }
 /// The first of its icon's four tiles in the second bank of sprites.
+/// An extra's is only where the pages want it: those tiles are the blade's marks. On the floor it borrows, see `loan_tile`.
 pub fn icon(id: u64) -> u8 {
     if id < FIRST_EXTRA { pepper.knight_arms.ICON + 4 * id.to_u8() } else { pepper.knight_bow.ICON + 4 * (id - FIRST_EXTRA).to_u8() }
 }
@@ -54,8 +56,169 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
+// Every sprite tile is taken, so an extra on the floor borrows the icon of the weapon in the hand it's for, which can't lie there too.
+// `loans` has a byte for each extra: the weapon whose place it has, plus one.
+pub fn memory(mut p: pepper.sm83.Asm) {
+    assert extras().len() == 2
+    p.array("loans", 2)
+    p.vars("loan_due loan_to")
+}
+
+/// Carry: D = the first tile of weapon A on the floor. None: it's on its way there. Keeps BC and E.
+pub fn look(mut p: pepper.sm83.Asm) {
+    let own = pepper.knight_arms.ICON
+    pepper.knight_run.code(mut p, "
+        loan_tile:
+            push bc
+            ld hl,loans
+            ld b,a
+            cp $FIRST_EXTRA
+            jp nc,.extra
+            inc a
+            ld c,1
+            cp [hl]
+            jp z,.back
+            inc hl
+            inc c
+            cp [hl]
+            jp z,.back
+            ld a,b
+        .tile:
+            add a
+            add a
+            add $own
+            ld d,a
+            pop bc
+            scf
+            ret
+        .back:
+            xor a
+            jp .ask
+        .extra:
+            sub ${FIRST_EXTRA - 1}
+            ld c,a
+            dec a
+            jp z,.first
+            inc hl
+        .first:
+            ld a,b
+            call is_blade
+            ld a,[blade]
+            jp c,.host
+            ld a,[ember]
+        .host:
+            cp $FIRST_EXTRA
+            jp nc,.none
+            ld b,a
+            inc a
+            cp [hl]
+            ld a,b
+            jp z,.tile
+            inc a
+        .ask:
+            ld [loan_to],a
+            ld a,c
+            ld [loan_due],a
+        .none:
+            pop bc
+            or a
+            ret
+    ")
+}
+
+/// In the bank that is always there, in a blank with nothing else to send.
+pub fn send(mut p: pepper.sm83.Asm) {
+    let own = pepper.knight_arms.ICON
+    let first = icon(FIRST_EXTRA)
+    p.label("loan_send")
+    p.load("loan_due")
+    p.test_a()
+    p.ret_if(.Z)
+    p.select_bank("arc_data")
+    p.io(0x4F, 1)
+    p.call("loan_moves")
+    p.io(0x4F, 0)
+    pepper.knight.own_bank(mut p)
+    p.ret()
+    // The extras' own icons, for the Weapons page. The marks go back when it closes.
+    p.label("loan_page")
+    p.select_bank("arc_data")
+    p.io(0x4F, 1)
+    for i in 0..extras().len() { p.op([0x01, first + 4 * i.to_u8(), first + 4 * i.to_u8()]); p.call("loan_copy") }
+    p.io(0x4F, 0)
+    pepper.knight.own_bank(mut p)
+    p.ret()
+    pepper.knight_run.code(mut p, "
+        loan_moves:
+            ld hl,loans
+            ld a,[loan_due]
+            dec a
+            jp z,.first
+            inc hl
+        .first:
+            ld a,[hl]
+            or a
+            jp z,.new
+            ; What was there comes back.
+            dec a
+            add a
+            add a
+            add $own
+            ld b,a
+            ld c,a
+            push hl
+            call loan_copy
+            pop hl
+        .new:
+            ld a,[loan_to]
+            ld [hl],a
+            ld hl,loan_due
+            ld b,[hl]
+            ld [hl],0
+            or a
+            ret z
+            dec a
+            add a
+            add a
+            add $own
+            ld c,a
+            ld a,b
+            add a
+            add a
+            add ${first - 4}
+            ld b,a
+        ; An icon from tile B of the sheet to tile C.
+        loan_copy:
+            ld h,0
+            ld l,b
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,arc_data
+            add hl,de
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld h,0
+            ld l,c
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,h
+            ld [0xFF53],a
+            ld a,l
+            ld [0xFF54],a
+            ld a,3
+            ld [0xFF55],a
+            ret
+    ")
+}
+
 test "the list of weapons agrees with itself" {
-    assert WEAPONS <= SET * 8 && WEAPONS - FIRST_EXTRA == extras().len()
+    assert WEAPONS < SET * 8 && WEAPONS - FIRST_EXTRA == extras().len()
     // The first sixteen are eight blades and eight guns.
     assert BLADES & 0xFFFF == 0xFF && BLADES >> WEAPONS == 0 && APART >> WEAPONS == 0
     assert icon(WEAPONS - 1) + 4 <= 128

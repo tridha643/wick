@@ -77,13 +77,14 @@ No two weapons may play alike. If a player wouldn't change how they move, cut it
 | Scissors | weak from the front, triple from behind | shield bearer |
 | Fishhook | drags light creatures to you, stuns heavy ones | tough crawler |
 | Thorn whip | long sweeping reach, weak up close | Rootwell boss |
+| Wax fists | two quick hooks, then a huge punch whose ring sends a crowd flying | tough hopper, treasure rooms |
 | Bell hammer | slow and huge; hitting the ground shakes everything near it | Belfry boss |
 | Snuffer's cap | kills any weak creature outright, but you can't heal | the Snuffer |
 
 | Ember | Plays like | From |
 |---|---|---|
 | Spark | steady straight shots | start |
-| Scatter | wide, short blast that shoves | tough hopper |
+| Scatter | wide, short blast that shoves | tough acolyte, ringer |
 | Gob | lobbed arc that splashes; good over walls | spitter |
 | Long needle | slow, one shot pierces everything | treasure rooms |
 | Wax mines | lob a sticky mine, bat it with a slash or set off a chain | treasure rooms |

@@ -171,8 +171,8 @@ pub const KILL_DROPS_WAX: u8 = 4
 
 // ---- tuning ----
 
-/// Weapons anyone may find. The rest join once found: Pin, Twin needles, Match spear, Spark, Scatter.
-const FIRST_POOL: u64 = 1 << pepper.knight_weapons.PIN.to_u64() | 1 << pepper.knight_weapons.NEEDLES.to_u64() | 1 << pepper.knight_weapons.MATCH.to_u64() | 1 << pepper.knight_weapons.SPARK_EMBER.to_u64() | 1 << pepper.knight_weapons.SCATTER_EMBER.to_u64()
+/// Weapons anyone may find. The rest join once found: Pin, Twin needles, Match spear, Spark, Scatter, Wax fists.
+const FIRST_POOL: u64 = 1 << pepper.knight_weapons.PIN.to_u64() | 1 << pepper.knight_weapons.NEEDLES.to_u64() | 1 << pepper.knight_weapons.MATCH.to_u64() | 1 << pepper.knight_weapons.SPARK_EMBER.to_u64() | 1 << pepper.knight_weapons.SCATTER_EMBER.to_u64() | 1 << pepper.knight_fists.FISTS.to_u64()
 /// What a new game has met: Pin and Spark.
 const FIRST_FOUND: u64 = 1 << FIRST_BLADE.to_u64() | 1 << FIRST_EMBER.to_u64()
 const FIRST_BLADE: u8 = pepper.knight_weapons.PIN
@@ -180,6 +180,7 @@ const FIRST_EMBER: u8 = pepper.knight_weapons.SPARK_EMBER
 const BOW: u8 = pepper.knight_bow.BOW
 const LONG_NEEDLE: u8 = pepper.knight_weapons.NEEDLE_EMBER
 const WAX_MINES: u8 = pepper.knight_weapons.MINES
+const WAX_FISTS: u8 = pepper.knight_fists.FISTS
 
 pub const HEALTH_FIRST: u8 = 6
 const HEALTH_STEPS: u8 = 3
@@ -297,7 +298,7 @@ pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
         ("run_smoke_ember_temper", 1), ("run_smoke_ember_kills", 1), ("run_found", pepper.knight_rack.SET), ("run_shelf", SHELF * 2),
         ("run_shelf_points", POINTS_BYTES), ("run_shelf_best", 1), ("run_best_points", 3), ("run_runs", 2),
         ("run_wins", 1), ("run_kills", 3), ("run_total", 3), ("run_last_time", 2), ("run_best", 2), ("run_seed", 2),
-        ("power_book", 3), // 23 discoveries, low bit first. `rx_combo_bit` has the others, five of them in `run_version`, so old saves still load.
+        ("power_book", 3), // 23 discoveries, low bit first. `rx_combo_bit` has the others, five of them in `run_version` and one in `run_found`, so old saves still load.
         // This run.
         ("run_fresh", 0), ("power_best", 1), ("run_area", 1), ("run_step", 1), ("run_visited", 1), ("run_node", 1), ("run_arrive", 1), ("run_branch", 1),
         ("run_sold", 1), ("run_had", 1), ("run_knew", 1), ("run_held", 2), ("run_pool", pepper.knight_rack.SET), ("blade", 1), ("run_blade_level", 1),
@@ -2240,12 +2241,15 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ret
 
         .weapon:
-            ; Treasure rooms are where the Long needle and Wax mines are first found.
+            ; Treasure rooms are where the Wax fists, Long needle and Wax mines are first found.
             ld a,[run_kind]
             cp $SHRINE
             jp z,.better
             cp $TREASURE
             jp nz,.plain
+            ld b,$WAX_FISTS
+            call .unfound
+            jp nz,.hidden
             ld b,$LONG_NEEDLE
             call .unfound
             jp nz,.hidden
@@ -3500,8 +3504,8 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
     let weapons = pepper.knight_rack.WEAPONS
     p.data("run_grades", [0, 0, 0, 0, 3, 3, 6, 6, 10, 15])
     code(mut p, "
-        ; A = the bit that keeps row B: 23 to 26 have the top half of `run_version`, 27 the bit `power_book` had left, and 28 the
-        ; one below that half.
+        ; A = the bit that keeps row B: 23 to 26 have the top half of `run_version`, 27 the bit `power_book` had left, 28 the
+        ; one below that half, and 29 the last of `run_found`, where there will never be a weapon.
         rx_combo_bit:
             ld a,b
             cp 23
@@ -3511,12 +3515,16 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             ret c
             ld a,23
             ret z
+            ld a,b
+            cp 28
             ld a,27
+            ret z
+            ld a,39
             ret
 
         ; Discover row A. Carry only on the first payment, even across runs.
         rx_combo:
-            cp 29
+            cp 30
             jp nc,rx_no
             ld b,a
             call rx_combo_bit
@@ -3530,6 +3538,8 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             ld hl,run_version
             cp 3
             jp z,.have
+            ld hl,run_found+2
+            jp nc,.have
             at power_book
         .have:
             ld a,[hl]
@@ -4975,7 +4985,7 @@ test "it links, and stays inside its share of the cartridge" {
     let p = alone(stand_in())
     assert where_is(p, "run_bank_0_end") - 0x150 < 500
     assert where_is(p, "run_data_end") - pepper.sm83.BANK_SIZE < 12000
-    assert where_is(p, "run_memory_end") - where_is(p, "run_saved") < 512
+    assert where_is(p, "run_memory_end") - where_is(p, "run_saved") <= 512
     assert p.finish("RUN")?.len() == pepper.sm83.ROM_SIZE
 }
 

@@ -9,6 +9,7 @@ for l in open(ROOT+'.sym'):
     a,n=l.split(); SYM[n]=int(a[3:],16); BANK[n]=int(a[:2],16)
 K={n[5:]:v for n,v in SYM.items() if n.startswith('kind_')}
 CRAWLER,FLY,BRUTE,NEEDLEFLY,SMOKE,WEAPON,LAMP,GREAT,FIRE,CACHE,LANTERN=(K[n] for n in 'crawler fly brute needle_fly smoke weapon lamp great_lamp great_lamp_fire wax_cache lantern'.split())
+FISTS=17; BLADES={*range(8),FISTS}    # by weapon number; the rest are guns
 FIGHT,AMBUSH,FORK,TREASURE,TRIAL,LAMPS,ENTRANCE,SHRINE,BOSS,REST,CHANDLER,CHASE,CROSSING,OPENING=range(14)
 F=dict(kind=0,x=1,y=2,dir=3,hits=4,timer=5,state=6,flash=7,knock=8,kdir=9,cut=10,flag=11,vy=12,wait=13,rest=14,open=15)
 SWAPPED={'a':'b','b':'a'}

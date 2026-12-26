@@ -23,7 +23,7 @@ def equip(i,d=0):
  g=arena(x=72)
  if i not in [0,8]:
   g.put(0,WEAPON,72,80,i);g.q.append((0xDD02,1));g.step(3);g.press('up',n=2);g.step(4)
-  assert g.r('blade' if i<8 else 'ember')==i,(i,g.info())
+  assert g.r('blade' if i in BLADES else 'ember')==i,(i,g.info())
  g.clear();g.w('layout',1);g.w('glow',9);g.w('dir',d);g.w('face',d);g.step(3)
  return g
 def practice(g,i,d=0,k=BRUTE,dist=None):
@@ -42,7 +42,7 @@ def bench(i,d=0):
  for f in range(600):
   for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(0,n,v)
-  if i<8:
+  if i in BLADES:
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
   g.step()
@@ -51,7 +51,7 @@ def lines(g):
  rows=[g.m(0xc000+j) for j in range(0,160,4) if g.m(0xc000+j)]
  return max([sum(1 for y in rows if t<=y<t+16) for t in rows] or [0])
 def shoot(g,i,steps=18):
- g.press('a' if i<8 else 'b',n=2);g.step(steps)
+ g.press('a' if i in BLADES else 'b',n=2);g.step(steps)
 def both_targets(i,d):
  for k in (CRAWLER,BRUTE,'boss'):
   g=equip(i,d)
@@ -87,7 +87,7 @@ def rule(i,d,yes):
  if i==14 and yes:g.w('cells',128,80+((x+16 if not d else x-1)//16))
  if i==15:g.w('haste',30 if yes else 0)
  g.step()
- if i<8:palette(g,i,d,yes and i!=4)
+ if i in BLADES:palette(g,i,d,yes and i!=4)
  log=hit_log(g);shoot(g,0 if i==12 and yes else i)
  if i==4 and yes:
   assert g.a(0,'x')!=x,(i,d,x,'no drag')
@@ -102,11 +102,11 @@ def frame(i,d):
  def h(_):
   log.append(tuple(m[SYM[n]] for n in ['keys','cut','shots_n','roll_time','anim_now']))
  register(g,BANK['draw_cut'],SYM['draw_cut'],h,None)
- g.hold('a' if i<8 else 'b');g.step(3)
- k=16 if i<8 else 32
+ g.hold('a' if i in BLADES else 'b');g.step(3)
+ k=16 if i in BLADES else 32
  t=next(j for j,r in enumerate(log) if r[0]&k)
- assert log[t][1 if i<8 else 2],(i,d,log)
- if i<8:
+ assert log[t][1 if i in BLADES else 2],(i,d,log)
+ if i in BLADES:
   g.hold('down','b','left' if d else 'right');g.step(3)
   assert next(r[1:4] for r in log if r[0]&32)[::2]==(0,23),(i,d,log)
 def pair(i,d):
@@ -115,7 +115,7 @@ def pair(i,d):
  g.w('inv',129);g.step(2)
  for t in range(70):
   g.w('inv',129)  # Keep the hero visible throughout the attack.
-  if i<8:
+  if i in BLADES:
    g.hold('a') if not t%2 else g.hold()
   else:g.hold('b')
   g.step()
@@ -271,7 +271,7 @@ def icons(i):
  g=arena()
  m=g.p.memory
  g.w('run_found',255,i//8)
- hand='blade' if i<8 else 'ember'
+ hand='blade' if i in BLADES else 'ember'
  def picture(x,y,w,h,label,offset):
   # Follow the visible window cells, including their VRAM bank.
   for j in range(w*h):
@@ -306,7 +306,7 @@ def one_test(i):
   rule(i,d,True)
   both_targets(i,d)
   pair(i,d)
-  if i<8:pixels(i,d)
+  if i in BLADES:pixels(i,d)
   else:
    path(i,d)
    stun(i,d)

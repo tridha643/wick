@@ -8,7 +8,7 @@ def measure(i=None,trace=0):
   if i is None:g=arena(room=room,x=x,y=y)
   else:
    g=equip(i);g.goto(room,x,y);g.clear();g.w('layout',0);g.step(2)
-   eq(g.r('blade' if i<8 else 'ember'),i)
+   eq(g.r('blade' if i in BLADES else 'ember'),i)
   if trace:
    def stamp(n):
     current.append((n,(g.p.memory[0xFF44]-144)%154))
@@ -36,4 +36,4 @@ def measure(i=None,trace=0):
 
 if __name__=='__main__':
  from multiprocessing import Pool
- with Pool(2) as p:p.map(measure,range(16))
+ with Pool(2) as p:p.map(measure,[*range(16),FISTS])

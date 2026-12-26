@@ -1,6 +1,7 @@
-"""The sixteen weapons on the joined ROM: each one's rule, reach, picture, damage and time. ./py arms.py [speed]"""
+"""The weapons on the joined ROM: each one's rule, reach, picture, damage and time. The bow has bow.py. ./py arms.py [speed]"""
 import proofs
 from proofs import *
+ALL=[*range(16),FISTS]    # work/weapons/fists.py has what is only the fists'
 
 def hit_log(g):
  log=[];r=g.p.register_file
@@ -11,7 +12,7 @@ def equip(i,d=0):
  g=arena(x=72)
  if i not in [0,8]:
   g.put(0,WEAPON,72,80,i);g.q.append((0xDD02,1));g.step(3);g.press('up',n=2);g.step(4)
-  assert g.r('blade' if i<8 else 'ember')==i,(i,g.info())
+  assert g.r('blade' if i in BLADES else 'ember')==i,(i,g.info())
  g.clear();g.w('layout',1);g.w('glow',9);g.w('dir',d);g.w('face',d);g.step(3)
  return g
 def practice(g,i,d=0,k=BRUTE,dist=None):
@@ -30,7 +31,7 @@ def bench(i,d=0):
  for f in range(600):
   for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(0,n,v)
-  if i<8:
+  if i in BLADES:
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
   g.step()
@@ -39,7 +40,7 @@ def lines(g):
  rows=[g.m(0xc000+j) for j in range(0,160,4) if g.m(0xc000+j)]
  return max([sum(1 for y in rows if t<=y<t+16) for t in rows] or [0])
 def shoot(g,i,steps=18):
- g.press('a' if i<8 else 'b',n=2);g.step(steps)
+ g.press('a' if i in BLADES else 'b',n=2);g.step(steps)
 def both_targets(i,d):
  for k in (CRAWLER,BRUTE,'boss'):
   g=equip(i,d)
@@ -63,6 +64,7 @@ def rule(i,d,yes):
  if i==1:g.w('streak',8 if yes else 7)
  if i==2:g.w('cut_next',2 if yes else 1);g.w('chain_wait',30)
  if i==3:g.a(0,'dir',d if yes else 1-d)
+ if i==FISTS and yes:g.w('cells',128,80+(x+8+22*s)//16)
  if i==7:g.a(0,'hits',119 if yes else 120)
  if i==8:g.q.append((0xdc0f,55 if yes else 0))
  if i==11 and yes:g.put(1,BRUTE,72+51*s,80,200,1-d);g.a(1,'open',30)
@@ -75,7 +77,7 @@ def rule(i,d,yes):
  if i==14 and yes:g.w('cells',128,80+((x+16 if not d else x-1)//16))
  if i==15:g.w('haste',30 if yes else 0)
  g.step()
- if i<8:palette(g,i,d,yes and i!=4)
+ if i in BLADES:palette(g,i,d,yes and i!=4)
  log=hit_log(g);shoot(g,0 if i==12 and yes else i)
  if i==4 and yes:
   assert g.a(0,'x')!=x,(i,d,x,'no drag')
@@ -90,11 +92,11 @@ def frame(i,d):
  def h(_):
   log.append(tuple(m[SYM[n]] for n in ['keys','cut','shots_n','roll_time','anim_now']))
  g.p.hook_register(BANK['draw_cut'],SYM['draw_cut'],h,None)
- g.hold('a' if i<8 else 'b');g.step(3)
- k=16 if i<8 else 32
+ g.hold('a' if i in BLADES else 'b');g.step(3)
+ k=16 if i in BLADES else 32
  t=next(j for j,r in enumerate(log) if r[0]&k)
- assert log[t][1 if i<8 else 2],(i,d,log)
- if i<8:
+ assert log[t][1 if i in BLADES else 2],(i,d,log)
+ if i in BLADES:
   g.hold('down','b','left' if d else 'right');g.step(3)
   assert next(r[1:4] for r in log if r[0]&32)[::2]==(0,23),(i,d,log)
 def pair(i,d):
@@ -103,15 +105,17 @@ def pair(i,d):
  g.w('inv',129);g.step(2)
  for t in range(70):
   g.w('inv',129)  # Keep the hero visible throughout the attack.
-  if i<8:
+  if i in BLADES:
    g.hold('a') if not t%2 else g.hold()
   else:g.hold('b')
   g.step()
-  assert lines(g)<=10,(i,d,t,lines(g),g.r('oam_i'))
+  # Past ten the console drops the last, and what is last of the fists' may go.
+  if i!=FISTS:assert lines(g)<=10,(i,d,t,lines(g),g.r('oam_i'))
   o=g.p.memory[0xFE00:0xFEA0]
   actors={o[k+2]//8 for k in range(0,160,4) if 0<o[k]<160 and 0<o[k+1]<168 and o[k+2]<56 and not o[k+3]&8}
   eq(actors,{0,1},f'both neighbours {i}/{d} frame {t}')
 def pixels(i,d):
+ if i==FISTS:return    # `ink` and `ring_hits` in fists.py
  g=equip(i,d);g.step(24);m=g.p.memory;seen=set()
  g.p.hook_deregister(0,SYM['after_vblank'])
  def check(_):
@@ -142,7 +146,7 @@ def pixels(i,d):
 def palette(g,i,d,ready):
  # Read the palette in actual handheld OAM on both halves of the pulse.
  colours=set()
- for t in range(10):
+ for t in range(64 if i==FISTS else 10):
   g.w('inv',129)
   g.step()
   for j in range(0,160,4):
@@ -251,7 +255,7 @@ def icons(i):
  g=arena()
  m=g.p.memory
  g.w('run_found',255,i//8)
- hand='blade' if i<8 else 'ember'
+ hand='blade' if i in BLADES else 'ember'
  def picture(x,y,w,h,label,offset):
   # Follow the visible window cells, including their VRAM bank.
   for j in range(w*h):
@@ -286,12 +290,12 @@ def one_test(i):
   rule(i,d,True)
   both_targets(i,d)
   pair(i,d)
-  if i<8:pixels(i,d)
+  if i in BLADES:pixels(i,d)
   else:
    path(i,d)
    stun(i,d)
  if i==7:healing()
- icons(i)
+ if i!=FISTS:icons(i)    # `rack` in work/pages/pages.py
  peak=max(crowd(i,slots) for slots in ((0,1,3,6,9,11),range(6)))
  rates=[bench(i,d) for d in (0,1)]
  print('PASS',i,'DPS',*rates,'max consecutive misses',peak,flush=True)
@@ -300,19 +304,19 @@ def one_test(i):
 def busiest(i):
  "the crowd of `speed`, with this weapon in hand"
  def setup(room,x,y):
-  g=equip(i);g.goto(room,x,y);g.clear();g.w('layout',0);g.step(2);eq(g.r('blade' if i<8 else 'ember'),i);return g
+  g=equip(i);g.goto(room,x,y);g.clear();g.w('layout',0);g.step(2);eq(g.r('blade' if i in BLADES else 'ember'),i);return g
  proofs.arena=setup;print('weapon',i,flush=True);proofs.speed()
 
 if __name__=='__main__':
  from multiprocessing import Pool
- with Pool(4) as p:p.map(busiest,range(16),1)
+ with Pool(4) as p:p.map(busiest,ALL,1)
  if sys.argv[1:]==['speed']:sys.exit()
- with Pool(4) as p:rates=p.map(one_test,range(16),1)
+ with Pool(4) as p:rates=p.map(one_test,ALL,1)
  # The Match is the one for crowds, and may lead a single target by a third.
  middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
  print('the Match against the middle blade',max(rates[2])/middle)
  assert max(rates[2])<=1.35*middle
- for name,group in [('blades',rates[:2]+rates[3:8]),('embers',rates[8:])]:
+ for name,group in [('blades',rates[:2]+rates[3:8]+rates[16:]),('embers',rates[8:16])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)

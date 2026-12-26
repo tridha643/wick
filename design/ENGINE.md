@@ -418,16 +418,25 @@ p.ret()
 - **Ten sprites a line:** he takes three, the bow one, an arrow five and a ring one. Successive arrows fly in two rows that share no line. Creatures come before all of it. `bow_words` shows a word whole, a row or two higher if it must, or not at all.
 - **Sprite tiles:** its sheet takes 82-117 of bank 1 while he holds it. In the Crossing's first room, 32-53 of bank 0 are the bow on the wall and its cups.
 
+**The Wax Fists** (weapon 17, `knight_fists.blood`) are a ninth blade with moves, art and rules of their own. `work/weapons/fists.py` proves them.
+- **Art:** `work/art/draw/wax_fists.py --write` draws every pose, the crescents, the icon and the slab into the end of the file.
+- **The ring** of the big punch is no sprite. It borrows background colours 6 and tiles 82 on of bank 1, and puts back what it covered.
+- **Feel:** one freeze a punch. Only the big one shakes, and creatures are never cut for more than two frames.
+- **The rocket punch** goes as far as the dash it came out of and no further.
+- **Video blank:** its tiles, the bow's sheet and the bow's painting share one test in `knight.blood`. Three tests in a row run past the blank.
+- **Catching:** they don't punch while they hold somebody. `HOLDS` in the drawing file has a place for both fists in every pose of the catch and the throw. On the move one holds and the other stays down, because the flame needs the lines behind him.
+
 ### Adding one after the sixteenth
 `knight_rack.blood` is the only list of weapons by number. Loops, sets, the save, the prizes, the names that pop up and the Weapons page all read it. `call "is_blade"` (A = weapon, carry = blade) tells the hands apart. Never compare with 8 or 16.
 1. **`knight_rack.blood`:** raise `WEAPONS`, set its bit in `BLADES` if it's a blade and in `APART` if nothing may give it, and add an `Extra` with its name in two words and the labels of its two pictures. Its test names what doesn't agree.
 2. **`knight_arms.blood`:** a row in `blades()` or `embers()`. The order doesn't matter.
 3. **A file of its own** for moves, art and rules, in a bank of its own like `knight_bow.data`. `knight_weapons` and `knight_arms` have pictures for the first sixteen only, so branch away before their tables: `arm_look`, `arm_start`, `arm_active` and `arm_pose`, `weapon_held`, `weapon_arcs`, `arm_tints`. `arm_watch`, `arm_contact` and `arm_condition` treat every blade from 3 up as one with a mark on its creature.
-4. **Pictures:** 32x32 on a slab (`big`) and off it (`shelf`), 256 bytes each. The icon is 64 bytes at `pepper.knight_rack.icon(id)`, written into `arc_data` as `knight_bow.data` does. Tiles 122-125 of bank 1 are free for 17, and nothing is after them. `pw_icon`, on the banner of supplies, has pictures for 16.
+4. **Pictures:** 32x32 on a slab (`big`) and off it (`shelf`), 256 bytes each. The icon is 64 bytes at `pepper.knight_rack.icon(id)`, written into `arc_data` as `knight_bow.data` does. On the Weapons page those tiles are the icon. In play they are the blade's marks or the Match's flames, so on the floor an extra borrows the tiles of the weapon in the hand it's for, which can't lie there too: `loan_tile`. That one's icon comes back as soon as it's needed. `pw_icon`, on the banner of supplies, has pictures for the first 16 and one for 17.
 5. **Sounds:** a swing or shot and a hit in `knight_sfx`, at the end of its `weapons`. The engine expects them in the order of the numbers, after `sun`.
-6. **The Weapons page** has room for two: the bow alone hangs in the middle, two hang side by side, and their tempers move up onto the board. In `work/pages/pages.py`, one more press to the right leads past them.
+6. **The Weapons page** has room for two, and both are taken. In `work/pages/pages.py`, one more press to the right leads past each.
+7. **Its signature combo:** a row at the end of `BOOK` in `knight_power.blood`, and a leaf of the Combos page once a leaf is full.
 
-What runs out: the run's memory has room for one more that can be found, icons for one more, and a third on the page needs a new layout. The save has room up to 23. The percent on the title counts the first sixteen, and first-time tips exist only for them.
+What has run out: the run's memory (all 512 bytes), icon tiles on the Weapons page, places on it and bits for combos. An eighteenth needs room in each first. The save has room up to 22: the last bit of `run_found` is a combo's. The percent on the title counts the first sixteen, and first-time tips exist only for them.
 
 **Saves:** a set of weapons is three bytes. The third came with version 4, and is written after everything else, so a version 3 save loads as one cut short there. Whatever is saved next goes after it, the same way.
 
@@ -494,14 +503,16 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 ## 10. Memory
 | Where | What |
 |---|---|
-| C100-C2F8 | variables. Room up to C3BF |
+| C0B0-C0DB | the Wax Fists. C0A0-C0FF is otherwise free |
+| C100-C3A3 | variables. Room up to C3BE |
+| C3BF | `fi_tiles`, the Wax Fists' share of the bow's test |
 | C3C0-C3FD | the Dawn Bow |
 | C400 | actors, 12 of 16 bytes. C4C0 parts, 8 of 8 |
 | C500-C7FF | redraw queue, the pause page's top rows, boss health, sparks, wax, shots, picture queue, cells |
 | **C800-C9FF** | `knight_run`. C800-C8AA is what the battery keeps, with `masks` and `glow` |
 | **CA00-CA0F** | kept for the modifiers |
 | CA10-CAFF, CF80-CFFF | free. Ask before you use it |
-| CF00-CF7F | weapons |
+| CF00-CF7F | weapons. CF30 on is where the sprite list is put in order |
 | **CD00-CEFF** | the boss rig, boss fights only |
 | CB00-CBFF | colours a boss wears, full and dimmed |
 | CC00-CCFF | the room under a boss's background. In a chase room, the three columns the smoke is changing. In the Crossing, the old candle's words and the wall behind them |

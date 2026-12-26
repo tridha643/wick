@@ -43,8 +43,9 @@ const MATCH_FRAMES: u8 = 24
 /// the first of its four pictures in `weapon_arcs`: two while he's driven along, two for the stop. `begins` runs once.
 /// It takes the place of the next stroke in the chain, never the last one. A blade that isn't here slashes as ever.
 struct Lunge { blade: u8, row: u8, begins: str }
-const LUNGES: [Lunge; 1] = [
+const LUNGES: [Lunge; 2] = [
     Lunge { blade: pepper.knight_weapons.MATCH, row: LUNGE_ROWS, begins: "match_charges" },
+    Lunge { blade: pepper.knight_fists.FISTS, row: 134, begins: "fists_leaps" },
 ]
 /// The first row of `weapon_arcs` that is part of a lunge, and the first after the last.
 const LUNGE_ROWS: u8 = 130
@@ -186,6 +187,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
             damage: 3, heavy: 4, every: 17, pause: 21, knock: 3, shove: 5,
             near: box(9,38,26,37), far: box(16,40,24,40), moves: ["slash_a","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
+        pepper.knight_fists.blade(arc.clone()),
     ]
 }
 
@@ -245,10 +247,11 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     }
     // How far into a stroke its pictures start, the mark it leaves, and whether the blade's tiles still have to be sent. Then where in the sprite list the marks begin and end, and the pips over him.
     p.vars("arm_skip arm_mark marks_due marks_from marks_to marks_ahead pips_from arm_keeps")
+    pepper.knight_rack.memory(mut p)
 
     p.label("arms_look")
     p.op([0x79])
-    p.cp(pepper.knight_weapons.SPARK_EMBER)
+    p.call("is_blade")
     p.when(.C) { p =>
         assert pepper.knight_weapons.BLADE_ROWS == 15
         p.op([0x87,0x87,0x87,0x87,0x91])
@@ -346,13 +349,19 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
 
     p.label("arm_tints")
     for i in 0..8u8 { p.op(pepper.knight_weapons.tint(i)) }
+    p.op(pepper.knight_fists.tint())
     // The blade's own tiles, 160 bytes for each: its marks, or the Match's flames. They wait until nothing else has to be sent.
+    pepper.knight_rack.send(mut p)
     p.label("send_marks")
     p.load("marks_due")
     p.test_a()
-    p.ret_if(.Z)
+    p.jump_if(.Z,"loan_send")
     p.op([0xAF])
     p.store("marks_due")
+    // The fists leave none.
+    p.load("blade")
+    p.cp(MARKS.len().to_u8())
+    p.ret_if(.NC)
     p.select_bank("weapon_marks")
     p.load("blade")
     p.op([0xCB,0x3F,0x57,0x3E,0,0x1F,0x5F])
@@ -372,6 +381,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.cp(3)
     p.ret_if(.NZ)
     p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => p.a(8) }
     p.op([0x87,0x87,0x87,0x5F,0x16,0])
     p.hl("arm_tints")
     p.op([0x19])
@@ -435,6 +446,9 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     }
     p.label("arm_pose")
     p.set("arm_gives",0)
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_pose"); p.ret() }
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
     p.when(.NC) { p =>
@@ -590,6 +604,9 @@ fn match_pose(mut p: pepper.sm83.Asm) {
 /// For `pick_animation`: returns his animation in A during a strike out of a dash. After the stop, whatever else he does
 /// comes first.
 pub fn lunge_pose(mut p: pepper.sm83.Asm) {
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_animation"); p.ret_if(.C) }
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
     p.when(.NC) { p =>
@@ -759,7 +776,10 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
     p.jump_if(.NC,"arm_lunges")
-    p.op([0x79,0x87,0x87,0x81,0x4F])
+    p.op([0x79])
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_start"); p.ret() }
+    p.op([0x87,0x87,0x81,0x4F])
     p.load("cut_aim")
     p.test_a()
     p.when_else(.NZ,{ p => p.add(2) },{ p =>
@@ -824,7 +844,7 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.store("arm_arc")
     p.ret()
     p.label("lunge_rows")
-    for blade in 0..8u8 {
+    for blade in 0..pepper.knight_rack.WEAPONS.to_u8() {
         let row = 0u8
         for l in LUNGES { if l.blade == blade { row = l.row } }
         p.op([row])
@@ -849,6 +869,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
         p.cp(l.row)
         p.jump_if(.Z,l.begins)
     }
+    p.ret()
+    p.label("fists_leaps")
+    pepper.knight.call_far(mut p,"fists_launch")
     p.ret()
     // The Match sets light to the floor he leaves behind him.
     p.label("match_charges")
@@ -883,6 +906,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
             }
         }
     }
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_active"); p.ret() }
     p.load("cut")
     p.op([0x3D])
     p.sub_var("arm_delay")
@@ -1372,6 +1398,8 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.label("arm_feels")
     pepper.knight_wax.feel(mut p)
     p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.jump_if(.Z, "arm_felt")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.NZ) { p =>
         // A plain hit of any other shows the cut instead of a star.
@@ -1387,6 +1415,7 @@ fn blaze(mut p: pepper.sm83.Asm) {
         p.when(.NZ) { p => p.store("l_fx") }
         p.ret()
     }
+    p.label("arm_felt")
     p.load("blow")
     p.and(127)
     for own in [pepper.knight.BLOW_SHOT,pepper.knight.BLOW_CLASH,pepper.knight.BLOW_FINISH] {
@@ -1402,6 +1431,9 @@ fn blaze(mut p: pepper.sm83.Asm) {
         p.cp(pepper.knight.BLOW_BACK)
         p.when(.NZ) { p => p.op([0xAF]); p.store("l_slow"); p.ret() }
     }
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_stop"); p.ret() }
     p.load("stop_used")
     p.test_a()
     p.ret_if(.NZ)
@@ -1517,6 +1549,10 @@ fn blaze(mut p: pepper.sm83.Asm) {
 // enemy shots need those places too. The rest can wait behind the crowd.
 fn arm_yields(mut p: pepper.sm83.Asm) {
     p.label("arm_yields")
+    // Only two sprites of a fist would be half a fist, and `fists_behind` makes room its own way.
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.ret_if(.Z)
     p.load("throws_n")
     p.test_a()
     p.load("pw_front")
@@ -1735,6 +1771,9 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     // two-line bands, conservatively rounding outwards. In a full ambush the PPU
     // already enforces the same first-ten rule. Never delay VBlank to repeat it.
     p.label("arm_lines")
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.ret_if(.Z)
     p.load("arm_count")
     p.test_a()
     p.ret_if(.Z)
@@ -1834,6 +1873,17 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.SCISSORS)
     p.jump_if(.C,"match_watch")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p =>
+        p.load("fi_any")
+        p.test_a()
+        p.when(.NZ) { p =>
+            slot(mut p,"fi_lift")
+            p.op([0x7E,0xB7])
+            p.when(.NZ) { p => pepper.knight.call_far(mut p,"fists_carry") }
+        }
+        p.load("blade")
+    }
     p.cp(pepper.knight_weapons.HOOK)
     p.when(.Z) { p =>
         p.load("m_i")
@@ -1920,6 +1970,8 @@ pub fn fight(mut p: pepper.sm83.Asm) {
         slot(mut p,"arm_drag")
         p.op([0x7E,0xB7,0xC9])
     }
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_into"); p.ret() }
     p.cp(pepper.knight_weapons.HAMMER)
     p.when(.Z) { p => p.load("m_open"); p.test_a(); p.ret() }
     slot(mut p,"arm_full")
@@ -1936,6 +1988,16 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_shove")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p =>
+        p.load("shake")
+        p.op([0xF5])
+        p.call("shove")
+        pepper.knight.call_far(mut p,"fists_lands")
+        p.op([0xF1])
+        p.store("shake")
+        p.ret()
+    }
     p.cp(pepper.knight_weapons.HAMMER)
     p.when(.Z) { p =>
         p.call("shove")
