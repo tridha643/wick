@@ -115,7 +115,7 @@ Run scripts from inside `draw/`.
 | creatures | `bugs.py`, `bug_moves.py` | `export_bugs.py`, `bug_head/tail` | `verify_bugs.py` |
 | boss_art | `boss_worm bell drain moth snuffer .py` on `big.py` and `boss_rig.py`, packed by `boss_pack.py` | `export_boss.py`, `boss_head/tail` | `verify_boss.py` |
 | toys | `toys.py`, and `hall.py` for the Crossing | `export_toys.py`, `toy_head/tail` | `verify_toys.py` |
-| ui | `ui.py`, `ui_icons`, `ui_signs`, `ui_hud`, `ui_screens`, `combos`, `play`, `emblems` on `block`, `pictures` on `paint`, packed by `ui_pack.py` | `export_ui.py`, `ui_head/tail` | `verify_ui.py` |
+| ui | `ui.py`, `ui_icons`, `ui_signs`, `ui_hud`, `ui_screens`, `combos`, `ui_menus`, `play`, `emblems` on `block`, `pictures` on `paint`, packed by `ui_pack.py` | `export_ui.py`, `ui_head/tail` | `verify_ui.py` |
 | fx | `fx.py`, `fx_floor.py` | `export_fx.py`, `fx_head/tail` | `verify_fx.py` |
 
 The headers of the Blood files come from the `*_head.blood.txt` files and the code and tests from `*_tail.blood.txt`. Edit those, not the exported file. Labels, layouts and sprite counts live in each header, so the engine builder can wire them without asking.
@@ -168,6 +168,7 @@ Area background palettes run BACK, PROP, ROCK, SLICK, DANGER, LAMP, GLOW, HUD. G
 - **Emblems.** 20, listed in the header of `knight_ui.blood` with which screens they are for. LAMP LIT and the flares are spare, because SCREEN.md forbids banners.
 - **Crossing.** Headers of `knight_toys.blood`. Only two windows on a screen can be lit in their own colours: one of rootwell or cistern (SLICK) and one of belfry or mothwood (DANGER). The seals use the same two palettes, so keep lit windows out of the door's room. `toy_warmth` has five sets of palettes, for 0 to 4 lamps.
 - **Crossing's window.** `night` (6x11 tiles) takes the keyhole's place: the rule is that decoration never looks like something to use. It borrows the slick rock's colours, so it stays a cold night when the hall is lit. The cross bars keep it from reading as a door; so does the sill, a tile or more off the floor. The Crossing now uses 115 of its 116 background tiles: a new prop there has to replace one. Shown in `art/crossing_window.png`.
+- **Menu pages.** `menus/menus.py` draws every page as a design and checks it; `menus/NOTES.md` says what goes where and `menus/sheet.png` shows old and new. The tiles come from `draw/ui_menus.py`. `knight_pages.blood` belongs to the pages worker and doesn't use them until they build the pages.
 - **Full-screen pictures.** title, death, dawn, credits, mirror: rows of `ui_pictures`. `ui_dawn` and `ui_credits` are rows of 16 bytes, not bare maps; the maps are `ui_dawn_map` and `ui_credits_map`. None uses the sky table yet, so a colour for every line is free to add.
 
 - **Title sample, not installed.** `art/mood_title.gif`, from `draw/mood_title.py`: 167 tiles (today's has 185), palettes 0, 5, 6, 7, at most 26 sprites, 9 on a line. Get approval before drawing other pictures in this style. It needs 8 pictures a loop where today's title has 4, and a fifth sprite palette.
