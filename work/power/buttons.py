@@ -292,7 +292,13 @@ def quiet():
         line=tiles()
         if line:
             seen+=1
-            eq(line,list(range(0,2*len(line),2)))
+            # NEW TWIN NEEDLES takes all nine pop slots. Even with the
+            # layout prompt up, the LCD must be able to show the whole name.
+            eq(line,list(range(0,18,2)))
+            rows=[g.m(0xfe00+i*4) for i in range(40)]
+            y=next(rows[i] for i in range(40) if rows[i] and
+                   g.m(0xfe03+i*4)&8 and g.m(0xfe02+i*4)<18)
+            assert all(sum(top<=scan<top+16 for top in rows)<=10 for scan in range(y,y+16))
     assert 0<seen<=60 and not g.r('power_pop'),seen
     g.p.stop(False)
     g=game(inv=0)

@@ -60,14 +60,26 @@ pub fn player(mut p: pepper.sm83.Asm) {
         p.bank_of("pw_$name")
         p.jump("far")
     }
-    // run_far returns with the engine's home bank selected, even for a banked caller.
-    for name in ["combo","score","earn","kill","hurt","drop_flare","take_flare","health"] {
+    // Like run_far, but return directly to the calling bank. One less return
+    // address while the run counts wax, rolls a flare or pays for a combo.
+    for name in ["combo","score","earn","hurt","drop_flare","take_flare","health"] {
         p.label("pw_run_$name")
-        p.call("run_$name")
+        p.hl("rx_$name")
+        p.jump("pw_run")
+    }
+    // The twelfth kill goes one call deeper to choose a flare. Jump back
+    // to the single payment site instead of keeping its address on the stack.
+    for entry in ["pw_run","pw_run_kill"] {
+        p.label(entry)
+        if entry == "pw_run_kill" { p.hl("rx_kill") }
+        p.op([0xF5])
+        p.select_bank("run_far_data")
+        p.op([0xF1])
+        p.call("jump_hl")
         p.op([0xF5])
         pepper.knight.own_bank(mut p)
         p.op([0xF1])
-        p.ret()
+        if entry == "pw_run_kill" { p.hl("pw_after_kill"); p.op([0xE9]) } else { p.ret() }
     }
     // A trigger, even if its pellets land on different frames, earns
     // one move. These six tags use the gaps after the mirrored rings.
@@ -527,19 +539,24 @@ priv fn payment(mut p: pepper.sm83.Asm) {
         p.when(.NC) { p => p.store(name) }
     }
     p.cp(9)
-    p.when(.NZ) { p => p.and(1); p.when(.NZ) { p => sound(mut p,"chain_up"); p.ret() }; p.load("power_chain") }
+    p.when(.NZ) { p => p.and(1); p.jump_if(.NZ,"pw_chain_up"); p.load("power_chain") }
     lookup(mut p,"pw_ranks")
     p.test_a()
-    p.when(.Z) { p => sound(mut p,"chain_up"); p.ret() }
+    p.jump_if(.Z,"pw_chain_up")
     // NEW has its own chord. WICKED must still turn the drums on.
     p.cp(5)
     p.when(.NZ) { p => p.hl("pw_new"); p.op([0xCB,0x46]); p.ret_if(.NZ) }
-    p.store("pw_badge")
-    p.add(11)
-    sound(mut p,"reward")
-    p.load("pw_badge")
     p.add(22)
-    p.jump("pw_word")
+    p.call("pw_word")
+    p.load("pw_badge")
+    p.sub(11)
+    p.hl("bank_now")
+    p.op([0x4E])
+    p.jump("sfx_reward")
+    p.label("pw_chain_up")
+    p.hl("bank_now")
+    p.op([0x4E])
+    p.jump("sfx_chain_up")
     p.data("pw_ranks",[0,0,1,1,2,2,3,3,4,5])
 
     p.label("pw_grade")
@@ -992,7 +1009,8 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     }
     p.load("pw_bits")
     p.and(3)
-    p.call("pw_run_kill")
+    p.jump("pw_run_kill")
+    p.label("pw_after_kill")
     p.store("pw_paid")
     p.op([0x78])
     p.call("pw_leave_flare")
@@ -1292,15 +1310,11 @@ priv fn wax(mut p: pepper.sm83.Asm) {
     p.jump("pw_change")
 }
 
-// Five 3-bit rows per glyph. Two to an 8x16 sprite, with dark edging.
-const ALPHABET: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ +-^v'x*"
-const SHAPES: [u64;44] = [
+// Amounts and health still use pairs of fixed-width marks.
+const ALPHABET: str = "0123456789 +x*"
+const SHAPES: [u64;14] = [
     0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,
-    0x7BEF,0x7BCF,0x2BED,0x6BAE,0x3923,0x6B6E,0x79A7,0x79A4,
-    0x396B,0x5BED,0x7497,0x126A,0x5BAD,0x4927,0x5F6D,0x5F7D,
-    0x2B6A,0x6BA4,0x2B7B,0x6BAD,0x39CE,0x7492,0x5B6F,0x5B6A,
-    0x5B7D,0x5AAD,0x5A92,0x72A7,0x0000,0x05D0,0x01C0,0x2F52,
-    0x257A,0x2400,0x0155,0x22FF,
+    0x7BEF,0x7BCF,0x0000,0x05D0,0x0155,0x22FF,
 ]
 
 priv fn shape(c: u8) -> u64 {
@@ -1319,7 +1333,8 @@ priv fn pair(mut p: pepper.sm83.Asm, a: u8, b: u8) {
     }
     for i in 1..17u64 {
         let ink = rows[i]
-        p.op([ink | (ink >> 1) | (ink << 1) | rows[i-1] | rows[i+1],ink])
+        let edge = rows[i-1] | ink | rows[i+1]
+        p.op([edge | (edge >> 1) | (edge << 1),ink])
     }
 }
 
@@ -1334,16 +1349,99 @@ priv fn words() -> Vec<str> {
     rows
 }
 
+// Names are packed once at build time. Each space in a glyph separates
+// rows. Five columns let the N carry an unbroken diagonal at native size.
+const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ -^v'"
+const INK: [str;31] = [
+    ".#. #.# ### #.# #.#", // A
+    "###. #..# ###. #..# ###.", // B
+    ".## #.. #.. #.. .##", // C
+    "###. #..# #..# #..# ###.", // D
+    "### #.. ##. #.. ###", // E
+    "### #.. ##. #.. #..", // F
+    ".### #... #.## #..# .###", // G
+    "#.# #.# ### #.# #.#", // H
+    "### .#. .#. .#. ###", // I
+    "..# ..# ..# #.# .#.", // J
+    "#..# #.#. ##.. #.#. #..#", // K
+    "#.. #.. #.. #.. ###", // L
+    "#...# ##.## #.#.# #...# #...#", // M
+    "#...# ##..# #.#.# #..## #...#", // N
+    ".#. #.# #.# #.# .#.", // O
+    "##. #.# ##. #.. #..", // P
+    ".#. #.# #.# ### .##", // Q
+    "###. #..# ###. #.#. #..#", // R
+    ".## #.. .#. ..# ##.", // S
+    "### .#. .#. .#. .#.", // T
+    "#.# #.# #.# #.# ###", // U
+    "#.# #.# #.# #.# .#.", // V
+    "#...# #...# #.#.# #.#.# .#.#.", // W
+    "#.# #.# .#. #.# #.#", // X
+    "#.# #.# .#. .#. .#.", // Y
+    "### ..# .#. #.. ###", // Z
+    ". . . . .", // space
+    "... ... ### ... ...", // -
+    ".#. ### #.# .#. .#.", // ^
+    ".#. .#. #.# ### .#.", // v
+    "# # . . .", // '
+]
+
+priv fn letter(c: u8) -> str {
+    for i in 0..LETTERS.len() { if LETTERS.byte(i) == c { return INK[i] } }
+    assert false
+    ""
+}
+
+// One blank column between letters and one dark pixel around the word.
+priv fn word_width(word: str) -> u64 {
+    let w: u64 = 1
+    for i in 0..word.len() { w += (letter(word.byte(i)).len()+1)/5 }
+    assert w <= 72
+    w
+}
+
+priv fn word_art(mut p: pepper.sm83.Asm, word: str) {
+    let w = word_width(word)
+    let tiles = (w+7)/8
+    // Pad both ends so the outline continues across sprite boundaries.
+    let columns: Vec<u8> = Vec.filled(tiles*8+2,0)
+    let x = (tiles*8-w)/2+2
+    for i in 0..word.len() {
+        let glyph = letter(word.byte(i))
+        let stride = (glyph.len()+1)/5
+        for dx in 0..stride-1 {
+            let bits: u8 = 0
+            for y in 0..5u64 {
+                if glyph.byte(y*stride+dx) == '#' { bits |= 1u8 << y.to_u8() }
+            }
+            columns.items.set(x+dx,bits)
+        }
+        x += stride
+    }
+    for tile in 0..tiles {
+        for y in 0..16u64 {
+            let ink: u8 = 0
+            let edge: u8 = 0
+            if y >= 4 && y <= 10 {
+                for dx in 0..8u64 {
+                    let at = tile*8+dx+1
+                    let mask = 1u8 << (y-4).to_u8()
+                    let near = columns[at-1] | columns[at] | columns[at+1]
+                    if (columns[at] << 1 & mask) != 0 { ink |= 128u8 >> dx.to_u8() }
+                    if ((near | (near << 1) | (near << 2)) & mask) != 0 { edge |= 128u8 >> dx.to_u8() }
+                }
+            }
+            p.op([edge,ink])
+        }
+    }
+}
+
 pub fn pictures(mut p: pepper.sm83.Asm) {
     let start = p.rom.len()
     let names = words()
     for i in 0..names.len() {
         p.label("pw_text$i")
-        let word = names[i]
-        assert word.len() <= 18
-        for j in 0..(word.len()+1)/2 {
-            pair(mut p,word.byte(j*2),if j*2+1 < word.len() { word.byte(j*2+1) } else { ' ' })
-        }
+        word_art(mut p,names[i])
     }
     assert p.rom.len()-start <= 0x4000
     p.label("power_pictures_end")
@@ -1430,7 +1528,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.label("pw_words")
     let names = words()
     for i in 0..names.len() {
-        p.addr(((names[i].len()+1)/2).to_u8(),"pw_text$i",0)
+        p.addr(((word_width(names[i])+7)/8).to_u8(),"pw_text$i",0)
         p.op([0])
     }
 

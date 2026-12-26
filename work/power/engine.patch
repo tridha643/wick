@@ -1,7 +1,7 @@
 diff --git a/knight.blood b/knight.blood
 --- a/knight.blood
 +++ b/knight.blood
-@@ -1112,6 +1112,7 @@ vblank
+@@ -1116,6 +1116,7 @@ vblank
 
      // Everything that touches video memory while the screen is on happens here, straight after `halt`.
      p.label("vblank")
@@ -9,7 +9,7 @@ diff --git a/knight.blood b/knight.blood
      p.op([0xCD, 0x80, 0xFF])
      p.load("shake")
      p.and(2)
-@@ -1380,11 +1381,9 @@ send_palette_set
+@@ -1384,11 +1385,9 @@ send_palette_set
      p.label("send_palette_set")
      // A = one of four steps, 64 bytes each. C = the colour register, with its index register just below.
      p.op([0xCB, 0x37, 0x87, 0x87, 0x6F])
@@ -24,7 +24,7 @@ diff --git a/knight.blood b/knight.blood
      p.ret()
 
      p.label("random")
-@@ -1408,6 +1407,7 @@ wait_frame
+@@ -1412,6 +1411,7 @@ wait_frame
      p.op([0x76, 0x00, 0xF0, 0x8B, 0xB7])
      p.jump_if(.Z, "still_drawing")
      p.call("vblank")
@@ -32,7 +32,7 @@ diff --git a/knight.blood b/knight.blood
      p.label("after_vblank")
      p.io(0x00, 0x20)
      p.op([0xF0, 0x00, 0xF0, 0x00, 0x2F, 0xE6, 0x0F, 0x47])
-@@ -2146,6 +2146,7 @@ equip
+@@ -2152,6 +2152,7 @@ equip
 
      // Copies the rows of both weapons in hand to where the swing and the gun look, with the damage their levels do.
      p.label("equip")
@@ -40,7 +40,7 @@ diff --git a/knight.blood b/knight.blood
      p.load("blade")
      p.call("weapon_row")
      p.op([0x23])
-@@ -2210,17 +2211,7 @@ bank_beads
+@@ -2216,17 +2217,7 @@ bank_beads
 
      // Anything still in the air is yours when the room changes.
      p.label("bank_beads")
@@ -59,7 +59,7 @@ diff --git a/knight.blood b/knight.blood
      // And what hasn't fallen yet.
      p.label("bank_rain")
      p.load("rain")
-@@ -2355,14 +2346,16 @@ HOOKS/emit_hooks
+@@ -2361,17 +2352,22 @@ HOOKS/emit_hooks
  /// Where other files join in: the name the engine calls, and the routine it goes to in whatever bank that lives. "" for
  /// nobody yet. Values go in C and B, a creature in DE, since `far` keeps those and loses A and HL.
  const HOOKS: [(str, str); 13] = [
@@ -76,9 +76,16 @@ diff --git a/knight.blood b/knight.blood
 +        // Preserve the throw event, but automatic throws are not landed moves.
 +        if hook.0 == "power_move" { p.op([0x79]); p.cp(MOVE_THROW); p.ret_if(.Z) }
          if hook.1.len() > 0 {
-             p.hl(hook.1)
+-            p.hl(hook.1)
              p.bank_of(hook.1)
-@@ -2403,6 +2396,7 @@ emit_shared
++            // A bead from power_tick is already in the right bank. Rain can come from home.
++            if hook.0 == "power_wax" { p.cp_var("bank_now") }
++            p.hl(hook.1)
++            if hook.0 == "power_wax" { p.jump_if(.Z, "jump_hl") }
+             p.jump("far")
+         } else {
+             // A blow stays as it was, and critical if its weapon's rule said so. A shot is the engine's to fire.
+@@ -2409,6 +2405,7 @@ emit_shared
      p.op([0xF1])
      p.ret()
      emit_hooks(mut p)
@@ -86,7 +93,7 @@ diff --git a/knight.blood b/knight.blood
 
      // A = the cell under (qx, qy), and L = its number. Cells are one page: row in the high half.
      p.label("probe")
-@@ -2905,6 +2899,7 @@ add_shot_loop
+@@ -2911,6 +2908,7 @@ add_shot_loop
              p.op([0x22])
          }
          p.op([0xAF, 0x22, 0x77])
@@ -94,7 +101,7 @@ diff --git a/knight.blood b/knight.blood
          p.ret()
      }
      p.op([0x7D, 0xC6, SHOT_BYTES, 0x6F, 0x05])
-@@ -2955,6 +2950,7 @@ lose_mask
+@@ -2961,6 +2959,7 @@ lose_mask
      p.op([0x4F])
      p.call("power_hurt")
      p.set("inv", HURT_SAFE)
@@ -102,7 +109,7 @@ diff --git a/knight.blood b/knight.blood
      p.set("stop", HURT_STOP)
      p.set("shake", 16)
      p.set("stagger", HURT_PUSH + 2)
-@@ -2962,21 +2958,9 @@ lose_mask
+@@ -2968,21 +2967,9 @@ lose_mask
      p.load("b_use")
      p.cp(B_HEAL)
      p.when(.Z) { p => p.set("b_use", B_SPENT) }
@@ -126,7 +133,7 @@ diff --git a/knight.blood b/knight.blood
      p.set("relight", RELIGHT)
      p.ret()
      // One pixel towards `go`. `.NC` when a wall or the room's edge is in the way.
-@@ -3148,46 +3132,18 @@ drop_wax/add_wax
+@@ -3154,46 +3141,18 @@ drop_wax/add_wax
 
      // Throws `count` beads out of the actor. They hang a moment, then fly to the candle.
      p.label("drop_wax")
@@ -177,7 +184,7 @@ diff --git a/knight.blood b/knight.blood
 
      // ---- sparks and flashes ----
 
-@@ -3351,9 +3307,10 @@ ladder
+@@ -3357,9 +3316,10 @@ ladder
      p.jump_if(.Z, "say_last")
      p.cp(KILL)
      p.when(.NC) { p =>
@@ -190,7 +197,7 @@ diff --git a/knight.blood b/knight.blood
          p.load("wound_by")
          p.jump_if(.Z, "say_tough")
          p.jump("say_kill")
-@@ -3870,6 +3827,12 @@ look_weapon
+@@ -3876,6 +3836,12 @@ look_weapon
      p.op([0x3C])
      p.cp_var("near_weapon")
      p.ret_if(.NZ)
@@ -203,7 +210,7 @@ diff --git a/knight.blood b/knight.blood
      p.label("arrow_over")
      p.op([0x79, 0xD6, 32, 0x4F, 0x1E, 3])
      p.load("layout")
-@@ -5227,7 +5190,12 @@ gun
+@@ -5233,7 +5199,12 @@ gun
          p.op([0xB8])
          p.ret_if(.NC)
      }
@@ -217,7 +224,7 @@ diff --git a/knight.blood b/knight.blood
      p.load("embers")
      p.test_a()
      p.when(.Z) { p =>
-@@ -5241,12 +5209,14 @@ gun/fire
+@@ -5247,12 +5218,14 @@ gun/fire
          p.assign("embers", "e_per_glow")
      }
      p.dec("embers")
@@ -232,7 +239,7 @@ diff --git a/knight.blood b/knight.blood
      p.load("ember")
      p.op([0x4F, 0x06, 0])
      p.call("arm_shot")
-@@ -5439,14 +5409,14 @@ actor
+@@ -5445,14 +5418,14 @@ actor
          zero(mut p, "m_kind")
          p.ret()
      }
@@ -249,7 +256,7 @@ diff --git a/knight.blood b/knight.blood
              p.jump("kill")
          }
          more(mut p, M_SLASHED)
-@@ -5504,6 +5474,16 @@ actor
+@@ -5510,6 +5483,16 @@ actor
              }
          }
      }
@@ -266,7 +273,7 @@ diff --git a/knight.blood b/knight.blood
      p.load("k_traits")
      p.and(FALLS)
      p.when(.NZ) { p =>
-@@ -5511,6 +5491,7 @@ actor/kept_aloft
+@@ -5517,6 +5500,7 @@ actor/kept_aloft
          p.op([0x7E, 0xB7])
          p.when(.Z) { p => p.call("actor_fall") }
      }
@@ -274,7 +281,7 @@ diff --git a/knight.blood b/knight.blood
      p.load("m_open")
      p.test_a()
      p.when(.NZ) { p =>
-@@ -5630,12 +5611,33 @@ shot_lands
+@@ -5636,12 +5620,33 @@ shot_lands
      }
      p.ret()
      p.label("shot_lands")
@@ -309,7 +316,7 @@ diff --git a/knight.blood b/knight.blood
      p.a(BLOW_SHOT)
      p.when(.NZ) { p => p.a(BLOW_BACK) }
      p.store("blow")
-@@ -5674,6 +5676,9 @@ shot_lands
+@@ -5680,6 +5685,9 @@ shot_lands
              p.when(.NZ) { p =>
                  p.load("e_knock")
                  p.op([0xCB, 0x3F, 0x3C, 0x4F, 0x06, STAGGER])
@@ -319,7 +326,7 @@ diff --git a/knight.blood b/knight.blood
                  p.call("flinch")
              }
          }
-@@ -5693,49 +5698,49 @@ fling
+@@ -5699,49 +5707,49 @@ fling
 
      // A body in flight: up a little, then down, until it hits a wall, the floor or another creature.
      p.label("fling")
@@ -403,7 +410,7 @@ diff --git a/knight.blood b/knight.blood
      // What does it hit?
      p.label("body_meets")
      p.op([0x21, 0x00, 0xC4, 0x0E, ACTOR_SLOTS])
-@@ -5756,7 +5761,14 @@ body_loop
+@@ -5762,7 +5770,14 @@ body_loop
              p.when(.C) { p =>
                  p.op([0xE1, 0xE5, 0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
                  dead_state(mut p)
@@ -419,7 +426,7 @@ diff --git a/knight.blood b/knight.blood
              }
          }
      }
-@@ -5777,6 +5789,15 @@ body_hits
+@@ -5783,6 +5798,15 @@ body_hits
      p.load("stop")
      p.cp(3)
      p.when(.C) { p => p.set("stop", 3) }
@@ -435,7 +442,7 @@ diff --git a/knight.blood b/knight.blood
      p.label("body_lands")
      // Weak walls and floors break under it.
      p.call("probe")
-@@ -6210,6 +6231,9 @@ kill_as
+@@ -6216,6 +6240,9 @@ kill_as
      p.load("k_traits")
      p.and(HEAVY)
      p.when(.NZ) { p => p.op([0x0C]) }
@@ -445,7 +452,7 @@ diff --git a/knight.blood b/knight.blood
      p.call("tell_kill")
      p.jump("dies")
 
-@@ -6339,25 +6363,14 @@ dies
+@@ -6345,25 +6372,14 @@ dies
 
      // ---- endings ----
 
@@ -473,7 +480,7 @@ diff --git a/knight.blood b/knight.blood
      zero(mut p, "dashed winged roll_wait")
      // An ambush pays at its end instead.
      p.load("ambush")
-@@ -6376,9 +6389,14 @@ body_flies/aim_body
+@@ -6382,9 +6398,14 @@ body_flies/aim_body
      p.op([0x0E, MOVE_THROW])
      p.call("power_move")
      p.set("m_state", FLUNG)
@@ -488,7 +495,7 @@ diff --git a/knight.blood b/knight.blood
      // The nearest one ahead of it, within 30 degrees, is what it's thrown at.
      p.set("aim_d", BODY_REACH)
      more(mut p, M_BURNS)
-@@ -6448,46 +6466,6 @@ beads_update
+@@ -6454,46 +6475,6 @@ beads_update
      p.op([0x36, 1])
      p.ret()
 
@@ -535,7 +542,7 @@ diff --git a/knight.blood b/knight.blood
  }
 
  // ---- what's thrown at you ----
-@@ -7221,6 +7199,9 @@ waves_update
+@@ -7227,6 +7208,9 @@ waves_update
      p.ret_if(.NZ)
      p.dec("waves")
      p.jump_if(.Z, "ambush_over")
@@ -545,7 +552,7 @@ diff --git a/knight.blood b/knight.blood
 
      // The next wave: six places, each a kind, x and y.
      p.set("wave_wait", 36)
-@@ -7313,7 +7294,11 @@ fight_won
+@@ -7319,7 +7303,11 @@ fight_won
      zero(mut p, "had_life")
      p.call("hold_purse")
      p.call("run_clear")
@@ -558,7 +565,7 @@ diff --git a/knight.blood b/knight.blood
      p.call("give_purse_back")
      p.jump("lay_out")
 
-@@ -7329,7 +7314,7 @@ count_living
+@@ -7335,7 +7323,7 @@ count_living
      copy(mut p, 4)
      p.ret()
 
@@ -567,7 +574,7 @@ diff --git a/knight.blood b/knight.blood
      p.label("count_living")
      p.op([0x21, 0x00, 0xC4, 0x01, 0, ACTOR_SLOTS])
      p.label("count_loop")
-@@ -7338,7 +7323,7 @@ count_loop
+@@ -7344,7 +7332,7 @@ count_loop
      p.when(.C) { p =>
          p.op([0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
          dead_state(mut p)
@@ -576,7 +583,7 @@ diff --git a/knight.blood b/knight.blood
          p.op([0x7D, 0xD6, F_STATE, 0x6F])
      }
      p.op([0x7D, 0xC6, 16, 0x6F, 0x05])
-@@ -8144,6 +8129,9 @@ flame_step
+@@ -8259,6 +8247,9 @@ flame_step
          p.load("haste")
          p.test_a()
          p.when(.NZ) { p => p.op([0x06, pepper.knight_hero.mood_id("rush")]) }
@@ -586,7 +593,7 @@ diff --git a/knight.blood b/knight.blood
      }
      p.load("mood_now")
      p.op([0xB8])
-@@ -9316,7 +9304,6 @@ main_loop
+@@ -9566,7 +9557,6 @@ main_loop
      p.test_a()
      p.when(.Z) { p => p.call("run_tick") }
      p.call("power_tick")
@@ -594,7 +601,7 @@ diff --git a/knight.blood b/knight.blood
      zero(mut p, "press")
      for event in [("lost", "die"), ("burned", "scorch"), ("leave", "change_room"), ("lighting", "light_area"), ("taking", "take_it")] {
          p.load(event.0)
-@@ -9498,6 +9485,7 @@ program/memory
+@@ -9748,6 +9738,7 @@ program/memory
      let room_bank = FIRST_AREA_BANK + (AREAS + sets.len() + 3) / 4
 
      let p = pepper.sm83.Asm.new()
@@ -602,7 +609,7 @@ diff --git a/knight.blood b/knight.blood
      declare_memory(mut p)
      emit_main(mut p)
      pepper.knight_arms.fixed(mut p)
-@@ -9663,6 +9651,12 @@ program/data/pictures
+@@ -9917,6 +9908,12 @@ program/data/pictures
      p.bank(run_bank)
      let places = [pepper.knight_run.Place { area: r.room.area, kind: r.kind, enter: r.enter, leave: r.leave, side: r.side, needs: r.needs, side_needs: r.side_needs, mirror: r.mirror } for r in pepper.knight_pool.pool()]
      pepper.knight_run.data(mut p, places, READY_WEAPONS, [("masks", 1), ("glow", 1)])
@@ -640,7 +647,7 @@ diff --git a/work/engine/tools/proofs.py b/work/engine/tools/proofs.py
          if at[0]<144: bad.append(('start',at[0]))
      def end(_):
          if at[0] is None: return
-@@ -466,7 +468,7 @@ a_crowd_is_drawn_once_each_and_takes_turns
+@@ -467,7 +469,7 @@ a_crowd_is_drawn_once_each_and_takes_turns
      for n,(i,x) in enumerate(((0,40),(1,58),(3,76),(6,126),(9,144),(11,162))): g.put(i,CRAWLER,x,144,50,1,rest=250); g.a(i,'open',250); g.q.append((0xDC00+i*16+4,n*8))
      g.step(20); shown={}; frames=48
      for f in range(frames):

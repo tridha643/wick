@@ -49,6 +49,12 @@ for crowded in (0,1):
     press(g,'a 50')
     g.walk(1)
     g.p.stop(False)
+# The twelfth kill goes through the extra random draw for a flare.
+g=fight(hp=4,run_met=255,run_flare_kills=11,run_flare_due=0)
+probe(g)
+press(g,'a 60')
+assert g.r('run_flare_kills')==0 and g.r('pw_drop_left') and g.r('pw_flare_id')<5
+g.p.stop(False)
 g=game(actors=[],inv=0)
 probe(g)
 g.put(0,WEAPON,60,80,1)
@@ -63,4 +69,4 @@ probe(g)
 press(g,'a 16 r10 ra 13 ra 16')
 g.p.stop(False)
 print(depth)
-assert not errors and max(depth.values())<=24,errors
+assert not errors and max(depth.values())<=20,errors
