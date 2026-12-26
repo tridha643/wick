@@ -263,6 +263,27 @@ pub fn toys() -> Toys {
     out
 }
 
+/// The edge of the dark in the Hall's chase rooms: eight steps of `SMOKE_TILES`, two across and four down, then the one behind it.
+pub const SMOKE_TILES: u64 = 9
+pub fn smoke() -> Vec<u8> {
+    let p = pepper.sm83.Asm.new()
+    pepper.knight_toys.art(mut p, 1)
+    let out: Vec<u8> = []
+    for step in 1..9u64 {
+        let n = pepper.knight_toys.picture("smoke_$step").to_u64()
+        let from = place(p, "toy_tiles_$n")
+        let map = place(p, "toy_map_$n")
+        for i in 0..8u64 {
+            let tile = p.rom[map + i * 2].to_u64()
+            let art = if tile == 255 { Vec.filled(16, 0u8) } else { [p.rom[from + tile * 16 + b] for b in 0..16u64] }
+            for b in turned(art, (p.rom[map + i * 2 + 1] >> 5 & 3).to_u64()) { out.push(b) }
+        }
+        let dark = place(p, "toy_tiles_${pepper.knight_toys.picture("smoke_dark")}")
+        for b in 0..16u64 { out.push(p.rom[dark + b]) }
+    }
+    out
+}
+
 /// The boards over a fork's ways out: the pictures of what a room there may pay, by `PAYS_` number.
 const SIGN_PICTURES: [(u8, str); 5] = [
     (pepper.knight_run.PAYS_WEAPON, "weapon"), (pepper.knight_run.PAYS_SHOP, "shop"), (pepper.knight_run.PAYS_OIL, "bottle"),
