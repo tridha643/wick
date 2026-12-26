@@ -50,15 +50,27 @@ def tough_charger():
     roll(g,'right' if g.a(0,'x')>g.r('px') else 'left'); until(g,4); f=chase(g,limit=70); unhurt(g); return f'broke on the second wall, struck after {f}, left {hits(g)}, state {g.a(0,"state")}'
 @test
 def spitter():
-    g=go('spitter',60,4); until(g,2); T0=[SYM['throws']+i*8 for i in range(8)]; best=None
-    s=save(g)
-    for at in range(10,50,1):
-        load(g,s); g.step(at); slash(g,'right'); 
-        for f in range(70):
-            g.step(1)
-            if hits(g)<4 or dead(g): break
-        if hits(g)<4 and g.r('masks')==4: best=best or []; best.append(at)
-    ok(best,'never came back'); return f'shot slashed back into it at {len(best)} moments ({best[0]}-{best[-1]}), left {hits(g)}'
+    windows=[]
+    for side,key in ((1,'right'),(-1,'left')):
+        g=go('spitter',side*60,4); until(g,2); s=save(g); good=[]
+        g.step(60); ok(g.r('masks')<4,'lob missed a stationary target')
+        for at in range(40):
+            load(g,s); g.step(at); slash(g,key); g.step(45)
+            good.append((hits(g)<4 or dead(g)) and g.r('masks')==4)
+        size,first,last=spans(good,1)
+        ok(size>=12,key,size)
+        windows.append(f'{key} {size} frames ({first}-{last})')
+    return ', '.join(windows)
+@test
+def ground_spring():
+    for n,warn in (('dropper',18),('tough_dropper',26)):
+        g=go(n,26)
+        g.a(0,'state',0); g.a(0,'y',176); g.a(0,'rest',8)
+        g.q.append((0xDD0D,0))
+        until(g,1)
+        ok(g.a(0,'wait')==warn,n,state(g),g.a(0,'wait'))
+        ok(until(g,2)+1==warn,n,'early rush')
+    return '18 frames on the ground, 26 for tough'
 @test
 def shield_bearer():
     g=go('shield_bearer',22,6,90); g.step(2); slash(g,'right'); g.step(4); ok(hits(g)==6,'front took it'); g.step(10)
@@ -115,7 +127,7 @@ def gunner_slashed():
         if near and f%6<3: g.hold('right','b')
         else: g.hold()
         g.step(1)
-    unhurt(g); return 'all three slashed, glow %d'%(g.r('glow')-h)
+    unhurt(g); return 'unhurt while slashing at the volley'
 @test
 def ringer():
     g=go('ringer',60,24); until(g,1); until(g,2); 
@@ -130,7 +142,9 @@ def brute():
 @test
 def needle_fly():
     g=go('needle_fly',40,20); until(g,1); g.step(20); roll(g,'right'); until(g,1,120); g.step(20); k='right' if g.a(0,'x')>g.r('px') else 'left'; roll(g,k); until(g,3); f=chase(g,limit=90); unhurt(g); return f'after the second dart, struck after {f}'
+failed=0
 for f in T:
     if WANT and f.__name__ not in WANT: continue
     try: print('ok  ',f.__name__,'-',f())
-    except AssertionError as x: print('FAIL',f.__name__,x)
+    except AssertionError as x: failed+=1; print('FAIL',f.__name__,x)
+if failed: sys.exit(1)

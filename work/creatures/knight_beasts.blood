@@ -323,7 +323,7 @@ priv fn spitter(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ, "next_state")
     rush_starts(mut p)
     p.when(.Z) { p =>
-        // A ball takes 40 frames to come back to its own height, 52 to one 40 pixels higher.
+        // A shallow lob crosses the blade at chest height so an early return still hits. Keep the high arc uphill.
         p.call("face_hero")
         p.call("gap")
         p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x4F])
@@ -331,7 +331,7 @@ priv fn spitter(mut p: pepper.sm83.Asm) {
         p.add(24)
         p.cp_var("m_y")
         p.op([0x79])
-        p.when_else(.C, { p => p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x1E, 0xC0]) }, { p => p.op([0xCB, 0x3F, 0x1E, 0xD8]) })
+        p.when_else(.C, { p => p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x1E, 0xC0]) }, { p => p.op([0x1E, 0xE2]) })
         p.op([0x81, 0x57])
         p.load("m_dir")
         p.test_a()
@@ -340,7 +340,7 @@ priv fn spitter(mut p: pepper.sm83.Asm) {
         p.add(4)
         p.op([0x47])
         p.load("m_y")
-        p.sub(6)
+        p.add(1)
         p.op([0x4F])
         p.a(pepper.knight.GLOB)
         p.call("throw")
@@ -494,15 +494,6 @@ priv fn shield(mut p: pepper.sm83.Asm) {
     p.jump("beast_walk")
 
     p.label("struck_shield")
-    // Open, or its shield is down.
-    p.load("m_open")
-    p.op([0x47])
-    p.load("m_state")
-    p.op([0xB0])
-    p.when(.NZ) { p =>
-        p.a(1)
-        p.ret()
-    }
     p.op([0x7B, 0xB7])
     p.when(.Z) { p =>
         // From above or below there's no shield.
@@ -519,6 +510,15 @@ priv fn shield(mut p: pepper.sm83.Asm) {
         // From behind it bites twice as deep.
         p.op([0x7B, 0xB7])
         p.when(.Z) { p => p.set("cut_crit", 1) }
+        p.a(1)
+        p.ret()
+    }
+    // Open, or its shield is down.
+    p.load("m_open")
+    p.op([0x47])
+    p.load("m_state")
+    p.op([0xB0])
+    p.when(.NZ) { p =>
         p.a(1)
         p.ret()
     }
@@ -866,8 +866,14 @@ priv fn dropper(mut p: pepper.sm83.Asm) {
             p.jump_if(.NC, "dropper_climbs")
         }
     }
+    p.label("dropper_runs")
     calm(mut p, 16, 40)
-    p.when(.C) { p => spring(mut p, 18, "dropper") }
+    p.when(.C) { p =>
+        p.load("k_traits")
+        p.and(pepper.knight.HEAVY)
+        p.when(.NZ) { p => spring(mut p, TOUGH_CROUCH, "dropper") }
+        spring(mut p, 18, "dropper")
+    }
     p.jump("beast_walk")
 
     // Finds something above to tie its thread to.
@@ -890,6 +896,11 @@ priv fn dropper(mut p: pepper.sm83.Asm) {
     }
     p.add(16)
     p.op([0xE6, 0xF0, 0x4F])
+    // In a low tunnel it can't get high enough to drop. Keep running instead of retying at floor level.
+    p.load("m_y")
+    p.op([0x91])
+    p.cp(30)
+    p.jump_if(.C, "dropper_runs")
     p.jump("dropper_hangs")
 
     p.label("dropper_waits")

@@ -1,5 +1,5 @@
---- a/knight.blood	2026-12-26 10:38:12
-+++ b/knight.blood	2026-12-26 10:42:20
+--- a/knight.blood
++++ b/knight.blood
 @@ -245,10 +245,10 @@
  pub fn creatures() -> Vec<Creature> {
      let all = [
@@ -14,18 +14,18 @@
      ]
      for c in pepper.knight_beasts.creatures() { all.push(c.clone()) }
      for c in [
-@@ -3508,10 +3508,13 @@
+@@ -3515,10 +3515,13 @@
      p.and(1)
      p.ret_if(.NZ)
      // Each keeps its own distance, so a swarm spreads out instead of stacking.
-+    p.load("px")
-+    p.sub(32)
-+    p.when(.C) { p => p.a(0) }
-+    p.op([0x47])
-     p.load("m_i")
+-    p.load("m_i")
 -    p.op([0xCB, 0x3F])
 -    p.add_var("px")
--    p.sub(32)
++    p.load("px")
+     p.sub(32)
++    p.when(.C) { p => p.a(0) }
++    p.op([0x47])
++    p.load("m_i")
 +    p.op([0xCB, 0x3F, 0x80])
 +    p.when(.C) { p => p.a(0xFF) }
      p.cp_var("m_x")
