@@ -14,17 +14,17 @@ class Stuck(Exception):
 class Progress:
     """New ground, actual damage dealt or an objective advanced. Loops don't count."""
     def __init__(self):
-        self.room = None
+        self.visits = {}
         self.last = 0
 
     def check(self, game):
         r = game.r
         if not r('masks'):
+            self.visits.clear()
             return
-        if self.room != r('room'):
-            self.room = r('room')
-            self.seen = set()
-            self.last = game.frames
+        # Returning to a side room should not restart the clock each time.
+        room = (r('run_area'), r('run_node'), r('room'))
+        self.seen = self.visits.setdefault(room, set())
         if r('ground'):
             self.mark(game.frames, ('footing', (r('px')+8)//16, r('py')//16))
         self.mark(game.frames, ('objective', r('waves'), r('ambush'), r('boss_phase'),

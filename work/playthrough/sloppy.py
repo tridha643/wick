@@ -16,6 +16,7 @@ def play(g, start):
     drop = -1
     room = None
     faults = []
+    taken = set()
     while True:
         if not r('masks'):
             reason = 'death'
@@ -43,6 +44,16 @@ def play(g, start):
             blocked = 0
         enemies = g.actors(*range(1, k.SMOKE))
         fighting = enemies and (r('ambush') or r('doors_on') or r('waves'))
+        # Use the prompt that is actually visible. Do not swap a dropped
+        # weapon back on the next decision, or open the shop by mistake.
+        drops = [a for a in g.actors(k.WEAPON) if abs(a[1]-x) <= 13 and abs(a[2]-y) <= 6]
+        pickup = (room, *drops[0][1:3]) if drops else None
+        if (pickup and not fighting and r('near_weapon') and not r('near_gift') and
+                pickup not in taken and not flap and r('ground')):
+            taken.add(pickup)
+            g.play('u4 8')
+            g.log('pickup, gear', r('blade'), r('ember'))
+            continue
         if not fighting and blocked >= 60 and room not in faults:
             faults.append(room)
             g.log('lost', g.pos())
@@ -79,6 +90,8 @@ def play(g, start):
             sides = [s for s in range(4) if r('run_exits', s) != 255
                      and not r('run_locks', s) and s != r('run_enter')]
             side = sides[0] if sides else None
+            if side is not None and r('run_leave') in sides and r('run_arrive') != r('run_enter'):
+                side = r('run_leave')
             if side is None and r('run_kind') in (k.TREASURE, k.TRIAL):
                 side = r('run_enter')
             if side is None:
@@ -94,7 +107,7 @@ def play(g, start):
                 down = side == 3 and r('on_ledge')
         # After a failed crossing, steer through intermediate landings.
         # Keep the same twelve-frame reactions and the same missed presses.
-        if room == 96 and r('lit') and detour and detour.goal[1] < 128:
+        if room == 96 and r('lit') and detour and detour.goal[0] != r('room_right'):
             detour = target = None
         if not fighting and r('boss_phase') != 2 and (blocked >= 60 or g.frames-g.progress.last >= 150):
             if room == 96 and not r('lit') and g.actors(k.GREAT):
