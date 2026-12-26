@@ -221,6 +221,8 @@ const OWN_LEVEL: u8 = 2
 const OWN_TEMPER: u8 = 3
 const OWN_SENT: u8 = 4
 const OWN_PLACE: u8 = 5
+/// Four tiles and four colours: the wall behind a wax cache.
+const OWN_WALL: u8 = 6
 /// An old candle's own bytes: whether his line has been picked, which drawing he has, and whether he's talking.
 const OWN_PICKED: u8 = 0
 const OWN_DRAWN: u8 = 1
@@ -1732,7 +1734,12 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
             p.cp(kind_of("lamp"))
             p.when(.Z) { p => p.call("warm_lamp") }
         }
-        p.when(.Z) { p => p.call("add_actor") }
+        p.when(.Z) { p =>
+            p.call("add_actor")
+            p.load("new_kind")
+            p.cp(kind_of("wax cache"))
+            p.when(.Z) { p => p.call("hang_cache") }
+        }
     }
     p.op([0xC1, 0xE1, 0x05])
     p.jump_if(.NZ, "spawn_loop")
@@ -1839,6 +1846,26 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         })
     }
     p.jump("pick_palette")
+
+    // Puts the wax cache just added, whose slot HL is in, on the wall. It keeps what it covers.
+    p.label("hang_cache")
+    p.op([0x7D, 0xE6, 0xF0, 0xC6, OWN_WALL])
+    p.de("own")
+    p.op([0x5F])
+    p.load("new_x")
+    p.op([0xCB, 0x37, 0x4F])
+    p.load("new_y")
+    p.op([0xB1, 0x4F])
+    for page in 0..2u64 {
+        p.call("cell_corner")
+        if page > 0 { p.op([0x7C, 0xC6, 4, 0x67]) }
+        for i in 0..4u64 {
+            let look = if page == 0 { pepper.knight_art.CACHE_TILES[i] } else { 8 | pepper.knight_scenery.GLOW }
+            p.op([0x7E, 0x12, 0x13, 0x36, look])
+            if i < 3 { p.op([0x7D, 0xC6, if i == 1 { 31 } else { 1 }, 0x6F]) }
+        }
+    }
+    p.ret()
 
     // Over each way out of a fork hangs a picture of what the room there pays. The room isn't turned round yet.
     p.label("hang_signs")
@@ -2572,9 +2599,9 @@ pub fn ask_run(mut p: pepper.sm83.Asm, name: str) {
 
 /// Where other files join in: the name the engine calls, and the routine it goes to in whatever bank that lives. "" for
 /// nobody yet. Values go in C and B, a creature in DE, since `far` keeps those and loses A and HL.
-const HOOKS: [(str, str); 13] = [
+const HOOKS: [(str, str); 14] = [
     ("power_reset", "pw_reset"), ("power_tick", "pw_tick"), ("power_hit", "pw_hit"), ("power_kill", "pw_kill"), ("power_move", "pw_move"),
-    ("power_hurt", "pw_hurt"), ("power_wax", "pw_wax"), ("power_draw", "pw_draw"), ("page_open", "plain_pages"),
+    ("power_hurt", "pw_hurt"), ("power_wax", "pw_wax"), ("power_draw", "pw_draw"), ("power_banner", "pw_banner"), ("page_open", "plain_pages"),
     ("arm_look", "arms_look"), ("arm_start", "arms_start"), ("arm_active", "arms_active"), ("arm_shot", "arms_shot"),
 ]
 
@@ -3226,6 +3253,7 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.test_a()
     // In a room that's turned round, so is each cell.
     p.when(.NZ) { p => p.call("turn_cell") }
+    p.label("queue_drawn")
     p.load("q_write")
     p.op([0x6F, 0x26, 0xC5, 0x71, 0x3C, 0xE6, 15])
     p.store("q_write")
@@ -4235,9 +4263,12 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.op([0xCB, 0xEB])
     p.ret()
 
+    // It's on the wall. Sprites only flash over it, so a full line never hides it.
     p.label("look_cache")
-    p.op([0x1E, 3])
     p.call("stand_here")
+    p.load("m_flash")
+    p.cp(3)
+    p.when(.C) { p => p.op([0x1E, 0xFF]) }
     p.op([0x16, pepper.knight_art.sprite("cache")])
     p.jump("show")
 
@@ -4361,6 +4392,25 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.load("m_flag")
     p.call("flag_at")
     p.op([0xB6, 0x77])
+    // The wall behind it comes back.
+    p.load("m_x")
+    p.op([0xCB, 0x37, 0x4F])
+    p.load("m_y")
+    p.op([0xB1, 0x4F])
+    own(mut p, OWN_WALL)
+    p.op([0x54, 0x5D])
+    p.call("cell_corner")
+    for page in 0..2u8 {
+        for step in [1u8, 31, 1, 0] {
+            p.op([0x1A, 0x13, 0x77])
+            if step > 0 { p.op([0x7D, 0xC6, step, 0x6F]) }
+        }
+        if page == 0 {
+            p.call("cell_corner")
+            p.op([0x7C, 0xC6, 4, 0x67])
+        }
+    }
+    p.call("queue_drawn")
     p.jump("vanish")
 
     // The smoke gives everything back: the wax, and what you were holding unless it was plain.
@@ -8918,7 +8968,7 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
             p.load("run_reward")
             p.test_a()
             p.when(.NZ) { p =>
-                p.set("new_x", 24)
+                p.set("new_x", 128)
                 p.set("new_y", 64)
                 p.set("new_kind", kind_of("stand"))
                 zero(mut p, "new_flag")
@@ -10253,6 +10303,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
 
     p.label("draw_sprites")
     zero(mut p, "oam_i arm_body")
+    p.call("power_banner")
     p.hl("front")
     p.load("front_n")
     p.call("draw_list")

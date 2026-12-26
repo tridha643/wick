@@ -344,7 +344,7 @@ def video_memory_only_in_vblank():
         g.w('masks',4); g.w('inv',200); g.hold(*[('b','right'),('b',),('a','left'),('down','a')][f//9%4]); g.step(1)
     chase(CHASES[0],g=g)
     for f in range(400): g.w('masks',4); g.w('px',min(g.r('px'),150)); g.hold(*[('b','right'),('right',),('a','right'),('b',)][f//9%4]); g.step(1)
-    g.hold(); g.goto(LAMP_ROOM,60,80); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.step(1); g.put(5,CRAWLER,g.r('px'),g.r('py'),30,1); g.step(500)
+    g.hold(); g.goto(LAMP_ROOM,60,112); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.step(1); g.put(5,CRAWLER,g.r('px'),g.r('py'),30,1); g.step(500)
     print('   copies checked',seen[3],'most blocks in a frame',seen[1],'latest finish: line %.1f of 144-153, copy time included'%seen[0],seen[2],'most for creatures',most[0]); eq(bad[:5],[],'outside')
 @proof
 def hero_pixels_match_the_frame():
@@ -401,7 +401,7 @@ def every_move_in_layout_two():
     g=new(); g.w('glow',9); g.step(1); g.hold('a'); g.step(50); eq((g.r('glow'),g.r('embers')),(9,0),'A never shoots')
     # Select takes a weapon and rests, Up does not
     g=new(); g.put(0,WEAPON,60,80,0,0); g.a(0,'hits',1); g.step(3); g.press('up',n=2); g.step(50); eq(g.r('blade'),0,'Up only jumps'); g.w('px',60); g.step(2); g.press('select',n=2); g.step(3); eq(g.r('blade'),1)
-    g.goto(LAMP_ROOM,70,80); g.step(4); assert g.r('near_lamp'); g.press('select',n=2); g.step(20); eq(g.r('resting'),1)
+    g.goto(LAMP_ROOM,70,112); g.step(4); assert g.r('near_lamp'); g.press('select',n=2); g.step(20); eq(g.r('resting'),1)
 @proof
 def effects_leave_the_music_alone():
     names=['mu_wait','mu_rows','mu_order','mu_notes','mu_age','mu_decay','mu_env','mu_bar','mu_chord','mu_step']; runs=[]
@@ -574,7 +574,14 @@ def room_state(g):
     cells=[list(m[0xC700+y*16:0xC700+y*16+w]) for y in range(h)]
     tiles,cols=[[list(m[at+y*32:at+y*32+2*w]) for y in range(2*h)] for at in (0xD000,0xD400)]
     return cells,tiles,cols
-def turned(s): return [r[::-1] for r in s[0]],[r[::-1] for r in s[1]],[[c^0x20 for c in r[::-1]] for r in s[2]]
+MOUND=(191,193,194,195)   # a wax cache on the wall, which is the same both ways round
+def turned(s):
+    tiles,cols=[[r[::-1] for r in z] for z in s[1:]]
+    for t,c in zip(tiles,cols):
+        for x in range(len(t)):
+            if t[x] not in MOUND or c[x]!=14: c[x]^=0x20
+            elif x%2==0: t[x],t[x+1]=t[x+1],t[x]
+    return [r[::-1] for r in s[0]],tiles,cols
 @proof
 def rooms_turn_round_and_so_does_what_changes_in_them():
     for room in (*range(WAKING,GREAT_HALL+1),YARD):
@@ -669,7 +676,7 @@ def doors_go_where_the_run_says():
         for dy in (0,32):
             i=page+dy
             for y in (8,9): eq(g.p.memory[i+y*64:i+y*64+2],g.p.memory[i+(y-3)*64:i+(y-3)*64+2],'continuous rock')
-    g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
+    g.goto(LAMP_ROOM,60,112); eq((c(0,6),c(9,6)),(0,0))
     # Only the guardian closes the shrine. Touch the gift without pressing a button.
     g=rootwell(); g.walk(node_of(g,SHRINE)); shut=lambda:[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut()
     for i in living(g): g.a(i,'hits',0)
@@ -738,7 +745,7 @@ def cells(g): return [g.p.memory[0xC700+i] for i in range(256)]
 WATER,HOLD,LEVERGATE=4,5,0x86
 @proof
 def every_pool_room_loads_both_ways_round():
-    g=G(boot=150); names=poolview.names(); eq(len(names),100)
+    g=G(boot=150); names=poolview.names(); eq(len(names),100); looks=[]
     for i,n in enumerate(names):
         at=poolview.FIRST+i
         for flip in (0,1):
@@ -747,12 +754,16 @@ def every_pool_room_loads_both_ways_round():
                 g.step(1)
                 if g.r('room')==at and not g.r('leave') and g.r('shade_bg')==3: break
             g.w('inv',255); g.w('masks',4); g.step(1); eq((g.r('room'),g.r('room_flip')),(at,flip),n)
-            now=room_state(g)
+            now=room_state(g); mound=[bytes(g.p.memory[1,0x8000+t*16+i] for i in range(16)) for t in MOUND]
+            if g.find(CACHE): looks.append((n,mound))
+            for c in g.find(CACHE):
+                x,y=g.a(c,'x')//8,g.a(c,'y')//8; eq(now[1][y][x:x+2]+now[1][y+1][x:x+2],list(MOUND),n+' hides a wax cache')
             if flip: eq([list(map(list,x)) for x in now],[list(map(list,x)) for x in turned(before)],n+' turned')
             before=now
+    eq([n for n,x in looks if x!=looks[0][1]],[],'their wax caches look like something else'); print('   caches in',len(looks)//2,'rooms')
 @proof
 def black_water_slows_and_stops_shots():
-    g=G(boot=150); g.goto(LAMP_ROOM,24,80); g.clear(); g.hold('right'); g.step(20); eq(g.r('speed'),21)
+    g=G(boot=150); g.goto(LAMP_ROOM,24,112); g.clear(); g.hold('right'); g.step(20); eq(g.r('speed'),21)
     g.goto(pool_room('the sump'),32,192); g.clear(); g.w('glow',5); g.step(3); eq(g.r('wet'),1); x=g.r('px'); g.hold('right'); g.step(32); eq(g.r('speed'),9); assert 14<=g.r('px')-x<=19,g.r('px')-x
     g.hold('b'); g.step(60); eq((g.r('glow'),g.r('embers'),g.r('shots_n')),(5,0,0),'no shot under water, and none paid for'); g.hold(); g.step(30)
     # a shot fired down into it from the ledge above
@@ -1140,7 +1151,7 @@ def the_prompt_shows_the_button_of_his_layout():
         at+=len(''.join(art.split('const '+c+': str = """')[1].split('"""')[0].split()))//64
     def shown(g): return Counter(g.p.memory[0xFE00+i*4+2] for i in range(40) if 0<g.p.memory[0xFE00+i*4]<160)
     for two in (0,1):
-        g=arena(room=LAMP_ROOM); g.goto(LAMP_ROOM,50,80); g.w('layout',two); l=g.find(LAMP)[0]; g.w('px',g.a(l,'x')); g.w('py',g.a(l,'y')); g.step(6); eq(g.r('near_lamp'),1); s=shown(g); eq((s[ARROW],s[SELECT],s[SELECT+2]),(0,1,1) if two else (1,0,0),f'at a lamp, layout {two+1}')
+        g=arena(room=LAMP_ROOM); g.goto(LAMP_ROOM,50,112); g.w('layout',two); l=g.find(LAMP)[0]; g.w('px',g.a(l,'x')); g.w('py',g.a(l,'y')); g.step(6); eq(g.r('near_lamp'),1); s=shown(g); eq((s[ARROW],s[SELECT],s[SELECT+2]),(0,1,1) if two else (1,0,0),f'at a lamp, layout {two+1}')
         g.press('up',n=2); g.step(16); eq(g.r('resting'),1-two,'up');
         if two: g.step(30); g.press('select',n=2); g.step(16); eq(g.r('resting'),1,'select rests')
         g=arena(); g.w('layout',two); g.put(0,WEAPON,60,80,0,0); g.a(0,'hits',1); g.step(6); s=shown(g); eq((s[ARROW],s[SELECT],s[SELECT+2]),(0,1,1) if two else (1,0,0),f'over a weapon, layout {two+1}')
@@ -1554,6 +1565,88 @@ def the_old_candles_words_come_and_go():
     g.w('px',24); g.step(90); said=words(g); art=lambda:bytes(m[0,0x8000+i] for i in range(192)); rom=lambda n:bytes(m[BANK['elder_tiles'],SYM['elder_tiles']+n*192+i] for i in range(192))
     for key in ('start','select'):
         g.p.button(key,4); g.step(40); g.p.button(key,4); g.step(30); eq(words(g),said,key); assert art() in (rom(0),rom(1)),key
+def on_lines(m,ours):
+    "how many of the lines that sprites `ours(tile, flags)` draw something on are lost to the ten on a line, of how many"
+    lines=[0]*144; lost=asked=0
+    for i in range(40):
+        y,x,t,f=m[0xFE00+i*4:0xFE04+i*4]
+        for j in range(max(0,y-16),min(144,y)) if y<160 else ():
+            at=0x8000+16*(t&254)+2*(j-y+16); b=f>>3&1
+            if ours(t,f) and 0<x<168 and m[b,at]|m[b,at+1]: asked+=1; lost+=lines[j]>=10
+            lines[j]+=1
+    return lost,asked
+@proof
+def a_wax_cache_is_on_the_wall():
+    # No crowd can take sprites from it. Broken, it leaves the wall that is there when he comes back.
+    def wall(g,x,y): return [g.p.memory[b,0x9800+(y//16*2+j)%32*32+(x//16*2+i)%32] for b in (0,1) for j in (0,1) for i in (0,1)]
+    for flip in (0,1):
+        g=G(boot=150); g.door(WAKING,flip=flip,side=flip); g.step(60); c=g.find(CACHE)[0]; x,y=g.a(c,'x'),g.a(c,'y')
+        eq(room_state(g)[1][y//16*2][x//16*2:x//16*2+2]+room_state(g)[1][y//16*2+1][x//16*2:x//16*2+2],list(MOUND),'in the room')
+        for i in range(12): g.a(i,'kind',0) if i!=c else g.a(c,'hits',1)
+        g.w('px',x-24+48*flip); g.w('py',y); g.w('face',flip); g.step(3); drawn=wall(g,x,y); eq(drawn[:4],list(MOUND),'on the screen')
+        g.press('b',n=3); g.step(30); eq(g.find(CACHE),[]); bare=room_state(g); shown=wall(g,x,y); assert not set(shown[:4])&set(MOUND)
+        g.door(WAKING,flip=flip,side=flip,state=g.r('run_state',g.r('run_node'))); g.step(60); eq(len(g.find(CACHE)),1,'the other one'); eq(room_state(g)[1:],bare[1:],'the same wall'); eq(wall(g,x,y),shown)
+@proof
+def a_new_name_never_loses_a_letter():
+    row=lambda n:[ROM[BANK['pw_words'],SYM['pw_words']+n*4+i] for i in range(4)]
+    g=arena(); ROM=g.p.memory; crowd=((FLY,-14,-38),(FLY,14,-38),(FLY,0,-30),(CRAWLER,20,0),(CRAWLER,-22,0),(FLY,26,-44)); wide=0
+    for n in range(23):
+        w,src,hi,upper=row(n); wide=max(wide,upper or w,w-upper)
+        for i,(k,dx,dy) in enumerate(crowd): g.put(i,k,80+dx,80+dy,120,1); g.a(i,'open',200)
+        for k,v in dict(pw_badge=n,pw_wide=w,pw_src=src,pw_src_hi=hi,pw_split=upper,pw_follow=1,pw_life=60,power_pop=3,pw_ink=15,pw_draw_at=g.r('frame'),pw_dirty=BANK['pw_text0'],inv=129).items(): g.w(k,v)
+        seen=0
+        for f in range(24):
+            g.w('px',80); g.hold(*(['b'] if f%8<3 else [])); g.step(1); lost,asked=on_lines(g.p.memory,lambda t,b:b&8 and t<18); eq(lost,0,(n,f)); seen+=asked>0
+        assert seen>18,(n,seen); g.w('pw_life',0); g.step(2)
+    print('   23 names, at most',wide,'sprites in a row')
+@proof
+def a_pop_never_shows_the_last_ones_sprites():
+    g=arena(); m=g.p.memory; tiles=lambda:bytes(m[1,0x8000:0x8120]); sprites=lambda:sum(0<m[0xFE00+i*4]<160 and m[0xFE03+i*4]&8 and m[0xFE02+i*4]<18 for i in range(40))
+    for old in (2,3):
+        for new in (dict(power_chain=5,pw_hold=1),dict(pw_coins=11,pw_settle=1)):
+            for k,v in dict(pw_wide=old,pw_ink=15,power_pop=1,pw_follow=1,pw_life=30,pw_dirty=1,pw_draw_at=g.r('frame')).items(): g.w(k,v)
+            for i in range(3): g.w('pw_tiles',(0xA5,0x11,0x33)[i],i)
+            g.step(8); was=tiles(); eq(sprites(),old)
+            for k,v in new.items(): g.w(k,v)
+            changed=0
+            for f in range(6):
+                g.step(1); n=sprites()
+                if tiles()!=was: changed+=1; assert n in (0,g.r('pw_wide')),(old,new,f,n)
+            assert changed>3; g.w('pw_life',0); g.w('power_pop',0); g.step(4)
+@proof
+def no_prompt_touches_a_sign():
+    # A sign's letters are 160 to 195 in the room's picture, less the mounds. A prompt is three sprites at most, over the thing he stands at.
+    for room in range(WAKING,GREAT_HALL+1):
+        for two in (0,1):
+            g=G(boot=150); g.w('layout',two); g.goto(room); m=g.p.memory
+            for kind in (LAMP,GREAT):
+                for l in g.find(kind):
+                    g.w('px',g.a(l,'x')); g.w('py',g.a(l,'y')); g.w('inv',200); g.step(8); t=room_state(g)[1]; cx,cy=g.r('cam_x'),g.r('cam_y'); hits=[]
+                    for i in range(40):
+                        y,x,tile,f=m[0xFE00+i*4:0xFE04+i*4]
+                        if not 0<y<160 or y-16+cy>g.r('py')-24: continue
+                        for px in (x-8,x-1):
+                            for py in range(y-16,y,4):
+                                r,c=(py+cy)//8,(px+cx)//8
+                                if 0<=r<len(t) and 0<=c<len(t[0]) and 160<=t[r][c]<196 and t[r][c] not in MOUND: hits.append((tile,r,c))
+                    eq(hits,[],(room,two))
+@proof
+def the_lantern_is_the_way_over_its_pit():
+    # Nothing flies there. A jump, the bounce off the lantern and the jump it gives back carry him over, either way round.
+    for flip in (0,1):
+        g=G(boot=150); g.door(PIT,flip=flip,side=flip,kind=OPENING); g.step(45); on,back=('right','left')[::1-2*flip]; far=lambda:g.r('px') if not flip else g.r('room_right')-g.r('px')
+        eq([g.a(i,'kind') for i in range(12) if g.a(i,'kind') in (CRAWLER,FLY,BRUTE,NEEDLEFLY)],[]); flames=g.r('masks'); start=cut=jump=0
+        for f in range(260):
+            keys={on}
+            if not start and far()>=70: start=f+1
+            if start and f-start<20: keys.add('a')
+            if start and not cut and f-start>10 and g.r('vy')<128 and far()>=106: cut=f+1
+            if cut and f-cut<6: keys|={'down','b'}
+            if cut and not jump and g.r('bounce'): jump=f+14
+            if jump and jump<=f<jump+20: keys.add('a')
+            g.hold(*keys); g.step(1)
+            if far()>=196 and g.r('ground'): break
+        assert jump and far()>=192 and g.r('masks')==flames,(flip,start,cut,jump,far(),g.info())
 def one(n):
     import contextlib,signal
     # 25 seconds of its own work, as the machine may be busy. The clock on the wall is for one that hangs without working.

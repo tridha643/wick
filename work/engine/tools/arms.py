@@ -227,7 +227,7 @@ def healing():
   shoot(g,7,24)
  assert len(calls(log,'power_hit'))==3
  eq(fields(g,'masks','relight'),(2,3),'Cap blocks smoulder recovery')
- g.goto(LAMP_ROOM,70,80);g.w('layout',0);g.w('masks',2);g.step(4)
+ g.goto(LAMP_ROOM,70,112);g.w('layout',0);g.w('masks',2);g.step(4)
  assert g.r('near_lamp') and g.r('blade')==7
  g.press('up',n=2);g.step(30)
  eq(fields(g,'masks','resting'),(2,1),'nor does a lamp')

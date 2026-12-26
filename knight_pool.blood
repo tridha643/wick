@@ -1482,24 +1482,25 @@ priv fn hall() -> Vec<PoolRoom> {
 // ---- The Crossing and the quiet rooms ----
 //
 // What each `*` is, counted along the rows from the top (from the right in a mirrored room):
-//   burnt candles   1 the shelf of the last eight runs, 2 the mirror that changes outfits
+//   burnt candles   1 a gift on the upper shelf, 2 the mirror that changes outfits
 //   rests          1 and 2 any earned bonuses, 3 to 5 the oils, 6 the forge or cabinet
 //   chandlers   1 and 2 weapons, 3 the third weapon, 4 health, 5 an oil
 // Only earned bonuses appear on the two upper shelves.
 
 priv fn crossing_and_stops() -> Vec<PoolRoom> {
     [
-        // The well at your feet, the lamp on its lip, and the shelf and mirror on the other side.
+        // Everything he uses stands on the right: the mirror, the lamp and the way on. The well is at the far left, and
+        // nothing lies beyond it.
         room(HUB, CROSSING, "burnt candles", RIGHT, DOWN, """
             ####..####
             ##......##
             #........#
-            #..----..#
-            #........#
-            #.--..--.#
+            #...----.#
+            #.....*..#
+            #.....---#
             #.........
-            #*.*...L..
-            #####..###
+            #....*.L..
+            #..#######
         """).door(UP, 0).one_way_round(),
 
         // A straight walk under the old candle's shelves. After all four bosses the ceiling opens to the Hall.
@@ -1795,8 +1796,8 @@ pub const PROPS: [(str, str, u8, u8, u8); 451] = [
     ("what he kept", "bars", 11, 10, 6), ("what he kept", "slit", 14, 2, 1), ("what he kept", "bars", 14, 4, 6),
     ("what he kept", "slit", 17, 2, 1), ("what he kept", "bars", 17, 4, 6), ("what he kept", "spent", 20, 9, 1),
     ("what he kept", "stub", 20, 12, 1),
-    ("burnt candles", "candelabra", 3, 10, 1),
-    ("burnt candles", "chain", 15, 3, 2),
+    ("burnt candles", "candelabra", 7, 10, 1),
+    ("burnt candles", "chain", 4, 2, 3),
     ("the sealed door", "candelabra", 12, 10, 1),
     ("the sealed door", "chain", 3, 2, 2),
     ("far end", "candelabra", 9, 10, 1), ("far end", "chain", 2, 2, 2),
