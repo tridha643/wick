@@ -5,7 +5,7 @@ Handoff snapshot from 2026-12-26. Where a note says `docs/` or `wick-knight/*.md
 | Part | Folder | State at the move | Next | Model |
 |---|---|---|---|---|
 | Engine, joining | `work/engine` | **B1 done and rechecked by the lead**: the run, all 97 rooms, saves, five bosses, damage in quarters, quiet boss rooms. 78 of 78 proofs | playtest bugs, then join creatures, weapons, music, pages and power, one commit each | Opus 5.6 |
-| Boss proofs, whole run by script | `work/bosses-*`, `work/playthrough` | bosses reproven in the run in quarters: 64 of 64 by the worker, the lead's rerun is going. Bot has played Rootwell through the worm | a bot that plays from new game to ending | Astra |
+| Boss proofs, whole run by script | `work/bosses-*`, `work/playthrough` | bosses reproven in the run in quarters: 64 of 64, rechecked by the lead with the new buttons and jump. Bot has played Rootwell through the worm | a bot that plays from new game to ending | Astra |
 | Art | `work/art` | finished and installed: effects, emblems, title, death, dawn, credits, mirror, Crossing, **the new jump**. Outfits await design approval (`art/outfits.png`) | jump polish, one mood sample for the title | Opus 5.6 |
 | Creatures | `work/creatures` | finished: all 38 fights cleared, 25/25 answers. File, engine patch and lever patch go in together. Over its time budget in 14 of 182,933 calls (breaking walls and webs) | engine worker joins it; fights end in under 20 s, so try one more wave when balancing | Astra |
 | Worm, bell, drain, rig | `work/bosses-early` | finished, in the game, rechecked by the lead: 32 of 32 boss proofs | set `WHOLE` to 4 when damage moves to quarters, recheck times with real weapons | Opus 5.6 |
