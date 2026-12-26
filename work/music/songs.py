@@ -153,7 +153,7 @@ E:0G#4 6B4 8E5 e-'''
 titled='''Am:0A4 6C5 8B4 cE5
 G:0D5 6B4 8G4 cD4
 F:0E4 4F4 8A4 e~E4
-E:0G#4 7-'''
+E:0G#4 7- c~B3 e~E4'''
 add(11,'Title',6,0,0x57,'0102',phrase(titlea,t0)+phrase(titleb,t0)+phrase(titlea,t1)+phrase(titlec,t1)+phrase(titleb,t1)+phrase(titled,t0))
 # Crossing. Four new layers rise from the quiet two-part tune.
 home=[('0R 6+V 8O e+V','4U a+T cV','K... ..h. g... ..h.'),('0R 4+T 8V c+O','2+V 6U cT','K... .... g..h ....'),('0R 6+V 8T c+V','4V 8+U eT','K... ..h. g... ..h.'),('0R 4+V 8O b- e+V','6T a+V','K... .... g... ....')]
@@ -165,10 +165,12 @@ hb=phrase('''C:0E4 4G4 8C5 e+B4
 G:0B4 6A4 8G4 c~D4
 Am:0A4 4E4 8C4 c+D4
 B:0D#4 8F#4 d-''',home)
-hc=phrase('''G:0B4 6D5 8C5 cB4
-D:0A4 6F#4 8D4 c+F#4
-Em:0E4 4G4 8B4 c~E4
-C:0G4 7- c+E4 e+G4''',home)
+# A step down through G, F#, E before the last climb.
+hc=[
+ bar('G','0B4 6D5 8C5 cB4','0G3 6+D3 8B2 e+D3','4B3 a+D4 cD3',home[0][2]),
+ bar('D','0A4 6F#4 8D4 c+F#4','0F#3 4+A2 8D3 c+A2','2+A3 6F#4 cD4',home[1][2]),
+ part('Em','0E4 4G4 8B4 c~E4',*home[2]),
+ part('C','0G4 7- c+E4 e+G4',*home[3])]
 hd=phrase('''Am:0C5 6B4 8A4 cE4
 B:0F#4 6E4 8D#4 c+B3
 Em:0E4 6G4 8B4 cE5
@@ -196,7 +198,11 @@ me=phrase('''Am:0A4 3C5 6E5 8G5 bE5 eC5
 D:0F#5 3D5 6A4 9F#4 c~D4
 G:0D5 3B4 6G4 8D4 bG4 eB4
 E:0G#4 3B4 6E5 8- e~E4''',wing,2)
-add(4,'Mothwood',132,0,0x43,'0102',ma+mb+ma+mc+md+me+ma+mc)
+# Hold the answer back for the last two wing beats into the repeat.
+mf=mc[:2]+[
+ part('E','0E5 2D5 4B4 6G#4 8E4 bB4 eG#4',*wing[0]),
+ bar('Am','0A4 3C5 6E5 9- e~E4','0A2 3E3 6A3 9- eE3','2C4 5+E4','K..h ..K. S... ..gg')]
+add(4,'Mothwood',132,0,0x43,'0102',ma+mb+ma+mc+md+me+ma+mf)
 # Hall. The title inverted, the upper note cut off. The footfalls get closer.
 slow=[('0R 6- aV e-','8T','K... .... ..g. ....'),('0R 8O a-','4V','K... .... K... ....')]
 fast=[('0R 4V 8O b- cV','6U eT','K... K..h K... g...'),('0R 4T 8V cO f-','2T 6V eU','K... g... K..h g...')]
@@ -212,13 +218,17 @@ shc='''Dm:0A4 4F4 8E4 b- e~D4
 Eb:0Bb4 4G4 8F4 b- e~Eb4
 Am:0E5 4C5 8B4 cA4
 E:0G#4 4B4 8E5 a-'''
-add(12,'Snuffers-Hall',6,128,0x54,'2100',phrase(sha,slow)+phrase(shb,slow)+phrase(sha,fast)+phrase(shc,fast)+phrase(shb,fast)+phrase(sha,slow))
+# The chase catches up with the opening tread. Cut everyone on the missing high note.
+shd=phrase(sha,fast)[:2]+[
+ bar('Am','0E4 6C4 8B3 b-','0A2 4B2 6C3 8B2 b-','2E3 6A3','K... K.h. K... ....'),
+ bar('E','8~G#3 cB3','4E2 8B2 cE3 eG#2','aG#3','.... K... K... g.g.')]
+add(12,'Snuffers-Hall',6,128,0x54,'2100',phrase(sha,slow)+phrase(shb,slow)+phrase(sha,fast)+phrase(shc,fast)+phrase(shb,fast)+shd)
 # Short signatures. One-shot slots. Leave the final few steps quiet.
 add(7,'Rest',6,128,0x55,'0102',[
  bar('F','0A4 3C5 4B4 6E5 8D5 cC5','0F3 4A3 8C4 cA3','2C4 aA3',empty),
  bar('Am','0A4 8~E4 c-','0A3 4E3 8A2 c-','4C4',empty)],False)
-add(8,'Great-Lamp',5,64,0x55,'0102',[
+add(8,'Great-Lamp',4,64,0x55,'0102',[
  bar('Am','0A4 3C5 4B4 6E5 8D5 aB4 cG5 eE5','0A2 4E3 8A3 cE3','2C4 6A3 aC4 eE4','K... ..h. S... ...h'),
  bar('A','0C#5 2D5 4E5 6A5 e-','0A2 2E3 4A3 6C#4 8A3 e-','1E4 5C#4 aA3','K... ..h. .... ....')],False)
-add(9,'Ability',4,0,0x53,'2012',[bar('Am','0E4 1A4 2C5 4E5 6D5 8A5 c~E5 e-','0A2 2E3 4C4 6E3 8A3 c-','3C4 7E4','K... h... g... ....')],False)
+add(9,'Ability',4,0,0x53,'2012',[bar('Am','0E4 1A4 2C5 4E5 6D5 8C5 aB4 cA4 e-','0A2 2E3 4C4 6E3 8A3 c-','3C4 7E4','K... h... g... ....')],False)
 add(10,'Death',5,0,0x54,'2100',[bar('Am','0E5 3C5 4B4 6G#4 8A4 cA3 f-','0A3 4E3 6G#3 8F3 aE3 cA2 f-','2C4 8A3','g... .... .... ....')],False)

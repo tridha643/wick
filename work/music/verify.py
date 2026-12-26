@@ -2,9 +2,16 @@ from build import *
 import io
 from pyboy import PyBoy
 rom,s=load('.')
-def boot(n=1,lit=False):
+def boot(n=1,lit=False,lamps=0):
  r=bytearray(rom)
  r[s['select_song']+1]=n
+ if n==0:
+  # Redirect the three-byte light slot through unused fixed ROM.
+  a=s['world_end']
+  code=bytes([62,lamps,205])+s['music_lamps'].to_bytes(2,'little')+bytes([201])
+  assert a+len(code)<0x4000
+  r[a:a+len(code)]=code
+  r[s['light']:s['light']+3]=bytes([205])+a.to_bytes(2,'little')
  if lit:r[s['light']:s['light']+3]=bytes([205])+s['music_lit'].to_bytes(2,'little')
  p=PyBoy(io.BytesIO(r),window='null',cgb=True,sound_emulated=True)
  p.set_emulation_speed(0)
