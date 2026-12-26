@@ -49,6 +49,7 @@ for folder in [
             shutil.copy(src, dest)
 shutil.copy(root / "work/package.blood", work / "work")
 shutil.copytree(root / "work/wickfall", work / "work/wickfall", ignore=shutil.ignore_patterns("draw", "sound"))
+shutil.copytree(root / "work/art/menus/new", work / "work/art/menus/new")
 paths = ["tools", "work/engine/tools", "work/pages", "work/playthrough"]
 os.environ.update(
     WORK=str(work),
