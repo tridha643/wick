@@ -3,7 +3,7 @@ from PIL import ImageDraw,ImageFont
 names="Pin|Twin needles|Match spear|Scissors|Fishhook|Thorn whip|Bell hammer|Snuffer's cap|Spark|Scatter|Gob|Long needle|Wax mines|Halo|Drain jet|Moth swarm".split('|')
 def sheet():
  out=Image.new('RGB',(4*328+8,4*320+8),'#080d1c');draw=ImageDraw.Draw(out)
- font=ImageFont.truetype('/System/Library/Fonts/Menlo.ttc',15)
+ font=ImageFont.truetype('DejaVuSansMono.ttf',15)
  for i in range(16):
   d=(i//4+i%4)%2;g=equip(i,d);g.goto(2,84,144);g.clear();g.w('px',84);g.w('py',144);g.w('inv',0);g.w('glow',9);g.w('layout',1);g.w('dir',d);g.w('face',d);g.w('pin_flash',0);g.step(20)
   assert g.r('blade' if i<8 else 'ember')==i

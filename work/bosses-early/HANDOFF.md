@@ -1,113 +1,88 @@
 # Worm, bell, drain, and the boss rig
 
-**The rig, the thorn worm and the great bell are finished and proven. The drain is designed below, with no code written yet.**
+**All three fights are finished, proven and installed** in the root `knight_bosses.blood` (worm, bell, drain, and the husk, which the engine's own proofs use). `knight_rig.blood` is unchanged. GIFs from the real ROM: `art/fight_worm.gif`, `fight_bell.gif`, `fight_drain.gif`.
 
-| | State | In the project? |
-|---|---|---|
-| `knight_rig.blood` (one player for all five bosses) | finished | yes, the same file as `ready/knight_rig.blood` |
-| Thorn worm, area 1 | 9 of 9 proofs pass | no |
-| Great bell, area 2 | 9 of 9 proofs pass | no |
-| Drain, area 3 | design only | no |
-| GIFs of the fights, final report | not started | no |
+You own `knight_bosses.blood`, `knight_rig.blood` and this folder. The late bosses use the rig too, so don't change what it does without a strong reason.
 
-The project's `knight_bosses.blood` is still the original, with only the husk (a practice boss). Nothing half-done of mine is in the project. `ready/knight_bosses.blood` is worm + bell + husk. It builds, and could go in today.
-
-## The job
-Build three boss fights for Wick, a Game Boy Color roguelike action-metroidvania in the Blood language. Dead Cells is the benchmark. Finish all three, install them, then report once. The coordinator's standing rules:
-- Own only `knight_bosses.blood`, `knight_rig.blood` and your own scratch folder. Never edit, move or delete anyone else's file. Do the work yourself, no subagents. No commits. If the engine lacks something, work around it and put it in the report.
-- A great fight is learned by losing once and won by staying close. Every attack has its own pose and its own warning sound on the same frame, at least 24 frames before it hurts. Nothing hits from off screen, nothing is unavoidable, no attack comes three times running.
-- One opening per boss, about 70 frames, round again within about 10 seconds. It uses the area's lesson (dash for the worm, cling for the bell, second jump for the drain), but the boss is beatable without it.
+## The standing rules
+- A great fight is learned by losing once and won by staying close. Every attack has its own pose and warning sound on the same frame, at least 24 frames before it hurts. Nothing hits from off screen, nothing is unavoidable, no attack comes three times running.
+- One opening per boss, about 70 frames, round again within about 10 seconds. It uses the area's lesson, but the boss can be beaten without it.
 - Below half health it's faster and changes one thing. 60 to 90 seconds with the starting weapons.
-- Parts lag, overshoot and settle at 60 frames a second. The last blow uses FEEL.md's five beats: coil, strike, hold, break, settle.
-- The view is 160x144 with no status bar. Boss health is a 3-line strip on the top edge. No name banner. Assume no bottom bar and no window layer.
-- Prove everything on the real ROM, look at the frames, and fix what looks wrong.
-- The rig stays free of anything specific to one boss. The moth and Snuffer builder's needs come before polish here.
+- The view is 160x144. Boss health is 3 lines on the top edge. No banner, no window layer.
 - Memory CD00 to CEFF is the rig's, in boss fights only.
-- Final report: how each fight plays, proof results, timings, what's weakest, engine requests, and true-speed GIFs from the real ROM at `build/wick-art/fight_worm.gif`, `fight_bell.gif`, `fight_drain.gif`.
-
-Docs I worked from, which belong to other parts: ENGINE.md (section 5 is bosses), FULL.md ("Bosses"), FEEL.md, and `design/SCREEN.md` in the project.
 
 ## Build and prove
-Needs `blood` 0.0.23 in `~/.blood/bin`, and Python with pyboy 2.9.1, pillow 13.0.0 and numpy 2.5.5 (I ran 3.13.18).
 ```
-export WORK=/tmp/bosswork
-./build.sh "$(git rev-parse --show-toplevel)"          # copies its sources to $WORK, adds these bosses, builds, checks banks
-cd tests
-python bossproofs.py worm            # all nine, 8 at a time. Under 5 minutes here for both bosses run together
-python bossproofs.py bell
-python bossproofs.py bell sprites timing      # just some
-python win.py bell                   # 8 scripted wins: time, hits taken, damage by state
-python t1.py bell 600 [flip]         # /tmp/t1.png, a strip of the fight
-python crop.py bell START COUNT STEP COLUMNS [flip]    # /tmp/crop.png
-python death.py bell STEP [flip]     # death.png under TMPDIR (system temp by default)
+export WORK=$(mktemp -d)            # private scratch build
+./build.sh "$(git rev-parse --show-toplevel)"          # copies its sources to $WORK, adds these bosses, builds, checks banks. Never writes to the project
+cd tests; PY=~/.wick-py/bin/python
+$PY bossproofs.py worm               # all of them, 4 emulators at once, about 30 s a boss
+$PY bossproofs.py drain sprites timing     # just some
+$PY win.py bell                      # 12 scripted wins: time, hits taken, damage by state
+HITS=150 $PY win.py bell             # the same with another health, without building
+$PY look.py drain 512 8 OUT.png [flip] [low] [state]    # a strip of the fight, from where a state begins
+$PY gif.py drain OUT.gif [flip] [x] [seed]              # true speed: every third frame for 50 ms
+$PY death.py drain 6                 # death.png under TMPDIR (system temp by default)
 ```
-`build.sh` never writes to the project. To install, copy `$WORK/knight_bosses.blood` over the project's.
+To install, copy `$WORK/knight_bosses.blood` over the project's. Then the engine's `proofs.py` and `banks.py`.
 
-`src/`: `head.blood` (shared top, `choose`), `worm.blood`, `bell.blood`, `rig.blood`, `husk_original.blood`, `join.py`. A boss file is its row, a line `//ROW`, then its code with `priv fn NAME(mut p)`. In the sources write `rig.`; `join.py` expands it to `pepper.knight_rig.`. It picks up `drain.blood` by itself once that exists. The husk stays because the engine's own proofs use it.
+`src/`: `head.blood` (health, `choose`), `worm.blood`, `bell.blood`, `drain.blood`, `rig.blood`, `husk_original.blood`, `join.py`. A boss file is its row, a line `//ROW`, then its code. Write `rig.`; `join.py` expands it.
 
-`tests/`: `bl.py` has class `B`, which starts a fight. `hero.py` has the log and the scripted hero. `worm_hero.py` and `bell_hero.py` are the players. The drain needs `drain_hero.py` with class `DrainHero`.
+## Measured on 26 December, on the Linux machine, with the new weapon order
+Full output in `results/`. Worm 10 of 10, bell 10 of 10, drain 12 of 12. The engine's 69 of 69, 971 calls checked and 0 wrong, `blood test` 61 of 61. The two old games build byte for byte.
 
-**Paths:** I made these copies portable and tested them from this folder. The build and three proofs a boss passed. The only fixed paths left are the `/tmp/bosswork` default (set `WORK`) and pictures written to `/tmp`. `gif.py` only has a `save` function; I never ran it on a full fight.
+| | Worm | Bell | Drain |
+|---|---|---|---|
+| Health, in plain hits | 118 | 165 | 330 |
+| Warning before it hurts | 26 to 46 frames | 40 to 50 | 32 to 49 |
+| Hits taken with only roll and jump, 8 runs of 3000 frames | 0 | 0 (flies removed) | 0 |
+| Scripted wins, 12 runs | 68 to 73 s | 70 to 87 s | 63 to 80 s |
+| Opening | 70 frames, at most 9.3 s apart | 70, at most 8.3 s | 70, then 66 more with the head out, at most 6.6 s |
+| Boss sprites, of 24 | 20 | 24 | 24 |
+| Think and draw, mean and worst | 16 and 32 lines (46 once, in the entrance) | 19 and 35 | 17 and 32 |
+| Busiest crammed frame, of 154 lines | 137, none missed | 150, none missed | 149, none missed |
 
-## Measured, on the project's sources of 26 December, 10:48
-All nine proofs for both bosses, rerun just before this move. Full output is in `results/`.
+- `answers`, new, for all three: a slash into the plough, the swing or the arm stops it, costs him nothing and leaves it soft; a slash downwards bounces. The boss's soft and bronze parts were tried once they had settled, 6 drops each way round.
+- `room_restored` now also runs below half health, so it covers the flood.
+- Drain only: `background` (the mouth changes whole, in its own colours, on every frame) and `ways_past_the_arm`.
+- **Bell, changed:** below half it lies tipped for 86 frames, not 56. Its second waves were still running through the opening, so a slam only paid 4 damage and wins ran from 51 to 96 s. Health went from 100 to 165 to match.
 
-| | Worm | Bell |
-|---|---|---|
-| Warning before it hurts | 26 to 46 frames | 40 to 50 frames |
-| Hits taken using only roll and jump, 8 runs of 3000 frames | 0 | 0 (flies removed, see below) |
-| Scripted wins, 4 runs | 58 to 83 s | 52 to 94 s |
-| Opening | 70 frames, at most 9.3 s apart | 70 frames, at most 8.3 s apart |
-| Boss sprites, of 24 | 20 | 24 |
-| Longest a part is gone | 2 frames | 2 frames |
-| Think and draw, mean and worst | 16 and 32 lines (46 once, in the quiet entrance) | 19 and 35 lines |
-| Busiest crammed frame, of 154 lines | 137, none missed | 151, none missed |
+## How the drain works
+- **The arm** (`arm_sweep`) starts at the edge of the picture farther from him and scrapes to the far wall at 4 pixels a frame, 5 below half. It follows the floor: `drain_reach` swaps the pose over the pools. Jump it, roll through it, or slash it. Ledges and shelves are above it. Hard against the island in a pool a plain jump isn't enough, so roll.
+- **The fist** (`arm_slam`) follows him, makes up its mind 12 or 13 frames ahead, and sticks for 70 frames. `YIELDS` damage to that hand drags the head out towards him, soft and taking double.
+- **The breath** (`inhale`) pulls half a pixel a frame for 84 frames, and lifts him to the head once he's within 18 of the middle. The head is soft then, a fair risk.
+- **The hands on the rim are always soft**, so there's always something to hit.
+- **The water** rises in two steps once it's below half. Dry: two low ledges and two shelves. FULL.md says two ledges; I kept the four, as the shelves are where the breath and the fist reach.
+- **Where the engine's flood routine goes:** everything under "The water" in `drain.blood` (`tides`, `tide_rows`, `tide_row`) and the two calls to it, `drain_tide` in `drain_think` and `drain_ebb` in `drain_draw`, plus `drain_fill` in `drain_over`. It has to fill cells 0x81 to 0x8E, draw tile rows 16 to 18, put water behind him over the pools and in front of him on the banks, and take it all back.
 
-- **Worm:** 110 hits. Bursts up where you stood, ploughs the room at head height, or rains thorns. After the plough its head lies at the wall and takes double.
-- **Bell:** 100 hits. Swings, slams and sends waves, or calls flies. Bronze rings, only the clapper is soft. After a slam it tips over, clapper out, and takes double. Below half it swings lower and the waves come in pairs, 38 frames apart so you can land and jump again (24 was unfair).
-- `avoidable` removes the bell's flies: they need swatting, not dodging. Say so in the report.
-- One scripted bell win, at 52 s, is under the 60 s goal, and two bell or worm times sit near 90. Health may want tuning when the real weapons land.
-- 151 of 154 lines is tight. Rerun `timing` whenever the engine changes.
-- Not proven yet, for any boss: that a clash stops the plough or the swing, and that a downward slash bounces. I planned one more proof, `answers`.
-- The engine's own `proofs.py` hasn't been run against my latest build.
-
-## The drain: next three steps
-1. **Write `src/drain.blood`** to the design below. Get the mouth on screen first: `bg_place` until it answers `.C`, then the entrance move.
-2. **Write `tests/drain_hero.py` and fix the drain's test settings:** in `bl.py`, `START['drain']` from (60,80) to about (60,144). In `bossproofs.py`, `AT` and `PART` assume three creatures; with `crowd: 0` a tile below 56 is itself, and tile n from 56 up is drawn as n + 22. The `mine` test in `sprites` and `own` in `hero_dies_midfight` use the same ranges. Add a background proof, copied from `a_boss_background_changes_all_at_once` in the engine's `proofs.py`.
-3. **Pass all nine proofs, then finish the job:** write `answers`, run the engine's proofs, install, record the GIFs, report.
-
-### Its room, "the last drain" (room 60)
-`results/drain_arena.png` shows it, `results/drain_art_film.png` the look to aim for. 256x176 pixels, camera y goes up to 32.
-- Shelves at y 80, columns 3-5 and 10-12. Low ledges at y 112, columns 1-2 and 13-14. Doors in rows 7-8 at both ends.
-- Island (columns 7-8) and banks (0-2, 13-15) have their top at y 144. Black water pools in columns 3-6 and 9-12, floor at y 160.
-- Black water only slows running, from 21 to 9 sixteenths of a pixel a frame, and stops shots. Rolls and jumps aren't slowed.
-- In my early test the fight never started. I think that's only because area 3 has no boss row yet: `boss` read 0, and px 120 passes the engine's start rule (36 to 168). Unconfirmed.
-
-### The design I'd settled on (nothing here is tested)
-- **Mouth:** 12x10 tiles. Centre it at (128, 88), so `bg_place` takes tile corner (10, 6). It hides the inner ends of the two shelves, so set cells 0x55 and 0x5A to 0 in the fight and back to 1 in `drain_over`. The engine puts the picture back by itself. Set `rig_x_2`, `rig_y_2` to the centre and leave them, apart from the shift below.
-- **Row:** `name: "drain", area: 3, art: pepper.knight_boss_art.DRAIN, crowd: 0`. A picture can't straddle the gap in its tiles, which is at 56 with `crowd: 0`. A layout that fits: eyes 0, left 6, right 20, right rope 34, left rope 40, head 56, with splashes in `stay` from 46 and from 72. The art's own layout puts the head at 46, which straddles it.
-- **Poses and moves** are in the art already (`art_move(2, "sweep")` and so on). Start from those, then adjust.
-- **Uneven floor:** the art assumes a flat one. Its slamming hand ends about 64 below the centre, 8 into the island but short of the pool floor. Moving `rig_y_2` down about 12 while the hand is over a pool fixes it, and the eyes and head follow. The sweep needs the same, or a hero in a pool stands safely under it.
-- **Sweep** (sound `arm_sweep`): one arm along the floor. Jump or roll. A clash knocks it back and leaves it limp and soft for a while, without double damage. `rig_face` mirrors it, so it can start from either side.
-- **Slam** (`arm_slam`): aims at the hero, then the arm sticks and is soft. Hurt it enough and it goes to `stunned`: the head hangs out, soft, taking double. This is the opener.
-- **Inhale** (`inhale`): drags the hero in with `call_far` `step_left` or `step_right`. About half a pixel a frame, since wading is only 9/16. A hero standing under the mouth is safe at that height, so lift him towards the head once he's within about 20 pixels of its middle. Making the head soft then is a fair risk.
-- **Picking moves:** `choose(mut p, "drain", SWEEP, SLAM, INHALE)`, with `SINCE` set to 0 in the slam's branch, as the bell does.
-- **Below half, the water rises:** FULL.md says it leaves two ledges. Fill cell row 8, columns 1-14, with 4 (black water). For the picture, copy the pool's tiles c4-c7 (colour byte 8a) from map rows 18-19 into rows 16-17 of the copy at D000 and D400, then set `send_row` 16 and `send_rows` 2, only while `send_rows`, `bg_busy` and `bgq_n` are 0. That's how the engine sends backgrounds. Keep the old rows somewhere first: `rig_path`, 256 bytes at CD00, is only used by a boss with a TRAIL. Put rows and cells back in `drain_over`, or `room_restored` will fail. This leaves the two low ledges and the two shelves dry, four in all. Decide whether that's close enough to "two".
-- **Death:** the art has it, ending with the plug. `think` stops while it dies, so run the rig from `drain_draw`, as the bell does.
-- Leave `drop` out until the Drain jet exists. The worm (Thorn whip) and bell (Bell hammer) wait the same way.
+## When damage goes to quarters
+All in `head.blood`, under "how much they take":
+1. `WHOLE` from 1 to 4. The drain's `YIELDS` follows it.
+2. `WORM_HITS`, `BELL_HITS`, `DRAIN_HITS` times 4, **only if** the engine doesn't multiply a row's `hits` itself. B1's design says it does (`run_hits`).
+3. Openings double B with one shift. A single blow of 128 or more before that wraps. The Pin's heaviest critical would be 32, so there's room, but cap it if weapon levels get there.
+4. Run `win.py` for all three again.
 
 ## Traps
-- **Same bank only.** Boss code may call its own bank or bank 0, otherwise `call_far`. `banks.py` catches mistakes; the console just crashes.
-- Lists that grow need `let x: Vec<T> = [...]`, and `clone` what you push. There's no `use` or `import`.
+- **The rig's labels share the boss's name.** `N_send`, `N_draws`, `N_box`, `N_whole`, `N_path` and so on are taken, and a second label of the same name silently wins. A `drain_send` of mine once stopped every picture.
+- A boss with more than 8 parts needs `rank`, and then `part_hit` is the place in `rank`, not the part.
+- **Tile numbers change when a room gets a boss.** Read them from the room, as `D_WATER` does.
+- **Same bank only.** `banks.py` catches mistakes; the console just crashes.
+- Lists that grow need `let x: Vec<T> = [...]`, and `clone` what you push.
 - In `choose`, `first` can't be the opener.
-- Aim big attacks from the camera's side, or they start off screen. `worm_away` shows how.
-- A line shows ten sprites. The hero and his flame fill much of it, and creatures are drawn before bosses. Use the rig's `ahead` for a part that vanishes.
-- Freeze frames show the same picture again, so proofs mustn't count them as gaps.
-- Test writes to memory wait until the game's frame is over. The fight only starts in `boss_phase` 2, and `B` waits for it.
-- In zsh, quote globs such as `--include='*.py'`.
+- Aim big attacks from the camera's side, or they start off screen.
+- A line shows ten sprites, and creatures are drawn before bosses. Use the rig's `ahead` for a part that vanishes.
+- Freeze frames show the same picture and the same boxes again, so proofs mustn't count them.
+- Test writes to memory wait until the game's frame is over.
 
-## Engine requests for the final report
-- Weapons for the three `drop`s.
+## Not proven
+- Any of it with weapons other than the starting two, or on the Chromatic itself.
+- That people find it fair and fun: a script won these fights.
+- The mix: nobody has listened to the drain's sounds.
+- `avoidable` takes the bell's flies away, as they need swatting, not dodging.
+
+## Engine requests
+- Weapons for the three `drop`s (Thorn whip, Bell hammer, Drain jet), then a `drop:` in each row.
+- The flood routine, above.
+- `boss_over` gives the area its colours back at once, but the background takes a few frames to go, so it flashes in the wrong ones. The drain takes its mouth away 14 frames early instead. The Snuffer may need the same.
 - The hero's upward slash is six sprites, and with his flame it fills a line.
-- Creatures are drawn before bosses, so they hide boss parts first.
-- Freeze frames don't rotate the sprite order.
+- Creatures are drawn before bosses, so they hide boss parts first. Freeze frames don't rotate the sprite order.

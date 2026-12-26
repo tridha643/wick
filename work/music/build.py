@@ -95,6 +95,19 @@ pub const BLACKOUT: u8 = 18''')
     p.a(18)
     p.jump("music_start")
 
+    // A = lamp index 0..3. Each earlier entry is one bar plus a stop.
+    // Loading the order address doesn't switch banks. The next tick does.
+    p.label("music_answer")
+    p.cp(4)
+    p.ret_if(.NC)
+    p.op([0x3C, 0x87, 0x87, 0xF5])
+    p.call("music_blackout")
+    p.op([0xF1, 0x5F, 0x16, 0])
+    p.hl("mu_order_18")
+    p.op([0x19])
+    save_ptr(mut p, "mu_order")
+    p.ret()
+
     p.label("music_duck")
     p.load("mu_duck")
     p.test_a()
@@ -252,9 +265,9 @@ pub fn data(mut p: pepper.sm83.Asm) {
     s+=f'    p.data("{label}", [{values(data)}]) // {name} {j+1} {c}\n'
    labels.append(cache[tuple(data)])
   s+=f'    p.label("mu_order_{i}")\n'
-  for label in labels:s+=f'    p.addr(16, "{label}", 0)\n'
+  for j,label in enumerate(labels):
+   s+=f'    p.addr(16, "{label}", 0)\n'
+   if i==18 and j<4:s+='    p.op([0])\n'
   s+=f'    p.addr(255, "mu_order_{i}", 0)\n' if loop else '    p.op([0])\n'
  s+='    assert p.rom.len() - start <= pepper.sm83.BANK_SIZE\n}\n'
  Path('knight_music.blood').write_text(s)
-if __name__=='__main__':
- generate([(6,64,85,'Deadpan','0012',deadpan,i not in range(7,11)) for i in range(18)])

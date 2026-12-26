@@ -3,6 +3,9 @@
 /// The engine handles input, swing clocks, glow, knock, burn, the ladder and all level scaling.
 namespace pepper.knight_arms
 
+/// Power uses the first eighteen OBJ tiles of bank one for pops.
+pub const ICON: u8 = 18
+
 fn box(left: u8, up: u8, width: u8, height: u8) -> pepper.knight.Body {
     pepper.knight.Body { x: left + 6, y: (270 - up.to_u64()).to_u8(), w: width + 4, h: height + 4 }
 }
@@ -103,7 +106,7 @@ fn truth(mut p: pepper.sm83.Asm) {
 pub fn fixed(mut p: pepper.sm83.Asm) {
     for item in [("arm_hand",0u64),("arm_gun",1),("arm_arc",2),("arm_delay",3),("arm_flash",4),("arm_near",5),
                  ("arm_blast",6),("arm_halo",7),("arm_second",8),("arm_dy",9),("arm_slot",10),("arm_tip",11),
-                 ("arm_last",12),("arm_full",16),("arm_drag",32)] {
+                 ("arm_last",12),("arm_count",13),("arm_body",14),("arm_extras",15),("arm_full",16),("arm_drag",32)] {
         p.place(item.0, 0xCF00 + item.1)
     }
 
@@ -324,7 +327,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     }
     // Reuse the obsolete arc sheet in tile bank one: 64 tiles of floor drops, then
     // compact projectiles. Each shot uses one sprite so that the volley fits.
-    let sheet = pepper.knight_rooms.place(p,"arc_data")
+    let sheet = pepper.knight_rooms.place(p,"arc_data") + ICON.to_u64() * 16
     for i in 0..16u64 {
         let icon = pepper.knight_weapons.icon(i.to_u8(), false)
         for k in 0..64u64 { p.rom.items.set(sheet + i*64 + k, icon[k]) }
@@ -400,6 +403,24 @@ fn picture(mut p: pepper.sm83.Asm, name: str) {
     p.op([0x6F,0x26,0,0x29,0x29,0x29])
     p.de(name)
     p.op([0x19])
+}
+
+/// Only for the engine's temporary pause page. Copy the two equipped icons into
+/// the slots that the old five-icon sheet reserved for Pin and Match.
+pub fn pause_icons(mut p: pepper.sm83.Asm) {
+    p.select_bank("arc_data")
+    for hand in [("blade", 0u64), ("ember", 4)] {
+        p.load(hand.0)
+        p.op([0x6F, 0x26, 0])
+        for _ in 0..6u64 { p.op([0x29]) }
+        p.addr(0x11, "arc_data", ICON.to_u64() * 16)
+        p.op([0x19, 0x7C, 0xE0, 0x51, 0x7D, 0xE0, 0x52])
+        let tile = pepper.knight_art.ICONS.to_u64() + hand.1
+        p.io(0x53, (0x10 + tile / 16).to_u8())
+        p.io(0x54, (tile % 16 * 16).to_u8())
+        p.io(0x55, 3)
+    }
+    pepper.knight.own_bank(mut p)
 }
 
 pub fn hand(mut p: pepper.sm83.Asm) {
@@ -703,19 +724,46 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.jump("say_fizzle")
 }
 
+/// Save the initial HP of this slot and forget any drag on its previous occupant.
+pub fn spawn(mut p: pepper.sm83.Asm) {
+    p.load("m_i")
+    p.op([0xCB, 0x37, 0xC6, 16, 0x6F, 0x26, 0xCF])
+    p.load("m_hits")
+    p.op([0x77, 0x7D, 0xC6, 16, 0x6F, 0x36, 0])
+}
+
 pub fn fight(mut p: pepper.sm83.Asm) {
     // With time left after drawing, remove over-budget sprites before DMA. Work in
     // two-line bands, conservatively rounding outwards. In a full ambush the PPU
     // already enforces the same first-ten rule. Never delay VBlank to repeat it.
     p.label("arm_lines")
+    p.load("arm_count")
+    p.test_a()
+    p.ret_if(.Z)
+    p.cp(3)
+    p.ret_if(.NC)
     p.op([0xF0,0x44,0xFE,76])
     p.ret_if(.NC)
     p.load("oam_i")
     p.cp(41)
     p.ret_if(.C)
-    p.op([0x47,0x21,0x30,0xCF,0xAF])
+    p.op([0x21,0x30,0xCF,0xAF])
     for _ in 0..80u64 { p.op([0x22]) }
-    p.op([0x11,0,0xC0])
+    // Budget body and both neighbours first, then the stroke, then effects.
+    // Preserve OAM order for overlaps. E and B are the start and end offsets.
+    p.load("arm_body")
+    p.op([0x5F,0x16,0xC0])
+    p.load("arm_extras")
+    p.call("arm_range")
+    p.op([0x1E,0])
+    p.load("arm_body")
+    p.call("arm_range")
+    p.load("arm_extras")
+    p.op([0x5F])
+    p.load("oam_i")
+    p.label("arm_range")
+    p.op([0x47,0xBB])
+    p.ret_if(.Z)
     p.label("arm_sprite")
     p.op([0x1A,0x3D,0xFE,159])
     p.jump_if(.NC,"arm_next")
@@ -723,13 +771,19 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.op([0x3C,0xCB,0x3F,0xFE,72])
     p.when(.NC) { p => p.a(71) }
     p.op([0xC6,0x30,0x6F,0x4F])
-    for _ in 0..9u64 {
+    for _ in 0..8u64 {
         p.op([0x7E,0xFE,10])
         p.jump_if(.NC,"arm_over")
         p.op([0x2C])
     }
+    p.op([0x1A,0xE6,1])
+    p.when(.NZ) { p =>
+        p.op([0x7E,0xFE,10])
+        p.jump_if(.NC,"arm_over")
+        p.op([0x34])
+    }
     p.op([0x69])
-    for _ in 0..9u64 { p.op([0x34,0x2C]) }
+    for _ in 0..8u64 { p.op([0x34,0x2C]) }
     p.jump("arm_next")
     p.label("arm_over")
     p.op([0xAF,0x12])
@@ -737,11 +791,6 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.op([0x7B,0xC6,4,0x5F,0xB8])
     p.jump_if(.C,"arm_sprite")
     p.ret()
-
-    p.label("arm_spawn")
-    slot(mut p,"arm_full")
-    p.load("m_hits")
-    p.op([0x77,0x7D,0xC6,16,0x6F,0x36,0,0xC9])
 
     // Query on the actor before shove changes its state. A crowd can contain both
     // backs and fronts, or both the tip and the shaft of one stroke.
@@ -763,21 +812,22 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("arm_watch")
-    p.load("ember")
-    p.cp(pepper.knight_weapons.SPARK_EMBER)
-    p.when(.Z) { p =>
-        p.call("crit_slashed")
-        p.when(.NZ) { p => p.set("ready_ember",1) }
-    }
     p.load("blade")
     p.cp(pepper.knight_weapons.SCISSORS)
     p.ret_if(.C)
     p.cp(pepper.knight_weapons.HOOK)
     p.when(.Z) { p =>
+        p.load("m_i")
+        p.cp(192)
+        p.ret_if(.Z)
         slot(mut p,"arm_drag")
         p.op([0x7E,0xB7])
         p.when(.NZ) { p => p.op([0x35]) }
     }
+    // An active arc has no held blade. Its real victim is checked by arm_contact.
+    p.load("hit_on")
+    p.test_a()
+    p.ret_if(.NZ)
     p.load("arm_near")
     p.test_a()
     p.ret_if(.NZ)
@@ -912,18 +962,22 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             p.op([0x2A,0x90,0xB9])
             p.when(.C) { p =>
                 p.op([0x7E,0x92,0xBB])
-                p.jump_if(.C,"shot_lands")
+                p.jump_if(.C, "arm_wave_hit")
             }
         },{ p =>
             // (relative + 8) < (span + 16), on both axes.
             p.op([0x2A,0x90,0xC6,8,0x91])
             p.when(.NC) { p => p.cp(16); p.jump_if(.NC,"arm_wave_next") }
             p.op([0x7E,0x92,0xC6,8,0x93])
-            p.jump_if(.C,"shot_lands")
+            p.jump_if(.C, "arm_wave_hit")
             p.cp(16)
-            p.jump_if(.C,"shot_lands")
+            p.jump_if(.C, "arm_wave_hit")
         })
     }
+    p.jump("arm_wave_next")
+    p.label("arm_wave_hit")
+    p.call("shot_lands")
+    p.ret_if(.Z)
     p.label("arm_wave_next")
     p.op([0x7D,0xE6,0xF8,0xC6,8,0x6F,0xFE,0xB0])
     p.jump_if(.NZ,"arm_wave")
@@ -977,7 +1031,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
 
 pub fn shot_picture(mut p: pepper.sm83.Asm, at: u64) {
     p.load("ember")
-    p.op([0x87,0xC6,48,0x57,0x1E,11])
+    p.op([0x87,0xC6,ICON + 48,0x57,0x1E,11])
     p.load_at("shots",at+3)
     p.test_a()
     p.when(.Z) { p => p.op([0x7A,0xC6,16,0x57]) }
@@ -986,7 +1040,7 @@ pub fn shot_picture(mut p: pepper.sm83.Asm, at: u64) {
     p.and(128)
     p.when(.NZ) { p =>
         p.load("ember")
-        p.add(86)
+        p.add(ICON + 86)
         p.op([0x57])
     }
 }
