@@ -11,7 +11,8 @@ os.environ['WORK'] = str(ROOT)
 sys.path[:0] = [str(ROOT / 'work/engine/tools'), str(ROOT / 'tools')]
 import klib
 import solve_rooms
-from route import Route
+from ordinary import Ordinary
+from route import Route, RouteMiss
 
 ROOMS = solve_rooms.load()
 BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
@@ -25,7 +26,8 @@ class Player(Route):
         self.previous_page = None
         self.damage = Counter()
         self.deaths = Counter()
-        self.dashes = 0
+        self.rolls = self.dashes = 0
+        self.rolling = False
         self.dashing = False
         self.gains = Counter()
         self.spent = Counter()
@@ -71,6 +73,7 @@ class Player(Route):
         self.damage[room] += loss
         if not hp:
             self.deaths[room] += 1
+            self.lethal_frame = self.frames
         self.log('hit' if hp else 'killed by', who, 'lost', loss, 'remaining', hp)
 
     def battery(self):
@@ -111,6 +114,9 @@ class Player(Route):
         if r('dash_time') and not self.dashing:
             self.dashes += 1
         self.dashing = bool(r('dash_time'))
+        if r('roll_time') and not self.rolling:
+            self.rolls += 1
+        self.rolling = bool(r('roll_time'))
         if r('abilities') != self.abilities:
             self.abilities = r('abilities')
             self.log('ability mask', self.abilities, self.pos(), 'weapons', self.actors(klib.WEAPON))
@@ -274,8 +280,14 @@ class Player(Route):
         self.log('Crossing')
 
 
+class Regular(Ordinary, Player):
+    """The same cartridge and observers, with a fallible controller."""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--ordinary', type=int, choices=range(1, 16), metavar='N',
+                        help='try up to N times on one save (1 to 15), missing some presses')
     parser.add_argument('--slow', action='store_true', help='slow reactions, miss a third of jumps, never dash')
     parser.add_argument("--start", type=int, default=90, help="frames to wait before Start on New")
     parser.add_argument('--record', type=Path)
@@ -285,13 +297,17 @@ def main():
     parser.add_argument('--layout2', action='store_true', help='switch in the Crossing and play Rootwell')
     parser.add_argument('--cycle', action='store_true', help='switch off and resume in the Crossing, lamp room and Worm arena')
     args = parser.parse_args()
-    g = Player()
+    if args.ordinary and any((args.slow, args.replay, args.cycle, args.layout2, args.deaths, args.saves)):
+        parser.error('--ordinary takes only --start and --record')
+    g = Regular() if args.ordinary else Player()
     g.cycles = args.cycle
     if args.saves:
         from saves import Saves
         g.checks = Saves(g)
     try:
-        if args.slow:
+        if args.ordinary:
+            g.attempts(args.start, args.ordinary)
+        elif args.slow:
             from sloppy import play
             play(g, args.start)
         elif args.replay:
@@ -319,9 +335,8 @@ def main():
                     break
                 except AssertionError as error:
                     failed = g.r('room')
-                    movement = str(error).startswith(("('missed landing'", "('fight'", "('pit fight'"))
                     if (retry == 6 or not args.record or args.layout2 or args.deaths or
-                            args.saves or args.cycle or (g.r('masks') and not movement)):
+                            args.saves or args.cycle or (g.r('masks') and not isinstance(error, RouteMiss))):
                         raise
                     delays[failed] = delays.get(failed, 0) + 5
                     g.log('retry from blank cartridge, waits', delays, error)

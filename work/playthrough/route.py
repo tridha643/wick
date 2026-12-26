@@ -47,6 +47,10 @@ STEPS = {
 }
 
 
+class RouteMiss(AssertionError):
+    """A timed manoeuvre failed. Game assertions must still fail immediately."""
+
+
 class Route:
     def actors(self, *kinds):
         return [self.mem[i:i+5] for i in range(0x400, 0x4c0, 16) if self.mem[i] in kinds]
@@ -75,10 +79,30 @@ class Route:
     def move(self, x, y, attack=True, jump=False):
         """Aim for this footing. Drop through thin shelves and flap near the apex."""
         t = 0
-        for i in range(340):
+        aim = x
+        for i in range(2400):
             px, py = self.pos()
-            d = self.steer(x)
-            if not d and abs(py-y) < 5 and self.r('ground'):
+            if i == 340 and self.r('room') == 18:
+                break
+            if i == 340:
+                self.log('retry landing', x, y, 'from', px, py)
+                if self.r("masks") <= 3 and self.r("glow") >= 6:
+                    self.play("6 da140 8")
+                    continue
+            # An enemy can knock us several shelves below our target. Climb
+            # back up one reachable shelf at a time using the actual grid.
+            # If steering in flight still leaves us below the ledge, hold
+            # one target for an entire jump before picking another.
+            plan = i < 900 or self.r("ground")
+            if plan:
+                aim = x
+            if plan and i >= 340 and py-y > 70:
+                choices = [(16*col, py-16*(row-1)) for row, cells in enumerate(self.grid().g)
+                           for col, cell in enumerate(cells) if cell == '-' and 24 <= py-16*(row-1) <= 60]
+                if choices:
+                    aim, _ = min(choices, key=lambda p: abs(p[0]-px) - p[1])
+            d = self.steer(aim)
+            if aim == x and not d and abs(py-y) < 5 and self.r('ground'):
                 return
             if self.r('leave'):
                 return
@@ -97,7 +121,13 @@ class Route:
                     keys += 'b'
                 t -= 1
             self.step(keys + (self.slash() if attack else ''))
-        raise AssertionError(('missed landing', x, y, self.state()))
+        if self.r('room') == 18 and y == 112 and x == self.target(9) and self.r('masks'):
+            # A short jump can leave us underneath the stone. Go around to
+            # the thin shelf instead and jump through it.
+            self.land(11, 10)
+            self.land(11, 7)
+            return
+        raise RouteMiss(('missed landing', x, y, self.state()))
 
     def land(self, x, y, **kwargs):
         # Aim at the closest supported cell. Allow half-cell targets on wide shelves.
@@ -105,11 +135,15 @@ class Route:
         x = self.target(x)
         candidates = []
         for row, (air, below) in enumerate(zip(grid.g, grid.g[1:])):
+            previous = False
             for col, (a, b) in enumerate(zip(air, below)):
                 if a not in '#~^v' and b in '#~-=|:':
-                    left = 16*col
-                    right = left + 16 if below[col+1:col+2] in ('-', '=', '#', '~') else left
-                    candidates.append((min(max(left, x), right), row*16))
+                    if previous and (col-1)*16 < x < col*16:
+                        candidates.append((x, row*16))
+                    candidates.append((col*16, row*16))
+                    previous = True
+                else:
+                    previous = False
         self.move(*min(candidates, key=lambda p: abs(x-p[0])+abs(y*16-p[1])), **kwargs)
 
     def platforms(self):
@@ -118,7 +152,6 @@ class Route:
         rows = [row[::-1] if self.r('room_flip') else row for row in grid.g]
         return [(m.start(), m.end()-1, y-1) for y in reversed(range(len(rows)))
                 for m in re.finditer('-+', rows[y])]
-
 
     def pit_fight(self):
         """Fight above the thorns. Flap toward the nearest bank on the way down."""
@@ -159,7 +192,7 @@ class Route:
             if y > 110 and (x < 64 or x > 144) and not r('ground') and r('vy') < 128:
                 d = 'l' if x < 64 else 'r'
             self.step(d + ('a' if i%8 < 4 else ''))
-        raise AssertionError(('pit fight', self.state()))
+        raise RouteMiss(('pit fight', self.state()))
 
     def fight(self):
         if self.r('room') == 80:
@@ -199,7 +232,7 @@ class Route:
             self.step(d+self.slash())
             if not r('masks'):
                 break
-        raise AssertionError(('fight', self.state()))
+        raise RouteMiss(('fight', self.state()))
 
     def take(self, kind):
         _, x, y, _, item = max(self.actors(kind), key=lambda a: a[2])
@@ -290,6 +323,9 @@ class Route:
                 break
             px, py = self.pos()
             d = 'lr'[side] if side < 2 else self.steer(x)
+            if i > 180 and side < 2 and py < y-16 and r('on_ledge'):
+                self.play('2 db3 10')
+                continue
             if side == 3 and r('on_ledge') and not d:
                 self.play('2 db3')
                 continue
@@ -297,6 +333,11 @@ class Route:
                 if i % 49 not in (18, 19, 35, 36):
                     d += 'b'
             self.step(d + (self.slash() if r('run_kind') in (k.FIGHT, k.ENTRANCE) else ''))
+        if room == 12 and r('leave') == 4 and side < 2:
+            # A missed jump at Split Root commits to the lower branch.
+            dest = r('run_exits', 3)
+            assert dest != 255 and not r('run_locks', 3)
+            self.log('fell through fork to node', dest)
         self.step('', 35)
         if r("room") == room and r("leave"):
             self.step("", 30)
@@ -557,17 +598,31 @@ class Route:
         self.log('continued after death', area)
 
     def death_test(self, area):
+        if area == 2:
+            self.step('', 12)
         self.gate(area)
         assert self.r('run_area') == area
         if area == 5:
             self.room()
-            self.play('ra5 r8 ' * 10)
+            forward = 'l' if self.r('room_flip') else 'r'
+            self.play(f'{forward}a5 {forward}8 ' * 10)
         if area == 3:
             self.land(10, 11)
         self.die()
         if area in (2, 3, 5):
             self.step("", 8 if area == 5 else 1)
-        self.gate(area)
+        if area == 5:
+            # Spend the won cartridge's bank at the Crossing cabinet.
+            self.exit(1)
+            self.move(64, 112, False)
+            self.play('6 u3 18')
+            assert self.page() == 9
+            self.play('a2 18 ' * 4 + 'b2 18')
+            assert self.r('run_up') == 4
+            self.land(5, 2)
+            self.exit(2)
+        else:
+            self.gate(area)
         for _ in range(15):
             recover = self.r('run_smoke_here')
             self.room()
