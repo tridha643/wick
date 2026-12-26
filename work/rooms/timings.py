@@ -61,6 +61,8 @@ def sample(name, flip, tap=False):
     if tap and not dash:
         x -= sign  # Leave room to dash across the rim.
     g.clear()
+    for i in range(8):
+        g.w('throws', 0, i*16)  # and whatever they had already thrown
     abilities = 1 if dash else (5 if tap else 4)
     for k, v in dict(abilities=abilities, masks=5, inv=0, px=16*x, py=16*y,
                      ground=1, vy=0, speed=0, winged=0, dashed=0, dir=int(sign < 0)).items():

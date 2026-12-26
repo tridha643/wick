@@ -1549,6 +1549,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ, "fill_colours")
 
     p.call("unpack_room")
+    p.call("pg_hints")
     p.load("room_flip")
     p.test_a()
     p.when(.NZ) { p => p.call("turn_room") }
@@ -2412,6 +2413,7 @@ priv fn emit_hooks(mut p: pepper.sm83.Asm) {
 
 priv fn emit_shared(mut p: pepper.sm83.Asm) {
     pepper.knight_run.player(mut p, 1)
+    pepper.knight_pages.player(mut p)
     p.label("run_home")
     p.call("jump_hl")
     p.op([0xF5])
@@ -7612,6 +7614,22 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.load("run_kind")
     p.cp(pepper.knight_run.REST)
     p.jump_if(.Z, "rest_place")
+    // In the Crossing the starting offers use the mirror stand first.
+    p.cp(pepper.knight_run.CROSSING)
+    p.when(.Z) { p =>
+        p.load("run_node")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.load("run_reward")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("lay_n")
+            p.cp(1)
+            p.ret_if(.NZ)
+            p.op([0x3E, pepper.knight_ui.icon("up_0"), 0x0E, PAGE_MIRROR])
+            p.jump("gift_is")
+        }
+    }
     p.load("run_reward")
     p.cp(pepper.knight_run.PAYS_SHOP)
     p.jump_if(.Z, "shop_place")
@@ -7801,6 +7819,8 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
         p.call("say_full")
     }, { p =>
         p.call("page_open")
+        p.test_a()
+        p.ret_if(.Z)
         p.cp(4)
         p.when(.Z) { p =>
             // B, C and D = a weapon to put down, its level and its tempers.
@@ -9091,93 +9111,6 @@ priv fn push_text(mut p: pepper.sm83.Asm, text: str) {
     }
 }
 
-/// Stands in for the real pages, which will answer the same way. C = the page, B = 1 for a title page with a save to go on
-/// with, `page_item` = what he pressed Up at. A = 0 when nothing came of it, 1 when something did, 2 or 3 for a new
-/// game, and 4 for a weapon to put down: B, C and D, its number, level and tempers. Buys the first thing it can.
-priv fn emit_plain_pages(mut p: pepper.sm83.Asm) {
-    p.label("plain_pages")
-    p.op([0x79])
-    p.cp(PAGE_STALL)
-    p.jump_if(.C, "pause_menu")
-    for page in [(PAGE_STALL, "plain_stall"), (PAGE_FORGE, "plain_forge"), (PAGE_OILS, "plain_oils"), (PAGE_CABINET, "plain_cabinet"), (PAGE_PRIZE, "plain_prize")] {
-        p.cp(page.0)
-        p.jump_if(.Z, page.1)
-    }
-    p.label("plain_yes")
-    p.a(1)
-    p.ret()
-    p.label("plain_no")
-    p.call("say_empty")
-    p.op([0xAF])
-    p.ret()
-
-    p.label("plain_stall")
-    p.load("page_item")
-    p.cp(3)
-    p.when(.Z) { p =>
-        p.load("blade")
-        p.cp(pepper.knight_weapons.CAP)
-        p.jump_if(.Z, "plain_no")
-        p.load("masks")
-        p.cp_var("masks_max")
-        p.jump_if(.NC, "plain_no")
-    }
-    p.load("page_item")
-    p.op([0x06, 0])
-    p.call("run_buy")
-    p.jump_if(.NC, "plain_no")
-    p.op([0x57])
-    p.load("page_item")
-    p.cp(3)
-    p.when(.Z) { p => p.inc("masks") }
-    p.jump_if(.NC, "plain_yes")
-    p.op([0x7A])
-    // Weapon A of level B, with tempers C, to put down.
-    p.label("plain_down")
-    p.op([0x51, 0x48, 0x47, 0x3E, 4])
-    p.ret()
-
-    p.label("plain_forge")
-    for hand in 0..2u8 {
-        p.a(hand)
-        p.call("run_forge")
-        p.when(.C) { p =>
-            p.op([0x3E, hand, 0x06, 0])
-            p.call("run_temper")
-            p.jump("plain_yes")
-        }
-    }
-    p.jump("plain_no")
-
-    p.label("plain_oils")
-    p.load("page_item")
-    p.op([0x06, 0])
-    p.call("run_claim")
-    p.jump_if(.C, "plain_yes")
-    p.jump("plain_no")
-
-    p.label("plain_cabinet")
-    zero(mut p, "digit")
-    p.label("plain_cabinet_loop")
-    p.load("digit")
-    p.call("run_upgrade")
-    p.jump_if(.C, "plain_yes")
-    p.inc("digit")
-    p.op([0x7E])
-    p.cp(8)
-    p.jump_if(.NZ, "plain_cabinet_loop")
-    p.jump("plain_no")
-
-    p.label("plain_prize")
-    p.load("page_item")
-    p.call("run_open_prize")
-    p.jump_if(.NC, "plain_no")
-    p.cp(pepper.knight_run.NOTHING)
-    p.jump_if(.Z, "plain_yes")
-    p.op([0x0E, 0])
-    p.jump("plain_down")
-}
-
 priv fn emit_pause(mut p: pepper.sm83.Asm) {
     p.label("pause_menu")
     p.assign("digit", "layout")
@@ -9238,7 +9171,10 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     p.call("run_load")
     p.op([0x06, 0])
     p.when(.C) { p => p.op([0x04]) }
-    p.op([0xC5, 0x0E, PAGE_TITLE])
+    p.op([0xC5])
+    p.a(pepper.knight_music.TITLE)
+    p.call("music_start")
+    p.op([0xC1, 0xC5, 0x0E, PAGE_TITLE])
     p.call("page_open")
     p.op([0xC1, 0x05])
     p.when(.Z) { p =>
@@ -9388,7 +9324,7 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     }
     p.a(10)
     p.call("music_start")
-    p.a(80)
+    p.a(12)
     p.call("linger")
     p.op([0x0E, PAGE_DEATH])
     p.call("page_open")
@@ -9804,6 +9740,7 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_power.memory(mut p)
     declare_memory(mut p)
     emit_main(mut p)
+    pepper.knight_pages.hints(mut p, rooms, baked)
     pepper.knight_arms.fixed(mut p)
     emit_pictures(mut p)
     emit_shared(mut p)
@@ -9829,7 +9766,6 @@ pub fn program() -> pepper.sm83.Asm {
     emit_waves(mut p)
     emit_status(mut p)
     emit_pause(mut p)
-    emit_plain_pages(mut p)
     emit_tables(mut p)
     emit_room_data(mut p, rooms, baked, room_bank)
     // For each area: where its tiles are, the wall that shows when a cell is emptied, and a shut door.
@@ -9979,6 +9915,7 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_power.pictures(mut p)
     let ui_bank = next_bank(mut p)
     pepper.knight_ui.art(mut p, ui_bank)
+    pepper.knight_pages.data(mut p, next_bank(mut p))
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

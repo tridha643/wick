@@ -17,6 +17,10 @@ class G:
         s.p=PyBoy(rom or ROOT+'.gbc',window='null',cgb=True,sound_emulated=False,ram_file=io.BytesIO(ram) if ram else None)
         s.p.set_emulation_speed(0); s.held=set(); s.t=0; s.shots=[]; s.q=[]; s.logic=0
         s.p.hook_register(0,SYM['after_vblank'],G.flush,s)
+        if boot>=100 and 'pg_enter' in SYM:
+            s.p.tick(90,True)
+            s.p.button('start')
+            boot-=90
         s.p.tick(boot,True)
     def flush(s):
         "tick() ends while the game may be mid-frame, so writes wait until its logic is done"

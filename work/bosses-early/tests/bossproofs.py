@@ -80,6 +80,8 @@ def on_screen():
                 if q[0]&1 and q[1]<240 and q[1]-12<r[4]+16 and q[1]+q[3]+12>r[4] and q[2]<r[5]+16 and q[2]+q[4]>r[5]-8:
                     # The drain's eyes are nearly always in sight, so there it's the very part that hurts.
                     seen=L.sight[n-20] if b!='drain' else -12<L.across[n-20][[0,2,3][k]]<172
+                    # The worm bursts out of a red mound that marked the spot, with its sound, since long before.
+                    if b=='worm' and r[1]==1: seen=seen or any(s=='worm_burst' and 24<=r[0]-m<=100 for m,s in L.snd)
                     if h.seen(r) and not seen: bad.append((r[0],r[1],k,q[1]-r[9]))
         print('   flip',flip,'from',x,'off screen',bad[:4]); assert not bad
 @proof
@@ -126,7 +128,7 @@ def hero_dies_midfight():
     "nothing is left behind and the fight starts afresh"
     g=B(b,0); g.step(260); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); hp_is(g,40*Q); g.step(1); n=0
     while not g.c('lost') and g.c('masks')>0 and n<2500: g.w('inv',0) if g.c('masks')>1 else 0; g.step(1); n+=1
-    g.step(260); assert n>0; print('   died after',n,'now in room',g.r('room'),'phase',g.r('boss_phase'),'split',g.r('split'))
+    g.step(120); g.p.button('a'); g.step(140); assert n>0; print('   died after',n,'now in room',g.r('room'),'phase',g.r('boss_phase'),'split',g.r('split'))
     m=g.p.memory; left=[any(m[0xC4C0+i*8] for i in range(8)),any(m[0xDA80+i*16] for i in range(8)),g.r('split')]
     assert g.r('run_area')==0 and g.r('room')!=g.num and not any(left),left
     enter(g,b,0); hx,hy=START[b]; g.w('px',hx); g.w('py',hy); g.w('masks',5); g.step(20); assert g.r('boss_phase')==2 and g.hp()==g.r('boss_most')|g.r('boss_most',1)<<8 and g.r('boss_low')==0,(g.r('boss_phase'),g.hp(),g.r('boss_low'))
