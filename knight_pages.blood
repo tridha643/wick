@@ -147,6 +147,16 @@ pub fn hints(mut p: pepper.sm83.Asm, rooms: [pepper.knight_rooms.Room], baked: [
 // D000/D300 are the two window planes. D600 holds 41 tiles used above line 96.
 // D900 holds 72 tiles in the common sprite sheet, plus 32 behind the weapons grid.
 // The latter borrow only the first static tiles of the area, never a boss picture.
+// The window is twenty tiles across. Reserve the outside cells for arrows.
+const LEFT: u64 = 1
+const RIGHT: u64 = 18
+const FOOT: u64 = 16
+const LABEL: u8 = 3
+const VALUE: u8 = 4
+const STRIP: u64 = 14
+const SECOND: u64 = 9
+const MAP_X: [u64; 6] = [1,4,7,11,14,17]
+const MAP_Y: [u64; 2] = [3,8]
 const TOP: u64 = 0xD600
 const PICS: u64 = 0xD900
 const SKINS: [str; 11] = ["map","weapons","oils","controls","three","two","shop","cabinet","prizes","combos","card"]
@@ -164,6 +174,17 @@ fn source(p: pepper.sm83.Asm, n: str) -> u64 { pepper.knight_rooms.place(p,n) }
 
 // Prepare the window planes in their DMA layout. Static tiles read by the lower
 // six rows always go into the group that changes in vertical blank.
+fn half(mut p: pepper.sm83.Asm, row: [u8]) {
+    let base = source(p,"ui_base")
+    for x in 0..row.len()+1 {
+        for k in 0..16u64 {
+            let blank = if k%2==0 { 255u8 } else { 0u8 }
+            let a = if x==0 { blank } else { p.rom[base+row[x-1].to_u64()*16+k] }
+            let b = if x==row.len() { blank } else { p.rom[base+row[x].to_u64()*16+k] }
+            p.op([(a<<4)|(b>>4)])
+        }
+    }
+}
 fn skin(mut p: pepper.sm83.Asm, i: u64) {
     let name = SKINS[i]
     let t = source(p,"ui_${name}_tiles")
@@ -178,7 +199,7 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
     let ids = Vec.filled(n,0u8)
     let upper = Vec.filled(41*16,0u8)
     let rest: Vec<u8> = []
-    let h = if name=="map" { 30u64 } else { 0u64 }
+    let h = if name=="map" { 32u64 } else { 0u64 }
     for j in 0..n {
         if !low[j] && h < 41 {
             ids.items.set(j,52+h.to_u8())
@@ -201,49 +222,96 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
             plane.items.set(k+0x300,a & 0xF7)
         }
     }
-    if name=="controls" {
-        // The original plate has B beside SLASH and A beside JUMP.
-        // Exchange the complete keycaps including their flips.
-        for y in 5..7u64 {
-            for x in 2..4u64 {
-                for side in [0u64,0x300] {
-                    let a = side+y*32+x
-                    let t = plane[a]
-                    plane.items.set(a,plane[a+9])
-                    plane.items.set(a+9,t)
-                }
+    // The same pair of mirrored half dots makes either four or five tabs.
+    let tabs = ["map","weapons","oils","combos","controls"]
+    for tab in 0..tabs.len() {
+        if name!=tabs[tab] { continue }
+        let dot = plane[2*32+7]
+        for v in 0..2u64 {
+            for y in 0..8u64 {
+                let k = (dot.to_u64()-52+v)*16+y*2
+                let bits: u8 = if y==3 || y==4 { 3 } else if y==2 || y==5 { 1 } else { 0 }
+                upper.items.set(k,if v==0 { 255-bits } else { 255 })
+                upper.items.set(k+1,bits)
             }
         }
-        // Keep the keycaps and lettering. Leave a clear row between layouts.
+        for x in 5..15u64 {
+            let k = 2*32+x
+            plane.items.set(k,dot+if (x-5)/2==tab { 1u8 } else { 0u8 })
+            plane.items.set(k+0x300,4+if x%2==0 { 32u8 } else { 0u8 })
+        }
+        let short = Vec.filled(64,0u8)
+        let active = if tab>2 { tab-1 } else { tab }
+        for x in 0..20u64 {
+            let k = 2*32+x
+            let middle = x>=6 && x<=13
+            let v = if x==5 || x==14 { 0u8 } else if middle { dot+if (x-6)/2==active { 1u8 } else { 0u8 } } else { plane[k] }
+            short.items.set(x,v)
+            short.items.set(x+32,if middle { if x%2==0 { 4u8 } else { 36u8 } } else { plane[k+0x300] })
+        }
+        p.data("pg_short_$name",short)
+    }
+    if name=="controls" {
+        for y in 3..18u64 {
+            for x in 0..20u64 { plane.items.set(y*32+x,0) }
+        }
+    }
+    if name=="weapons" {
+        // The name strip borrows fourteen of the old grid tiles. The plinth
+        // stays in the upper tile set, with a one-cell gutter on its right.
         for y in 3..18u64 {
             for x in 0..20u64 {
-                let k = y*32+x
-                if (y<=4 || y>=8 && y<=9) && x>=2 && x<18 {
-                    let from = k+if y<=4 { 64u64 } else { 96u64 }
-                    plane.items.set(k,plane[from])
-                    plane.items.set(k+0x300,plane[from+0x300])
-                } else {
-                    plane.items.set(k,0)
-                    plane.items.set(k+0x300,1)
+                if x<13 || x>18 || y>=10 { plane.items.set(y*32+x,0) }
+            }
+        }
+    }
+    if name=="cabinet" {
+        let old = plane.clone()
+        for y in 3..12u64 {
+            for x in 0..20u64 {
+                let at = y*32+x
+                plane.items.set(at,0)
+                if x>=2 && x<18 {
+                    let k = at-1+(x-2)/4
+                    plane.items.set(at,old[k])
+                    plane.items.set(at+0x300,old[k+0x300])
                 }
             }
         }
     }
-    if name=="weapons" {
-        // Lift the grid one row. Keep the enlarged weapon on its plinth.
-        for y in 3..18u64 {
-            for x in 0..20u64 {
-                let k = y*32+x
-                if x<13 && y<14 {
-                    plane.items.set(k,plane[k+32])
-                    plane.items.set(k+0x300,plane[k+32+0x300])
-                } else if x<13 || y>=10 { plane.items.set(k,0) }
+    if name=="shop" {
+        for x in 0..20u64 { plane.items.set(12*32+x,0) }
+        for y in 6..10u64 { for x in [0u64,19] { plane.items.set(y*32+x,0) } }
+    }
+    if name=="weapons" || name=="cabinet" {
+        // These two headings span seven cells. Resolve the half-cell at
+        // either end into eight, recycling unused tiles from this skin.
+        let old = upper.clone()
+        let next = 52u8
+        for y in 0..2u64 {
+            let row = [plane[y*32+x] for x in 6..13u64]
+            for x in 0..8u64 {
+                let used = true
+                while used {
+                    used = false
+                    for j in 64..0x240u64 { if plane[j]==next { used = true } }
+                    if used { next += 1 }
+                }
+                assert next<=92
+                for k in 0..16u64 {
+                    let blank = if k%2==0 { 255u8 } else { 0u8 }
+                    let a = if x==0 { blank } else { old[(row[x-1].to_u64()-52)*16+k] }
+                    let b = if x==7 { blank } else { old[(row[x].to_u64()-52)*16+k] }
+                    upper.items.set((next.to_u64()-52)*16+k,(a<<4)|(b>>4))
+                }
+                plane.items.set(y*32+6+x,next)
+                plane.items.set(y*32+6+x+0x300,4)
+                next += 1
             }
         }
     }
     if name=="shop" || name=="cabinet" {
-        plane.items.set(17*32+14,188)
-        plane.items.set(17*32+14+0x300,4)
+        for x in 0..20u64 { plane.items.set(17*32+x,0) }
     }
     if p.rom.len() % 0x4000 + plane.len() + upper.len() + rest.len() > 0x4000 { p.bank(p.rom.len()/0x4000+1) }
     p.data("pg_${name}_plane",plane)
@@ -287,19 +355,65 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     let base = source(p,"ui_base")
     let hud = source(p,"hud_data")
     for i in 16..52*16u64 { p.rom.items.set(hud+i,p.rom[base+i]) }
+    // Odd names need half a tile of padding. Bake each once rather than
+    // shifting pixels while the LCD is running.
+    let words = source(p,"ui_words_of")
+    let offsets: Vec<u64> = []
+    p.label("pg_half_names")
+    for i in 0..41u64 {
+        offsets.push(p.rom.len()%0x4000+0x4000)
+        let first = words+32*i
+        let w = p.rom[first+31].to_u64()
+        if w%2!=0 { half(mut p,[p.rom[first+j] for j in 0..w]) }
+    }
+    assert p.banks.get_cloned("pg_half_names")==.Some(p.rom.len()/0x4000)
     p.bank(p.rom.len()/0x4000+1)
+    p.label("pg_half_at")
+    for v in offsets { p.op([(v&255).to_u8(),(v>>8).to_u8()]) }
     p.label("pg_assets")
     for i in 0..SKINS.len() {
         let n = SKINS[i]
         p.label("pg_skin_$n")
         copy(mut p,"pg_${n}_plane",0,0xD000,84)
+        if i<=3 || n=="combos" {
+            p.load("run_met")
+            p.and(pepper.knight_run.MET_OILS)
+            p.when(.Z) { p =>
+                copy(mut p,"pg_short_$n",0,pos(0,2),2)
+                copy(mut p,"pg_short_$n",32,pos(0,2)+0x300,2)
+            }
+        }
         copy(mut p,"pg_${n}_top",0,TOP,41)
         copy(mut p,"pg_${n}_rest",0,PICS,STARTS[i].to_u64())
         p.ret()
     }
     p.label("pg_bars")
     for i in 0..16u64 { p.op([pepper.knight_arms.bars(i.to_u8())[0]]) }
-    for pair in [("words_of",1312u64),("slot_palettes",67),("book",736),("move_palettes",12),("node_palettes",12)] {
+    p.label("pg_words_of")
+    // The second line has room for eighteen cells. Keep its width even so
+    // it centres independently of the item's variable-width name.
+    for i in 0..41u64 {
+        let at = words+32*i
+        for j in 0..13u64 { p.op([p.rom[at+j]]) }
+        let desc = match i {
+            1 => "8 CONSECUTIVE HITS", 6 => "HIT STUNNED FOES", 7 => "FINISH WEAK FOES",
+            8 => "SLASH THEN SHOOT", 9 => "SHOOT UP CLOSE", 11 => "LINE UP TWO FOES",
+            12 => "LURE FOES TO MINES", 13 => "BLOCK A SHOT FIRST", 14 => "PIN FOES TO WALL",
+            18 => "IGNORE FIRST HIT", 23 => "2X WAX AND DAMAGE!", 25 => "HEAVY HITS IGNITE!",
+            26 => "EXTRA WAX ON KILLS", 27 => "HEAL IN TEN KILLS!", 29 => "EXTRA GLOW PER HIT",
+            33 => "ONE EXTRA HEALTH", 34 => "TWO EXTRA GLOW", 40 => "BEGIN WITH OIL",
+            _ => ""
+        }
+        if desc.len()!=0 {
+            assert desc.len()<=18 && desc.len()%2==0
+            ink(mut p,desc)
+            for _ in desc.len()..18u64 { p.op([0]) }
+        } else {
+            for j in 13..31u64 { p.op([p.rom[at+j]]) }
+        }
+        p.op([p.rom[at+31]])
+    }
+    for pair in [("slot_palettes",67u64),("book",736),("move_palettes",12),("node_palettes",12)] {
         let from = source(p,"ui_${pair.0}")
         p.label("pg_${pair.0}")
         for j in 0..pair.1 { p.op([p.rom[from+j]]) }
@@ -321,6 +435,16 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     inputs(mut p)
     films(mut p)
     headings(mut p)
+    for i in 0..COATS.len() {
+        let s = COATS[i]
+        p.label("pg_coat_line_$i")
+        half(mut p,[glyph(s.byte(j)) for j in 0..s.len()])
+    }
+    while p.rom.len()%16!=0 { p.op([0]) }
+    p.label("pg_credits_lines")
+    for s in ["MADE IN BLOOD","FOR THE","PRESS START"] {
+        half(mut p,[glyph(s.byte(j)) for j in 0..s.len()])
+    }
     p.label("pg_end_player")
     assert p.banks.get_cloned("pg_enter") == p.banks.get_cloned("pg_end_player")
     p.bank(p.rom.len()/0x4000+1)
@@ -334,6 +458,20 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             plane.items.set(k,tile)
             plane.items.set(k+0x300,if tile>=128 { attr & 0xF7 } else { attr })
         }
+        if name=="title" {
+            // Remove one row of the hall, keeping the menu off the floor.
+            for y in 7..14u64 {
+                for x in 0..20u64 {
+                    for side in [0u64,0x300] {
+                        let k = y*32+x+side
+                        plane.items.set(k,if y>=12 { 0u8 } else { plane[k+32] })
+                    }
+                }
+            }
+        }
+        if name=="dawn" {
+            for x in 0..20u64 { plane.items.set(11*32+x,0); plane.items.set(11*32+x+0x300,0) }
+        }
         if name=="credits" {
             // Shift the first three lines up, away from GAME BOY COLOR.
             for y in [8u64,10,12] {
@@ -344,6 +482,18 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
                         plane.items.set(k-32,plane[k])
                         plane.items.set(k,old)
                     }
+                }
+            }
+        }
+        if name=="credits" {
+            let tile = 52u8
+            for place in [(9u64,14u64),(11,8),(16,12)] {
+                let start = 32*place.0+(20-place.1)/2
+                let ink = plane[start+0x300]
+                for j in 0..place.1 {
+                    plane.items.set(start+j,tile)
+                    plane.items.set(start+j+0x300,ink)
+                    tile += 1
                 }
             }
         }
@@ -359,13 +509,13 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             let start = p.rom.len()
             if name=="title" || name=="dawn" {
                 // Two sprites over the idle figure, in his BODY palette.
-                let feet = if name=="title" { (80u8,98u8) } else { (46u8,80u8) }
+                let feet = if name=="title" { (80u8,90u8) } else { (46u8,80u8) }
                 let y = feet.1 - 12
                 for x in 0..2u8 { p.op([y,feet.0+3+x*8,64+x*2,8]) }
             }
             for j in 0..size {
                 let v = p.rom[m+2+i*size+j]
-                p.op([if j%4==3 { v|8 } else { v }])
+                p.op([if j%4==3 { v|8 } else if name=="title" && j%4==0 && j<32 { v-8 } else { v }])
             }
             if name=="mirror" {
                 for y in 0..4u8 { for x in 0..8u8 {
@@ -382,7 +532,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
 }
 
 const COATS: [str; 6] = ["BLACK SUIT","PLAIN WAX","BEESWAX","BELL RINGER","MOTH CLOAK","BURNT OUT"]
-const FEATS: [str; 6] = ["","AMBUSH: NO DAMAGE","BANK 500 WAX","BEAT BELFRY BOSS","BEAT MOTHWOOD BOSS","REACH THE SNUFFER"]
+const FEATS: [str; 6] = ["","AMBUSH UNHARMED!","BANK 500 WAX","BEAT BELFRY BOSS","BEAT MOTHWOOD BOSS","REACH THE  SNUFFER"]
 
 // The glass uses one actor's four tiles, already in sprite order.
 const GLASS: str = """
@@ -893,6 +1043,30 @@ fn drawing(mut p: pepper.sm83.Asm) {
     p.load("pg_item")
     p.call("pg_word")
     p.op([1,31,0,9,0x46,0x11,31,0,0x7D,0x93,0x6F,0x7C,0xDE,0,0x67,0x0E,4])
+    p.op([0xCB,0x40])
+    p.when(.NZ) { p =>
+        p.op([4,0xC5])
+        p.load("pg_item")
+        p.op([0x87])
+        get(mut p,"pg_half_at")
+        p.op([0x23,0x66,0x6F])
+        p.load("pg_id")
+        p.cp(WEAPONS)
+        p.when_else(.Z,{ p => word(mut p,0x11,PICS) },{ p => word(mut p,0x11,PICS+58*16) })
+        p.bank_of("pg_half_names")
+        p.call("pg_copy")
+        p.op([0xC1])
+        p.load("pg_row")
+        p.call("pg_row_de")
+        p.op([0x3E,20,0x90,0xCB,0x3F,0x83,0x5F])
+        p.set("pg_color",VALUE)
+        p.load("pg_id")
+        p.cp(WEAPONS)
+        p.a(186)
+        p.when(.Z) { p => p.a(128) }
+        p.op([14,1])
+        p.jump("pg_picture")
+    }
     p.load("pg_row")
     p.call("pg_row_de")
     p.jump("pg_center")
@@ -904,7 +1078,7 @@ fn drawing(mut p: pepper.sm83.Asm) {
     p.label("pg_trim")
     p.op([0x2B,5,0x7E,0xB7])
     p.jump_if(.Z,"pg_trim")
-    p.op([0xE1,0x0E,1])
+    p.op([0xE1,0x0E,LABEL])
     p.load("pg_row")
     p.add(2)
     p.call("pg_row_de")
@@ -1126,7 +1300,7 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.Z,"pg_idle")
     p.cp(CONTROLS)
-    p.jump_if(.Z,"pg_layout")
+    p.jump_if(.Z,"pg_idle")
     p.cp(MIRROR)
     p.when(.Z) { p =>
         p.load("pg_keys")
@@ -1472,21 +1646,26 @@ fn pages(mut p: pepper.sm83.Asm) {
     p.jump("pg_choices")
     p.label("pg_controls")
     p.call("pg_skin_controls")
-    text(mut p,1,6,1,"HOLD A:FIRE  UP:GET")
-    text(mut p,1,11,1,"B:FIRE   SELECT:GET")
-    text(mut p,1,13,1,"DOWN+B: ROLL")
-    text(mut p,1,15,1,"HOLD DOWN+A: HEAL")
-    text(mut p,1,17,1,"DASH TAP SIDE TWICE")
-    p.load("layout")
-    p.test_a()
-    for i in 0..2u64 {
-        let other = p.fresh()
-        p.jump_if(if i == 0 { pepper.sm83.Cond.NZ } else { pepper.sm83.Cond.Z },other)
-        p.a(2)
-        tint(mut p,1,3+i*5,19,4)
-        p.ret()
-        p.label(other)
+    let moves = [
+        ("JUMP","B","UP"), ("HIGHER","B B","UP UP"), ("SLASH","A","A"),
+        ("SHOOT","HOLD A","B"), ("ROLL","DOWN B","DOWN B"), ("DASH","TAP SIDE 2X","TAP SIDE 2X"),
+        ("SLIDE","HOLD TO WALL","HOLD TO WALL"), ("WALL KICK","B","UP"),
+        ("SHELF DROP","DOWN B","DOWN B"), ("BOUNCE","AIR DOWN A","AIR DOWN A"),
+        ("HEAL","HOLD DOWN A","HOLD DOWN A"), ("TAKE/REST","UP","SELECT"), ("COMPARE","START","START")
+    ]
+    for i in 0..moves.len() {
+        let m = moves[i]
+        let y = i+3
+        text(mut p,LEFT,y,LABEL,m.0)
+        if m.1==m.2 { text(mut p,RIGHT+1-m.1.len(),y,VALUE,m.1) }
+        else {
+            p.load("layout")
+            p.test_a()
+            p.when_else(.Z,{ p => text(mut p,RIGHT+1-m.1.len(),y,VALUE,m.1) },
+                { p => text(mut p,RIGHT+1-m.2.len(),y,VALUE,m.2) })
+        }
     }
+    center(mut p,FOOT,VALUE,"A CHANGE BUTTONS")
     p.ret()
     chart(mut p)
     choices(mut p)
@@ -1559,6 +1738,8 @@ fn chart(mut p: pepper.sm83.Asm) {
     p.load("pg_i")
     p.cp_var("pg_max")
     p.jump_if(.NC,"pg_totals")
+    p.cp(5)
+    p.jump_if(.Z,"pg_skip_link")
     p.call("pg_column")
     // A fork has the node picture of kind FORK in its middle row.
     p.op([0x62,0x6B,1,64,0,9,0x7E,0x13,0x13,6,130])
@@ -1577,7 +1758,15 @@ fn chart(mut p: pepper.sm83.Asm) {
     p.op([0x78,6,1,14,6])
     p.cp(142)
     p.when(.Z) { p => p.set("pg_color",33); p.a(136) }
+    p.op([0xD5,0xF5])
     p.call("pg_picture")
+    p.op([0xF1,0xD1,0x47])
+    p.load("pg_i")
+    for n in [2u8,8] {
+        p.cp(n)
+        p.when(.Z) { p => p.op([0x13,0x78,6,1,14,6]); p.call("pg_picture") }
+    }
+    p.label("pg_skip_link")
     p.inc("pg_i")
     p.jump("pg_link")
     p.label("pg_column")
@@ -1586,7 +1775,7 @@ fn chart(mut p: pepper.sm83.Asm) {
     p.op([0x5F,0x23,0x56,0xC9])
     p.label("pg_columns")
     for i in 0..12u64 {
-        let at = pos(1+3*(i%6),3+i/6*6)
+        let at = pos(MAP_X[i%6],MAP_Y[i/6])
         p.op([(at&255).to_u8(),(at>>8).to_u8()])
     }
 
@@ -1606,7 +1795,7 @@ fn chart(mut p: pepper.sm83.Asm) {
                 p.add(1)
                 cell(mut p,16,10,4)
             })
-            center(mut p,12,4,"A  CHANGE NIGHT")
+            center(mut p,12,4,"A CHANGE NIGHT")
         }
     }
     // The timer counts four-frame steps. Round up while the flare is burning.
@@ -1617,9 +1806,9 @@ fn chart(mut p: pepper.sm83.Asm) {
         for i in 0..flares.len() {
             p.load("run_flare")
             p.cp(i.to_u8())
-            p.when(.Z) { p => text(mut p,5,16,4,flares[i]) }
+            p.when(.Z) { p => text(mut p,LEFT,12,VALUE,flares[i]) }
         }
-        word(mut p,0x11,pos(17,16))
+        word(mut p,0x11,pos(RIGHT-2,12))
         p.load("run_flare_time")
         p.op([6,0,14,4,0x3D])
         p.label("pg_flare_seconds")
@@ -1648,48 +1837,36 @@ fn chart(mut p: pepper.sm83.Asm) {
         p.when(.Z) { p =>
             let name = areas[i]
             let row = source(p,"ui_emblems")+pepper.knight_ui.emblem(name).to_u64()*8
-            copy(mut p,"pg_letters_$name",0,TOP,p.rom[row+6].to_u64()*2)
+            copy(mut p,"pg_letters_$name",0,TOP,(p.rom[row+6].to_u64()+1)/2*4)
             copy(mut p,"pg_heading_$name",0,0xD000,4)
             copy(mut p,"pg_heading_$name",96,0xD300,4)
+            text(mut p,0,0,VALUE,"<")
+            text(mut p,19,0,VALUE,">")
             p.jump("pg_strip_totals")
         }
     }
-    center(mut p,1,4,"FIRST LIGHT")
+    center(mut p,1,4,"FIRST  LIGHT")
     p.label("pg_strip_totals")
-    let strip = point("map","weapons")
-    let purse = point("map","wax")
-    for hand in 0..2u64 {
-        p.load(if hand == 0 { "blade" } else { "ember" })
-        p.op([0x87])
-        tile_set(mut p,"arms",4,64+hand*4)
-        p.set("pg_color",1+hand.to_u8())
-        picture(mut p,strip.x.to_u64()+hand*strip.dx.to_u64(),strip.y.to_u64(),2,2,64+hand.to_u8()*4)
-    }
-    text(mut p,0,15,2,"HP")
-    word(mut p,0x11,pos(3,15))
-    p.op([14,4])
+    text(mut p,LEFT,STRIP,LABEL,"HP")
+    word(mut p,0x11,pos(5,STRIP))
+    p.op([14,VALUE])
     p.load("masks")
     p.call("pg_number_a")
     p.a(glyph('/'))
     p.call("pg_cell")
     p.load("masks_max")
     p.call("pg_number_a")
-    text(mut p,7,15,1,"GLOW")
-    word(mut p,0x11,pos(12,15))
-    p.op([14,4])
+    text(mut p,LEFT,FOOT,LABEL,"GLOW")
+    word(mut p,0x11,pos(7,FOOT))
     p.load("glow")
+    p.cp(10)
+    p.when(.NC) { p => p.op([0x1B]) }
+    p.op([14,VALUE])
     p.call("pg_number_a")
-    copy(mut p,"ui_base",pepper.knight_ui.piece("wax").to_u64()*16,PICS+16,1)
-    p.a(129)
-    cell(mut p,purse.x.to_u64()+1,15,4)
-    draw_digits(mut p,"wax",16,15,4)
-    text(mut p,4,17,1,"POINTS")
-    draw_score(mut p,"run_points",11,17)
-    p.a(pepper.knight_ui.glyph('x'))
-    cell(mut p,18,17,1)
-    p.load("power_best")
-    p.add(1)
-    cell(mut p,19,17,4)
+    text(mut p,SECOND,STRIP,LABEL,"WAX")
+    draw_digits(mut p,"wax",RIGHT-3,STRIP,4)
+    text(mut p,SECOND,FOOT,LABEL,"PTS")
+    draw_score(mut p,"run_points",RIGHT-5,FOOT)
     p.ret()
 }
 
@@ -1731,11 +1908,11 @@ fn choices(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.load("pg_code")
         p.cp(pepper.knight_run.PAYS_START)
-        p.when_else(.Z,{ p => center(mut p,1,4,"OLD FRIENDS") },{ p => center(mut p,1,4,"CHOOSE AN OIL") })
+        p.when_else(.Z,{ p => center(mut p,1,4,"OLD  FRIENDS") },{ p => center(mut p,1,4,"CHOOSE OIL") })
         p.jump("pg_bottles")
     }
     p.cp(FORGE)
-    p.when_else(.Z,{ p => center(mut p,1,4,"THE FORGE") },{ p => center(mut p,1,4,"PICK A TEMPER") })
+    p.when_else(.Z,{ p => center(mut p,1,4,"THE  FORGE") },{ p => center(mut p,1,4,"PICK  A TEMPER") })
     p.label("pg_bottles")
     for i in 0..3u64 {
         let skip = p.fresh()
@@ -1793,16 +1970,16 @@ fn choices(mut p: pepper.sm83.Asm) {
     }
     p.load("pg_item")
     p.cp(33)
-    p.when(.Z) { p => center(mut p,14,3,"EMPTY"); p.ret() }
+    p.when(.Z) { p => center(mut p,14,3,"EMPTY SLOT"); p.ret() }
     p.load("pg_id")
     p.cp(FORGE)
     p.when(.Z) { p =>
         p.set("pg_row",14)
         p.call("pg_name")
-        text(mut p,6,16,1,"LEVEL")
+        text(mut p,LEFT,FOOT,LABEL,"LEVEL")
         selected(mut p,0)
         p.when_else(.Z,{ p => p.load("run_blade_level") },{ p => p.load("run_ember_level") })
-        word(mut p,0x11,pos(12,16))
+        word(mut p,0x11,pos(RIGHT-3,FOOT))
         p.call("pg_roman")
         p.jump("pg_error")
     }
@@ -1816,14 +1993,14 @@ fn choices(mut p: pepper.sm83.Asm) {
     p.op([6,4,14,4])
     p.jump("pg_line")
     p.label("pg_levels")
-    ink(mut p,"I   II  III IV  V   ")
+    ink(mut p,"   I  II III  IV   V")
     p.label("pg_error")
-    for n in [(1u8,"TOO DEAR"),(2,"UNAVAILABLE"),(3,"FULL"),(4,"UPGRADED")] {
+    for n in [(1u8,"TOO DEAR"),(2,"NOT FOR SALE"),(3,"FULL"),(4,"UPGRADED")] {
         p.load("pg_note")
         p.cp(n.0)
         p.when(.Z) { p =>
-            text(mut p,0,13,1,"                    ")
-            center(mut p,13,if n.0 == 4 { 5 } else { 2 },n.1)
+            text(mut p,1,12,1,"                  ")
+            center(mut p,12,if n.0 == 4 { 5 } else { 2 },n.1)
             p.ret()
         }
     }
@@ -1833,9 +2010,9 @@ fn choices(mut p: pepper.sm83.Asm) {
 fn goods(mut p: pepper.sm83.Asm) {
     p.label("pg_stall")
     p.call("pg_skin_shop")
-    copy(mut p,"ui_base",pepper.knight_ui.piece("wax").to_u64()*16,PICS+60*16,1)
     p.set("pg_count",5)
-    draw_digits(mut p,"wax",15,17,4)
+    text(mut p,LEFT,FOOT,LABEL,"WAX")
+    draw_digits(mut p,"wax",RIGHT-3,FOOT,4)
     p.set("pg_item",255)
     for i in 0..5u64 {
         let skip = p.fresh()
@@ -1874,15 +2051,16 @@ fn goods(mut p: pepper.sm83.Asm) {
     }
     p.load("pg_item")
     p.cp(pepper.knight_ui.icon("health"))
-    p.when(.Z) { p => center(mut p,13,4,"RELIGHT"); center(mut p,15,1,"RESTORE ONE HEALTH"); p.jump("pg_error") }
+    p.when(.Z) { p => center(mut p,12,4,"HEAL"); center(mut p,14,LABEL,"RESTORE ONE HEALTH"); p.jump("pg_error") }
     p.jump("pg_goods_name")
 
     p.label("pg_cabinet")
     p.call("pg_skin_cabinet")
-    copy(mut p,"ui_base",pepper.knight_ui.piece("wax").to_u64()*16,PICS+60*16,1)
     p.set("pg_count",8)
     p.set("pg_item",255)
-    draw_digits(mut p,"run_bank",15,17,4)
+    text(mut p,LEFT,FOOT,LABEL,"COST")
+    text(mut p,10,FOOT,LABEL,"BANK")
+    draw_digits(mut p,"run_bank",RIGHT-3,FOOT,4)
     p.load("run_met")
     p.and(pepper.knight_run.MET_TRIALS)
     p.when(.NZ) { p =>
@@ -1892,12 +2070,12 @@ fn goods(mut p: pepper.sm83.Asm) {
             p.cp(1+i.to_u8())
             p.a(177)
             p.when(.C) { p => p.a(176) }
-            cell(mut p,7+i,17,4)
+            cell(mut p,8+i,3,4)
         }
     }
     for i in 0..8u64 {
-        let x = 2+(i%4)*5
-        let y = 4+(i/4)*5
+        let x = 3+(i%4)*4
+        let y = 4+(i/4)*4
         let skip = p.fresh()
         selected(mut p,i)
         p.when(.Z) { p => text(mut p,x-1,y,4,">") }
@@ -1918,11 +2096,14 @@ fn goods(mut p: pepper.sm83.Asm) {
         if i == 1 { p.add(5) }
         tile_set(mut p,"steps",2,32+i*2)
         p.set("pg_color",4)
-        picture(mut p,x,y+3,2,1,(32+i*2).to_u8())
+        picture(mut p,x,y+2,2,1,(32+i*2).to_u8())
         selected(mut p,i)
         p.when(.Z) { p =>
             p.assign("pg_item","pg_temp")
-            word(mut p,0x11,pos(1,17))
+            word(mut p,0x11,pos(7,FOOT))
+            p.load("pg_cost")
+            p.test_a()
+            p.when(.NZ) { p => p.op([0x1B]) }
             p.call("pg_price")
         }
         p.label(skip)
@@ -1930,8 +2111,8 @@ fn goods(mut p: pepper.sm83.Asm) {
     p.label("pg_goods_name")
     p.load("pg_item")
     p.cp(255)
-    p.when(.Z) { p => center(mut p,13,3,"UNAVAILABLE"); p.jump("pg_error") }
-    p.set("pg_row",13)
+    p.when(.Z) { p => center(mut p,12,3,"SOLD"); p.jump("pg_error") }
+    p.set("pg_row",12)
     p.call("pg_desc")
     p.jump("pg_error")
 
@@ -1980,8 +2161,8 @@ fn goods(mut p: pepper.sm83.Asm) {
         selected(mut p,i)
         p.when(.Z) { p =>
             text(mut p,2+i*8,6,4,">")
-            center(mut p,14,4,if i == 0 { "IN TIME" } else { "UNTOUCHED" })
-            center(mut p,16,1,if i == 0 { "BEAT THE AREA TIME" } else { "15 IN A ROW UNHURT" })
+            center(mut p,14,4,if i == 0 { "IN  TIME" } else { "NO HITS!" })
+            center(mut p,16,LABEL,if i == 0 { "BEAT THE AREA TIME" } else { "15 IN A ROW UNHURT" })
         }
     }
     p.jump("pg_error")
@@ -2014,7 +2195,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     }
     p.load("pg_item")
     p.cp(16)
-    p.when(.NC) { p => text(mut p,15,7,3,"?"); center(mut p,17,3,"NOT FOUND"); p.ret() }
+    p.when(.NC) { p => text(mut p,15,7,3,"?"); center(mut p,FOOT,3,"UNDISCOVERED"); p.ret() }
     tile_set(mut p,"big",16,80)
     p.load("pg_item")
     get(mut p,"pg_slot_palettes")
@@ -2024,7 +2205,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.or(8)
     p.store("pg_color")
     picture(mut p,14,5,4,4,8)
-    p.set("pg_row",15)
+    p.set("pg_row",14)
     p.call("pg_desc")
     p.load("pg_item")
     p.cp_var("blade")
@@ -2037,8 +2218,8 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.assign("pg_level","run_ember_level")
         p.assign("pg_bits","run_ember_temper")
     })
-    text(mut p,14,11,1,"LV")
-    word(mut p,0x11,pos(17,11))
+    text(mut p,13,11,LABEL,"LV")
+    word(mut p,0x11,pos(15,11))
     p.load("pg_level")
     p.call("pg_roman")
     clear(mut p,"pg_i pg_n")
@@ -2056,10 +2237,10 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.load("pg_i")
         p.when_else(.Z,{ p =>
             tile_set(mut p,"tempers",4,96)
-            picture(mut p,13,13,2,2,24)
+            picture(mut p,13,12,2,2,24)
         },{ p =>
             tile_set(mut p,"tempers",4,100)
-            picture(mut p,17,13,2,2,28)
+            picture(mut p,17,12,2,2,28)
             p.ret()
         })
         p.inc("pg_n")
@@ -2097,7 +2278,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.op([6,13,14,4])
         p.call("pg_line")
         text(mut p,6,y+2,3,if i == 0 { "FLOOR" } else { "HELD" })
-        text(mut p,6,y+4,1,"POWER")
+        text(mut p,5,y+3,LABEL,"POWER")
         p.load(if i == 0 { "pg_level" } else { "pg_n" })
         word(mut p,0x11,pos(13,y+2))
         p.call("pg_roman")
@@ -2120,11 +2301,11 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.op([0xC6,2,0xCB,0x3F,0xCB,0x3F])
         p.store(if j == 0 { "pg_high" } else { "pg_low" })
     }
-    word(mut p,0x11,pos(12,5))
+    word(mut p,0x11,pos(11,4))
     p.call("pg_bar")
     p.load("layout")
     p.test_a()
-    p.when_else(.Z,{ p => center(mut p,13,3,"UP TO TAKE") },{ p => center(mut p,13,3,"SELECT TO TAKE") })
+    p.when_else(.Z,{ p => center(mut p,12,VALUE,"UP TO TAKE") },{ p => center(mut p,12,VALUE,"SELECT TO TAKE") })
     p.jump("pg_strip_totals")
     p.label("pg_bar")
     p.op([6,0])
@@ -2174,7 +2355,7 @@ fn book(mut p: pepper.sm83.Asm) {
     p.add(2)
     cell(mut p,16,1,4)
     text(mut p,17,1,3,"/6")
-    p.set("pg_row",3)
+    p.set("pg_row",4)
     p.label("pg_entry")
     p.load("pg_i")
     p.cp(23)
@@ -2191,7 +2372,7 @@ fn book(mut p: pepper.sm83.Asm) {
     p.op([0x19])
     p.load("pg_row")
     p.call("pg_row_de")
-    p.op([0x13,6,13,14,1])
+    p.op([0x13,6,13,14,LABEL])
     p.load("pg_mask")
     p.test_a()
     p.when_else(.NZ,{ p => p.call("pg_line") },{ p =>
@@ -2205,7 +2386,9 @@ fn book(mut p: pepper.sm83.Asm) {
     })
     p.op([0x23,0x2A,0xE5,0xB7])
     p.when(.NZ) { p =>
-        p.op([0x67,0x13,14,4])
+        p.cp(100)
+        p.when(.C) { p => p.op([0x13]) }
+        p.op([0x67,0x13,14,VALUE])
         p.a(glyph('+'))
         p.call("pg_cell")
         p.op([0x7C])
@@ -2241,9 +2424,9 @@ fn book(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ,"pg_move_icon")
     p.inc("pg_i")
     p.load("pg_row")
-    p.add(4)
+    p.add(3)
     p.store("pg_row")
-    p.cp(18)
+    p.cp(16)
     p.jump_if(.C,"pg_entry")
     p.ret()
     p.data("pg_masks",[1,2,4,8,16,32,64,128])
@@ -2251,6 +2434,16 @@ fn book(mut p: pepper.sm83.Asm) {
 
 // The finished full-screen paintings can replace these three backdrops;
 // lettering and accounts stay independent of the underlying picture.
+fn coat_name(mut p: pepper.sm83.Asm, i: u64, color: u8) {
+    let name = COATS[i]
+    if name.len()%2==0 { center(mut p,14,color,name); return }
+    copy(mut p,"pg_coat_line_$i",0,PICS+32*16,name.len()+1)
+    p.set("pg_color",color)
+    word(mut p,0x11,pos((20-name.len())/2,14))
+    p.op([6,(name.len()+1).to_u8(),14,1,0x3E,52])
+    p.call("pg_picture")
+}
+
 fn portraits(mut p: pepper.sm83.Asm) {
     p.label("pg_title")
     p.call("pg_title_picture")
@@ -2260,13 +2453,13 @@ fn portraits(mut p: pepper.sm83.Asm) {
     for i in 0..3u64 {
         selected(mut p,i)
         p.when_else(.Z,{ p =>
-            text(mut p,menu.x.to_u64()-2,menu.y.to_u64()+i*2,4,">")
-            text(mut p,menu.x.to_u64(),menu.y.to_u64()+i*2,4,titles[i])
-        },{ p => text(mut p,menu.x.to_u64(),menu.y.to_u64()+i*2,1,titles[i]) })
+            text(mut p,menu.x.to_u64()-2,FOOT-4+i*2,4,">")
+            text(mut p,menu.x.to_u64(),FOOT-4+i*2,4,titles[i])
+        },{ p => text(mut p,menu.x.to_u64(),FOOT-4+i*2,1,titles[i]) })
         if i != 1 {
             p.load("pg_arg")
             p.test_a()
-            p.when(.Z) { p => p.a(3); tint(mut p,menu.x.to_u64(),menu.y.to_u64()+i*2,8,1) }
+            p.when(.Z) { p => p.a(3); tint(mut p,menu.x.to_u64(),FOOT-4+i*2,8,1) }
         }
     }
     p.load("pg_choice")
@@ -2277,11 +2470,10 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     p.load("pg_hold")
     p.test_a()
-    p.when(.Z) { p => text(mut p,12,17,2,"HOLD A"); p.ret() }
-    let hold = spot("title","hold")
+    p.when(.Z) { p => text(mut p,13,FOOT,2,"HOLD A"); p.ret() }
     p.load("pg_hold")
     p.op([0xCB,0x3F,0xCB,0x3F,0xCB,0x3F,0x47,0xB7,0xC8,14,4])
-    word(mut p,0x11,pos(hold.x.to_u64(),hold.y.to_u64()))
+    word(mut p,0x11,pos(12,FOOT))
     p.label("pg_progress")
     p.a(glyph('+'))
     p.call("pg_cell")
@@ -2304,8 +2496,8 @@ fn portraits(mut p: pepper.sm83.Asm) {
             p.store("pg_can_wear")
             p.when(.Z) { p =>
                 copy(mut p,"pg_mirror_${i}_dim",0,0xDEE0,6)
-                center(mut p,14,3,COATS[i])
-                if i!=0 { center(mut p,16,1,FEATS[i]) }
+                coat_name(mut p,i,LABEL)
+                if i!=0 { center(mut p,16,LABEL,FEATS[i]) }
                 p.ret()
             }
             copy(mut p,"pg_mirror_${i}_lit",0,0xDEE0,6)
@@ -2314,9 +2506,9 @@ fn portraits(mut p: pepper.sm83.Asm) {
             p.when_else(.NZ,{ p =>
                 p.hl("pg_seen")
                 p.op([0xB6,0x77])
-                center(mut p,14,4,"NEW ${COATS[i]}")
-            },{ p => center(mut p,14,4,COATS[i]) })
-            center(mut p,16,1,"A WEAR    B BACK")
+                center(mut p,14,4,if COATS[i].len()%2==0 { "NEW ${COATS[i]}" } else { "NEW: ${COATS[i]}" })
+            },{ p => coat_name(mut p,i,VALUE) })
+            center(mut p,16,LABEL,"A WEAR    B BACK")
             p.ret()
         }
     }
@@ -2329,77 +2521,55 @@ fn portraits(mut p: pepper.sm83.Asm) {
         let i = COATS.len()-j
         p.op([0x78])
         p.and(1u8<<i.to_u8())
-        p.when(.NZ) { p => center(mut p,17,4,"NEW COAT:${COATS[i]}"); p.ret() }
+        p.when(.NZ) { p => center(mut p,FOOT,4,if COATS[i].len()%2==0 { "NEW ${COATS[i]}" } else { "NEW: ${COATS[i]}" }); p.ret() }
     }
     p.ret()
 
     p.label("pg_death")
     p.call("pg_death_picture")
 
-    // Prepare the number off-screen, then centre the whole line including
-    // the word CANDLE. A five-digit run count needs the same treatment as 1.
+    text(mut p,LEFT,11,LABEL,"CANDLE")
     p.hl("run_runs")
-    word(mut p,0x11,0xD240)
+    word(mut p,0x11,pos(RIGHT-4,11))
     p.call("pg_decimal")
-    p.op([0x21,0x40,0xD2,6,12])
-    p.label("pg_first_digit")
-    p.op([0x7E,0xB7])
-    p.when(.Z) { p => p.op([0x23,5]); p.jump("pg_first_digit") }
-    for j in 0..7u64 { p.op([0x2B,0x36,glyph("CANDLE ".byte(6-j))]) }
-    word(mut p,0x11,pos(0,11))
-    p.op([14,4])
-    p.call("pg_center")
+    text(mut p,LEFT,12,LABEL,"FELL TO")
+    text(mut p,LEFT,14,LABEL,"BANKED WAX")
+    draw_digits(mut p,"run_bank",RIGHT-3,14,4)
     p.load_at("run_shelf",1)
     let kinds = pepper.knight.creatures()
     p.cp(0x41)
     p.when(.NC) { p => p.sub(0x41-kinds.len().to_u8()) }
     p.cp((kinds.len()+pepper.knight.all_bosses().len()).to_u8())
     p.when(.NC) { p => p.a(0) }
-    // Two centred rows per cause. Long names get the second row to
-    // themselves. Short names leave it free for the bank balance.
-    p.op([0x6F,0x26,0,0x54,0x5D,0x29,0x29,0x19,0x29,0x29,0x29])
+    // Twenty bytes per cause. Leave long names the whole following row.
+    p.op([0x6F,0x26,0,0x54,0x5D,0x29,0x29,0x19,0x29,0x29])
     p.de("pg_killers")
-    p.op([0x19,6,20,14,2])
-    word(mut p,0x11,pos(0,13))
+    p.op([0x19,0x2A,0x47])
+    word(mut p,0x11,pos(RIGHT+1,12))
+    p.cp(11)
+    p.when(.NC) { p => word(mut p,0x11,pos(RIGHT+1,13)) }
+    p.op([0x7B,0x90,0x5F,14,VALUE])
     p.call("pg_line")
-    p.op([0x7E,0xFE,255])
-    p.when_else(.Z,{ p =>
-        text(mut p,2,15,1,"BANKED WAX")
-        draw_digits(mut p,"run_bank",14,15,4)
-    },{ p =>
-        p.op([6,20,14,2])
-        word(mut p,0x11,pos(0,15))
-        p.call("pg_line")
-    })
     p.call("pg_unseen")
     p.jump_if(.NZ,"pg_notice")
-    center(mut p,17,4,"A  LIGHT ANOTHER")
+    center(mut p,FOOT,4,"A  LIGHT ANOTHER")
     p.ret()
     p.label("pg_killers")
     let names = [k.name.clone() for k in kinds]
     for boss in pepper.knight.all_bosses() { names.push(boss.name.clone()) }
     for i in 0..names.len() {
-        let name = if i == 0 { "floor hazard" } else { names[i].clone() }
-        let article = if i>=kinds.len() { "THE" } else if name.byte(0)=='a' || name.byte(0)=='o' { "AN" } else { "A" }
-        let lead = "FELL TO $article"
-        let full = "$lead $name"
-        let fits = full.len()<=20
-        for line in [if fits { full } else { lead },if fits { "" } else { name }] {
-            assert line.len()<=20
-            let start = (20-line.len())/2
-            for j in 0..20u64 {
-                if line.len()==0 { p.op([255]) }
-                else if j>=start && j<start+line.len() { p.op([glyph(line.byte(j-start))]) }
-                else { p.op([0]) }
-            }
-        }
+        let name = if i == 0 { "floor hazard" } else if names[i].len()>18 { "tough shield guard" } else { names[i].clone() }
+        assert name.len()<=18
+        p.op([name.len().to_u8()])
+        ink(mut p,name)
+        for _ in name.len()..19u64 { p.op([0]) }
     }
 
     p.label("pg_ending")
     p.call("pg_dawn_picture")
-    text(mut p,1,11,1,"POINTS")
-    draw_score(mut p,"run_shelf_points",12,11)
-    text(mut p,1,13,1,"TIME")
+    text(mut p,LEFT,11,LABEL,"POINTS")
+    draw_score(mut p,"run_shelf_points",RIGHT-5,11)
+    text(mut p,LEFT,12,LABEL,"TIME")
     // Divide seconds by sixty, avoiding a variable-time subtraction loop.
     p.load("run_last_time")
     p.op([0x6F])
@@ -2416,23 +2586,27 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.op([0x7C])
     p.store("pg_high")
     p.hl("pg_low")
-    word(mut p,0x11,pos(10,13))
+    word(mut p,0x11,pos(11,12))
     p.call("pg_decimal")
-    text(mut p,15,13,1,":")
-    word(mut p,0x11,pos(16,13))
+    text(mut p,16,12,VALUE,":")
+    word(mut p,0x11,pos(17,12))
     p.load("pg_rem")
 
     p.call("pg_pair")
-    text(mut p,1,15,1,"COMPLETE")
+    text(mut p,LEFT,13,LABEL,"COMPLETE")
     p.call("pg_percent")
-    word(mut p,0x11,pos(14,15))
+    word(mut p,0x11,pos(RIGHT-1,13))
+    for n in [10u8,100] {
+        p.cp(n)
+        p.when(.NC) { p => p.op([0x1B]) }
+    }
     p.op([14,4])
     p.call("pg_number_a")
     p.a(glyph('%'))
     p.call("pg_cell")
     p.call("pg_unseen")
     p.jump_if(.NZ,"pg_notice")
-    center(mut p,17,4,"A  CREDITS")
+    center(mut p,FOOT,4,"A  CREDITS")
     p.ret()
 
     // Five digits, right aligned, for the run counter or minutes.
@@ -2459,13 +2633,6 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
-fn point(page: str, what: str) -> pepper.knight_ui.Place {
-    let list = pepper.knight_ui.places()
-    for q in list { if q.page == page && q.what == what { return q.clone() } }
-    assert false
-    list[0]
-}
-
 fn spot(page: str, what: str) -> pepper.knight_ui.Place {
     let list = pepper.knight_ui.picture_places()
     for q in list { if q.page == page && q.what == what { return q.clone() } }
@@ -2484,19 +2651,32 @@ fn headings(mut p: pepper.sm83.Asm) {
         assert width <= 15 && p.rom[row+7] == 2
         let header = Vec.filled(160,0u8)
         p.label("pg_letters_$name")
-        for i in 0..width*2 {
-            let pos = (20-width)/2+i%width+i/width*32
-            let tile = at+16*p.rom[map+i*2].to_u64()
-            let attr = p.rom[map+i*2+1]
+        let wide = (width+1)/2*2
+        for i in 0..wide*2 {
+            let pos = (20-wide)/2+i%wide+i/wide*32
             header.items.set(pos,52+i.to_u8())
-            header.items.set(pos+96,attr&0x20|4)
-            // Two dark scanlines above the letters. Thin two interior strokes
-            // in the top half and resolve the vertical flip before copying.
+            header.items.set(pos+96,4)
             for y in 0..8u64 {
-                if i<width && y<2 { p.op([255,0]); continue }
-                let v = if i<width { [0u64,0,0,1,2,4,5,7][y] } else { y }
-                let k = tile+2*if attr&64!=0 { 7-v } else { v }
-                p.op([p.rom[k],p.rom[k+1]])
+                let top = i<wide
+                let v = if top { [0u64,0,0,1,2,4,5,7][y] } else { y }
+                for side in 0..2u64 {
+                    let byte = 0u8
+                    for x in 0..8u64 {
+                        let col = (i%wide)*8+x
+                        let pad = (wide-width)*4
+                        let bit = 1u8-side.to_u8()
+                        if (!top || y>=2) && col>=pad && col<pad+width*8 {
+                            let src = col-pad
+                            let k = map+2*(i/wide*width+src/8)
+                            let tile = at+16*p.rom[k].to_u64()
+                            let attr = p.rom[k+1]
+                            let b = tile+side+2*if attr&64!=0 { 7-v } else { v }
+                            bit = (p.rom[b]>>if attr&32!=0 { (src%8).to_u8() } else { (7-src%8).to_u8() })&1
+                        }
+                        byte = (byte<<1)|bit
+                    }
+                    p.op([byte])
+                }
             }
         }
         p.data("pg_heading_$name",header)
@@ -2533,6 +2713,7 @@ fn films(mut p: pepper.sm83.Asm) {
             dma(mut p,0xD4C0,0x9DC0,8,false)
             dma(mut p,TOP,0x8300,64,false)
             p.io(0x4F,0)
+            dma(mut p,PICS+32*16,0x9340,12,false)
             word(mut p,0x21,0xDF08)
             p.io(0x68,0xA8)
             p.op([14,0x69])
@@ -2630,6 +2811,21 @@ fn films(mut p: pepper.sm83.Asm) {
         p.jump("pg_present")
     }
     p.label("pg_present")
+    p.load("pg_id")
+    p.cp(MIRROR)
+    p.when(.Z) { p =>
+        p.call("pg_wait")
+        dma(mut p,PICS+32*16,0x9340,12,false)
+        p.call("pg_read")
+    }
+    p.load("pg_id")
+    p.cp(CREDITS)
+    p.when(.Z) { p =>
+        copy(mut p,"pg_credits_lines",0,PICS+32*16,34)
+        p.call("pg_wait")
+        dma(mut p,PICS+32*16,0x9340,34,false)
+        p.call("pg_read")
+    }
     p.call("pg_wait")
     dma(mut p,0xD000,0x9C00,36,false)
     p.io(0x4F,1)

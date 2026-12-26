@@ -11,8 +11,8 @@ from klib import AMBUSH, BANK, BOSS, REST, SYM, WEAPON
 from proofs import living, ram
 
 NAMES = ['BLACK SUIT','PLAIN WAX','BEESWAX','BELL RINGER','MOTH CLOAK','BURNT OUT']
-HINTS = ['', 'AMBUSH: NO DAMAGE','BANK 500 WAX','BEAT BELFRY BOSS',
-         'BEAT MOTHWOOD BOSS','REACH THE SNUFFER']
+HINTS = ['', 'AMBUSH UNHARMED!','BANK 500 WAX','BEAT BELFRY BOSS',
+         'BEAT MOTHWOOD BOSS','REACH THE  SNUFFER']
 
 
 def node(g, kind):
@@ -98,7 +98,7 @@ def feats():
     p.wait_for(g,p.DEATH)
     g.step(18)
     copies(g,5)
-    assert 'BEESWAX' in p.line(g,17), p.line(g,17)
+    assert 'BEESWAX' in p.line(g,16), p.line(g,16)
     p.tap(g,'a',55)
     copies(g,5)
     p.finish(g)
@@ -222,7 +222,8 @@ def locked(layout):
     glass(g)
     for i in range(1,6):
         change(g,'right')
-        assert NAMES[i] in p.line(g,14) and p.line(g,16).strip()==HINTS[i]
+        p.centered_text(g,14,NAMES[i])
+        assert p.line(g,16).strip()==HINTS[i]
         assert not p.read(g,'pg_can_wear')
         p.shot(g,p.MIRROR,'Locked' if i==3 else None)
         p.tap(g,'a')
@@ -264,7 +265,7 @@ def unlocked(layout):
         if i:
             change(g,'right')
         assert p.read(g,'pg_choice')==i and p.read(g,'pg_can_wear')==1<<i
-        assert p.line(g,14)[1:19].strip()==NAMES[i]
+        p.centered_text(g,14,NAMES[i])
         assert p.line(g,16).strip()=='A WEAR    B BACK'
         p.shot(g,p.MIRROR,NAMES[i])
         p.tap(g,'a',32)
@@ -291,7 +292,7 @@ def unlocked(layout):
     g.w('lost',1)
     p.wait_for(g,p.DEATH)
     g.step(18)
-    assert 'NEW' not in p.line(g,17)
+    assert 'NEW' not in p.line(g,16)
     p.tap(g,'a',66)
     assert g.r('outfit')==5 and g.r('run_outfits')==63
     colours(g,5)
@@ -334,14 +335,14 @@ def notices():
     g.w('lost',1)
     p.wait_for(g,p.DEATH)
     g.step(18)
-    assert p.line(g,17)=='NEW COAT:BELL RINGER', p.line(g,17)
+    assert p.line(g,16).strip()=='NEW: BELL RINGER', p.line(g,16)
     p.shot(g,p.DEATH,'Death')
     p.tap(g,'a',66)
     check_glass(g,True)
     p.shot(g,None,'Crossing')
     glass(g)
     p.shot(g,p.MIRROR,'New')
-    assert 'NEW BELL RINGER' in p.line(g,14)
+    assert 'NEW: BELL RINGER' in p.line(g,14)
     p.tap(g,'b',24)
     assert g.r('run_opened')==9 and g.r('outfit')==0
     data = ram(g)
@@ -360,7 +361,7 @@ def notices():
     g.step(18)
     p.shot(g,p.ENDING,'Dawn')
     colours(g,4)
-    assert 'NEW COAT:BURNT OUT' in p.line(g,17), p.line(g,17)
+    assert 'NEW: BURNT OUT' in p.line(g,16), p.line(g,16)
     p.tap(g,'a',20)
     p.shot(g,p.CREDITS)
     p.tap(g,'start',120)
