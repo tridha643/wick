@@ -86,11 +86,15 @@ def smoke(shift, t):
     a[(d <= 0) & (d > -2.4) & (bay < .16)] = 2; return a
 for i in range(8): add(f'smoke_{i + 1}', smoke(i % 4 * 2, i), ROCK, 1)
 add('smoke_dark', np.ones((8, 8), np.uint8), ROCK, 1); TOYS['smoke_wall'] = ([(f'smoke_{i + 1}', 5, 0) for i in range(8)], 1)
+# ---- the Crossing's own pieces and its people; new toys go after these, so that the numbers never move ----
+import hall
+for n, (a, pal) in hall.P.items(): add(n, a, pal)
+TOYS.update(hall.M); COLOURS = hall.COLOURS; WARMTH = hall.warmth(CELLS['crossing']['dark'], CELLS['crossing']['lit'])
 names = list(PICS); TOYS = {k: ([(names[p] if isinstance(p, int) else p, h, f) for p, h, f in v], l) for k, (v, l) in TOYS.items()}
 if __name__ == '__main__':
     ims = []
     at = dict(bell='belfry', water='cistern', hold='mothwood', web='mothwood', lever='cistern', levergate='cistern', smoke='snuffer')
-    for n, (a, pal, _) in PICS.items():
+    for n, (a, pal, _) in list(PICS.items())[:-len(hall.P)]:
         area = n.split('_')[1] if n.startswith('crumble') else at[n.split('_')[0]]
         for m in ('dark', 'lit'): im = np.zeros((48, 48, 3), np.uint8) + np.array(to8(CELLS[area][m][0][0]), np.uint8); h, w = a.shape; im[:h, :w] = np.array([to8(c) for c in CELLS[area][m][pal]], np.uint8)[a]; ims.append(Image.fromarray(im))
     sheet(ims, 16, 2, 2).save('/tmp/toys.png'); print(len(PICS), len(TOYS))

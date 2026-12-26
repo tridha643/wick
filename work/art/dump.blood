@@ -66,7 +66,7 @@ pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
     let some = pepper.knight_toys.art(mut t, 1)
     std.sys.Fs.write("build/toys.rom", t.rom)?
     let toys = "banks $some 0\n"
-    for name in ["toy_pictures", "toy_moves"] { toys.push("$name ${t.labels.get_cloned(name) ?? 0} ${t.banks.get_cloned(name) ?? 0}\n") }
+    for name in ["toy_pictures", "toy_moves", "toy_colours", "toy_warmth"] { toys.push("$name ${t.labels.get_cloned(name) ?? 0} ${t.banks.get_cloned(name) ?? 0}\n") }
     std.sys.write_text("build/toys.txt", toys)?
     let u = pepper.sm83.Asm.new()
     let taken = pepper.knight_ui.art(mut u, 1)
