@@ -168,6 +168,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     for group in [("flame", flames()), ("blade", blades()), ("gun", guns()), ("arc", arcs())] {
         p.label("hero_${group.0}s")
         for i in 0..group.1.len() {
+            if group.0 == "flame" && i == high_flames() { p.label("hero_flames_high") }
             row(mut p, "${group.0}$i", group.1[i].spots.len())
             p.op([0, 0])
         }
@@ -178,14 +179,14 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         for n in 0..k.pictures {
             let i = k.first.to_u64() + n
             row(mut p, "kick$i", count(left[i]))
-            p.op([k.hold.to_u8(), (if n + 1 < k.pictures { 1u8 } else { 0 }) + if k.rides { 2u8 } else { 0 }])
+            p.op([k.hold.to_u8(), (if n + 1 < k.pictures { 1u8 } else { 0 }) + (if k.rides { 2u8 } else { 0 }) + if k.again { 4u8 } else { 0 }])
         }
     }
     p.label("hero_kick_of")
     for a in animations() { p.op([a.kick]) }
     p.label("hero_moods")
     let first: u64 = 0
-    let high = high_flames()
+    let high: u64 = 0
     for m in moods() {
         p.op([first.to_u8(), m.steps.to_u8(), m.hold.to_u8(), high.to_u8()])
         first += m.steps * 3
@@ -253,7 +254,7 @@ test "each size of flame stands clear of the next" {
         }
         at += m.steps
     }
-    assert flame.len() == at * 4 && flame.len() < 256
+    assert flame.len() == at * 4 && at * 3 < 256
 }
 
 test "never more than seven sprites on a line, or eight in a dash" {
@@ -276,7 +277,7 @@ test "never more than seven sprites on a line, or eight in a dash" {
                     if k.first != a.kick { continue }
                     let now = tick / k.hold
                     // What stays behind sinks away under him as he rises.
-                    let fast = if a.name == "take_off" { 56i64 } else if a.name == "flip" { 45 } else { 0 }
+                    let fast = if a.name == "take_off" { 56i64 } else if a.name == "flip" || a.name == "kick_off" { 45 } else { 0 }
                     let t = tick.to_i64()
                     let risen = if fast == 0 { 0i64 } else { (fast * (t + 1) - 5 * t * (t + 1) / 2) / 16 }
                     if now < k.pictures { for q in kicks()[k.first.to_u64() + now] { stack(mut base, q, if risen > 0 { risen } else { 0 }) } }

@@ -51,7 +51,7 @@ for ai, (name, (mood, loops, st)) in enumerate(A.items()):
                 put(c, row, 0, 0, left)
                 if md != 255:
                     first, ns, hold, high = rd(T['hero_moods'][0] + md * 4, 4); i = tick // hold % ns
-                    if row[7] != 128: put(c, rd(T['hero_flames'][0] + (high + i if size == 3 else first + i * 3 + size) * 8, 8), row[6], row[7], left)
+                    if row[7] != 128: put(c, rd(T['hero_flames_high'][0] + (high + i) * 8 if size == 3 else T['hero_flames'][0] + (first + i * 3 + size) * 8, 8), row[6], row[7], left)
                 w = want(fn, mood, i, size + 1, (name, q) if q < 3 else None)
                 if left: w = {(y, -1 - x): v for (y, x), v in w.items()}
                 assert c == w, (name, fn, tick, left, len(set(c.items()) ^ set(w.items())))
@@ -59,7 +59,7 @@ for ai, (name, (mood, loops, st)) in enumerate(A.items()):
         t += h
 for name, (hold, rides, pics) in KICKS.items():
     for i, pic in enumerate(pics):
-        row = rd(T['hero_kicks'][0] + (kick_row(name) + i) * 8, 8); assert row[6] == hold and row[7] == (i < len(pics) - 1) + 2 * rides, name
+        row = rd(T['hero_kicks'][0] + (kick_row(name) + i) * 8, 8); assert row[6] == hold and row[7] == (i < len(pics) - 1) + 2 * rides + 4 * (name in AGAIN), name
         for left in (0, 1):
             c = {}; put(c, row, 0, 0, left); w = {(int(yy) + y, int(xx) + x): ({'STEEL': 3, 'FIRE': 2}[pal], int(a[yy, xx])) for pal, a, x, y in reversed(pic) for yy, xx in zip(*np.nonzero(a))}
             assert c == ({(yy, -1 - xx): v for (yy, xx), v in w.items()} if left else w), (name, i, left); checked += 1

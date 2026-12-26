@@ -26,9 +26,10 @@ HEAD = {
     'out': rows("........ ........ ........ ..1111.. .133221. 13222211 12222221 11111111"),
     'mean': rows("...1111. ..133331 .1332233 .1312221 .1221211 .1221211 .122221. ..1111.."),
 }
+HEAD['away'] = np.fliplr(HEAD['fwd'])
 def head_of(f):
     (x, y), tilt, _ = f.head
-    return HEAD[f.look if f.look in ('shut', 'mean', 'out') or str(f.look).startswith('spin') else 'fwd' if tilt > 9 else 'back' if tilt < -9 else 'up'], x - 4, y - 4
+    return HEAD[f.look if f.look in ('shut', 'mean', 'out', 'away') or str(f.look).startswith('spin') else 'fwd' if tilt > 9 else 'back' if tilt < -9 else 'up'], x - 4, y - 4
 
 
 F = {}
@@ -231,9 +232,25 @@ def smear(n, k):
     """Speed pulls a picture out behind him: everything back of his hips is k times as long."""
     g = F[n]; X_ = np.arange(W) + .5 - CX; g.a = g.a[:, np.clip(np.floor(np.where(X_ < 0, X_ / k, X_) + CX), 0, W - 1).astype(int)]
 smear('bolt_1', 1.35); smear('dash_1', 1.3)
-# On a wall, which is in front of him.
-f('cling_1', torso=-8, near=(58, -30), far=(86, 0), arm=(-20, 20), off=(120, 150), y=12, x=-1, tail=((-20, 4), (-34, 4), (-44, 4)), head=-6, foot=(-60, -70))
-f('cling_2', torso=-6, near=(56, -26), far=(84, 4), arm=(-24, 14), off=(122, 148), y=12, x=-1, tail=((-26, 4), (-46, 4), (-62, 4)), head=-6, foot=(-60, -70))
+# THE WALL, whose face is 5 px in front of him. The catch: a hand slaps it, he swings in and squashes against it, and settles leaning out.
+f('grip_1', torso=-12, near=(52, 10), far=(92, 40), arm=(-44, -24), off=(104, 124), y=12, x=-6, tail=((-84, 5), (-92, 5), (-100, 4)), look='mean', foot=(-60, -60))
+f('grip_2', torso=6, near=(70, -44), far=(112, -14), arm=(96, 128), off=(136, 166), y=9.5, x=-4.5, tail=((-10, 5), (24, 5), (50, 4)), look='shut', foot=(-60, -60))
+f('grip_3', torso=-12, near=(38, 36), far=(100, 28), arm=(-30, -10), off=(120, 136), y=11, x=-5, tail=((-16, 5), (-40, 5), (-60, 4)), look='away', foot=(-70, -70))
+# Sliding: one hand flat above him, a leg braced low, looking out over his shoulder for where to go. The air lifts his coat.
+for i in range(6):
+    w = lambda late: np.sin((i - late) / 6 * 2 * np.pi)
+    f(f'cling_{i + 1}', torso=-22 + 1.5 * w(0), near=(40 + 2 * w(0), 48 - 2 * w(0)), far=(90, 52), arm=(-24 - 6 * w(1), -60 - 10 * w(1.5)), off=(112, 114), y=10.5, x=-6,
+      tail=((-112 - 16 * w(0), 6), (-138 - 22 * w(1.2), 6), (-146 - 26 * w(2.4), 5)), foot=(-75, -75), look='away')
+# The kick, the wall now behind him: coiled on it, thrown out long with the feet still there, then a knee comes through and he's in his jump.
+f('push_1', torso=26, near=(26, -84), far=(66, -62), arm=(-70, -40), off=(30, 90), y=9, x=-1.5, tail=((-120, 5), (-140, 5), (-150, 4)), look='mean', foot=(60, 60))
+f('push_2', torso=36, near=(-48, -52), far=(-22, -66), arm=(-60, -70), off=(146, 160), y=13, tail=((-40, 6), (-30, 6), (-36, 5)), look='mean', foot=(60, 60))
+f('push_3', torso=30, near=(-34, -58), far=(84, -20), arm=(-64, -50), off=(116, 134), y=13, tail=((-36, 6), (-24, 6), (-16, 5)), look='mean', foot=(50, 15))
+f('push_4', torso=24, near=(-14, -72), far=(100, -14), arm=(-60, -44), off=(100, 124), y=12, tail=((-44, 5), (-32, 5), (-20, 5)), foot=(35, 10))
+# Up onto a ledge that starts 3 px in front of him: hands on the edge, a knee over, crouched on it, up.
+f('pull_1', torso=16, near=(-6, -20), far=(20, -10), arm=(118, 80), off=(112, 86), y=-5, x=-4, tail=((-16, 5), (-6, 5), (4, 4)), look='mean', foot=(20, 20))
+f('pull_2', torso=52, near=(-20, -36), far=(112, -24), arm=(24, 6), off=(30, 10), y=5.5, x=-1.5, tail=((-30, 5), (-16, 5), (-10, 4)), look='mean', foot=(40, 0))
+f('pull_3', torso=48, near=(10, -80), far=(92, -14), arm=(-30, 6), off=(20, 10), x=1, tail=((-72, 5), (-50, 5), (-34, 4)), look='mean', foot=(40, 0))
+f('pull_4', torso=26, near=(-10, -44), far=(56, -10), arm=(-40, -20), off=(26, 60), tail=((-50, 5), (-34, 5), (-20, 4)))
 # Third jump, with the wings: they beat down once, and he goes up straight as a candle.
 f('wings_1', torso=16, near=(10, -60), far=(56, -40), arm=(-34, -10), off=(40, 20), y=13, tail=((-50, 5), (-30, 5), (-20, 4)), look='mean', foot=(45, 30))
 f('wings_2', torso=6, near=(-18, -36), far=(10, -26), arm=(-32, -14), off=(34, 14), y=13.5, tail=((-24, 5), (-10, 5), (-4, 5)), look='mean', foot=(60, 55))
@@ -289,7 +306,8 @@ A = dict(
     quick_a=('swing', 0, held_for('quick', 1, 5, 2, 6)), quick_b=('swing', 0, held_for('quick', 3, 5, 4, 6)), thrust=('swing', 0, held_for('thrust', 1, 5, 2, 9, 3, 6)),
     execute=('flare', 0, held_for('thrust', 1, 4, 2, 6) + held_for('fire', 1, 4, 2, 12)),
     fire=('spit', 1, held_for('fire', 1, 3, 2, 5)), fire_up=('spit_up', 1, held_for('fire_up', 1, 3, 2, 5)), fire_air=('spit', 1, held_for('fire_air', 1, 3, 2, 5)), fire_down=('spit_up', 1, held_for('fire_down', 1, 3, 2, 5)),
-    dash=('streak', 0, [(f'dash_{i}', 2) for i in range(1, 7)]), bolt=('streak', 0, [(f'bolt_{i}', 2) for i in range(1, 7)]), skid=('spit', 0, held_for('skid', 1, 3, 2, 3, 3, 3)), cling=('fall', 1, held_for('cling', 1, 8, 2, 8)), wings=('rise', 0, held_for('wings', 1, 3, 2, 4, 3, 6)),
+    dash=('streak', 0, [(f'dash_{i}', 2) for i in range(1, 7)]), bolt=('streak', 0, [(f'bolt_{i}', 2) for i in range(1, 7)]), skid=('spit', 0, held_for('skid', 1, 3, 2, 3, 3, 3)), grip=('grip', 0, [(f'grip_{i}', 3) for i in range(1, 4)]), cling=('slide', 1, [(f'cling_{i}', 3) for i in range(1, 7)]),
+    kick_off=('push', 0, held_for('push', 1, 2, 2, 3, 3, 3, 4, 3)), pull_up=('pull', 0, held_for('pull', 1, 2, 2, 3, 3, 3, 4, 3)), wings=('rise', 0, held_for('wings', 1, 3, 2, 4, 3, 6)),
     heal=('duck', 0, held_for('heal', 1, 6, 2, 10, 3, 10, 2, 9, 3, 9)), healed=('flare', 0, [('heal_4', 10)]), hurt=('duck', 0, held_for('hurt', 1, 8, 2, 8)),
     coil=('duck', 0, [('coil', 5)]), through=('dash', 0, [('through', 9)]), no_look=('swing', 0, [('no_look_2', 3), ('no_look', 7)]), settle=('calm', 0, [('settle', 8)]),
     drive=('trail', 1, [('drive', 8)]), tuck=('lift', 1, [('tuck', 8)]), over=('float', 1, [('over', 8)]), open=('fall', 1, [('open', 8)]), flip=('flip', 0, held_for('flip', 1, 4, 2, 4, 3, 4, 4, 4)), unfurl=('float', 1, [('unfurl', 8)]), plunge=('plunge', 1, held_for('plunge', 1, 4, 2, 4)),
@@ -357,7 +375,7 @@ def mend(name, y, x, line):
     F[name].a[GY + y, CX + x:CX + x + len(line)] = rows(line)[0]
 mend('run_6', -12, -8, '13333133331331'); mend('run_6', -11, -7, '11131333331331')
 # On the ground nothing sinks below the floor line: soles are flat.
-AIRBORNE = ('rise', 'top', 'fall', 'air', 'down', 'bounce', 'fire_air', 'fire_down', 'dash', 'cling', 'wings', 'hurt', 'take_off', 'drive', 'tuck', 'over', 'open', 'plunge', 'stream', 'flip', 'unfurl')
+AIRBORNE = ('rise', 'top', 'fall', 'air', 'down', 'bounce', 'fire_air', 'fire_down', 'dash', 'grip', 'cling', 'push', 'pull_1', 'pull_2', 'wings', 'hurt', 'take_off', 'drive', 'tuck', 'over', 'open', 'plunge', 'stream', 'flip', 'unfurl')
 for _k, _g in F.items():
     if not _k.startswith(AIRBORNE): _g.a[GY:] = 0
 
@@ -375,7 +393,7 @@ from cuts import swing
 ARCS = {'slash_a': swing('slash_a', 12), 'slash_b': swing('slash_b', 12), 'slash_c': swing('slash_c', 15, keep=(.21, .48, .74))}
 STRIKE = {'slash_a': 0, 'slash_b': 0, 'slash_c': 7}      # the frame of the animation the arc starts on; each picture shows for 3
 
-from kicks import KICKS, KICK_OF, risen, kick_row, dash_kicks, S as KICK_MID
+from kicks import KICKS, KICK_OF, AGAIN, risen, kick_row, dash_kicks, S as KICK_MID
 
 # --- outfits: body, head, flame, and what the head's palette adds at the neck ---
 WAXH = [(3, 1, 3), (31, 28, 20), (31, 20, 8)]
@@ -466,7 +484,11 @@ LINES = dict(kick=[((0, -1), (-4, -4), (-8, -1), (-10, 5)), ((0, -1), (-5, -4), 
              trail=[((0, -1), (-4, -5), (-9, -3), (-12, 5)), ((0, -1), (-5, -5), (-9, 0), (-10, 7))],
              lift=[((0, -1), (-3, -7), (-8, -9), (-13, -6)), ((0, -1), (-3, -6), (-9, -7), (-13, -9))],
              float=[((0, -1), (-1, -7), (-4, -11), (-7, -12)), ((0, -1), (0, -7), (2, -11), (5, -14))],
-             plunge=[((0, 0), (1, -8), (-1, -15), (1, -23)), ((0, 0), (-1, -8), (1, -15), (-1, -23))])
+             plunge=[((0, 0), (1, -8), (-1, -15), (1, -23)), ((0, 0), (-1, -8), (1, -15), (-1, -23))],
+             grip=[((0, -1), (-4, -5), (-9, -5), (-13, -3)), ((0, -1), (1, -5), (4, -8), (7, -9)), ((0, -1), (2, -6), (2, -11), (4, -16))],
+             slide=[((0, -1), (-1, -7), (1, -13), (-1, -19)), ((0, -1), (1, -7), (-1, -13), (0, -20)), ((0, -1), (1, -6), (1, -13), (-2, -19)), ((0, -1), (-1, -6), (0, -13), (2, -19))],
+             push=[((0, -1), (-3, -7), (-6, -9), (-10, -9)), ((0, -1), (-4, -3), (-8, 2), (-10, 8)), ((0, -1), (-5, -4), (-9, 1), (-11, 9)), ((0, -1), (-4, -5), (-9, -3), (-12, 5))],
+             pull=[((0, -1), (-1, -5), (-3, -10), (-2, -14)), ((0, -1), (-3, -5), (-7, -7), (-11, -6)), ((0, -1), (-2, -6), (-6, -9), (-9, -12)), ((0, -1), (0, -6), (-1, -11), (0, -14))])
 WHIP = [((0, -1), (-6, -4), (-13, -4), (-20, -3)), ((0, -1), (-6, -4), (-13, -5), (-20, -3)), ((0, -1), (-5, -4), (-11, -5), (-18, -6)), ((0, -1), (-4, -5), (-9, -6), (-15, -6)), ((0, -1), (-4, -5), (-8, -7), (-12, -10)), ((0, -1), (-3, -6), (-6, -9), (-9, -13))]
 LEFT = [((-20, -8, 5), (-13, -9, 3), (-20, 0, 2)), ((-20, -7, 3), (-15, -10, 4), (-18, 0, 1)), ((-20, -9, 4), (-14, -10, 2), (-19, -3, 1)), ((-17, -10, 3), (-11, -11, 2), (-17, -3, 1)), ((-15, -13, 2), (-9, -14, 2), (-13, -7, 1)), ((-11, -17, 2), (-6, -17, 1), (-10, -10, 1))]
 def streak(i, size):
@@ -488,9 +510,9 @@ def flame_root(n):
     g = F[n]
     if g.look and g.look.startswith('spin'): return g.head[0]
     _, hx, hy = head_of(g); return hx + (5 if g.head[1] > 9 else 4), hy + (3 if g.look == 'out' else 0)
-GIRTH = dict(kick=3.1, trail=3., lift=3.1, float=3.2, plunge=3.1)
+GIRTH = dict(kick=3.1, trail=3., lift=3.1, float=3.2, plunge=3.1, grip=3.1, slide=3.1, push=3.1, pull=3.1)
 LAG = {m: (lambda i, size, m=m: tongue(LINES[m][i], GIRTH[m], size)) for m in LINES} | {'flip': wheel, 'streak': streak}
-for _m, _hold in dict(kick=2, trail=4, lift=4, float=4, plunge=3).items(): MOODS[_m] = ([0] * len(LINES[_m]), _hold)
+for _m, _hold in dict(kick=2, trail=4, lift=4, float=4, plunge=3, grip=3, slide=3, push=3, pull=3).items(): MOODS[_m] = ([0] * len(LINES[_m]), _hold)
 MOODS['splash'] = ([(0, .45, 1.6, 0), (0, .7, 1.3, 0), (-1, 1.3, .85, .3), (.6, 1.12, .95, 0), (0, .96, 1, 0)], 4)     # squashed flat, then it springs up past its height
 MOODS['flip'] = ([0] * 4, 4); MOODS['streak'] = ([0] * 6, 2)
 

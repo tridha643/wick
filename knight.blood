@@ -8162,8 +8162,14 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.dec("kick_left")
     p.ret_if(.NZ)
     p.load("kick_flags")
-    p.and(1)
+    p.and(5)
     p.ret_if(.Z)
+    p.and(1)
+    p.when(.Z) { p =>
+        // What he scrapes off a wall goes round.
+        p.a(pepper.knight_hero.kick_id("scrape"))
+        p.jump("kick_show")
+    }
     // A dash's ghosts stand where he has been. Cut short or stopped by a wall, he leaves no more of them.
     p.load("kick_row")
     p.sub(pepper.knight_hero.kick_id("bolt"))
@@ -8193,6 +8199,10 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     // Animation A starts: what does it kick up? Off the ground anything may, on it a dash and its end, and a landing on the frame he lands.
     p.label("kick_off")
     p.op([0x5F, 0x16, 0])
+    // What goes round ends with the move it came from.
+    p.load("kick_flags")
+    p.and(4)
+    p.when(.NZ) { p => zero(mut p, "kick_left") }
     p.hl("hero_kick_of")
     p.op([0x19, 0x4E, 0x0C])
     p.ret_if(.Z)

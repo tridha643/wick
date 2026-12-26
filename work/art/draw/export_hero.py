@@ -221,9 +221,9 @@ fn kicks() -> Vec<Vec<Part>> {{
     ]
 }}
 
-/// Each kick: its first row in `kicks`, its pictures, the frames each of them shows, and whether it rides with him.
+/// Each kick: its first row in `kicks`, its pictures, the frames each of them shows, whether it rides with him, and whether it starts over.
 const KICKS: Vec<Kick> = [
-{nl.join(f'    Kick {{ name: "{k}", first: {kick_row(k)}, pictures: {len(v[2])}, hold: {v[0]}, rides: {str(v[1]).lower()} }},' for k, v in KICKS.items())}
+{nl.join(f'    Kick {{ name: "{k}", first: {kick_row(k)}, pictures: {len(v[2])}, hold: {v[0]}, rides: {str(v[1]).lower()}, again: {str(k in AGAIN).lower()} }},' for k, v in KICKS.items())}
 ]
 
 fn moods() -> Vec<Mood> {{
