@@ -2,23 +2,9 @@
 import proofs
 from proofs import *
 
-# PyBoy may report a callback error as unraisable and continue ticking.
-hook_errors=[]
-def register(g,bank,address,callback,context):
- def guard(arg):
-  try:callback(arg)
-  except Exception:hook_errors.append(traceback.format_exc())
- g.p.hook_register(bank,address,guard,context)
-
-def check_hooks():
- if hook_errors:
-  errors=hook_errors[:]
-  hook_errors.clear()
-  raise AssertionError('\n'.join(errors))
-
 def hit_log(g):
  log=[];r=g.p.register_file
- register(g,BANK['power_hit'],SYM['power_hit'],lambda n:log.append((n,r.C,r.B,r.E)),'power_hit')
+ g.p.hook_register(BANK['power_hit'],SYM['power_hit'],lambda n:log.append((n,r.C,r.B,r.E)),'power_hit')
  return log
 
 def equip(i,d=0):
@@ -40,7 +26,7 @@ def bench(i,d=0):
  lost=[0]
  def count(_):
   at=0xC400+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
- register(g,BANK['camera'],SYM['camera'],count,None)
+ g.p.hook_register(BANK['camera'],SYM['camera'],count,None)
  for f in range(600):
   for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(0,n,v)
@@ -100,7 +86,7 @@ def frame(i,d):
  g=equip(i,d);g.step(20);log=[];m=g.p.memory
  def h(_):
   log.append(tuple(m[SYM[n]] for n in ['keys','cut','shots_n','roll_time','anim_now']))
- register(g,BANK['draw_cut'],SYM['draw_cut'],h,None)
+ g.p.hook_register(BANK['draw_cut'],SYM['draw_cut'],h,None)
  g.hold('a' if i<8 else 'b');g.step(3)
  k=16 if i<8 else 32
  t=next(j for j,r in enumerate(log) if r[0]&k)
@@ -142,12 +128,11 @@ def pixels(i,d):
   err=[abs(a-b) for a,b in zip(box,got)]
   assert max(err)<=2,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err)
   seen.add(g.r('arm_arc')//3)
- register(g,0,SYM['after_vblank'],check,None)
+ g.p.hook_register(0,SYM['after_vblank'],check,None)
  for j in range(g.r('w_steps')):
   g.press('a',n=2);g.step((g.r('w_every') if j+1<g.r('w_steps') else g.r('w_pause'))-2)
  g.step(4);g.w('layout',0);g.step(2);g.press('up','b',n=2);g.step(34)
  g.w('py',49);g.w('vy',0);g.step(2);g.press('down','b',n=2);g.step(18)
- check_hooks()
  eq(seen,{i*5+j for j in ([0,2,3,4] if i==4 else range(5))},f'poses {i}/{d}')
 def palette(g,i,d,ready):
  # Read the palette in actual handheld OAM on both halves of the pulse.
@@ -293,12 +278,10 @@ def one_test(i):
   else:
    path(i,d)
    stun(i,d)
-  check_hooks()
  if i==7:healing()
  icons(i)
  peak=max(crowd(i,slots) for slots in ((0,1,3,6,9,11),range(6)))
  rates=[bench(i,d) for d in (0,1)]
- check_hooks()
  print('PASS',i,'DPS',*rates,'max consecutive misses',peak,flush=True)
  return rates
 

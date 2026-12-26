@@ -12,6 +12,14 @@ T=[]; Q=4 # health and damage count in quarters of a flame, or of a plain hit
 LEDGE=1
 def proof(f): T.append(f); return f
 @proof
+def a_hook_that_throws_fails_its_proof():
+    g=arena()
+    def bad(_): assert not 'right'
+    g.p.hook_register(BANK['camera'],SYM['camera'],bad,None); said=''
+    try: g.step(60)
+    except HookError as e: said=str(e)
+    assert 'bad at proofs.py' in said,said
+@proof
 def swing_hits_each_creature_once():
     g=arena(); g.put(0,CRAWLER,84,80,20,1); g.put(1,CRAWLER,86,80,20,1); g.step(1)
     g.hold('b'); g.step(4); g.hold(); g.step(10)
@@ -339,12 +347,14 @@ def video_memory_only_in_vblank():
     print('   copies checked',seen[3],'most blocks in a frame',seen[1],'latest finish: line %.1f of 144-153, copy time included'%seen[0],seen[2],'most for creatures',most[0]); eq(bad[:5],[],'outside')
 @proof
 def hero_pixels_match_the_frame():
-    g=arena(); seen=set(); bad=[]; rom=open(ROOT+'.gbc','rb').read(); T5=[200,206,218,212,240]
+    g=arena(); seen=set(); last={}; bad=[]; rom=open(ROOT+'.gbc','rb').read(); T5=[200,206,218,212,240]
     def check(c):
         m=g.p.memory
         for i in range(5):
             r=[m[SYM['pictures']+i*6+k] for k in range(6)]; at=r[0]+r[1]*256
             if r[2] or not at: continue
+            if not r[1]: at=last[i]  # it will be sent again, from another bank. Until then the last one is on the screen
+            last[i]=at
             held=i<2 or i==2 and at<SYM['weapon_effects']  # what he holds, and his strokes, are in a bank of their own
             row=rom[BANK['weapon_held' if held else 'hero_frames']*0x4000+at-0x4000:][:4]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=row[3]*32; to=0x8000+T5[i]*16
             if bytes(m[0,to:to+n])!=rom[src:src+n]: bad.append((i,hex(at)))
@@ -353,7 +363,7 @@ def hero_pixels_match_the_frame():
     g.put(0,BRUTE,120,80,200,1,rest=200); g.w('glow',9)
     for k in (['right'],['right','a'],['b'],['b'],['b'],['down','a'],['up','b'],['a'],['down','b'],['b','right']):
         g.w('px',60); g.w('masks',4); g.hold(*k); g.step(10); g.hold(); g.step(3) if k==['b'] else g.step(16)
-    print('   pictures seen',len(seen)); eq(bad[:4],[]); assert len(seen)>=30
+    print('   pictures seen',len(seen)); eq(bad[:4],[]); assert len(seen)>=30 and {i for i,_ in seen}>={0,2,3,4},seen  # 1 is his other hand. No pose that shows it is played
 @proof
 def strike_pose_on_the_first_frame():
     for warm in (['right'],['a'],[]):
@@ -1487,7 +1497,7 @@ def the_old_candles_words_come_and_go():
 def one(n):
     import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')
-    signal.signal(signal.SIGALRM,late); signal.alarm(25)
+    signal.signal(signal.SIGALRM,late); signal.alarm(25); THROWN.clear()
     f=dict((f.__name__,f) for f in T)[n]; o=io.StringIO()
     with contextlib.redirect_stdout(o):
         try: f(); r='PASS'
