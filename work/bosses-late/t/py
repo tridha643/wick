@@ -1,2 +1,4 @@
 #!/bin/sh
-exec "${PY:-python3}" "$@"
+# Python with PyBoy, and the engine's klib, poolview, proofs and yard on its path.
+. "$(dirname "$0")/env.sh"
+exec "$PY" "$@"

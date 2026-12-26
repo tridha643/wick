@@ -184,20 +184,24 @@ priv fn finale(mut p: pepper.sm83.Asm) {
         p.call("snuf_black")
     }
 
-    // White, and under it the room as it will be from now on: lit.
-    p.set("white", 10)
-    p.set("palette_dirty", 1)
+    // White, and under it the room as it will be from now on: lit. `white` can't do this: while it lasts the palettes go
+    // out every frame and no map ever does. So every palette wears white until the last of the room has gone to the screen.
     p.op([0x21, 0, 0xC0, 0x01, 24, 0])
     p.call("memzero")
+    p.hl("worn")
+    p.op([0x06, 128, 0x3E, 0xFF])
+    p.label("snuf_all_white")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "snuf_all_white")
+    p.store("worn_bg")
+    p.store("worn_obj")
+    p.set("palette_dirty", 1)
+    p.call("wait_frame")
     p.op([0xAF])
-    for name in ["worn_bg", "worn_obj", "bg_wiped", "bg_busy", "send_rows"] { p.store(name) }
+    for name in ["bg_wiped", "bg_busy", "send_rows"] { p.store(name) }
     p.set("bg_on", pepper.knight.BG_NONE)
     p.set("bg_next", pepper.knight.BG_NONE)
     p.set("palette_page", 16)
-    for c in [(0u8, 8 | pepper.knight.GRAND), (2, 8 | pepper.knight.COLD), (4, 4), (5, 6)] {
-        p.op([0x3E, c.0, 0x0E, c.1])
-        p.call("wear")
-    }
     pepper.knight.call_far(mut p, "unpack_room")
     p.load("room_flip")
     p.test_a()
@@ -212,12 +216,6 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.call("snuf_square")
     p.op([0x22, 0x7C, 0xFE, 0xD7])
     p.jump_if(.NZ, "snuf_burns")
-    p.hl("snuf_unlit")
-    p.addr(0x11, "worn", 24)
-    p.op([0x01, 8, 0])
-    p.call("memcpy")
-    p.hl("worn_bg")
-    p.op([0xCB, 0xDE])
     p.op([0x06, MIDDLE / 8 - 6, 0x0E, 10])
     p.a(pepper.knight_boss_art.background_id(who, "calm"))
     p.call("bg_place")
@@ -239,15 +237,30 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.call("music_start")
     p.call("say_full")
     rig.play(mut p, snuffer_rig(), "blind")
-    // `white` isn't renewed here: while it lasts the palettes go out every frame and no map ever does.
     p.label("snuf_whitens")
     p.call("bg_work")
     p.call("wait_frame")
     p.load("bg_busy")
     p.op([0x47])
     p.load("send_rows")
+    p.op([0xB0, 0x47])
+    p.load("send_map")
     p.op([0xB0])
     p.jump_if(.NZ, "snuf_whitens")
+    // It's all there. Its colours come with the next frame, and with everyone in it.
+    p.op([0xAF])
+    p.store("worn_bg")
+    p.store("worn_obj")
+    for c in [(0u8, 8 | pepper.knight.GRAND), (2, 8 | pepper.knight.COLD), (4, 4), (5, 6)] {
+        p.op([0x3E, c.0, 0x0E, c.1])
+        p.call("wear")
+    }
+    p.hl("snuf_unlit")
+    p.addr(0x11, "worn", 24)
+    p.op([0x01, 8, 0])
+    p.call("memcpy")
+    p.hl("worn_bg")
+    p.op([0xCB, 0xDE])
     p.set("press", 0)
     p.ret()
 
@@ -334,7 +347,7 @@ priv fn dawn() -> Vec<u8> {
 }
 
 const CREDITS: [str; 16] = [
-    "", "", "", "        WICK", "", "", "  EVERY LAMP BURNS", "", "", "   MADE IN BLOOD", "", "        FOR THE", "    GAME BOY COLOR", "", "", "     PRESS START",
+    "", "", "        WICK", "", "", "  EVERY LAMP BURNS", "", "", "   MADE IN BLOOD", "", "      FOR THE", "", "   GAME BOY COLOR", "", "     PRESS START", "",
 ]
 
 priv fn ending(mut p: pepper.sm83.Asm) {
