@@ -3,7 +3,7 @@ import sys,numpy as np; from PIL import Image,ImageDraw,ImageFont
 A,B=np.load(sys.argv[1]),np.load(sys.argv[2]); Z=2; W,H=160,128; GAP=4; TOP=22
 try: F=ImageFont.load_default(13)
 except TypeError: F=ImageFont.load_default()
-S=[('double','DOUBLE JUMP',26,120),('stand_double','DOUBLE JUMP, STANDING',10,110),('run_jump','RUNNING JUMP',26,88),('hop','SHORT HOP',18,64),('drop','LONG DROP',0,78),('run_land','LANDING AT A RUN',26,82),('triple','THIRD JUMP, WITH THE WINGS',10,122)]
+S=[('ledge','HOPPING ONTO A LEDGE',26,80),('double','DOUBLE JUMP',26,120),('stand_double','DOUBLE JUMP, STANDING',10,110),('run_jump','RUNNING JUMP',26,88),('hop','SHORT HOP',18,64),('drop','LONG DROP',0,78),('run_land','LANDING AT A RUN',26,82),('triple','THIRD JUMP, WITH THE WINGS',10,122)]
 S=[s for s in S if s[0] in A]; fr=[]; du=[]
 def shot(k,n,t,slow):
     o=Image.new('RGB',((W*2+GAP)*Z,H*Z+TOP),(10,10,14)); d=ImageDraw.Draw(o)

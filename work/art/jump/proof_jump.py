@@ -20,7 +20,7 @@ def runs(log):
     return o
 R,RA,A,N=('right',),('right','a'),('a',),()
 def one_line_of_motion():
-    air=['take_off','drive','rise','tuck','top','over','open','fall','plunge']
+    air=['take_off','drive','rise','tuck','top','over','open','fall','stream','plunge']
     for name,keys in dict(whole=[A]*24+[N]*50,hop=[A]*3+[N]*60,run=[R]*20+[RA]*24+[R]*50,cut=[A]*8+[N]*60).items():
         g=yard((13,20,160) if name=='run' else FREE); s=[a for a in runs(play(g,keys)) if a in air]; print('  ',name,s); assert s==sorted(set(s),key=air.index) and len(s)>=7,s
     for name,late in (('at the top',2),('early',-8),('falling',12)):
@@ -40,6 +40,37 @@ def the_landing_shows():
             k=[q for q in keys]; n=k.index(A if name=='stand' else RA); k=k[:n]+[k[n]]*hold+[k[-1]]*70; g=yard(room); log=play(g,k); on=[i for i,l in enumerate(log) if l[0]==want]; assert on and 13<=len(on)<=15,(name,hold,len(on),runs(log))
             down=next(i for i in range(n+4,len(log)) if log[i][2] and max(l[1] for l in log[i-3:i])>=26); assert abs(on[0]-down)<=1,(on[0],down)
     g=yard((13,140,64)); g.w('py',62); g.w('vy',0); g.w('ground',0); log=play(g,[N]*90); print('   long drop',runs(log)); assert 'plunge' in runs(log) and 'slam' in runs(log)
+def the_fall_never_freezes():
+    "no picture of him is held longer than four frames from the start of the fall to the floor, and none comes back before the plunge"
+    for keys in ([A]*24+[N]*50,[A]*20+[N]*2+[A]*24+[N]*60):
+        g=yard(); log=[]
+        for k in keys: g.hold(*k); g.clear(); g.step(1); log.append((AN[g.r('anim_now')],g.r('anim_shown')))
+        log=[l for l in log if l[0] in ('fall','stream')]; o=[]
+        for l in log:
+            if o and o[-1][0]==l: o[-1][1]+=1
+            else: o.append([l,1])
+        print('   ',[(a[0],n) for a,n in o]); assert max(n for _,n in o)<=4 and len(o)==len({a for a,_ in o})>=4,o
+def a_small_landing_dips():
+    "from a few pixels up, and by jumping onto a ledge with every length of press"
+    for up in (1,2,3):
+        g=yard(); g.w('py',g.r('py')-up); g.w('ground',0); g.w('vy',0); log=play(g,[N]*20); on=[l[0] for l in log].count('dip'); print('   dropped',up,runs(log)); assert on==8 and runs(log)[-2:]==['dip','idle'] and 'land' not in runs(log),log
+    seen=set()
+    for run in (0,1):
+        for hold in range(8,24,2):
+            g=G(boot=150); g.goto(96,40,176,exits=(255,255,0,0)); g.clear(); g.w('waves',0); g.w('ambush',0)
+            for y in range(1,12):
+                for x in range(16): g.w('cells',0x80 if y in (10,11) and x>=4 else 0,y*16+x)
+            g.w('vy',0); g.step(6); floor=g.r('py'); log=play(g,[('right','a')]*hold+[R if run or q<30-hold else N for q in range(60)])
+            i=next((i for i in range(hold,len(log)) if log[i][2]),None)
+            if i is None or log[i][3]>=floor: continue
+            fell=max(l[1] for l in log[i-2:i]); s=runs(log[i:i+4]); seen|=set(s); want=('dip','skip') if fell<0 or 6<=fell<23 else ('land','skim','slam') if fell>=26 else None
+            assert not want or set(s)&set(want),(run,hold,fell,s)
+    print('   on the ledge',sorted(seen)); assert 'skip' in seen,seen
+def a_wall_does_not_shake_the_landing():
+    g=G(boot=150); g.goto(96,40,176,exits=(255,255,0,0)); g.clear(); g.w('waves',0); g.w('ambush',0)
+    for y in range(1,12):
+        for x in range(16): g.w('cells',0x80 if x>=4 else 0,y*16+x)
+    g.w('vy',0); g.step(6); s=runs(play(g,[RA]*18+[R]*60)); print('   ',s); k=[a for a in s if a in ('skim','steady','land','skip','dip')]; assert k and len(k)==len(set(k)),s
 def slash_roll_and_shot_cut_in_at_once():
     JUMPS=[A]*20+[N]*2+[A]*22+[N]*30; shots=0
     for at in range(2,64,4):                                                     # a slash anywhere in both jumps, and the button held on until he shoots
@@ -57,7 +88,7 @@ def slash_roll_and_shot_cut_in_at_once():
             play(g,[R]*d); seen=[a for a,*_ in play(g,[keys]*5)]; assert want in seen or want=='slash_a' and any(a.startswith(('quick','thrust','slash')) for a in seen),(d,want,seen)
 def odd_joins():
     "a pogo, a low ceiling, a ledge caught at the lip, and jumps given back by a kill in mid turn"
-    g=yard(); play(g,[A]*20+[N]*2+[A]*3); g.w('winged',0); s=runs(play(g,[A]*20+[N]*12)); print('   given back in mid turn',s); assert s==['flip','unfurl','open','fall'][:len(s)] and len(s)>2,s
+    g=yard(); play(g,[A]*20+[N]*2+[A]*3); g.w('winged',0); s=runs(play(g,[A]*20+[N]*12)); print('   given back in mid turn',s); assert s==['flip','unfurl','open','fall','stream'][:len(s)] and len(s)>2,s
     g=yard(); play(g,[A]*20+[N]*2+[A]*5+[N]); g.w('winged',0); log=[]
     for f in range(20): g.hold('a'); g.clear(); g.step(1); log.append((AN[g.r('anim_now')],g.r('winged'),g.r('kick_left'),g.r('anim_count'),g.r('anim_steps')))
     i=next(k for k,l in enumerate(log) if l[1]); print('   and used at once',log[i]); assert log[i][0]=='flip' and log[i][2]>=3 and log[i][4]==4,log[i]
@@ -98,7 +129,7 @@ def physics_unchanged(old):
         for rom in (old,W+'/build/wick-knight'): t.append(f'{d}/{seed}{len(t)}'); subprocess.run([sys.executable,__file__,'--trace',str(seed),t[-1]],env={**os.environ,'ROM':rom},check=True)
         x,y=(json.load(open(f)) for f in t); bad=[i for i,(p,q) in enumerate(zip(x,y)) if p!=q]; assert not bad and len(x)==len(y),(seed,bad[0],x[bad[0]],y[bad[0]]); total+=len(x)
     print('   frames compared',total)
-T=[one_line_of_motion,second_jump_turns_from_the_frame_it_starts,the_landing_shows,slash_roll_and_shot_cut_in_at_once,odd_joins,sprites_on_a_line]
+T=[one_line_of_motion,second_jump_turns_from_the_frame_it_starts,the_fall_never_freezes,the_landing_shows,a_small_landing_dips,a_wall_does_not_shake_the_landing,slash_roll_and_shot_cut_in_at_once,odd_joins,sprites_on_a_line]
 def go(i):
     import io,contextlib,traceback; o=io.StringIO(); f=T[i] if i<len(T) else (lambda: physics_unchanged(sys.argv[1]))
     with contextlib.redirect_stdout(o):

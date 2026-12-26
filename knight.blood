@@ -581,8 +581,8 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     for name in ["anim_at", "anim_start", "body_at"] { p.array(name, 2) }
     // What his feet left behind: its row in `hero_kicks` and the frames it has, bit 0 another picture follows, bit 1 it
     // rides with him, and where. `drop` is how long he has been falling as fast as he can, `fell` his speed
-    // a frame ago, and `sprung` whether he has jumped since.
-    p.vars("kick_row kick_left kick_flags kick_x kick_y kick_flip drop fell sprung")
+    // a frame ago, `sprung` whether he has jumped since, and `gentle` whether the landing that `landed` counts is a small one.
+    p.vars("kick_row kick_left kick_flags kick_x kick_y kick_flip drop fell sprung gentle")
     p.array("body", 16)
     // Where a picture goes, which way it faces, and what is being sent to video memory: which row it is, how many
     // blocks are waiting, and where from.
@@ -7787,6 +7787,10 @@ priv fn show_picture(mut p: pepper.sm83.Asm, i: u64) {
 /// nine of them, and two have twenty-four.
 const PLUNGE: u8 = 14
 const LONG_DROP: u8 = 28
+/// Frames at full speed before his legs swing in and the coat beats.
+const STREAM: u8 = 2
+/// From this speed a fall is felt when he lands, and from 26 it is a real landing.
+const GENTLE: u8 = 6
 
 const HAND: u64 = 0
 const PALM: u64 = 1
@@ -8246,11 +8250,9 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
         p.when(.C) { p => p.cp(0x80 - 40) }
         p.op([0x9F])
         p.store("sprung")
+        zero(mut p, "gentle")
     }, { p =>
-        p.load("fell")
-        p.sub(26)
-        p.cp(0x80 - 26)
-        p.when(.C) { p => p.set("landed", 14) }
+        p.call("touch_down")
         zero(mut p, "fell sprung")
     })
     p.load("asleep")
@@ -8395,6 +8397,9 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
                 p.cp(pose.0)
                 show_if(mut p, .C, pose.1)
             }
+            p.load("drop")
+            p.cp(STREAM)
+            show_if(mut p, .NC, "stream")
             p.a(animation("fall"))
             p.ret()
         }
@@ -8427,7 +8432,19 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
         show_if(mut p, .NZ, "turn")
         p.load("landed")
         p.test_a()
-        show_if(mut p, .NZ, "skim")
+        p.when(.NZ) { p =>
+            // Pushing at a wall he starts and stops all the time.
+            p.load("anim_now")
+            p.cp(animation("steady"))
+            p.ret_if(.Z)
+            p.load("gentle")
+            p.test_a()
+            show_if(mut p, .Z, "skim")
+            // Running off out of a small landing, he is up already.
+            p.load("anim_now")
+            p.cp(animation("dip"))
+            show_if(mut p, .NZ, "skip")
+        }
         p.a(animation("run"))
         p.ret()
     }
@@ -8444,10 +8461,13 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p =>
         // Stopping out of a running landing, he only straightens up.
         p.load("anim_now")
-        for low in ["skim", "steady"] {
+        for low in ["skim", "skip", "steady"] {
             p.cp(animation(low))
             show_if(mut p, .Z, "steady")
         }
+        p.load("gentle")
+        p.test_a()
+        show_if(mut p, .NZ, "dip")
         p.load("drop")
         p.cp(LONG_DROP)
         show_if(mut p, .NC, "slam")
@@ -8471,6 +8491,25 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.and(1)
     show_if(mut p, .NZ, "cuff")
     p.a(animation("tie"))
+    p.ret()
+
+    // He stands. If he was falling a frame ago, that is a landing: a real one, or a small one that throws up no dust.
+    p.label("touch_down")
+    p.load("landed")
+    p.cp(14)
+    p.ret_if(.Z)
+    // Caught at the lip of a ledge he was still on his way up, and that is a small one too.
+    p.load("fell")
+    p.cp(GENTLE)
+    p.ret_if(.C)
+    p.sub(26)
+    p.cp(0x80 - 26)
+    p.when(.NC) { p =>
+        p.set("landed", 8)
+        p.store("gentle")
+        p.ret()
+    }
+    p.set("landed", 14)
     p.ret()
 
     // Carry if the animation that plays once has frames left after this one. Keeps B.

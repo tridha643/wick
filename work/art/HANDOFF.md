@@ -9,7 +9,7 @@ Every picture is drawn by a Python script in `draw/`. An exporter writes the Blo
 | File | What | State |
 |---|---|---|
 | `knight_scenery.blood` | six areas, dark and lit | finished, in the project |
-| `knight_hero.blood` | hero: 122 frames, 51 animations, flames, and the kicks (dust, ring, wings) | finished, in the project, with the air and landings redrawn |
+| `knight_hero.blood` | hero: 126 frames, 54 animations, flames, and the kicks (dust, ring, wings) | finished, in the project, with the air and landings redrawn |
 | `knight_creatures.blood` | 13 creatures and tough versions | finished, in the project |
 | `knight_weapons.blood` | 16 weapons, slashes redrawn to FEEL.md | finished, in the project |
 | `knight_boss_art.blood` | five bosses and their rigs | finished, in the project; worm gaps and folded moth redrawn |
@@ -35,7 +35,7 @@ draw/check_all.sh rebuild    # first writes every knight_*.blood again from the 
 
 If a rebuild differs from the committed Blood files, a different numpy or Pillow may have moved a pixel: trust the committed files and look at the diff.
 
-Pictures compared: hero 1830, weapons 343, creatures 333, bosses 221 and 17 backgrounds, toys 101, UI 808, effects 206. Scenery has no verifier of its own; `mock.py` draws its contact sheet from compiled bytes.
+Pictures compared: hero 1886, weapons 343, creatures 333, bosses 221 and 17 backgrounds, toys 101, UI 808, effects 206. Scenery has no verifier of its own; `mock.py` draws its contact sheet from compiled bytes.
 
 **After a change:** run the exporter, then the verifier, look at the picture, copy the one Blood file into the project, and run `blood check` and `blood test` there. `hero_make.sh` and `ui_make.sh` do the first half for hero plus weapons and for the UI.
 
@@ -48,10 +48,11 @@ The picker in `knight.blood` (`pick_animation`) chooses every pose in the air by
 | When | Animations |
 |---|---|
 | going up | `take_off`, `drive`, `rise`, `tuck` |
-| the turn, then down | `top`, `over`, `open`, `fall`, and `plunge` after 14 frames at full speed |
+| the turn, then down | `top`, `over`, `open`, `fall`, `stream` from the second frame at full speed (the legs swing in, the coat lifts and beats), and `plunge` after 14 |
 | second jump | `flip` (four quarter turns of 4 frames), then `unfurl` until he falls |
 | third, with the wings | `wings`, then `unfurl` |
 | landing | `skim` at a run, `land` standing, `slam` after 28 frames at full speed, `steady` if he stops out of a `skim` |
+| a small landing | `dip` standing, `skip` at a run: 8 frames, no dust. From 6 to 25 of falling speed, or caught at a ledge's lip on the way up (`touch_down`, `gentle`) |
 
 - **His flame lags.** `LAG` in `fighter.py` draws it along a line (`tongue`): dragged back and down going up, catching up at the top, streaming on the way down, round with his head in the somersault. `splash` squashes it on landing and lets it spring back.
 - **Kicks** (`kicks.py`) stay in the world where he left them, or ride with him (the wings). They use the slash's tiles, so a slash ends them at once. `hero_kick_of` says which animation sets off which.
@@ -125,6 +126,13 @@ Area background palettes run BACK, PROP, ROCK, SLICK, DANGER, LAMP, GLOW, HUD. G
 - **Full-screen pictures.** title, death, dawn, credits, mirror: rows of `ui_pictures`. `ui_dawn` and `ui_credits` are rows of 16 bytes, not bare maps; the maps are `ui_dawn_map` and `ui_credits_map`. None uses the sky table yet, so a colour for every line is free to add.
 
 ## To do
+
+**Room for outfits.** The hero's bank (16) has 700 bytes left; ten banks (36 to 3f) are empty.
+
+| Way | Tiles, in any bank | In the hero's bank | Fits |
+|---|---|---|---|
+| Recolour and one worn piece, five outfits | about 1.3 KB | about 250 bytes (estimate) | yes |
+| Every pose redrawn, each outfit | 35 KB, a little over two banks | 2.7 KB of sprite lists, and 2 KB of frame rows if the shapes differ | no: lists and rows need a bank of their own, and five need eleven banks for tiles |
 
 1. **Outfits.** Use the approved designs in `art/outfits.png`. Each needs a palette row in `palettes(outfit)`, and the worn piece as one or two sprites in BODY's colours at the frame's neck or head point, in two shapes (hanging, streaming). HEAD can't change per outfit, since points and smoke wear it. Count sprites a line before promising the scarf: streaming, it's two wide. `draw/hero.py` has older outfits with red in them; don't use those.
 2. **The mirror's reflection** shows the black suit. Its clothes are background palette 5, its head palette 6; add a palette 5 for each outfit in the approved set. The scarf, hood, ruff and burnt cap aren't drawn at that size.

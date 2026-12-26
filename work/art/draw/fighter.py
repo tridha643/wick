@@ -69,11 +69,17 @@ f('unfurl', torso=14, near=(70, -66), far=(112, -34), arm=(-96, -112), off=(100,
 f('open', torso=12, near=(-10, -66), far=(66, -12), arm=(-116, -140), off=(108, 132), y=11.5, tail=((-106, 6), (-116, 6), (-140, 5)), foot=(40, 15))
 f('fall_1', torso=12, near=(-30, -62), far=(48, -4), arm=(-132, -160), off=(122, 148), y=11.5, tail=((-104, 7), (-116, 6), (-146, 6)), foot=(45, 20))
 f('fall_2', torso=10, near=(-26, -54), far=(42, 2), arm=(-136, -164), off=(126, 154), y=11.5, tail=((-98, 7), (-128, 7), (-162, 5)), foot=(45, 20))
+# As fast as he gets: the legs swing in behind him and the coat lifts and beats.
+f('stream_1', torso=16, near=(-40, -74), far=(20, -30), arm=(-140, -166), off=(134, 160), y=12, tail=((-96, 7), (-108, 7), (-124, 6)), foot=(50, 35))
+f('stream_2', torso=15, near=(-38, -70), far=(18, -32), arm=(-144, -170), off=(138, 164), y=12, tail=((-112, 7), (-140, 7), (-120, 6)), foot=(50, 35))
+f('stream_3', torso=14, near=(-36, -66), far=(17, -34), arm=(-140, -168), off=(136, 162), y=12, tail=((-122, 7), (-150, 7), (-172, 6)), foot=(50, 35))
 f('plunge_1', torso=2, near=(-24, -44), far=(18, -14), arm=(-146, -168), off=(142, 166), y=12.5, tail=((-110, 7), (-150, 7), (-172, 7)), look='shut', foot=(60, 50))
 f('plunge_2', torso=0, near=(-18, -36), far=(12, -20), arm=(-150, -174), off=(146, 172), y=12.5, tail=((-118, 7), (-140, 7), (-164, 7)), look='shut', foot=(60, 50))
 f('land_1', torso=62, near=(30, -72), far=(98, -14), arm=(-88, -100), off=(20, 5), tail=((-112, 4), (-124, 4), (-128, 4)), look='shut')
 f('land_2', torso=50, near=(22, -62), far=(92, -16), arm=(-70, -64), off=(25, 20), tail=((-96, 4), (-88, 4), (-66, 4)), look='mean')
 f('land_3', torso=28, near=(-8, -47), far=(66, -14), arm=(-44, -20), off=(26, 60), tail=((-60, 4), (-40, 4), (-20, 4)))
+# A small landing: only the knees give.
+f('dip', torso=26, near=(20, -46), far=(66, -34), arm=(-40, -62), off=(52, 30), tail=((-112, 5), (-122, 5), (-128, 4)), look='shut')
 # Landing at a run: he takes it in the knees and is running out of it, low, then less low. The steps go on into run_1.
 f('skim_1', torso=66, near=(-36, -90), far=(94, -28), arm=(-84, -100), off=(40, 62), x=-1, tail=((-112, 4), (-126, 4), (-128, 4)), look='shut', foot=(20, 0))
 f('skim_2', torso=62, near=(-8, -106), far=(62, -58), arm=(-70, -72), off=(50, 78), tail=((-104, 4), (-112, 4), (-104, 4)), look='shut', foot=(20, 0))
@@ -268,6 +274,7 @@ A = dict(
     coil=('duck', 0, [('coil', 5)]), through=('dash', 0, [('through', 9)]), no_look=('swing', 0, [('no_look_2', 3), ('no_look', 7)]), settle=('calm', 0, [('settle', 8)]),
     drive=('trail', 1, [('drive', 8)]), tuck=('lift', 1, [('tuck', 8)]), over=('float', 1, [('over', 8)]), open=('fall', 1, [('open', 8)]), flip=('flip', 0, held_for('flip', 1, 4, 2, 4, 3, 4, 4, 4)), unfurl=('float', 1, [('unfurl', 8)]), plunge=('plunge', 1, held_for('plunge', 1, 4, 2, 4)),
     skim=('splash', 0, held_for('skim', 1, 4, 2, 4, 3, 3, 4, 3)), steady=('calm', 0, [('land_3', 6)]), slam=('splash', 0, held_for('slam', 1, 6, 2, 8, 3, 6)),
+    stream=('plunge', 1, held_for('stream', 1, 4, 2, 4, 3, 4)), dip=('land', 0, [('dip', 5), ('land_3', 3)]), skip=('land', 0, held_for('skim', 3, 4, 4, 4)),
     sit=('calm', 1, held_for('sit', 1, 34, 2, 34)), melt=('duck', 0, held_for('melt', 1, 12, 2, 12, 3, 10, 4, 12, 5, 10)), melted=('out', 1, [('melt_6', 24)]))
 
 # Frames redrawn by hand where the rig's lines tangled: (left edge, picture standing on the floor line).
@@ -330,7 +337,7 @@ def mend(name, y, x, line):
     F[name].a[GY + y, CX + x:CX + x + len(line)] = rows(line)[0]
 mend('run_6', -12, -8, '13333133331331'); mend('run_6', -11, -7, '11131333331331')
 # On the ground nothing sinks below the floor line: soles are flat.
-AIRBORNE = ('rise', 'top', 'fall', 'air', 'down', 'bounce', 'fire_air', 'fire_down', 'dash', 'cling', 'wings', 'hurt', 'take_off', 'drive', 'tuck', 'over', 'open', 'plunge', 'flip', 'unfurl')
+AIRBORNE = ('rise', 'top', 'fall', 'air', 'down', 'bounce', 'fire_air', 'fire_down', 'dash', 'cling', 'wings', 'hurt', 'take_off', 'drive', 'tuck', 'over', 'open', 'plunge', 'stream', 'flip', 'unfurl')
 for _k, _g in F.items():
     if not _k.startswith(AIRBORNE): _g.a[GY:] = 0
 
