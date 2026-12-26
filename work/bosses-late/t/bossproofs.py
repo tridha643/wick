@@ -213,6 +213,28 @@ def until(g,f,n=3000):
         g.w('masks',5); g.w('inv',9); g.step(1)
         if f(): return
     raise AssertionError('that stage never came')
+
+@only('moth')
+def last_shot():
+    "three pellets meet a diving moth on top of him. One kill, no contact damage after it"
+    g=B(b); L=Log(g); paid=[]
+    g.p.hook_register(BANK['power_kill'],SYM['power_kill'],lambda _:paid.append(L.n),None)
+    until(g,lambda:g.c('parts')&3==3 and g.c('rig_y_2')>118 and 90<g.c('rig_x_2')<166)
+    x=g.c('rig_x_2'); g.w('px',x-8); g.w('inv',0); hp_is(g,1)
+    for i in range(3):
+        for j,v in enumerate((40,x-6,135,4,i-1)): g.w('shots',v,8*i+j)
+    g.step(4)
+    assert (g.c('boss_phase'),len(paid),g.c('masks'))==(3,1,5),(paid,L.snd[-8:])
+
+@only('moth')
+def dust_expires():
+    "a mote drifts into him just as it expires. Only one with time left can hurt"
+    for life in (1,2):
+        g=B(b); g.step(90); health=g.c('masks')
+        for j,v in enumerate((life,g.c('body_x')-7,0,144,0,16,0,28,86,6)): g.w('throws',v,j)
+        g.step(3)
+        assert health-g.c('masks')==life-1,(life,health,g.c('masks'))
+
 @proof
 def hero_dies():
     "at every stage of the fight: nothing is left behind, the room he wakes in is whole, and the fight starts afresh"
@@ -358,8 +380,11 @@ def white_to_room():
     "after the four lights every frame is white all over or the whole room, never something between"
     for flip in(0,1):
         g=B(b,flip,x=100); g.step(300); hp_is(g,1); g.w('boss_low',1); n=0; P=[]; m=g.p.memory; maps=[]
+        start=g.logic
         while g.c('snuf_end')!=3: g.step(1); n+=1; P.append(picture(g)); assert n<2000
         for _ in range(60): g.step(1); P.append(picture(g)); maps.append(console(g))
+        # One serviced vertical blank per hardware frame, including the white flash.
+        assert g.logic-start==n+60,(flip,'missed',n+60-(g.logic-start))
         P=P[-68:]; white=[len(set(q[i:i+3] for i in range(0,len(q),3)))==1 and q[0]>200 for q in P]; first=white.index(True); last=len(white)-white[::-1].index(True); assert all(white[first:last])
         done=maps[-1]; shown=maps[last-8:]; odd=[i for i,(l,p,k) in enumerate(shown) if [(q[1]&0x67,p[q]) for q in l]!=[(q[1]&0x67,done[1][q]) for q in done[0]] or k[:56]!=done[2][:56]]
         print('   flip',flip,'white for',last-first,'frames, then',len(shown),'of the room, of which not yet whole',odd[:6]); assert not odd or not any(o in range(1,8) for o in odd)
