@@ -149,6 +149,25 @@ def sprites_in(seed):
         slash=False
     print('   seed',seed,'most sprites',most,'of 40, boss list',back,'of 24, most on a line',line,'(over ten in %d of %d frames)'%(over,frames),'longest gone',worst2,'frames, or',worst,'behind his own slash; part-frames past two:',late,big)
     assert frames>1500 and most<=40 and (worst if b=='drain' else worst2)<=2
+if b=='bell':
+    @proof
+    def slam_rim():
+        "At the first impact the two waves, the entire lip and the standing hero fit."
+        g=B(b,x=160); m=g.p.memory
+        for i in range(1500):
+            g.w('inv',9); g.step()
+            if g.c('boss_state')==2 and g.c('rig_hurts'):
+                g.clear(); g.w('px',205)
+            if g.c('throws')>112: break
+        assert i<1499
+        g.step(2)
+        for _ in range(4):
+            sprites=[m[i:i+4] for i in range(0xfe00,0xfea0,4) if 0<m[i]<160]
+            rim=[y for y,x,t,a in sprites if 78<=t<=86 or 116<=t<=124]
+            assert len(rim)==5,rim
+            assert sum(t in (70,74) and a&7==6 for y,x,t,a in sprites)==2,sprites
+            assert all(sum(y-16<=line<y for y,*_ in sprites)<=10 for line in range(rim[0]-16,rim[0]))
+            g.step()
 @proof
 def hero_dies_midfight():
     "nothing is left behind and the fight starts afresh"

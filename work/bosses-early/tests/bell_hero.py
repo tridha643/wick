@@ -20,7 +20,8 @@ class BellHero(Hero):
             a=[s.g.p.memory[0xC400+i*16+j] for j in range(16)]
             if a[0]==fk and fk:
                 d=a[1]+8-x; dy=a[2]+8-(v('py')+4)
-                if s.fight and not hurt and a[6]==2 and abs(d)<34 and abs(dy)<46 and ready:       # it dives: roll under it
+                # Save the roll for the Bell when a swing or slam is winding up. Slash the fly instead.
+                if s.fight and st not in (1,2) and not hurt and a[6]==2 and abs(d)<34 and abs(dy)<46 and ready:       # it dives: roll under it
                     s.roll('right' if d>0 else 'left'); return s.queue.pop(0)
                 if s.fight and not hurt and abs(d)<26 and -40<dy<18: return s.slash(a[1]+8,up=dy<-22)
         if st==1:

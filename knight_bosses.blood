@@ -608,6 +608,32 @@ const DROP: [i64; 33] = [68, 68, 68, 68, 69, 70, 71, 72, 73, 74, 76, 77, 79, 81,
 /// How much lower it swings below half health.
 const LOWER: u8 = 6
 
+// In the fixed bank, with the other sprite helpers. During impact draw just the
+// leading crest of each wave: five for the rim, three for the hero and two crests.
+// Collision still uses the original throw, as on every other frame.
+pub fn wave_picture(mut p: pepper.sm83.Asm) {
+    p.label("throw_to_screen")
+    p.load("boss")
+    p.cp(3) // husk, worm, bell
+    p.jump_if(.NZ, "to_screen")
+    p.call("bell_impact")
+    p.jump_if(.NZ, "to_screen")
+    p.op([0x14, 0x14, 0xCB, 0xA3, 0xCB, 0x6B])
+    p.when(.Z) { p => p.op([0x78, 0xC6, 8, 0x47]) }
+    p.jump("to_screen")
+
+    p.label("bell_impact")
+    p.load("boss_state")
+    p.cp(B_SLAMS)
+    p.ret_if(.NZ)
+    p.load("rig_y_2")
+    p.cp(107) // floor + DOWN - 7, including the bounce
+    p.ret_if(.C)
+    p.load("rig_soft")
+    p.test_a()
+    p.ret()
+}
+
 fn bell_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
         boss: 1, name: "bell", floor: BELL_FLOOR, at: [0, 14, 32, 26, 42, 42, 42], spare: [44, 58, 70], more: bell_poses(),
@@ -1018,7 +1044,17 @@ priv fn bell(mut p: pepper.sm83.Asm) {
         p.call("bell_rig")
         p.call("bell_cue")
     }
+    // Retract the clapper inside the lip until it can be struck again.
+    p.load_at("rig_shown", 3)
+    p.op([0xF5])
+    p.call("bell_impact")
+    p.when(.Z) { p =>
+        p.a(255)
+        p.store_at("rig_shown", 3)
+    }
     p.call("bell_draw_all")
+    p.op([0xF1])
+    p.store_at("rig_shown", 3)
     // The chain: links up from its ring, leaning to what it hangs from, until they are out of sight or it has snapped.
     p.load_at("boss_ram", B_SNAPPED)
     p.test_a()

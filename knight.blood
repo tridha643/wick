@@ -8318,7 +8318,7 @@ priv fn emit_throws(mut p: pepper.sm83.Asm) {
         }
         p.op([0x7D, 0xE6, 0xF0, 0xF6, 5, 0x6F, 0xCB, 0x7E])
         p.when(.NZ) { p => p.op([0xCB, 0xEB]) }
-        p.call("to_screen")
+        p.call("throw_to_screen")
         p.op([0xCB, 0x63])
         p.when_else(.NZ, { p =>
             p.op([0xCB, 0xA3])
@@ -12774,6 +12774,7 @@ pub fn program() -> pepper.sm83.Asm {
     p.data("spark_table", [0xFD, 0xFE, 9, 3, 0xFE, 10, 0xFE, 1, 11, 2, 0xFD, 8])
     emit_sprite_parts(mut p)
     emit_boss_routine(mut p)
+    pepper.knight_bosses.wave_picture(mut p)
     p.place("code_end", p.rom.len())
 
     // Home.
