@@ -1,4 +1,55 @@
-# Recovery trials
+# The Checkpoint
+
+**Keep the room.** On the 0ba43e0 cartridge the old precise player stalled trying to hit gunners directly through solid stone. It also took four damage on the way through the Gun Line. The new player jumps beside the stone, keeps melee enemies at a distance, attacks incoming bolts and rolls past the front line on open ground. It heals before, between and after waves as glow permits. The ordinary and slow fighters still use the older timing. The Hall has no rest room of its own. The bot uses the preceding rest and takes the lamp in 81. In shrine 28 it now lands on the lower shelf before approaching the gift.
+
+## From New with controller input only
+
+Three consecutive runs of `work/final/check --points 14` each generated a [winning tape](replays/c5cd.keys) from an empty battery on the first attempt. The three ROMs were byte-distinct. All chose seed c5cd at start 90 and produced byte-identical inputs, so this covers one route. No supplied tape, state loads or assists. All three reached credits at frame 58,233 and returned to the Crossing at 58,423. Each replay passed 84 cold boots over 58 room visits.
+
+| Game revision | Wick ROM SHA-256 prefix | Points 1 and 4 |
+| --- | --- | --- |
+| 21ac61d | `c58c18eaa4071e22` | Pass |
+| 0ba43e0 | `97d776d06e22f686` | Pass |
+| d3564ae | `7956507c8d0cbff7` | Pass |
+
+The precise player crossed 74 without damage, entered 79 with six masks and cleared it in 1,179 frames with two left. On a separate replay I counted nine rolls, four dashes and four heals in 79 using the engine's sound calls. No shot came back in 79 on that tape. On the timing stress tape, the game's `throw_back` routine ran once in 70 and once in 71.
+
+## Diagnostic only
+
+The [approach](replays/checkpoint.keys) stops at frame 48,227 in room 79 with two masks, nine glow and the Hook. It starts from New on seed c5cd with the old player and a ten-frame pause in 28. The [search](checkpoint.py) saves that state, uses the engine's door fixture to set up the opposite orientation, and tries 0, 3, …, 45 neutral frames before moving in each orientation. The 32 trials share one seed. Some delays repeat the same attack phase. State loads and the door fixture are confined to this diagnostic.
+
+| Precise controller | Clear | Death | Timeout | Hits | Masks lost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 2 | 16 | 14 | 80 | 147 |
+| After | 24 | 8 | 0 | 48 | 96 |
+
+Each orientation cleared 12 of 16 after the change. A repeat with a hook at `throw_back` recorded one reflected shot in 20 of the 32 fights. Acolyte hits fell from 54 to 12. Gunner hits rose from 21 to 28, with more trials reaching the later waves. The 3,000-frame timeout belongs to the bot. During development I saw it jump into the underside of stone at x=56, y=144 with a gunner at x=43, y=80.
+
+For every damaging hit, first reproduce it with the same inputs from three snapshots taken 12–15, 24–27 and 36–39 frames earlier. Try up to 18 sequences per snapshot with roll, jump, double tap, slash, drop or vault inputs and either direction or neither. Stop at the first 48 frames without damage. The input names describe attempts. On a shelf, for example, a roll input drops through it.
+
+All 240 original snapshots and all 144 new snapshots had a clean branch. On the old route, seven hits had a melee wind-up or rush alongside a gunner wind-up, burst or live projectile in the preceding 36–39 frames. Five had that overlap within 12–15 frames. This tests escapes before a hit. It cannot rule out traps elsewhere or guarantee that every last-frame decision is recoverable.
+
+Run from the repository root with ROM pointing to the 0ba43e0 build prefix, without the .gbc extension.
+
+```sh
+export ROM=/path/to/build/wick-knight
+export PYTHONPATH=work/playthrough PYTHONDONTWRITEBYTECODE=1
+old=$(mktemp -d)
+git show 0ba43e0:work/playthrough/route.py >"$old/route.py"
+cp work/playthrough/checkpoint.py "$old/"
+mkdir "$old/replays"
+cp work/playthrough/replays/checkpoint.keys "$old/replays/"
+~/.wick-py/bin/python "$old/checkpoint.py"
+~/.wick-py/bin/python work/playthrough/checkpoint.py
+```
+
+## Timing stress test
+
+In a scratch copy of 323401b I changed the seven-frame pause after `send_tiles` to eight at `knight.blood:2099`. The resulting ROM starts with SHA-256 `296f0f83eebd7063`. The player lost five masks to acolytes in 70 and entered 79 with one left. Changing the delay in 79 alone led to six deaths, then a win. From a snapshot in 70, changing the approach by 0, 5, …, 45 frames gave nine clears out of ten. The precise player now varies the approach on a blank-cartridge retry if one of the previous two rooms cost half a health bar.
+
+The [winning retry](replays/shift.keys) starts blank and waits five frames in 70. It entered 79 with four masks, cleared it with five and reached credits at 57,345 on attempt two. This build is excluded from the three checks. The extra frame broke the smoke fixture at `work/engine/tools/proofs.py:1406` in the Gallery of Plinths, normal orientation. It saw no smoke columns at the instant it expected columns 0–2. The scratch edits stayed outside the checkout.
+
+## Earlier recovery trials
 
 All [new tapes](replays/recovery/) start on empty cartridges. No assists. Use `work/playthrough/run --replay` with one tape and the corresponding ROM.
 
@@ -14,7 +65,7 @@ A separate negative control changed one tile in VRAM in room 92. At frame 148 th
 
 Game `834452d`, Blood 0.0.23, PyBoy CGB with sound and rendering. ROM SHA-256 `ef3a490b4efe848af0a4f90b20197d1f9cd1d2f588d254809a598d5ec5576c68`. Every recording starts blank except the five post-win death suffixes. No state loads or memory writes in the counted runs. I used room snapshots to debug the controller, then played from New and checked the physical tapes on blank batteries.
 
-## What I'd change first
+## Earlier suggestions on 834452d
 
 | Priority | Trial adjustment | Why |
 |---|---|---|
