@@ -16,9 +16,9 @@ Every picture is drawn by a Python script in `draw/`. An exporter writes the Blo
 | `knight_toys.blood` | one toy an area, then the Crossing's own pieces and people | finished, in the project |
 | `knight_ui.blood` | menus, icons, names, boss line, map strip, 20 block emblems, five full-screen pictures | finished, in the project |
 | `knight_fx.blood` | effects, finisher, signature endings, floor cracks | finished, in the project; the engine doesn't use it yet |
-| five outfits | `art/outfits.png` in the root, drawn by `draw/outfits.py` | look approved, implementation pending |
+| `knight_outfits.blood` | the five other outfits: all 153 frames again in each | finished, in the project |
 
-All eight in the project are byte for byte the ones here.
+All nine in the project are byte for byte the ones here.
 
 The jump, dash and wall moves were filmed and proved on the real ROM. Other previews come from `draw/gb.py`, a small model of the picture chip that reads the compiled bytes and allows ten sprites a line.
 
@@ -87,9 +87,21 @@ The engine decides when he holds a wall; these are only pictures. The wall's fac
 | `pull_up`, once | hands on the edge for 2 frames, a knee over, crouched, up | nothing |
 
 - **`scrape` goes round** (`AGAIN` in `kicks.py`, bit 2 of a kick's last byte) and stops when any other animation starts.
-- **Flames:** `grip` whips towards the wall and back, `slide` blows straight up, then `push` and `pull`. `hero_flames` can now hold 85 steps, because the doubled ones have a table of their own, `hero_flames_high`.
+- **Flames:** `grip` whips towards the wall and back, `slide` blows straight up, then `push` and `pull`. `hero_flames` holds at most 85 steps. The doubled flames are out of the ROM, because nothing showed them; every pose still leaves room for one.
 - **Prove it:** `WORK="$(git rev-parse --show-toplevel)" $PY wall/proof_wall.py`.
 - **Look at it:** `wall/film.py`, then `wall/gif.py` for `art/wall.gif` and `art/wall_slow.gif`, and `jump/frame_sheet.py wall` for `art/wall_frames.png`.
+
+## The outfits
+
+Order: black suit, plain wax, beeswax, bell ringer, moth cloak, burnt out (`outfit`, 0 to 5). Every pose is drawn again in each.
+
+- **In the ROM.** An outfit has the black suit's frames, sprites and tile addresses, `FRAME_BANKS` (2) banks further on. `to_step` in `knight.blood` adds that to the bank; `hero_frames` and the sprite lists are shared. So his box, hand, flame, timing and sprites a line can't differ.
+- **Drawn by** `draw/wardrobe.py`, one function an outfit. The scarf, hood and ruff hang from the links of his coat tails. Plain wax is the rig's body without the coat.
+- **Room.** Nothing may be drawn outside a pose's sprites. `draw/fit.py` slides the sprites (never more of them, never more on a line) and bends the scarf and hood to fit, and writes `hero_fit.json`. Run it after changing a pose or an outfit (about three minutes), then `export_hero.py`, then `export_arms.py`, whose slashes are packed around him.
+- **Colours.** `palettes(outfit)`. HEAD is the same in all six, because points and smoke wear it. Burnt out's fire is blue, and so are his slashes.
+- **Changing it in play:** set `outfit` and `palette_dirty`. His picture follows with his next step, within 30 frames.
+- **Prove it:** `WORK="$(git rev-parse --show-toplevel)" $PY outfits/proof_outfits.py`: every pose in the ROM against its drawing, and the same buttons in all six, comparing every sprite and the game's memory.
+- **Look at it:** `outfits/film.py` for `art/outfits.gif`, `draw/outfits.py` for `art/outfits.png`, `draw/dress_view.py OUT.png all run` for any poses.
 
 ## Which script makes what
 
@@ -98,7 +110,7 @@ Run scripts from inside `draw/`.
 | Blood file | Drawings | Exporter, with its text halves | Verifier |
 |---|---|---|---|
 | scenery | `crossing rootwell belfry cistern mothwood snuffer .py`, `common.py`, `kit.py` | `export.py`, `head/tail` | none |
-| hero | `fighter.py` on `rig.py`, `kicks.py`, `flames.py`, `hero_round.py` | `export_hero.py`, `hero_head/tail` | `verify_hero.py` |
+| hero, outfits | `fighter.py` on `rig.py`, `kicks.py`, `flames.py`, `hero_round.py`, `wardrobe.py` | `export_hero.py`, `hero_head/tail` | `verify_hero.py`, `outfits/proof_outfits.py` |
 | weapons | `arms.py`, `cuts.py`, `weapons.py`, packed by `arm_pack.py` | `export_arms.py`, `arm_head/tail` | `verify_arms.py` |
 | creatures | `bugs.py`, `bug_moves.py` | `export_bugs.py`, `bug_head/tail` | `verify_bugs.py` |
 | boss_art | `boss_worm bell drain moth snuffer .py` on `big.py` and `boss_rig.py`, packed by `boss_pack.py` | `export_boss.py`, `boss_head/tail` | `verify_boss.py` |
@@ -162,15 +174,6 @@ Area background palettes run BACK, PROP, ROCK, SLICK, DANGER, LAMP, GLOW, HUD. G
 
 ## To do
 
-**Room for outfits.** The hero's bank (1b) has about 3,100 bytes left, now that what he holds has a bank of its own. Count the empty banks again before planning whole outfits.
-
-| Way | Tiles, in any bank | In the hero's bank | Fits |
-|---|---|---|---|
-| Recolour and one worn piece, five outfits | about 1.3 KB | about 250 bytes (estimate) | yes |
-| Every pose redrawn, each outfit | 35 KB, a little over two banks | 2.7 KB of sprite lists, and 2 KB of frame rows if the shapes differ | no: lists and rows need a bank of their own, and five need eleven banks for tiles |
-
-1. **Outfits.** Use the approved designs in `art/outfits.png`. Each needs a palette row in `palettes(outfit)`, and the worn piece as one or two sprites in BODY's colours at the frame's neck or head point, in two shapes (hanging, streaming). HEAD can't change per outfit, since points and smoke wear it. Count sprites a line before promising the scarf: streaming, it's two wide. `draw/hero.py` has older outfits with red in them; don't use those.
-2. **The mirror's reflection** shows the black suit. Its clothes are background palette 5, its head palette 6; add a palette 5 for each outfit in the approved set. The scarf, hood, ruff and burnt cap aren't drawn at that size.
-3. **See it in an emulator.** Everything here has only been judged in `gb.py`.
+1. **See it in an emulator.** Everything here has only been judged in `gb.py`.
 
 Weakest now: the folded moth's wings are fussy at real size, the worm still shows a gap under its head for a few frames when it bursts straight up (the pieces lag), and the title's outer candles are dim.

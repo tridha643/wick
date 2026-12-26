@@ -43,15 +43,15 @@ for ai, (name, (mood, loops, st)) in enumerate(A.items()):
         for tick in range(t, t + h):
             q = (tick - strike) // 3 if arc_ != 255 and tick >= strike else 9
             for left in (0, 1):
-                size = tick % 4; c = {}; fl = None; i = 0
+                size = tick % 3; c = {}; fl = None; i = 0
                 if q < 3: put(c, rd(T['hero_arcs'][0] + (arc_ + q) * 8, 8), 0, 0, left)
                 else:
                     for hx, hy, holds in ((row[8], row[9], row[10]), (row[11], row[12], row[13])):
                         if holds != 255: put(c, rd(T['hero_guns' if holds >= 32 else 'hero_blades'][0] + (holds & 31) * 8, 8), hx, hy, left)
                 put(c, row, 0, 0, left)
                 if md != 255:
-                    first, ns, hold, high = rd(T['hero_moods'][0] + md * 4, 4); i = tick // hold % ns
-                    if row[7] != 128: put(c, rd(T['hero_flames_high'][0] + (high + i) * 8 if size == 3 else T['hero_flames'][0] + (first + i * 3 + size) * 8, 8), row[6], row[7], left)
+                    first, ns, hold, _ = rd(T['hero_moods'][0] + md * 4, 4); i = tick // hold % ns
+                    if row[7] != 128: put(c, rd(T['hero_flames'][0] + (first + i * 3 + size) * 8, 8), row[6], row[7], left)
                 w = want(fn, mood, i, size + 1, (name, q) if q < 3 else None)
                 if left: w = {(y, -1 - x): v for (y, x), v in w.items()}
                 assert c == w, (name, fn, tick, left, len(set(c.items()) ^ set(w.items())))

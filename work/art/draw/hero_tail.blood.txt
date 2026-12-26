@@ -66,22 +66,39 @@ fn tiles(p: Part) -> Vec<u8> {
 
 fn signed(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
 
-/// Every picture under the name its labels use, in the order the tables list them.
-fn pictures() -> Vec<(str, Vec<Part>)> {
-    let out: Vec<(str, Vec<Part>)> = []
-    let i: u64 = 0
-    for f in frames() {
-        out.push(("frame$i", f.parts.clone()))
-        i += 1
+/// One part of a pose as an outfit has it: the same sprites, with that outfit's picture on them.
+fn worn(q: Part, l: pepper.knight_outfits.Look) -> Part {
+    if q.palette == BODY { return part(BODY, l.body, l.x, l.y, q.spots.clone()) }
+    if q.palette == HEAD { return part(HEAD, l.head, l.head_x, l.head_y, q.spots.clone()) }
+    q.clone()
+}
+
+/// Every pose in an outfit.
+fn dressed(outfit: u64) -> Vec<Frame> {
+    let all = frames()
+    if outfit == 0 { return all }
+    let looks = pepper.knight_outfits.looks(outfit)
+    assert looks.len() == all.len()
+    let out: Vec<Frame> = []
+    for i in 0..all.len() {
+        let f = all[i].clone()
+        f.parts = [worn(q, looks[i]) for q in all[i].parts]
+        out.push(move f)
     }
+    out
+}
+
+/// Everything but his poses, under the names the labels use, in the order the tables list them.
+fn things() -> Vec<(str, Vec<Part>)> {
+    let out: Vec<(str, Vec<Part>)> = []
     for group in [("flame", flames()), ("blade", blades()), ("gun", guns()), ("arc", arcs())] {
-        i = 0
+        let i: u64 = 0
         for p in group.1 {
             out.push(("${group.0}$i", [p.clone()]))
             i += 1
         }
     }
-    i = 0
+    let i: u64 = 0
     for p in kicks() {
         out.push(("kick$i", p.clone()))
         i += 1
@@ -89,19 +106,40 @@ fn pictures() -> Vec<(str, Vec<Part>)> {
     out
 }
 
+/// Every picture, the poses in the black suit first.
+fn pictures() -> Vec<(str, Vec<Part>)> {
+    let out: Vec<(str, Vec<Part>)> = []
+    let i: u64 = 0
+    for f in frames() {
+        out.push(("frame$i", f.parts.clone()))
+        i += 1
+    }
+    for t in things() { out.push(t.clone()) }
+    out
+}
+
+/// The tiles of one picture, in bank `n` or, if it would cross into the next, there. Gives the bank it went to.
+fn lay(mut p: pepper.sm83.Asm, n: u64, label: str, parts: Vec<Part>) -> u64 {
+    let bytes: Vec<u8> = []
+    for q in parts { for b in tiles(q) { bytes.push(b) } }
+    let to = if p.rom.len() + bytes.len() > (n + 1) * pepper.sm83.BANK_SIZE { n + 1 } else { n }
+    if to > n { p.bank(to) }
+    p.data(label, bytes)
+    to
+}
+
 /// Fills banks from `bank` on with tiles and returns how many it used. A picture never crosses a bank.
 pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
-    let n = bank
-    p.bank(n)
-    for picture in pictures() {
-        let bytes: Vec<u8> = []
-        for q in picture.1 { for b in tiles(q) { bytes.push(b) } }
-        if p.rom.len() + bytes.len() > (n + 1) * pepper.sm83.BANK_SIZE {
-            n += 1
-            p.bank(n)
-        }
-        p.data("hero_tiles_${picture.0}", bytes)
+    for outfit in 0..OUTFITS {
+        let n = bank + outfit * FRAME_BANKS
+        p.bank(n)
+        let poses = dressed(outfit)
+        for i in 0..poses.len() { n = lay(mut p, n, if outfit == 0 { "hero_tiles_frame$i" } else { "hero_tiles_outfit${outfit}_frame$i" }, poses[i].parts) }
+        assert n < bank + (outfit + 1) * FRAME_BANKS
     }
+    let n = bank + OUTFITS * FRAME_BANKS
+    p.bank(n)
+    for t in things() { n = lay(mut p, n, "hero_tiles_${t.0}", t.1) }
     n + 1 - bank
 }
 
@@ -133,13 +171,6 @@ fn count(parts: Vec<Part>) -> u64 {
     n
 }
 
-/// The row of `hero_flames` where the doubled ones start.
-fn high_flames() -> u64 {
-    let n: u64 = 0
-    for m in moods() { n += m.steps * 3 }
-    n
-}
-
 /// Emits every table in the current bank. Call it after `art`.
 pub fn tables(mut p: pepper.sm83.Asm) {
     for a in animations() {
@@ -168,7 +199,6 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     for group in [("flame", flames()), ("blade", blades()), ("gun", guns()), ("arc", arcs())] {
         p.label("hero_${group.0}s")
         for i in 0..group.1.len() {
-            if group.0 == "flame" && i == high_flames() { p.label("hero_flames_high") }
             row(mut p, "${group.0}$i", group.1[i].spots.len())
             p.op([0, 0])
         }
@@ -186,11 +216,9 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     for a in animations() { p.op([a.kick]) }
     p.label("hero_moods")
     let first: u64 = 0
-    let high: u64 = 0
     for m in moods() {
-        p.op([first.to_u8(), m.steps.to_u8(), m.hold.to_u8(), high.to_u8()])
+        p.op([first.to_u8(), m.steps.to_u8(), m.hold.to_u8(), 0])
         first += m.steps * 3
-        high += m.steps
     }
     p.label("hero_animations")
     for a in animations() {
@@ -201,19 +229,19 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     }
 }
 
-test "every pixel is under a sprite" {
-    for picture in pictures() {
-        for q in picture.1 {
-            let drawn: u64 = 0
-            for c in q.px { if c != 0 { drawn += 1 } }
-            let shown: u64 = 0
-            let bytes = tiles(q)
-            for i in 0..bytes.len() / 2 {
-                for bit in 0..8u8 { if (bytes[i * 2] | bytes[i * 2 + 1]) >> bit & 1 != 0 { shown += 1 } }
-            }
-            assert drawn == shown
-        }
+/// Whether every pixel of a picture is under one of its sprites.
+fn covered(q: Part) -> bool {
+    let shown: u64 = 0
+    let bytes = tiles(q)
+    for i in 0..bytes.len() / 2 {
+        for bit in 0..8u8 { if (bytes[i * 2] | bytes[i * 2 + 1]) >> bit & 1 != 0 { shown += 1 } }
     }
+    ink(q) == shown
+}
+
+test "every pixel is under a sprite" {
+    for t in things() { for q in t.1 { assert covered(q) } }
+    for outfit in 0..OUTFITS { for f in dressed(outfit) { for q in f.parts { assert covered(q) } } }
 }
 
 test "he fits the tiles set aside, and rolls under a 14 pixel gap" {
@@ -247,14 +275,13 @@ test "each size of flame stands clear of the next" {
             let small = flame[(at + step) * 3]
             let half = flame[(at + step) * 3 + 1]
             let tall = flame[(at + step) * 3 + 2]
-            let high = flame[high_flames() + at + step]
             if m.name != "out" && m.name != "roll" && m.name != "flip" {
-                assert ink(half) * 10 >= ink(small) * 12 && ink(tall) * 10 >= ink(half) * 12 && ink(high) * 10 >= ink(tall) * 12
+                assert ink(half) * 10 >= ink(small) * 12 && ink(tall) * 10 >= ink(half) * 12
             }
         }
         at += m.steps
     }
-    assert flame.len() == at * 4 && at * 3 < 256
+    assert flame.len() == at * 3 && at * 3 < 256
 }
 
 test "never more than seven sprites on a line, or eight in a dash" {
@@ -282,13 +309,13 @@ test "never more than seven sprites on a line, or eight in a dash" {
                     let risen = if fast == 0 { 0i64 } else { (fast * (t + 1) - 5 * t * (t + 1) / 2) / 16 }
                     if now < k.pictures { for q in kicks()[k.first.to_u64() + now] { stack(mut base, q, if risen > 0 { risen } else { 0 }) } }
                 }
-                for size in 0..4u64 {
+                for size in 0..3u64 {
                     let lines = base.clone()
                     if a.mood != "" {
                         let at: u64 = 0
                         for m in moods() {
                             let now = tick / m.hold % m.steps
-                            if m.name == a.mood { stack(mut lines, flame[if size < 3 { at + now * 3 + size } else { high_flames() + at / 3 + now }], f.flame.1) }
+                            if m.name == a.mood { stack(mut lines, flame[at + now * 3 + size], f.flame.1) }
                             at += m.steps * 3
                         }
                     }
@@ -313,5 +340,12 @@ test "the tables and tiles land where the engine looks" {
     let row = (p.banks.get_cloned("hero_frames") ?? 0) * 0x4000 + (p.labels.get_cloned("hero_frames") ?? 0) % 0x4000 + last * 16
     assert rom[row].to_u64() == (p.banks.get_cloned("hero_tiles_frame$last") ?? 0)
     assert rom[row + 1].to_u64() + rom[row + 2].to_u64() * 256 == (p.labels.get_cloned("hero_tiles_frame$last") ?? 0)
-    for outfit in 0..OUTFITS { assert palettes(outfit).len() == 32 }
+    for outfit in 0..OUTFITS {
+        assert palettes(outfit).len() == 32
+        if outfit == 0 { continue }
+        for i in 0..last + 1 {
+            assert p.labels.get_cloned("hero_tiles_outfit${outfit}_frame$i") == p.labels.get_cloned("hero_tiles_frame$i")
+            assert p.banks.get_cloned("hero_tiles_outfit${outfit}_frame$i") == .Some((p.banks.get_cloned("hero_tiles_frame$i") ?? 0) + outfit * FRAME_BANKS)
+        }
+    }
 }

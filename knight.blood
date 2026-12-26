@@ -9015,6 +9015,9 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load_at("body_at", 1)
     p.op([0x67])
     show_picture(mut p, BODY)
+    // The table's row gives the black suit's bank; `body` has what he wears.
+    p.load("body")
+    p.store_at("pictures", BODY * PICTURE_BYTES + 3)
 
     // The flame is full at full health, and nearly out on the last point.
     p.load_at("body", 7)
@@ -9278,9 +9281,6 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.store_at("anim_at", 1)
     p.op([0x2A, 0x47, 0x7E])
     p.store("anim_left")
-    p.load("anim_shown")
-    p.op([0xB8])
-    p.ret_if(.Z)
     p.op([0x78])
     p.store("anim_shown")
     p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29])
@@ -9291,6 +9291,19 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.store_at("body_at", 1)
     p.de("body")
     copy(mut p, 16)
+    // The same pose in what he wears lies at the same address, so many banks on.
+    p.load("outfit")
+    p.op([0x47])
+    for _ in 1..pepper.knight_hero.FRAME_BANKS { p.op([0x80]) }
+    p.op([0x47])
+    p.load("body")
+    p.op([0x80])
+    p.store("body")
+    // The tiles last sent for this pose are another outfit's when they came from another bank, so ask for them again.
+    p.addr(0x21, "pictures", BODY * PICTURE_BYTES + 3)
+    p.op([0xBE])
+    p.ret_if(.Z)
+    p.op([0x2B, 0x2B, 0x36, 0])
     p.ret()
 
     // The flame has its own clock: a mood from the animation, or the tall one after a kill.
