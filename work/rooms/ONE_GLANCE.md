@@ -1,0 +1,67 @@
+# One glance
+
+I reviewed the whole rooms using the area tiles, including flipped views. Left and right below refer to the source layout. The same cues point the other way in a mirror. A play screen shows ten columns and nine rows. For longer rooms I looked for a clear next landing, a straight passage or an obvious line of enemies in that first view.
+
+The opening and Crossing have a fixed orientation in play. Optional treasure rooms and trials deliberately return through their entrance. No main route should ask the player to search a side room or come back with an item.
+
+## Opening
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| Waking | Right past the crawlers. The cache behind the start is a bonus. | Keep the first double jump and the clear lane. |
+| Small lamp | One flat path through a lamp. | Keep. |
+| Broken hall | The floor continues beneath the high shelf. A decorative keyhole suggested a puzzle. | The lead removed the keyhole. |
+| Needle pit | The centre island shows where to land. The high cache is optional. | Keep both short jumps. |
+| Great hall | Bars beyond the waves used to send the player looking for a switch. | The lead removed the lamp gate. Clearing the waves opens the exit. |
+
+## Rootwell
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| Mouth of the well | A low side tunnel pointed across wax to an unused exit. | Remove the tunnel and wax. Follow the landing shelf to the right. |
+| Under the stair | The first thing in front was a blocked crawlspace. | Open the space under the middle step. Enemies lead up the stairs. |
+| Cracked gallery | Two full posts and a sealed lower path looked like three locks. | Low posts can be jumped or smashed. A thin shelf marks the descent. |
+| Rotten floor | A closed floor concealed the way down. | Open a central drop between the cracked edges. |
+| Sinkhole | Both sides of the clod lead down. A block hid the cache. | Leave its shelf open. |
+| Chimney | Shelves alternate down a single shaft. | Keep. |
+| The woodpile | A gap beside each cracked shelf leads down. | Keep both ways past each shelf. |
+| Round the trunk | A wall cut the floor in two. | Open the base so either stair leads to the top. |
+| Middle of the nest | A pair of barred pockets flanked the start. | Open both shelves. The exit stays level with the lower fight. |
+| Low burrow | A low zigzag required reversing twice and finding a way through a floor. | Drop down the broad central opening, then run right. |
+| The pit | Both rims face one another over the fight. | Keep. |
+| Bad foundations | Tall posts hid the far half of the fight. | Reduce them to jumpable stumps. |
+| Split root | The second choice was off screen. | Put both exits on a single screen. |
+| Hollow husk | A player could stop for the gift or walk past it. | Put it one cell before the exit on the only floor. Touch collects it after the guardian falls. |
+| Quiet hollow | A sealed lower route looked like a second task. | Keep the level path past the lamp. A thin shelf opens onto the lower path. |
+| Thorn bed | The central shelf leads above the worm to the dash crossing. | Keep the proven jump. Victory lights the Great Lamp. |
+| The larder | Three barriers hid three rewards. | The pots sit on open shelves around the entry shaft. |
+| Thorn hurdles | The solid stump divides the two wax jumps. | Keep this optional return trip. |
+
+## Rest
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| The landing | Barred niches looked like unpaid tolls. The high exit was hard to see. | Put earned prizes on open shelves. Fit the floor and ceiling exits in nine rows. |
+| The long sill | Two bars broke the view across the shop. | Open both prize shelves. Walk straight on or jump up the middle. |
+
+## Belfry
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| Under the bells | The low bell and a short stair lead right. | Keep the optional dash left. |
+| Valley of shields | The far slope faces the entrance across a bowl. | Keep. |
+| Clock teeth | The first broad tooth starts a staircase above the spikes. | Keep. |
+| Hanging stair | Alternating ledges lead up between the ropes. | Keep. |
+| Between the shields | The middle footholds were too small to pick out from below. | Widen both steps to lead up to the fight. |
+| The counterweight | Both sides of the central shaft climb to the fight. | Keep. |
+| Scaffold | The short steps continue up the scaffold. | Keep the high bonus landing. |
+| The hub | The two choices were on different screens. | Move both into view above the entrance. |
+| Between two bells | The bells frame the fight on the floor between them. | Keep. |
+| Broken stair | The floor goes past the broken steps to the opposite door. | Keep. |
+| Heart of the tower | The gift was easy to leave behind on a high shelf. | Put it behind the ringer on the exit floor. |
+| Open stairwell | A drop beside the diver leads down. | Keep the side dash. |
+| Two holes | Both drops lead to the same floor. | Keep. |
+| Window seat | The lamp and floor lead right. | Keep the optional climb on the left. |
+| The bell chamber | The boss faces you across the floor. | Keep. Victory lights the Great Lamp. |
+| Ringer's loft | A solid floor hid the way to the last jar. | Drop through the thin shelf. |
+| Too high | Three high shelves mark the return trip. | Keep. |

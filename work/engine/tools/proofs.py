@@ -1,14 +1,15 @@
 """Proofs on the real ROM. ./py proofs.py [name...]"""
 from klib import *
-import re,traceback,ledge
+import io,re,traceback,ledge
 from ledge import LAST
 WAKING,LAMP_ROOM,HALL,PIT,GREAT_HALL=range(92,97)
-def arena(boot=150,room=LAMP_ROOM,x=60,y=80,**k):
+YARD=97; STANDS=98; ARENA=104 # rooms of their own, so no real room has to stay as it is for these
+def arena(boot=150,room=ARENA,x=60,y=80,**k):
     "a room with nobody in it. He has 4 flames of 6, and two may attack at once, as after the first run"
     g=G(boot=boot,**k); g.goto(room,x,y); g.clear(); g.w('masks',4); g.w('run_novice',0); g.w('inv',0); g.w('smoulder',0); g.step(2); return g
 def eq(a,b,m=''): assert a==b,f'{m}: got {a!r}, wanted {b!r}'
 T=[]; Q=4 # health and damage count in quarters of a flame, or of a plain hit
-LEDGE=1; YARD=97; STANDS=98
+LEDGE=1
 def proof(f): T.append(f); return f
 @proof
 def swing_hits_each_creature_once():
@@ -18,7 +19,7 @@ def swing_hits_each_creature_once():
 @proof
 def first_slash_on_press_frame():
     g=arena(); g.hold('b'); g.step(1)
-    if g.r('cut')==0: g.step(1); 
+    if g.r('cut')==0: g.step(1);
     assert g.r('cut') in(1,2)
     # exact: count logic frames from the press being read to the swing
     for d in range(6):
@@ -122,7 +123,7 @@ def speed():
     for rnd in range(6):
         for i,(k,x) in enumerate([(CRAWLER,70),(CRAWLER,120),(FLY,80),(NEEDLEFLY,130),(BRUTE,140),(CRAWLER,60)]): g.put(i,k,x,176 if k in(CRAWLER,BRUTE) else 140,30,1,rest=1)
         g.w('masks',4); g.w('inv',100); g.w('glow',9); g.w('px',100); g.w('py',176)
-        for i in range(8): 
+        for i in range(8):
             for j,v in enumerate((1,100+i*3,150,1,1)): g.w('beads',v,i*8+j)
         for i in range(4):
             for j,v in enumerate((40,110,100+i*8,0,0)): g.w('shots',v,i*8+j)
@@ -144,7 +145,7 @@ def layout_two():
     g.press('down','b',n=2); assert g.r('roll_time'); g.hold(); g.step(60); eq(g.r('glow'),8)
     g.w('masks',2); g.w('glow',3); g.step(1); g.hold('down','a'); g.step(70); eq(g.r('masks'),3); g.hold()
     g.press('up',n=3,then=('up',)); g.step(90); eq(g.r('ground'),1,'holding Up jumps once')
-    g.hold('up'); 
+    g.hold('up');
 
 def ram(g):
     g.p.memory[0]=0x0A; b=bytes(g.p.memory[0xA000:0xC000]); g.p.memory[0]=0; return b
@@ -274,7 +275,7 @@ def walls_break():
     g=G(boot=150); g.clear(); g.w('px',60); g.step(2); g.hold('down','a','left'); g.step(3); g.hold(); g.step(40); print('   rolled to',g.r('px')); eq(g.p.memory[0xC762],0); assert g.r('px')<34; eq(g.r('ground'),1)
 @proof
 def roll_fits_one_cell_gap_and_never_sticks():
-    g=arena(x=60); 
+    g=arena(x=60);
     for x in range(6,9): g.w('cells',0x80,0x40+x)
     g.step(2); g.hold('right'); g.step(60); wall=g.r('px'); assert wall<96,wall; g.hold('down','a','right'); g.step(3); g.hold('right'); g.step(40); print('   walk stops at',wall,'roll reaches',g.r('px')); assert g.r('px')>=144 or g.r('room')!=LAMP_ROOM
     g=arena(x=60)
@@ -451,7 +452,7 @@ def throws_hurt_burst_and_come_back():
 @proof
 def only_the_game_is_on_the_screen():
     g=G(boot=150); on=lambda:g.p.memory[0xFF40]>>5&1
-    for room in (WAKING,LAMP_ROOM,HALL,YARD): 
+    for room in (WAKING,LAMP_ROOM,HALL,YARD):
         g.goto(room)
         for _ in range(20): g.step(1); eq(on(),0,'no window in play')
     # the view is 144 lines, and every room's picture fills it
@@ -462,7 +463,7 @@ def only_the_game_is_on_the_screen():
     print('   rooms lower than the view',low); assert low>0
     # sprites live on its last lines too
     g.goto(YARD,20,40); g.w('inv',0); g.w('py',40); g.put(0,CRAWLER,90,136,8,0); seen=0
-    for _ in range(12): g.w('py',40); g.w('vy',0); g.w('px',20); g.step(1); seen=max([seen]+[g.p.memory[0xFE00+i*4]-16 for i in range(40) if g.p.memory[0xFE00+i*4]<160]); 
+    for _ in range(12): g.w('py',40); g.w('vy',0); g.w('px',20); g.step(1); seen=max([seen]+[g.p.memory[0xFE00+i*4]-16 for i in range(40) if g.p.memory[0xFE00+i*4]<160]);
     assert seen>=128-g.r('cam_y'),seen
 @proof
 def a_crowd_is_drawn_once_each_and_takes_turns():
@@ -632,15 +633,33 @@ def never_stuck_in_a_shut_doorway():
                 if abs(g.r('px')-x)<2: bad.append((name,way,flip,x,g.r('px'),g.r('py')))
     print('   doorways',n); eq(bad,[])
 @proof
+def nobody_jumps_over_the_shrines_gift():
+    # he needs the dash after the boss, so he can't leave without it, however he jumps
+    h=rootwell(); h.walk(node_of(h,SHRINE)); here=h.r('run_node')
+    for i in living(h): h.a(i,'hits',0)
+    h.step(90); i=h.find(K['gift'])[0]; x,y=h.a(i,'x'),h.a(i,'y'); side=1 if x*2>h.r('room_right') else -1; go='right' if side==1 else 'left'; h.step(1); save=io.BytesIO(); h.p.save_state(save); missed=[]
+    for start in range(40,120,8):
+        for second in (12,18,24,30):
+            save.seek(0); h.p.load_state(save); h.q.clear(); h.w('px',x-side*start); h.w('py',y); h.w('vy',0); h.w('inv',255); h.hold(); h.step(3); n=0
+            while h.r('run_node')==here and n<240: h.hold(go,*(() if n in (second-2,second-1) else ('a',))); h.step(1); n+=1
+            assert n<240,(start,second); missed+=[(start,second)] if not h.r('abilities') else []
+    eq(missed,[],'left without the dash')
+@proof
 def doors_go_where_the_run_says():
-    # nowhere to go on the left: shut, though the room has a doorway there. A lock shuts one too, whoever asks
+    # A missing exit keeps its arrival marker and looks like the corner rock.
     g=G(boot=150); g.goto(STANDS,120,144,exits=(255,255,0,0)); c=lambda x,y: g.p.memory[0xC700+y*16+x]
-    eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0)); g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
-    # the shrine keeps him until he has what's in it
+    eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0))
+    for page in (0xD000,0xD400):
+        for dy in (0,32):
+            i=page+dy
+            for y in (8,9): eq(g.p.memory[i+y*64:i+y*64+2],g.p.memory[i:i+2],'plain rock')
+    g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
+    # Only the guardian closes the shrine. Touch the gift without pressing a button.
     g=rootwell(); g.walk(node_of(g,SHRINE)); shut=lambda:[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut()
     for i in living(g): g.a(i,'hits',0)
-    g.step(90); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),g.r('run_locks',g.r('run_leave'))),(0,1))
-    g.w('px',g.a(i[0],'x')); g.w('py',g.a(i[0],'y')); g.w('vy',0); g.step(6); g.press('up',n=2); g.step(8); eq((g.r('abilities'),shut(),g.find(K['gift'])),(1,[],[]),'the dash, and the way on')
+    g.step(90); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),shut()),(0,[]))
+    g.w('px',g.a(i[0],'x')); g.w('py',g.a(i[0],'y')); g.w('vy',0); g.step(12)
+    eq((g.r('abilities'),g.find(K['gift'])),(1,[]),'touch grants the dash')
     # down one hole and out of the one in the next ceiling, wherever it is, and up through it again
     area=g.nodes(); top=next(n for n,(k,x) in area.items() if x[3]<0x80 and area[x[3]][1][2]==n); low=area[top][1][3]; g.walk(top); g.clear(); g.w('inv',255)
     def hole(row):
@@ -770,8 +789,8 @@ def a_lever_opens_and_drains_for_good():
         pulled=g.r('run_state',g.r('run_node')); g.goto(LAMP_ROOM); g.goto(n,flip=flip,state=pulled); eq(room_state(g)[1:],tiles[1:],'the same next time'); eq(g.find(K['lever']),[],'pulled for good')
 @proof
 def the_opening_has_a_way_on():
-    g=G(boot=150); g.walk(4); g.clear(); g.w('waves',0); g.w('ambush',0); g.w('px',206); g.w('py',176); g.hold('right'); g.step(30); eq(g.r('room'),GREAT_HALL,'gated'); assert g.r('px')<220
-    g.hold(); light_the_great_lamp(g); eq(g.r('run_area'),6); g.w('px',206); g.w('py',176); g.w('masks',2); g.hold('right'); n=0
+    # nothing to light or find: he walks from the last room's door to its other side and out
+    g=G(boot=150); g.walk(4); g.clear(); g.w('waves',0); g.w('ambush',0); eq((g.r('room'),g.r('run_area')),(GREAT_HALL,6)); g.w('px',206); g.w('py',176); g.w('masks',2); g.hold('right'); n=0
     while g.r('run_area')==6 and n<90: g.step(1); n+=1
     g.hold(); g.step(40); eq((g.r('run_area'),g.r('run_node'),g.r('room'),g.r('masks')),(0,0,84,6),'out into the Crossing, and whole again')
 @proof
@@ -918,10 +937,8 @@ def boss_rooms_play_only_their_bosss_song():
         while g.r('boss_phase') and n<900: g.w('inv',99); g.step(1); n+=1
         eq((g.r('boss_phase'),n<900),(0,True),'won'); g.step(2); quiet(g,log,300,'after the win'); assert g.wax()>=20
         won=ram(g)
-        # the Great Lamp in there warms the area, and still nothing plays
-        lamp=g.find(GREAT)
-        if lamp: g.w('lighting',1); g.step(300); eq(g.r('lit')&2,2); quiet(g,log,60,'with the lamp lit'); won=ram(g)
-        g.walk(at-1); eq(playing(log),(area,'lit') if lamp else area,'once he has left'); g.walk(at); quiet(g,log,120,'back in the empty room'); eq(g.r('boss_phase'),0)
+        eq((len(g.find(GREAT)),len(g.find(FIRE)),g.r('lit')&2),(0,1,2),'the boss lights the lamp')
+        g.walk(at-1); eq(playing(log),(area,'lit'),'once he has left'); g.walk(at); quiet(g,log,120,'back in the empty room'); eq(g.r('boss_phase'),0)
         # the same from the battery, before and after the fight
         for m,phase in ((unwon,1),(won,0)):
             h=G(ram=m,boot=1,rom=file.name); h.step(90); log=music(h); h.p.button("start"); h.step(160); eq((h.r('room'),h.r('boss_phase')),(room,phase)); quiet(h,log,60,'loaded'); assert log==['stop']*len(log),log
@@ -1068,7 +1085,7 @@ def the_prompt_shows_the_button_of_his_layout():
     def shown(g): return Counter(g.p.memory[0xFE00+i*4+2] for i in range(40) if 0<g.p.memory[0xFE00+i*4]<160)
     for two in (0,1):
         g=arena(room=LAMP_ROOM); g.goto(LAMP_ROOM,50,80); g.w('layout',two); l=g.find(LAMP)[0]; g.w('px',g.a(l,'x')); g.w('py',g.a(l,'y')); g.step(6); eq(g.r('near_lamp'),1); s=shown(g); eq((s[ARROW],s[SELECT],s[SELECT+2]),(0,1,1) if two else (1,0,0),f'at a lamp, layout {two+1}')
-        g.press('up',n=2); g.step(16); eq(g.r('resting'),1-two,'up'); 
+        g.press('up',n=2); g.step(16); eq(g.r('resting'),1-two,'up');
         if two: g.step(30); g.press('select',n=2); g.step(16); eq(g.r('resting'),1,'select rests')
         g=arena(); g.w('layout',two); g.put(0,WEAPON,60,80,0,0); g.a(0,'hits',1); g.step(6); s=shown(g); eq((s[ARROW],s[SELECT],s[SELECT+2]),(0,1,1) if two else (1,0,0),f'over a weapon, layout {two+1}')
 @proof
@@ -1115,8 +1132,125 @@ def falling_again_and_again_costs_again():
         g.step(1); n+=1
         if not seen or g.r('masks')!=seen[-1]: seen.append(g.r('masks'))
     print('   masks',seen,'in',n,'frames'); assert g.r('masks')<=2
+def shaft(left=0,cell='#',x=None,y=30,layout=0,rows=None,**k):
+    "beside a tall wall on his right, or on his left, made of `cell`"
+    g=ledge.bench(rows or {n:'...............#' for n in range(1,12)},left,**k); g.w('masks',4); g.w('layout',layout)
+    if cell!='#':
+        for n in range(1,12): g.w('cells',cell,n*16+(0 if left else 15))
+    g.w('px',ledge.side(227 if x is None else x,left)); g.w('py',y); g.w('vy',0); g.w('coyote',0); g.step(1); return g
+WALLS=[(left,layout) for left in (0,1) for layout in (0,1)]
+def jump_key(layout): return 'up' if layout else 'a'
+def ways(left): return ('left','right') if left else ('right','left')
+@proof
+def he_grips_a_wall_and_slides():
+    for left,layout in WALLS:
+        to,off=ways(left); g=shaft(left,layout=layout,y=24); g.step(12); assert speed_up(g)>30; g.hold(to); g.step(2); eq((g.r('grip')>0,g.r('vy')),(True,5),'a third of a pixel a frame')
+        v=[]; y=[]
+        for _ in range(75): g.step(1); v.append(g.r('vy')); y.append(g.r('py'))
+        eq(v,sorted(v)); eq(v[-1],16,'a pixel a frame at most'); assert 45<=v.index(16)<=65,v.index(16); assert max(b-a for a,b in zip(y,y[1:]))==1
+        # letting go, or pushing away
+        for keys in ((),(off,)): g.w('py',40); g.hold(to); g.step(3); assert g.r('grip'); g.hold(*keys); g.step(2); eq(g.r('grip'),0); g.step(6); assert g.r('vy')>16,'he falls again'
+    # onto the floor, without a stumble, and off the end of a wall
+    g=shaft(y=100); g.hold('right'); g.step(110); eq((g.r('ground'),g.r('grip'),g.r('py')),(1,0,176))
+    g=shaft(rows={n:'...............#' for n in range(1,6)},y=40); g.hold('right'); g.step(6); assert g.r('grip'); low=0
+    while g.r('grip') and low<200: g.step(1); low+=1
+    assert 5<=(g.r('py')+15)//16<=6,g.r('py'); g.step(8); assert g.r('vy')>20
+    # hurt
+    g=shaft(y=60); g.hold('right'); g.step(10); assert g.r('grip'); g.w('inv',0); g.put(0,CRAWLER,g.r('px')-4,g.r('py'),30,0); g.step(2)
+    while g.r('stop'): g.step(1)
+    g.step(2); assert g.r('stagger'); eq((g.r('grip'),g.r('wall_grace')),(0,0))
+@proof
+def he_kicks_off_a_wall():
+    for left,layout in WALLS:
+        to,off=ways(left); J=jump_key(layout); out=lambda g:(g.r('px')-was)*(1 if left else -1)
+        # what is held doesn't matter for eight frames, and it goes as high as the jump in the air
+        for keys in ((to,),(),(off,)):
+            g=shaft(left,layout=layout,y=130); g.hold(to); g.step(6); assert g.r('grip'); was=g.r('px'); y=g.r('py'); g.hold(*keys,J); g.step(2); eq((g.r('vy')>128,g.r('kick_time'),g.r('winged'),g.r('grip')),(True,8,1,0)); g.step(8); eq(g.r('kick_time'),0); assert out(g) in (16,17),(keys,out(g)); top=y
+            for _ in range(20): g.step(1); top=min(top,g.r('py'))
+            assert 35<=y-top<=36,('as high as any jump',y-top)
+            if keys==(to,): assert out(g)<10,'then he steers again'
+        # once: after that he only slides
+        g=shaft(left,layout=layout,y=130); g.w('winged',1); g.hold(to); g.step(8); assert g.r('grip'); g.hold(to,J); g.step(4); assert g.r('grip') and not g.r('kick_time') and g.r('vy')<=16
+        # six frames after letting go it still counts, and later it's the jump in the air
+        for late in range(1,9):
+            g=shaft(left,layout=layout,y=60); g.hold(to); g.step(8); g.hold(off if late%2 else None) if late%2 else g.hold(); g.step(late); g.hold(J); g.step(2); eq((g.r('kick_time')>0,g.r('winged')),(late<=6,1),f'{late} frames late')
+        # as he comes to it, a jump from three pixels off already kicks
+        for gap in (1,3,4,8):
+            g=shaft(left,layout=layout,x=227-gap,y=60); g.w('speed',0); g.hold(to,J); g.step(2); eq((g.r('kick_time')>0,g.r('winged')),(gap<=3,1),f'{gap} px off')
+        # held towards it, but no jump: rising fast past it he is let alone
+        g=shaft(left,layout=layout,y=130); g.w('vy',0xC3); g.hold(to,J); g.step(8); eq((g.r('grip'),g.r('kick_time')),(0,0))
+@proof
+def the_belfrys_gift_makes_a_wall_give_everything_back():
+    for left,layout in WALLS:
+        to,off=ways(left); J=jump_key(layout); g=shaft(left,layout=layout,y=160,abilities=2); g.w('winged',1); g.w('dashed',1); g.hold(to); g.step(3); assert g.r('grip'); eq((g.r('winged'),g.r('dashed')),(0,0)); high=g.r('py'); kicks=0
+        for _ in range(3):
+            n=0
+            while not g.r('grip') and n<60: g.step(1); n+=1
+            assert g.r('grip'),'back on it'; g.hold(to,J); g.step(3); kicks+=g.r('kick_time')>0; g.hold(to); g.step(6)
+        eq(kicks,3); assert g.r('py')<high-45,(high,g.r('py'))
+        # pressed up to eight frames before he touches it, with no jump left
+        for early in (*range(1,9),14):
+            g=shaft(left,layout=layout,x=211,y=30,abilities=2); g.w('winged',1); g.w('speed',21); g.hold(to); n=0
+            s=shaft(left,layout=layout,x=211,y=30,abilities=2); s.w('winged',1); s.w('speed',21); s.hold(to)
+            while not s.r('grip'): s.step(1); n+=1
+            g.step(n-early); g.hold(to,J); g.step(2); g.hold(to); g.step(early+1); eq(g.r('kick_time')>0 or g.r('vy')>128,early<=8,f'{early} early')
+@proof
+def some_walls_are_no_hold():
+    def touch(y=60,n=10,**k): g=shaft(y=y,**k); g.hold('right'); g.step(n); return g
+    assert touch().r('grip') and touch(cell=0x81).r('grip')
+    for c in (0x82,0x83,0x84,0x85,0x86,1,2,3): eq(touch(cell=c,n=6).r('grip'),0,f'cell {c:#x}')
+    for y in (170,): eq(touch(y=y,n=4).r('grip'),0,'about to land')
+    # his chest or his feet alone aren't enough
+    g=touch(rows={6:'...............#'},y=100,n=1); eq(g.r('grip'),0)
+    g=touch(rows={n:'...............#' for n in range(1,6)},y=76,n=1); eq(g.r('grip'),0)
+    # a creature is no wall
+    g=shaft(x=100,y=60); g.w('inv',250); g.put(0,BRUTE,112,60,200,1,rest=250); g.hold('right'); g.step(3); eq(g.r('grip'),0)
+    # and where the ledge takes him, it does
+    g=shaft(rows={n:'............####' for n in range(8,12)},x=179,y=119); g.w('vy',0); g.hold('right'); g.step(6); eq((g.r('py'),g.r('ground'),g.r('grip')),(112,1,0)); assert g.r('px')>179
+@proof
+def on_a_wall_he_fights_facing_away():
+    for left,layout in WALLS:
+        to,off=ways(left); g=shaft(left,layout=layout,y=50); slash='a' if layout else 'b'; g.hold(to); g.step(8); g.put(0,BRUTE,ledge.side(205,left),g.r('py')+6,200,1,rest=250); g.hold(to,slash); g.step(3); g.hold(to); g.step(8)
+        eq((g.r('cut_face'),g.r('grip')>0),(1-left,True)); assert g.a(0,'hits')<200,'it lands'
+        g=shaft(left,layout=layout,y=50); g.w('glow',9); g.w('ember',8); g.hold(to); g.step(8); xs=[]; g.hold(to,'b');
+        for _ in range(30): g.step(1); xs+=[g.p.memory[SYM['shots']+i*8+1] for i in range(6) if g.p.memory[SYM['shots']+i*8]]
+        assert xs and g.r('grip'); assert all((x<g.r('px'))!=bool(left) for x in xs),xs
+        # down is still a pogo, and with the first shrine's gift he dashes off
+        g=shaft(left,layout=layout,y=50); g.hold(to); g.step(8); g.put(0,BRUTE,g.r('px'),g.r('py')+26,200,1,rest=250); g.hold(to,'down',slash); g.step(6); assert g.r('vy')>128 and not g.r('grip')
+        g=shaft(left,layout=layout,y=50,abilities=1); g.hold(to); g.step(20); taps(g,off,3); assert g.r('dash_time'); g.step(4); assert abs(g.r('px')-ledge.side(227,left))>8
+@proof
+def a_wall_never_slows_a_jump_onto_a_ledge():
+    # the same presses beside slick rock, which he can't grip: just as many get up, and never later
+    for left in (0,1):
+        for cells in (2,3,4):
+            start={}
+            for slick in (0,1):
+                g=ledge.bench({r:'........########' for r in range(12-cells,12)},left)
+                if slick:
+                    for r in range(12-cells,12): g.w('cells',0x82,r*16+(7 if left else 8))
+                start[slick]=(g,io.BytesIO()); g.p.save_state(start[slick][1])
+            for gap in (0,3,8,16,28):
+                for first,second in ((3,0),(8,0),(24,0),(24,18),(24,22),(24,27),(24,32)):
+                    if cells>2 and not second: continue
+                    n={}
+                    for slick in (0,1):
+                        g,state=start[slick]; state.seek(0); g.p.load_state(state); g.hold(); g.w('px',ledge.side(115-gap,left)); g.w('py',176); g.step(2); to=ways(left)[0]; n[slick]=None
+                        for f in range(85):
+                            g.hold(to,*(['a'] if f<first and f!=second-1 or second and second<=f else [])); g.step(1)
+                            if g.r('ground') and g.r('py')==176-cells*16: n[slick]=f; break
+                    assert n[1] is None or n[0] is not None and n[0]<=n[1],(left,cells,gap,first,second,n)
+@proof
+def a_crowd_at_the_wall_keeps_time():
+    g=shaft(y=60); worst=[0]; bad=0
+    g.p.hook_register(BANK['wait_frame'],SYM['wait_frame'],lambda _: worst.__setitem__(0,max(worst[0],(g.p.memory[0xFF44]-144)%154)),None)
+    for rnd in range(4):
+        for i,(k,x,y) in enumerate(((CRAWLER,150,176),(CRAWLER,190,176),(FLY,190,60),(NEEDLEFLY,170,80),(BRUTE,210,176),(CRAWLER,130,176))): g.put(i,k,x,y,30,1,rest=1)
+        g.w('inv',100); g.w('glow',9); g.w('py',50); g.w('grip',56); g.w('winged',0); g.step(1); l=g.logic
+        for f in range(40): g.hold('right',*(['b'] if f%14<4 else []),*(['a'] if f==33 else [])); g.step(1)
+        bad+=max(0,40-(g.logic-l)-6)
+    print('   worst logic ends',worst[0],'of 154 lines'); assert worst[0]<150 and not bad
 def one(n):
-    import io,contextlib,signal
+    import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')
     signal.signal(signal.SIGALRM,late); signal.alarm(25)
     f=dict((f.__name__,f) for f in T)[n]; o=io.StringIO()
@@ -1124,6 +1258,7 @@ def one(n):
         try: f(); r='PASS'
         except AssertionError as e: r='FAIL '+str(e)+' line '+str(traceback.extract_tb(e.__traceback__)[1].lineno)
         except Exception: r='FAIL '+traceback.format_exc()
+        finally: signal.alarm(0)
     return n,r,o.getvalue()
 def leave_with_parent():
     "a worker whose parent was stopped stops too"

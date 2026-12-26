@@ -105,22 +105,22 @@ priv fn PoolRoom.one_way_round(move r: PoolRoom) -> PoolRoom { r.mirror = false;
 
 priv fn rootwell() -> Vec<PoolRoom> {
     [
-        // You drop into a root cellar. A low roof keeps the wax crossing off the main path until the dash.
+        // The first fall ends on a shelf above a clear run to the right. A cache hangs above the exit.
         room(ROOTWELL, ENTRANCE, "mouth of the well", UP, RIGHT, """
             #########..#####
-            #########.....##
-            #########......#
-            #########....$.#
-            #########...---#
-            #######........#
-            #######....c...#
-            .........----...
-            ................
-            ##vvvvv#########
+            ######........##
+            #####..........#
+            ####.........$.#
+            ###.........---#
+            ###..---.......#
+            #..........c...#
+            #........----...
+            #...............
             ################
-        """).door(LEFT, DASH),
+            ################
+        """),
 
-        // A stair of roots with a hopper on each step, and a crawlers' nest under it behind a cracked root.
+        // Hoppers and a charger mark the stair. Walk under the middle step for a cache.
         room(ROOTWELL, FIGHT, "under the stair", LEFT, RIGHT, """
             ################
             #..............#
@@ -129,14 +129,14 @@ priv fn rootwell() -> Vec<PoolRoom> {
             #.........X.....
             #.........######
             #.....h...######
-            #....#####....##
-            #....#####....##
-            ..---#####....##
-            .......=.c.c.$##
+            #....-----....##
+            #.............##
+            ..---.........##
+            .........c.c.$##
             ################
         """),
 
-        // A charger paces a gallery of cracked posts, and every rush it wastes on you knocks one down.
+        // A charger breaks the low posts in the gallery. Drop through the short shelf to reach the lower passage.
         room(ROOTWELL, FIGHT, "cracked gallery", LEFT, RIGHT, """
             ################
             ######....######
@@ -144,23 +144,23 @@ priv fn rootwell() -> Vec<PoolRoom> {
             ###..------..###
             #..............#
             #..............#
-            .....=....=.....
+            ................
             .....=.c.X=.....
-            ##==############
+            ##--############
             ##...####....###
             ##-..####....###
             ##...........###
             ##########..####
         """).door(DOWN, 0),
 
-        // The floor is cracked and the crawlers are under it, so you arrive on their heads.
+        // A clear drop between crumbling edges, straight onto the shelves above the crawlers.
         room(ROOTWELL, FIGHT, "rotten floor", LEFT, RIGHT, """
             ############
             #..........#
             #..........#
             ...........#
-            ......c.h..#
-            ####====####
+            ....c..h...#
+            ####=..=####
             #..........#
             #...---....#
             #..........#
@@ -169,7 +169,7 @@ priv fn rootwell() -> Vec<PoolRoom> {
             ############
         """),
 
-        // A long fall round a hanging clod of earth: hoppers on the way down, a brute at the drain.
+        // A long fall around a hanging clod of earth, with a cache on its open lip.
         room(ROOTWELL, FIGHT, "sinkhole", LEFT, DOWN, """
             ##############
             #............#
@@ -178,7 +178,7 @@ priv fn rootwell() -> Vec<PoolRoom> {
             #####----....#
             ##.........--#
             #....####....#
-            #...=$####---#
+            #....$####---#
             #...######...#
             #---.####.---#
             #c..........h#
@@ -222,7 +222,7 @@ priv fn rootwell() -> Vec<PoolRoom> {
             ##############
         """),
 
-        // You climb round a trunk, and a charger on its landing keeps breaking the ledge ahead of you.
+        // A stair up either face of a trunk. Run straight under it to reach the charger.
         room(ROOTWELL, FIGHT, "round the trunk", LEFT, UP, """
             ########..####
             ####........##
@@ -236,19 +236,19 @@ priv fn rootwell() -> Vec<PoolRoom> {
             #.....##.....#
             #..---##....x#
             #.....##.----#
-            ...---==.....#
-            ....c.==.....#
+            ...---.......#
+            ....c........#
             ##############
         """),
 
-        // You come up through the floor into the middle of the nest, with walls you can knock down on both sides.
+        // The nest opens to the right. Jump up the middle to raid either shelf.
         room(ROOTWELL, FIGHT, "middle of the nest", DOWN, RIGHT, """
             ################
             #####......#####
             #...#...h..#...#
             #...#..--..#...#
-            #...=......=...#
-            #cc.=......=.$.#
+            #..............#
+            #cc..........$.#
             ######....######
             #..............#
             #...---..---....
@@ -256,23 +256,20 @@ priv fn rootwell() -> Vec<PoolRoom> {
             ######..########
         """),
 
-        // Three floors of an old burrow, joined by gaps you can only roll through, with a charger loose in the lowest.
+        // A broad drop between two tiers of burrows. Run past the charger or take the floor exit.
         room(ROOTWELL, FIGHT, "low burrow", LEFT, RIGHT, """
             ##############
-            ......##.....#
+            .............#
             ...........h.#
-            #########..###
-            #.....##.....#
-            #.....##.--..#
+            #####....--###
+            #..--........#
+            #.........--.#
             #.h........c.#
-            ###..#########
+            ###--...---###
             #............#
             #..--.........
-            #....c..x.....
-            ###==#########
-            ##.....#######
-            ##---..#######
-            ##.....#######
+            #c.......x....
+            #####..#######
             #####..#######
         """).door(DOWN, 0),
 
@@ -291,7 +288,7 @@ priv fn rootwell() -> Vec<PoolRoom> {
             ################
         """).waves("h35 hb5 c79/c37 cc7 h49 hb9/X79 h73 c37 cc7"),
 
-        // Two cracked posts cut the floor in three, and hoppers rain on whichever third you pick.
+        // Two low stumps split the floor while hoppers rain down on either side.
         room(ROOTWELL, AMBUSH, "bad foundations", LEFT, RIGHT, """
             ##############
             #............#
@@ -301,27 +298,25 @@ priv fn rootwell() -> Vec<PoolRoom> {
             #............#
             #.---....---.#
             #............#
-            .--.=....=.--.
+            .--........--.
             ....=....=....
             ##############
         """).waves("h43 h93 c69/h35 ha5 c59 x89/H63 c59 c89"),
 
-        // One door ahead and one below, and a dead tree between them to sit under while you choose.
+        // Both paths fit on one screen. Leap across or fall through the middle.
         room(ROOTWELL, FORK, "split root", LEFT, RIGHT, """
-            ##############
-            ###........###
-            ##..........##
-            #............#
-            #............#
-            .....----.....
-            ..............
-            ####......####
-            ####--..--####
-            ####......####
-            #####..#######
+            ##########
+            ##......##
+            #........#
+            #........#
+            ...----...
+            ..........
+            ###....###
+            ###-..-###
+            ####..####
         """).door(DOWN, 0),
 
-        // A guardian walks the hollow under a shelf no jump can reach, which is the first thing the dash is for.
+        // The guardian paces in front of the dash gift. Take it on the way out and try it on the high shelf.
         room(ROOTWELL, SHRINE, "hollow husk", LEFT, RIGHT, """
             ################
             ################
@@ -333,11 +328,11 @@ priv fn rootwell() -> Vec<PoolRoom> {
             #--............#
             #..............#
             ...--...........
-            ......*...X.....
+            ..........X...*.
             ################
         """),
 
-        // A lamp in a quiet hollow, and something glinting past a gap at your feet.
+        // Walk past the lamp, or drop through the shelf to the lower path.
         room(ROOTWELL, LAMP, "quiet hollow", LEFT, RIGHT, """
             ##############
             ####......####
@@ -346,9 +341,9 @@ priv fn rootwell() -> Vec<PoolRoom> {
             #............#
             ..............
             ......L.......
-            ###==#########
-            ###...###....#
-            ###--.###....#
+            ###--#########
+            ###..........#
+            ###--....--..#
             ###..........#
             ###########..#
         """).door(DOWN, 0),
@@ -368,17 +363,17 @@ priv fn rootwell() -> Vec<PoolRoom> {
             ################
         """).takes(DASH),
 
-        // A larder with three jars, each behind a wall that only a roll or a thrown body opens.
+        // The shelves lead to three jars in plain sight.
         room(ROOTWELL, TREASURE, "the larder", UP, NO_SIDE, """
             ####..######
             ##......####
             ##......####
             ##.---..#..#
-            ##......=..#
-            ##....--=$.#
+            ##.........#
+            ##....--.$.#
             ##......####
-            #.=--...#..#
-            #$=.....=.*#
+            #..--......#
+            #$.......*.#
             ############
         """),
 
@@ -480,9 +475,9 @@ priv fn belfry() -> Vec<PoolRoom> {
             #.........######
             #......--....d.#
             #..............#
-            #....---.......#
+            #....------....#
             #.......b......#
-            #..--.....--...#
+            #..---...---...#
             #.k.........k..#
             ######..########
         """),
@@ -523,20 +518,17 @@ priv fn belfry() -> Vec<PoolRoom> {
             ################
         """).door(RIGHT, WINGS),
 
-        // The hub of a great wheel: get off at the side, or ride its spokes up and out through the roof.
+        // A wheel with two spokes. Both exits are visible from the foot of the wheel.
         room(BELFRY, FORK, "the hub", DOWN, RIGHT, """
-            ######..######
-            ####......####
-            ##..........##
-            ##...----...##
-            #............#
-            #.--......--..
-            #.............
-            #....----..###
-            #..........###
-            ###......--###
-            ###........###
-            ######..######
+            ####..####
+            ##......##
+            #........#
+            #..----..#
+            #.........
+            #..--.....
+            #......###
+            #.--..-###
+            ####..####
         """).door(UP, 0),
 
         // Two bells, one at each end, and three waves that never let you stay near either.
@@ -568,18 +560,18 @@ priv fn belfry() -> Vec<PoolRoom> {
             ##############
         """).waves("k68 ka8 f42/f42 f82 d54 k98/R68 f32 f92"),
 
-        // The tower's heart beats on an island, and beside it goes up a shaft with nothing in it to stand on.
+        // The ringer stands before the gift. A bare shaft rises from the exit to the cache.
         room(BELFRY, SHRINE, "heart of the tower", LEFT, RIGHT, """
             ################
             #.........#....#
             #.........#...$#
             #..f....f.#..###
             #.........#..###
-            #.b..*....#..###
+            #.b.......#..###
             #...###...#..###
             #....d.......###
             ..--...---......
-            ........R.......
+            ........R.....*.
             ################
         """),
 
@@ -650,7 +642,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             ################
         """),
 
-        // The ringer's loft has lost its floor, and his savings are across the hole.
+        // Dash to the open shelves in the loft. Drop through the thin shelf for the last jar.
         room(BELFRY, TREASURE, "ringer's loft", LEFT, NO_SIDE, """
             ##############
             ##############
@@ -658,7 +650,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             ######....b$.#
             ..........---#
             .........*...#
-            ###vvvvv##==##
+            ###vvvvv##--##
             ###vvvvv##.$##
             ###vvvvv######
             ##############
@@ -1507,9 +1499,9 @@ priv fn hall() -> Vec<PoolRoom> {
 //
 // What each `*` is, counted along the rows from the top (from the right in a mirrored room):
 //   burnt candles   1 the shelf of the last eight runs, 2 the mirror that changes outfits
-//   the landing, the long sill   1 and 2 the prizes behind the gates, 3 to 5 the oils, 6 the cabinet of upgrades
+//   the landing, the long sill   1 and 2 any earned bonuses, 3 to 5 the oils, 6 the cabinet of upgrades
 //   chandlers   1 and 2 weapons, 3 the third weapon, 4 health, 5 an oil
-// In rest rooms the `:` gates have no lever: the run opens one for beating the time and one for the streak.
+// Only earned bonuses appear on the two upper shelves.
 
 priv fn shared() -> Vec<PoolRoom> {
     [
@@ -1559,20 +1551,17 @@ priv fn shared() -> Vec<PoolRoom> {
             #######..#####
         """).door(DOWN, 0).one_way_round(),
 
-        // A landing with the way up on one side and the way down on the other, and two small gated niches.
+        // The high shelf points up. The floor opens just beyond the oils.
         room(HUB, REST, "the landing", LEFT, UP, """
-            #######..#######
-            #####......#####
-            ####........####
-            ###...----...###
-            ###..........###
-            ###..--..--..###
-            #.:..........:.#
-            #*:...----...:*#
-            ####........####
-            ....--.........#
-            .L.*.*.*......*#
-            ##########..####
+            ######..######
+            ###........###
+            #............#
+            #.*..----..*.#
+            #---......---#
+            #............#
+            ....----.....#
+            .L.*.*.*....*#
+            #########..###
         """).door(DOWN, 0),
 
         // A long sill with the lamp at one end, a way on at the other and a way up between.
@@ -1581,9 +1570,9 @@ priv fn shared() -> Vec<PoolRoom> {
             #####......#####
             #..............#
             #.....----.....#
-            #.:..........:.#
-            #*:...----...:*#
-            ####........####
+            #..............#
+            #.*...----...*.#
+            #---........---#
             ....--....--....
             .L..*.*.*....*..
             ################
@@ -1634,7 +1623,7 @@ priv fn shared() -> Vec<PoolRoom> {
 
 /// Background props: room, piece, its top left corner in tiles, and how many times it repeats downward. Rock is
 /// drawn over them. In a mirrored room a piece `w` wide moves to `room width - x - w` and is drawn flipped.
-pub const PROPS: [(str, str, u8, u8, u8); 446] = [
+pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("mouth of the well", "husk", 4, 10, 1), ("mouth of the well", "root", 13, 10, 1),
     ("mouth of the well", "bulb", 25, 2, 1),
     ("under the stair", "husk", 2, 12, 1), ("under the stair", "root", 11, 2, 1),
@@ -1652,13 +1641,13 @@ pub const PROPS: [(str, str, u8, u8, u8); 446] = [
     ("round the trunk", "bulb", 4, 8, 1), ("round the trunk", "root", 20, 2, 2),
     ("middle of the nest", "root", 25, 4, 1), ("middle of the nest", "root", 4, 4, 1),
     ("middle of the nest", "bulb", 6, 14, 1), ("middle of the nest", "root", 18, 2, 1),
-    ("low burrow", "root", 18, 2, 1), ("low burrow", "root", 6, 8, 1), ("low burrow", "root", 10, 24, 1),
+    ("low burrow", "root", 18, 2, 1), ("low burrow", "root", 6, 8, 1), ("low burrow", "root", 10, 14, 1),
     ("low burrow", "bulb", 23, 8, 1),
     ("the pit", "husk", 12, 10, 1), ("the pit", "root", 6, 2, 1), ("the pit", "bulb", 11, 2, 1),
     ("the pit", "root", 22, 2, 1),
     ("bad foundations", "husk", 10, 10, 1), ("bad foundations", "root", 18, 2, 1),
     ("bad foundations", "bulb", 5, 2, 1), ("bad foundations", "root", 8, 2, 1),
-    ("split root", "root", 18, 2, 1), ("split root", "root", 7, 2, 1), ("split root", "bulb", 13, 2, 1),
+    ("split root", "root", 16, 2, 1), ("split root", "root", 7, 2, 1), ("split root", "bulb", 13, 2, 1),
     ("hollow husk", "husk", 20, 12, 1), ("hollow husk", "root", 26, 2, 1), ("hollow husk", "bulb", 5, 2, 1),
     ("hollow husk", "root", 21, 2, 1),
     ("quiet hollow", "root", 20, 4, 1), ("quiet hollow", "root", 22, 16, 1), ("quiet hollow", "bulb", 8, 2, 1),
@@ -1684,8 +1673,8 @@ pub const PROPS: [(str, str, u8, u8, u8); 446] = [
     ("scaffold", "rope", 14, 0, 3), ("scaffold", "bell", 9, 3, 1), ("scaffold", "wheel", 20, 4, 1),
     ("scaffold", "window", 2, 6, 1), ("scaffold", "rope", 24, 20, 2), ("scaffold", "knot", 24, 22, 1),
     ("scaffold", "window", 13, 15, 1),
-    ("the hub", "rope", 13, 0, 3), ("the hub", "bell", 8, 3, 1), ("the hub", "wheel", 6, 14, 1),
-    ("the hub", "rope", 22, 4, 4), ("the hub", "knot", 22, 8, 1), ("the hub", "window", 16, 13, 1),
+    ("the hub", "rope", 8, 0, 3), ("the hub", "bell", 4, 3, 1), ("the hub", "wheel", 9, 9, 1),
+    ("the hub", "rope", 15, 2, 3), ("the hub", "knot", 15, 5, 1), ("the hub", "window", 2, 8, 1),
     ("between two bells", "bell", 10, 2, 1), ("between two bells", "wheel", 21, 3, 1),
     ("between two bells", "rope", 6, 2, 2), ("between two bells", "knot", 6, 4, 1),
     ("between two bells", "window", 2, 6, 1),
@@ -1830,18 +1819,18 @@ pub const PROPS: [(str, str, u8, u8, u8); 446] = [
     ("what he kept", "bars", 11, 10, 6), ("what he kept", "slit", 14, 2, 1), ("what he kept", "bars", 14, 4, 6),
     ("what he kept", "slit", 17, 2, 1), ("what he kept", "bars", 17, 4, 6), ("what he kept", "spent", 20, 9, 1),
     ("what he kept", "stub", 20, 12, 1),
-    ("burnt candles", "keyhole", 10, 3, 1), ("burnt candles", "candelabra", 4, 13, 1),
+    ("burnt candles", "candelabra", 4, 13, 1),
     ("burnt candles", "chain", 25, 4, 3),
-    ("the sealed door", "keyhole", 12, 8, 1), ("the sealed door", "candelabra", 21, 12, 1),
+    ("the sealed door", "candelabra", 21, 12, 1),
     ("the sealed door", "chain", 4, 6, 3),
-    ("far end", "keyhole", 8, 3, 1), ("far end", "candelabra", 8, 15, 1), ("far end", "chain", 2, 2, 2),
-    ("the landing", "keyhole", 8, 4, 1), ("the landing", "candelabra", 13, 14, 1),
-    ("the landing", "chain", 25, 18, 2),
-    ("the long sill", "keyhole", 15, 4, 1), ("the long sill", "chain", 3, 4, 2),
+    ("far end", "candelabra", 8, 15, 1), ("far end", "chain", 2, 2, 2),
+    ("the landing", "candelabra", 13, 9, 1),
+    ("the landing", "chain", 25, 2, 2),
+    ("the long sill", "chain", 3, 4, 2),
     ("the chandler", "candelabra", 16, 8, 1), ("the chandler", "chain", 11, 2, 3),
-    ("the stockroom", "keyhole", 9, 2, 1), ("the stockroom", "candelabra", 12, 12, 1),
+    ("the stockroom", "candelabra", 12, 12, 1),
     ("the stockroom", "chain", 4, 4, 3),
-    ("the loft", "keyhole", 14, 4, 1), ("the loft", "chain", 2, 4, 2),
+    ("the loft", "chain", 2, 4, 2),
 ]
 
 /// Rooms with something in them that only an ability reaches: room, ability. The solver proves both halves.
