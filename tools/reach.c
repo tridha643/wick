@@ -19,7 +19,7 @@ enum { LEFT, RIGHT, UP, DOWN };
 
 static int W, H, can, quick;
 static u8 cell[16][16], mark[16][16];  // mark: 1 can be pogoed
-static int run_cap, jump_v, wing_v, dash_px, slow_cap;
+static int run_cap, jump_v, wing_v, kick_v, careful_dash, slow_cap;
 
 static int at(int x, int y) {
     if (y < 0) y = 0;
@@ -67,7 +67,8 @@ void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int ca
     W = w; H = h; can = abilities;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { cell[y][x] = cells[y * w + x]; mark[y][x] = marks[y * w + x]; }
     for (int i = 0; i < NODES; i++) if (done[i]) { free(out_[i]); free(took[i]); out_[i] = took[i] = 0; out_n[i] = 0; done[i] = 0; }
-    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -60 : -61; dash_px = careful ? 39 : 42; slow_cap = 9;
+    run_cap = careful ? 19 : 21; jump_v = careful ? -60 : -61; wing_v = careful ? -60 : -61;
+    kick_v = careful ? -49 : -50; careful_dash = careful; slow_cap = 9;
 }
 
 typedef struct { int px, py, fx, fy, speed, face, vy, low; } Body;
@@ -76,17 +77,23 @@ typedef struct { int px, py, fx, fy, speed, face, vy, low; } Body;
 typedef struct { int d1, t1, d2, t2, hold, special, kind, aim, push, again, dash; } Plan;
 
 static void fly(Body b, Plan p) {
+    static const int dash_speed[] = {6, 6, 5, 4, 4, 3, 3, 3, 2, 2, 2, 2};
     int dashing = 0;
     for (int t = 0; t < 400; t++) {
         now = t * 16 + 16;
         int dir = t < p.t1 ? p.d1 : t < p.t2 ? p.d2 : 0, move;
-        if ((p.kind == 1 && t == p.special) || (p.dash && t == p.dash)) dashing = dash_px;
+        if ((p.kind == 1 && t == p.special) || (p.dash && t == p.dash)) dashing = 12;
         if ((p.kind == 2 && t == p.special) || (p.again && t == p.again)) {
             // A late press is saved for landing instead of spending an air jump.
             if (b.vy >= 0) for (int j = 0; j <= 8; j++) if (feet(b.px, b.py + j)) return;
             b.vy = wing_v; b.fy = 0;
         }
-        if (dashing) { move = dashing < 3 ? dashing : 3; dashing -= move; dir = p.aim; b.vy = 0; b.fy = 0; b.speed = run_cap; b.face = dir; }
+        if (dashing) {
+            // Keep the careful player's three-pixel margin across the burst.
+            move = dash_speed[12 - dashing] - (careful_dash && dashing > 9);
+            dashing--;
+            dir = p.aim; b.vy = 0; b.fy = 0; b.speed = run_cap; b.face = dir;
+        }
         else if (p.push && t < 8) { move = 2; dir = p.push; b.face = dir; b.speed = run_cap; }
         else {
             int cap = touches(b.px, b.py, b.low, WATER) ? slow_cap : run_cap;
@@ -209,7 +216,7 @@ static void expand(int n) {
     if (n >= CLING) {
         int c = n - CLING, side = c >> 16;
         b.py = c >> 8 & 255; b.px = c & 255;
-        launch(b, wing_v, side ? -1 : 1, 1);
+        launch(b, kick_v, side ? -1 : 1, 1);
         launch(b, 0, 0, 1);
     } else {
         int low = n >= LOW;
