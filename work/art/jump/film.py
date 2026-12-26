@@ -1,4 +1,4 @@
-"""Films the jumps on a real ROM, for gif.py. WORK=<repo root> [ROM=<path without .gbc>] python film.py OUT.npz [move...]
+"""Films the jumps on a real ROM, for gif.py. WORK="$(git rev-parse --show-toplevel)" [ROM=<path without .gbc>] python film.py OUT.npz [move...]
 Each move is saved as its screens, one a frame."""
 import os,sys; sys.path.insert(0,os.environ['WORK']+'/work/engine/tools')
 from klib import *

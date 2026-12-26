@@ -1,5 +1,6 @@
 from edk import Ed
-K=Ed('/tmp/wk/knight.blood')
+import os
+K=Ed(os.environ['WORK']+'/knight.blood')
 K.r("""        p.cp(FLUNG)
         p.when(.NZ) { p => p.op([0x0C]) }
         p.op([0x7D, 0xD6, F_STATE""","""        p.cp(FLUNG)

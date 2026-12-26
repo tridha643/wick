@@ -1,4 +1,5 @@
 """Pictures over doors: a hanging board in the area's own colours. Open: GLOW (0 wall, 1 orange, 2 ink, 3 pale). Shut: ROCK (0 wall, 1 black, 2 stone), so it goes grey with the wall."""
+from tempfile import gettempdir
 from ui import *
 SIGNS = ['weapon', 'bottle', 'anvil', 'shop', 'pile', 'skull', 'clock', 'dash', 'cling', 'wings', 'flare', 'chest', 'shard', 'lamp']
 GLOW, ROCK = 6, 2
@@ -19,4 +20,4 @@ if __name__ == '__main__':
         for lit in (0, 1):
             for j, k in enumerate(SIGNS):
                 sh = j % 4 == 3 if lit else j % 3 == 1; pal = A['lit' if lit else 'dark'][ROCK if sh else GLOW]; o.paste(Image.fromarray(np.array([[to8(pal[v]) for v in r] for r in sign(k, sh)], np.uint8)), (j * 34, (i * 2 + lit) * 34))
-    o.save('/tmp/signs1.png'); o.resize((o.width * 3, o.height * 3), 0).save('/tmp/signs.png')
+    o.save(f'{gettempdir()}/signs1.png'); o.resize((o.width * 3, o.height * 3), 0).save(f'{gettempdir()}/signs.png')

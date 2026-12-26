@@ -1,3 +1,4 @@
+from tempfile import gettempdir
 from bl import *
 from importlib import import_module
 b=sys.argv[1]; H=getattr(import_module(b+'_hero'),b.capitalize()+'Hero'); step=int(sys.argv[2]) if len(sys.argv)>2 else 8
@@ -8,4 +9,4 @@ for i in range(4000):
     if g.c('boss_phase')==3: break
 print('dead at',i); g.hold()
 for i in range(48): g.shot(); g.tick(step)
-g.sheet('/tmp/death.png',8,1); print(g.info(),g.c('boss_phase'),[g.a(i,'kind') for i in range(12)])
+g.sheet(f'{gettempdir()}/death.png',8,1); print(g.info(),g.c('boss_phase'),[g.a(i,'kind') for i in range(12)])

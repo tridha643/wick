@@ -56,7 +56,7 @@ The picker in `knight.blood` (`pick_animation`) chooses every pose in the air by
 
 - **His flame lags.** `LAG` in `fighter.py` draws it along a line (`tongue`): dragged back and down going up, catching up at the top, streaming on the way down, round with his head in the somersault. `splash` squashes it on landing and lets it spring back.
 - **Kicks** (`kicks.py`) stay in the world where he left them, or ride with him (the wings). They use the slash's tiles, so a slash ends them at once. `hero_kick_of` says which animation sets off which.
-- **Prove it:** `WORK=<repo root> $PY jump/proof_jump.py [ROM from before, without .gbc]`. With an older ROM it also plays random buttons on both and compares the physics after every frame.
+- **Prove it:** `WORK="$(git rev-parse --show-toplevel)" $PY jump/proof_jump.py [ROM from before, without .gbc]`. With an older ROM it also plays random buttons on both and compares the physics after every frame.
 - **Look at it:** `film.py` on each ROM, then `gif.py` for `art/jump.gif`; `sheet.py` for `art/jump_frames.png`.
 
 ## The dash
@@ -88,7 +88,7 @@ The engine decides when he holds a wall; these are only pictures. The wall's fac
 
 - **`scrape` goes round** (`AGAIN` in `kicks.py`, bit 2 of a kick's last byte) and stops when any other animation starts.
 - **Flames:** `grip` whips towards the wall and back, `slide` blows straight up, then `push` and `pull`. `hero_flames` can now hold 85 steps, because the doubled ones have a table of their own, `hero_flames_high`.
-- **Prove it:** `WORK=<repo root> $PY wall/proof_wall.py`.
+- **Prove it:** `WORK="$(git rev-parse --show-toplevel)" $PY wall/proof_wall.py`.
 - **Look at it:** `wall/film.py`, then `wall/gif.py` for `art/wall.gif` and `art/wall_slow.gif`, and `jump/frame_sheet.py wall` for `art/wall_frames.png`.
 
 ## Which script makes what

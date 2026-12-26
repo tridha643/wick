@@ -2,24 +2,34 @@
 
 The module is at the repository root. The labelled sheet in [pages.png](pages.png) uses one image pixel per console pixel. [pages.py](pages.py) runs against the game ROM with its symbol file.
 
-## Join
+## Run
 
-Merge the engine through `936e030` into main first. The pages patch also applies after installing Power. Cherry-pick the single pages commit. From the repository root run these commands before building. The module only enters the ROM once the engine calls it.
+The pages and the original engine patch are already in main. The six outfits use the palettes from `f2220bb`. Run these commands from the repository root.
 
 ```sh
-git apply --check work/pages/engine.patch
-git apply work/pages/engine.patch
 export PATH="$HOME/.blood/bin:$PATH"
 export WORK="$PWD" PY="$HOME/.wick-py/bin/python"
 blood check && blood test && blood run
 sha256sum build/*.gbc
-(cd work/engine/tools && ./py banks.py "$WORK" && ./py proofs.py)
+"$PY" work/engine/tools/banks.py "$WORK"
 for group in play rooms fight power; do
     "$PY" work/pages/pages.py "$group" || exit 1
 done
+for group in feats mirror grant wear; do
+    "$PY" work/pages/coats.py "$group" || exit 1
+done
+# Build e271272 in a scratch directory to check a real pre-outfit save.
+old=$(mktemp -d)
+git archive e271272 ':(top,glob)*.blood' | tar -x -C "$old"
+(cd "$old" && blood run)
+"$PY" work/pages/coats.py old "$old/build/wick-knight"
 ```
 
-Every patch hunk names its label or function. Keep the engine's existing UI art call. The patch installs the page hook, the layout-dependent carvings and dash signs, the Crossing mirror after the starting gifts, the title song, cancellation handling, and a shorter death wait. It skips the Snuffer's second credits screen. It also updates the engine and weapon proofs for a real title, confirmations, the new pause graphics, mirrored doors, and frame-boundary reads. Menu tests use physical buttons because klib translates gameplay inputs.
+## Mirror
+
+[mirror.png](mirror.png) shows the six coats, a locked coat, the new-coat mark and the two notices. Up opens the mirror in either layout. Left and Right preview every coat. A wears an earned coat and B keeps the previous one. Both acknowledge only the coats actually shown.
+
+The saved `outfit` and `run_outfits` still mean the selected coat and the set earned. Bit zero of `run_opened` keeps its old meaning. Bits one through five now record which coats he has seen. The version and size of each save are unchanged. `grant` and `wear` reboot before every write of both copies. `feats` also damages each copy in turn.
 
 ## Checks and limits
 
@@ -28,4 +38,4 @@ Every patch hunk names its label or function. Keep the engine's existing UI art 
 - At entry and return the tests compare both VRAM banks, OAM, both hardware palettes, room WRAM, cells, actors, the window split and the WRAM bank. They compare rendered frames during ordinary turns and the first restored room frame. The stack canary starts at page entry. The VBlank estimate adds 64 double-speed clocks per 16-byte DMA block to the measured flip code. The portraits deliberately change under black over several VBlanks. Physical hardware timing remains unverified.
 - `power` cold boots snapshots before every battery write of a cabinet upgrade and its closing save, plus the final state. It compares the whole saved run and kept health and glow.
 - The compositor reserves CF80–CFFF, switchable WRAM bank 2 for staging and bank 3 for the paintings' tile backup. The run always sees bank 1. The book reads the run’s three saved power_book bytes when available. The proof seeds all 23 discoveries for the sheet.
-- A confirms and B backs out of menus. Erase and overwriting an existing game require 60 consecutive A samples. Both start a fresh game through the engine. The mirror offers only the approved black suit.
+- A confirms and B backs out of menus. Erase and overwriting an existing game require 60 consecutive A samples. Both start a fresh game through the engine.

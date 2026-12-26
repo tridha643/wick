@@ -281,7 +281,20 @@ pub fn creatures() -> Vec<Creature> {
         Creature { letter: 'C', name: "brute", hits: 20, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
         Creature { letter: 'F', name: "needle fly", hits: 14, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
     ]
-    for c in pepper.knight_beasts.creatures() { all.push(c.clone()) }
+    // The opening's brute never drops loot. Give the hook to the Cistern's lunger.
+    for row in pepper.knight_beasts.creatures() {
+        let c = row.clone()
+        match c.name {
+            "tough hopper" => c.drops = "Scatter",
+            "tough charger" => c.drops = "Match spear",
+            "shield bearer" | "tough shield bearer" => c.drops = "Scissors",
+            "lunger" => c.drops = "Fishhook",
+            "spitter" => c.drops = "Gob",
+            "wisp" | "lit wisp" => c.drops = "Halo",
+            _ => {},
+        }
+        all.push(move c)
+    }
     for c in [
         Creature { letter: ' ', name: "smoke", hits: 8, think: "think_smoke", look: "look_smoke", dies: "die_smoke", body: Body { x: 2, w: 12, y: 2, h: 12 }, traits: HURTS | SOFT | ALIVE },
         Creature { letter: ' ', name: "weapon", think: "think_weapon", look: "look_weapon", traits: FALLS },
@@ -509,6 +522,29 @@ const LATE: u8 = 149
 /// Tiles nobody else uses in the first tile bank, for backgrounds that need more than the second has left.
 const SPARE_TILES: u8 = 93
 const SPARE_HALF: u8 = 17
+/// The smoke in a chase room, `smoke`: at the door, on its way, or drawing off.
+const SMOKE_WAITS: u8 = 1
+const SMOKE_CREEPS: u8 = 2
+const SMOKE_LEAVES: u8 = 3
+/// How long it stands at the door before it comes, its pace in 256ths of a pixel, how far a kill or a bite sends it back, and
+/// how fast it goes.
+const SMOKE_BEAT: u8 = 75
+const SMOKE_PACE: u8 = 112
+const SMOKE_RECOIL: u8 = 48
+const SMOKE_FLEES: u8 = 4
+/// It never comes nearer than this to the far wall, where the way on is, and stands there a while.
+const SMOKE_SHORT: u8 = 56
+const SMOKE_STANDS: u8 = 60
+/// How far in it stands at the door.
+const SMOKE_DOOR: u8 = 12
+/// Rows of the map it covers: the highest chase room.
+const SMOKE_ROWS: u64 = 26
+/// The rock's colours.
+const SMOKE_LOOK: u8 = 0x02
+/// `smoke_col` when it's gone: every column is far in front of it.
+const NO_SMOKE: u8 = 0xF0
+/// The run remembers that a room is rid of it.
+const SMOKED: u8 = 0x80
 /// The most 16-byte blocks of creature and boss pictures sent between two frames, on top of the hero's.
 const MOST_BLOCKS: u8 = 24
 
@@ -620,7 +656,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     // What creatures and bosses throw, 16 bytes each.
     p.place("throws", 0xDA80)
     p.vars("throws_n throw_paint throw_does throw_vy part_does part_hit")
-    p.vars("event l_stop l_flash l_fx l_bursts l_shake l_by l_slow l_spare soft shake_by slow_by frozen quiet near_id near_was near_d looks k_loaded aim_d aim_dy aim_up")
+    p.vars("event l_stop l_flash l_fx l_bursts l_shake l_by l_slow l_spare soft shake_by slow_by frozen quiet near_id near_was near_d looks k_loaded aim_d aim_dy aim_up rung")
     p.vars("send_n send_blocks shots_n oam_was front_n back_n turn_1 turn_2")
     // The blade and the ember in hand, copied from their rows.
     p.vars("w_damage w_heavy w_steps w_every w_pause w_active w_near_x w_near_w w_near_y w_near_h w_far_x w_far_w w_far_y w_far_h")
@@ -632,9 +668,14 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("go new_kind new_x new_y new_hits new_flag lamp_x lamp_y near_lamp burned lighting")
     p.vars("shot_life shot_x shot_y shot_vx shot_vy shot_back waves wave_wait ambush rain had_life")
     p.array("waves_at", 2)
-        p.vars("qx qy q_read q_write rows wide oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first fx_next fx_x fx_y fx_kind count at_x at_y digit")
+        p.vars("qx qy q_read q_write rows wide list_end oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first fx_next fx_x fx_y fx_kind count at_x at_y digit")
     for i in 0..FX_SLOTS { p.array("fx$i", 4) }
     p.vars("drain_page")
+    // `smoke_side` is the door it came by. `smoke_x` counts pixels from there. `smoke_due`: 1 new tiles to send, 2 columns too.
+    p.vars("smoke smoke_side smoke_x smoke_part smoke_wait smoke_back smoke_step smoke_col smoke_due smoke_at smoke_look")
+    p.array("smoke_src", 2)
+    // Three columns of the map, 32 bytes each: their tiles, then their colours. No boss is about.
+    p.place("smoke_map", 0xCC00)
 }
 
 /// A boss's own colours and its background: "wear", "unwear", "bg_place", "bg_show", "bg_stamp", "bg_wipe".
@@ -1252,6 +1293,10 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.NZ, "send_tiles_quarter")
 
+    p.load("smoke_due")
+    p.test_a()
+    p.jump_if(.NZ, "send_smoke")
+
     // Whole rows of the map at once: a boss's background changes between two frames.
     p.load("send_rows")
     p.test_a()
@@ -1285,6 +1330,38 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.io(0x4F, 1)
     p.op([0x16, 0x98])
     p.call("send_block")
+    p.io(0x4F, 0)
+    p.ret()
+
+    // The smoke's edge: its tiles, and with them the three columns they moved over. Seven lines.
+    p.label("send_smoke")
+    p.op([0x4F, 0xF0, 0x44])
+    p.cp(LATE - 2)
+    p.ret_if(.NC)
+    p.select_bank("smoke_tiles")
+    p.load("smoke_src")
+    p.op([0xE0, 0x52])
+    p.load_at("smoke_src", 1)
+    p.op([0xE0, 0x51])
+    let to = 0x1000 + SPARE_TILES.to_u64() * 16
+    p.io(0x53, (to >> 8).to_u8())
+    p.io(0x54, (to & 0xF0).to_u8())
+    p.io(0x55, pepper.knight_rooms.SMOKE_TILES.to_u8() - 1)
+    own_bank(mut p)
+    p.op([0xAF])
+    p.store("smoke_due")
+    p.op([0x0D])
+    p.ret_if(.Z)
+    p.op([0x01, 32, 0])
+    for page in 0..2u8 {
+        if page == 1 { p.io(0x4F, 1) }
+        for col in 0..3u8 {
+            p.op([0x11, (page * 3 + col) * 32, 0xCC])
+            p.load("smoke_at")
+            p.op([0xC6, col, 0x6F, 0x26, 0x98])
+            for _ in 0..SMOKE_ROWS { p.op([0x1A, 0x1C, 0x77, 0x09]) }
+        }
+    }
     p.io(0x4F, 0)
     p.ret()
 
@@ -1575,6 +1652,9 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.call("flag_at")
     p.op([0xA6])
     p.store("room_clear")
+    // Allocate before spawning stands, including on Continue. Otherwise
+    // the second stand (the mirror) gets tile 255 on a cold boot.
+    p.set("slot_end", PICTURE_SLOTS * 8)
     p.hl("actors")
     p.op([0x01, ACTOR_SLOTS * 16, 0])
     p.call("memzero")
@@ -1673,8 +1753,6 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.store("bg_on")
     p.store("bg_next")
     // A boss brings its own sprite tiles, and leaves room for a few small creatures.
-    p.a(PICTURE_SLOTS * 8)
-    p.store("slot_end")
     p.load("room_boss")
     p.test_a()
     p.when(.NZ) { p =>
@@ -1708,7 +1786,6 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.call("area_is_lit")
     p.when(.NZ) { p => p.call("open_gates") }
     p.call("set_doors")
-    p.call("open_prizes")
     // The whole map goes out anyway.
     zero(mut p, "q_read q_write")
     // Nothing to win first, so what the room gives is there already.
@@ -1790,42 +1867,6 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.op([0x4F, 0x7D, 0xC6, 16, 0x6F, 0x79, 0x05])
     p.jump_if(.NZ, "find_actor_loop")
     p.op([0x04])
-    p.ret()
-
-    // In a rest room, the gate in front of each prize that's been earned is open. Door 0 is drawn on the left.
-    p.label("open_prizes")
-    p.load("run_kind")
-    p.cp(pepper.knight_run.REST)
-    p.ret_if(.NZ)
-    p.load("run_met")
-    p.and(pepper.knight_run.MET_PRIZES)
-    p.ret_if(.Z)
-    for door in 0..2u8 {
-        p.load("run_prize")
-        p.and(2 - door)
-        p.when(.NZ) { p =>
-            // B = the half of the room it's in: 0 left, 1 right.
-            p.load("room_flip")
-            p.xor(door)
-            p.op([0x47, 0x0E, 0])
-            let gate = p.fresh()
-            p.label(gate)
-            p.hl("cells")
-            p.op([0x69, 0x7E])
-            p.cp(pepper.knight_rooms.LEVERGATE)
-            p.when(.Z) { p =>
-                p.load("room_w")
-                p.op([0xCB, 0x3F, 0x57, 0x79, 0xE6, 15, 0xBA, 0x3E, 1, 0xDE, 0, 0xB8])
-                p.when(.Z) { p =>
-                    p.op([0xC5])
-                    p.call("clear_cell")
-                    p.op([0xC1])
-                }
-            }
-            p.op([0x0C])
-            p.jump_if(.NZ, gate)
-        }
-    }
     p.ret()
 
     // What boss A brings, whether or not it's still here: its share of the tiles, its arena's scenery and its colours.
@@ -1912,6 +1953,23 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
 
     // Three pages of palettes an area: dark, lit, and the change between them.
     p.label("pick_palette")
+    // Count the four Great Lamps, ignoring the opening's lamp.
+    p.load("run_kind")
+    p.cp(pepper.knight_run.CROSSING)
+    p.when(.Z) { p =>
+        p.load("lit")
+        p.and(0x1E)
+        p.op([0x06, 0])
+        p.label("count_great_lamps")
+        p.op([0xCB, 0x3F])
+        p.when(.C) { p => p.op([0x04]) }
+        p.test_a()
+        p.jump_if(.NZ, "count_great_lamps")
+        p.hl("crossing_pages")
+        p.op([0x48, 0x06, 0, 0x09, 0x7E])
+        p.store("palette_page")
+        p.ret()
+    }
     p.call("area_is_lit")
     p.when(.NZ) { p => p.a(1) }
     p.op([0x47])
@@ -1919,6 +1977,9 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.op([0x4F, 0x87, 0x81, 0x80])
     p.store("palette_page")
     p.ret()
+
+    let first = (AREAS * 3).to_u8()
+    p.data("crossing_pages", [0, first, first + 1, first + 2, 1])
 
     // Opens every lamp gate in the room, or every cell of kind A.
     p.label("open_gates")
@@ -2038,6 +2099,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.op([0xF5])
     p.and(0x7F)
     p.store("leave")
+    p.call("smoke_behind")
     p.call("height_above")
     p.call("fade_out")
     p.call("bank_beads")
@@ -2071,10 +2133,8 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.call("load_room")
     p.call("arrive")
     p.call("remember_door")
-    p.call("song_here")
-    p.cp_var("song_area")
-    p.when(.NZ) { p => p.call("area_song") }
-    p.call("run_save")
+    p.call("new_song")
+    p.call("save_room")
     call_far(mut p, "snap_camera")
     p.jump("show_room")
 
@@ -2082,6 +2142,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.label("arrive")
     // Dust stays in the room it was kicked up in.
     zero(mut p, "kick_left")
+    p.call("smoke_begin")
     p.load("run_arrive")
     p.cp(4)
     p.jump_if(.NC, "arrive_awake")
@@ -2357,6 +2418,12 @@ pub fn sound_id(name: str) -> u8 {
     for i in 0..pepper.knight_sfx_world.IDS.len() { if pepper.knight_sfx_world.IDS[i] == name { return i.to_u8() } }
     assert false
     0
+}
+
+/// (B, C) in the room becomes a place on the screen. Overwrites A and HL. `cam_y` follows `cam_x`.
+priv fn to_screen(mut p: pepper.sm83.Asm) {
+    p.hl("cam_x")
+    p.op([0x78, 0x96, 0x47, 0x23, 0x79, 0x96, 0x4F])
 }
 
 /// Reads the cell at the candle's corner plus an offset. `.NC` means it is solid.
@@ -3270,13 +3337,13 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.hl("sparks")
     p.op([0x69])
     p.de("spark_table")
-    p.op([0x0E, 4])
-    p.label("burst_loop")
     p.load("qx")
-    p.op([0x22])
-    p.load("qy")
-    p.op([0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x0D])
-    p.jump_if(.NZ, "burst_loop")
+    p.op([0x4F])
+    for _ in 0..4u64 {
+        p.op([0x79, 0x22])
+        p.load("qy")
+        p.op([0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22])
+    }
     p.ret()
 
     // A flash at (fx_x, fx_y). fx_kind: 1 a hit, 2 a clash, 3 something gone.
@@ -3361,7 +3428,7 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.hl("ladder_rows")
     p.op([0x19])
     p.de("l_stop")
-    copy(mut p, 8)
+    for _ in 0..8u64 { p.op([0x2A, 0x12, 0x13]) }
     p.load("event")
     p.op([0x47])
     p.load("soft")
@@ -3389,6 +3456,12 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.store("m_flash")
     p.assign("fx_kind", "l_fx")
     p.call("add_fx")
+    // The same step again on one frame: it has been heard, and the sparks only have room for two.
+    p.hl("rung")
+    p.load("event")
+    p.op([0x3C, 0xBE])
+    p.ret_if(.Z)
+    p.op([0x77])
     p.load("fx_x")
     p.add(4)
     p.store("qx")
@@ -3966,6 +4039,7 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
         p.op([0x16, pepper.knight_art.sprite("select"), 0x1E, 3 | PAIR])
         p.jump("add_back")
     }
+    p.label("up_arrow")
     p.op([0x78, 0xC6, 4, 0x47, 0x16, pepper.knight_art.sprite("arrow")])
     p.jump("add_back")
 
@@ -3984,6 +4058,13 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
         p.ret_if(.NC)
         p.op([0x36, 1])
         own(mut p, OWN_ICON)
+        p.op([0x7E, 0xFE, 255])
+        p.when(.Z) { p =>
+            p.hl("pg_glass")
+            p.op([0x5A, 0x06, 4])
+            p.bank_of("pg_glass")
+            p.jump("send_soon")
+        }
         p.op([0x6E, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29])
         p.addr(0x01, "ui_slots", 0)
         p.op([0x09])
@@ -4003,6 +4084,25 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.load("m_y")
     p.op([0x91, 0x4F, 0x1E, 3])
     p.call("show")
+    own(mut p, OWN_LEVEL)
+    p.op([0x7E])
+    p.cp(PAGE_MIRROR)
+    p.when(.Z) { p =>
+        p.call("pg_unseen")
+        p.when(.NZ) { p =>
+            p.op([0xC5, 0x78, 0xC6, 13, 0x47, 0x79, 0xD6, 8, 0x4F])
+            p.op([0x16, pepper.knight_art.sprite("glint"), 0x1E, 7])
+            p.call("add_front")
+            p.op([0xC1])
+        }
+        p.load("m_i")
+        p.op([0x3C])
+        p.cp_var("near_gift")
+        p.op([0x79])
+        p.when(.NZ) { p => p.add(15) }
+        p.op([0xD6, 32, 0x4F, 0x1E, 3])
+        p.jump("up_arrow")
+    }
     p.load("m_i")
     p.op([0x3C])
     p.cp_var("near_gift")
@@ -4130,9 +4230,19 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
 
     // Layout 2: Up jumps, A slashes, B shoots.
     p.label("decode_two")
+    // Beside the glass, Up works as shown on the stand. Select still works too.
     p.load("press")
     p.and(KEY_UP)
-    p.when(.NZ) { p => p.call("want_jump") }
+    p.when(.NZ) { p =>
+        p.load("near_gift")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x3C, 0x6F, 0x26, 0xDD, 0x7E])
+            p.cp(PAGE_MIRROR)
+            p.jump_if(.Z, "take_mirror")
+        }
+        p.call("want_jump")
+    }
     p.load("press")
     p.and(KEY_A)
     p.when(.NZ) { p => p.call("want_slash") }
@@ -4164,6 +4274,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.store("hold_jump")
     p.load("press")
     p.and(KEY_SELECT)
+    p.label("take_mirror")
     p.store("take")
     p.load("keys")
     p.and(KEY_A)
@@ -5734,6 +5845,9 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.store("near_d")
     }
     p.label("actor_loop")
+    p.load("smoke")
+    p.test_a()
+    p.when(.NZ) { p => p.call("in_the_dark"); p.jump_if(.C, "actor_next") }
     p.load("m_i")
     p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
     p.when(.NZ) { p =>
@@ -5758,11 +5872,32 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.hl("m_kind")
         for _ in 0..16u64 { p.op([0x2A, 0x12, 0x1C]) }
     }
+    p.label("actor_next")
     p.load("m_i")
     p.add(16)
     p.store("m_i")
     p.cp(ACTOR_SLOTS * 16)
     p.jump_if(.NZ, "actor_loop")
+    p.ret()
+
+    // `.C` when the smoke has gone over this one. It stands still in there, unseen, until the smoke draws off.
+    p.label("in_the_dark")
+    p.load("smoke_side")
+    p.op([0x47])
+    p.load("m_i")
+    p.op([0x6F, 0x26, 0xC4, 0x2C, 0x4E, 0x78, 0xB7])
+    p.when(.NZ) { p =>
+        p.load("room_right")
+        p.op([0x91, 0x4F])
+    }
+    p.load("smoke_x")
+    p.sub(16)
+    p.op([0x3F])
+    p.ret_if(.NC)
+    p.op([0xB9, 0x3F])
+    p.ret_if(.NC)
+    more(mut p, M_X + 3)
+    p.op([0x36, 0xFF, 0x37])
     p.ret()
 
     p.label("actor")
@@ -6616,6 +6751,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
 
     // C = 1 tough, 4 the last, 8 a boss.
     p.label("tell_kill")
+    p.set("smoke_back", SMOKE_RECOIL)
     p.load("blow")
     p.op([0x47])
     for shot in [BLOW_SHOT, BLOW_BACK] {
@@ -6867,13 +7003,16 @@ priv fn emit_throws(mut p: pepper.sm83.Asm) {
     p.label("throws_loop")
     p.op([0x7E, 0xB7])
     p.when(.NZ) { p =>
-        p.op([0x35, 0xE5])
+        p.op([0x35])
+        p.jump_if(.Z, "next_throw") // draw_throws skips it from this frame on
+        p.op([0xE5])
         p.call("one_throw")
         p.op([0xE1])
         p.op([0xE5])
         p.inc("throws_n")
         p.op([0xE1])
     }
+    p.label("next_throw")
     p.op([0x7D, 0xC6, 16, 0x6F])
     p.jump_if(.NZ, "throws_loop")
     p.ret()
@@ -7145,7 +7284,12 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
         p.cp_var("boss_cut")
         p.when(.NZ) { p =>
             p.call("overlaps_hit")
-            p.when(.C) { p => p.call("strike_part") }
+            p.when(.C) { p =>
+                p.call("strike_part")
+                p.load("m_kind")
+                p.test_a()
+                p.ret_if(.Z)
+            }
         }
     }
     p.load("shots_n")
@@ -7323,6 +7467,8 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.label("boss_falls")
     p.op([0x0E, 13])
     p.call("tell_kill")
+    // Retire the current part too. 'gone' stops the remaining shots and it can no longer hurt on contact.
+    zero(mut p, "m_kind part_does")
     p.set("boss_phase", DYING)
     p.set("boss_wait", DEATH_FRAMES)
     p.set("stop", 24)
@@ -7403,15 +7549,272 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.op([0x79, 0xCB, 0x3F, 0xCB, 0x3F, 0x81, 0x4F])
     p.hl("boss_bar")
     p.op([0x06, 20])
-    p.label("bar_tile")
-    p.op([0x79])
-    p.cp(8)
-    p.when(.NC) { p => p.a(8) }
+    // The full tiles, the one it ends in, and the empty ones.
+    p.label("bar_full")
+    p.op([0x79, 0xD6, 8])
+    p.when(.NC) { p =>
+        p.op([0x4F, 0x3E, pepper.knight_art.BOSS_BAR + 8, 0x22, 0x05])
+        p.jump_if(.NZ, "bar_full")
+    }
+    p.op([0x78, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x79, 0xC6, pepper.knight_art.BOSS_BAR])
+        p.label("bar_rest")
+        p.op([0x22, 0x3E, pepper.knight_art.BOSS_BAR, 0x05])
+        p.jump_if(.NZ, "bar_rest")
+    }
     // The middle one has a notch in it while it's full: that's where the boss changes.
-    p.op([0x57, 0xEE, 8, 0x5F, 0x78, 0xEE, 10, 0xB3, 0x3E, pepper.knight_art.BOSS_BAR])
-    p.when(.Z) { p => p.op([0x3C]) }
-    p.op([0x82, 0x22, 0x79, 0x92, 0x4F, 0x05])
-    p.jump_if(.NZ, "bar_tile")
+    p.load_at("boss_bar", 10)
+    p.cp(pepper.knight_art.BOSS_BAR + 8)
+    p.ret_if(.NZ)
+    p.op([0x3C])
+    p.store_at("boss_bar", 10)
+    p.ret()
+}
+
+// ---- the smoke in a chase room ----
+
+/// It comes in by the door behind him and creeps after him. A kill sends it back and so does touching him, which costs a
+/// mask. It draws off for good once nobody is left, he's through, or it has come as far as it goes.
+priv fn emit_smoke(mut p: pepper.sm83.Asm) {
+    // He's in the doorway `run_arrive`.
+    p.label("smoke_begin")
+    zero(mut p, "smoke")
+    p.load("run_kind")
+    p.cp(pepper.knight_run.CHASE)
+    p.ret_if(.NZ)
+    p.load("room_clear")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.a(SMOKED)
+    p.call("flag_at")
+    p.op([0xA6])
+    p.ret_if(.NZ)
+    p.load("run_arrive")
+    p.cp(2)
+    p.ret_if(.NC)
+    p.store("smoke_side")
+    p.set("smoke_wait", SMOKE_BEAT)
+    zero(mut p, "smoke_part smoke_back")
+    p.set("smoke_x", SMOKE_DOOR)
+    p.set("smoke_step", SMOKE_DOOR / 2 & 7)
+    p.set("smoke_col", SMOKE_DOOR / 8)
+    p.set("smoke", SMOKE_WAITS)
+    p.op([0xAF])
+    p.jump("smoke_lay")
+
+    // He leaves by side `leave` - 1. Once he's past it, the room is rid of it.
+    p.label("smoke_behind")
+    p.load("smoke")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("smoke_side")
+    p.op([0x3C, 0x47])
+    p.load("leave")
+    p.op([0xB8])
+    p.ret_if(.Z)
+    p.label("smoke_over")
+    p.a(SMOKED)
+    p.call("flag_at")
+    p.op([0xB6, 0x77])
+    zero(mut p, "smoke")
+    p.ret()
+
+    // Once a frame in play, while there is any.
+    p.label("smoke_tick")
+    p.load("begun")
+    p.test_a()
+    p.ret_if(.Z)
+    // What it did last is still on its way to the screen.
+    p.load("smoke_due")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("smoke_back")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.sub(SMOKE_FLEES)
+        p.store("smoke_back")
+        p.load("smoke_x")
+        p.sub(SMOKE_FLEES)
+        p.cp(SMOKE_DOOR)
+        p.when(.C) { p => zero(mut p, "smoke_back"); p.a(SMOKE_DOOR) }
+        p.store("smoke_x")
+        p.jump("smoke_show")
+    }
+    p.load("smoke_wait")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x47])
+        p.dec("smoke_wait")
+        p.op([0x78])
+        p.cp(SMOKE_BEAT)
+        p.when(.Z) { p =>
+            p.a(sound_id("smoke_near"))
+            p.jump("say_world")
+        }
+        // It churns where it stands.
+        p.and(15)
+        p.ret_if(.NZ)
+        p.load("smoke_x")
+        p.xor(2)
+        p.store("smoke_x")
+        p.jump("smoke_show")
+    }
+    p.load("smoke")
+    p.cp(SMOKE_LEAVES)
+    p.when(.Z) { p =>
+        p.load("smoke_x")
+        p.sub(SMOKE_FLEES)
+        p.when(.C) { p =>
+            // The door is clear again.
+            p.call("smoke_over")
+            p.set("smoke_col", NO_SMOKE)
+            p.op([0xAF])
+            p.jump("smoke_lay")
+        }
+        p.store("smoke_x")
+        p.jump("smoke_show")
+    }
+    p.set("smoke", SMOKE_CREEPS)
+    // Has it reached him? A roll or the moment after a blow keeps him safe, and then it waits for him.
+    p.load("smoke_side")
+    p.test_a()
+    p.load("px")
+    p.when(.NZ) { p =>
+        p.op([0x47])
+        p.load("room_right")
+        p.op([0x90])
+    }
+    p.hl("smoke_x")
+    p.op([0xBE])
+    p.when(.C) { p =>
+        p.load("inv")
+        p.op([0x47])
+        p.load("roll_time")
+        p.op([0xB0])
+        p.ret_if(.NZ)
+        // The dark is the Snuffer's, the last of the bosses. It pushes him on from behind.
+        p.set("smoke_back", SMOKE_RECOIL)
+        p.set("smoke_wait", SMOKE_STANDS)
+        p.set("push", HURT_PUSH)
+        p.set("vy", HURT_HOP)
+        p.assign("push_dir", "smoke_side")
+        p.set("killer", KILLED_BY_BOSS | all_bosses().len().to_u8())
+        call_far(mut p, "lose_mask")
+        p.ret()
+    }
+    p.load("smoke_part")
+    p.add(SMOKE_PACE)
+    p.store("smoke_part")
+    p.when(.C) { p => p.inc("smoke_x") }
+    p.load("room_right")
+    p.sub(SMOKE_SHORT - 16)
+    p.op([0x47])
+    p.load("smoke_x")
+    p.op([0xB8])
+    p.when(.NC) { p =>
+        p.set("smoke", SMOKE_LEAVES)
+        p.set("smoke_wait", SMOKE_STANDS)
+    }
+
+    // Its edge has eight steps of two pixels, and moves on by a tile every fourth.
+    p.label("smoke_show")
+    p.load("smoke_x")
+    p.op([0xCB, 0x3F, 0xE6, 7, 0x47])
+    p.load("smoke_step")
+    p.op([0xB8])
+    p.ret_if(.Z)
+    p.op([0x78])
+    p.store("smoke_step")
+    p.load("smoke_x")
+    p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0x47])
+    p.load("smoke_col")
+    p.op([0xB8])
+    p.when(.Z) { p =>
+        p.set("smoke_due", 1)
+        p.jump("smoke_source")
+    }
+    // From the lower of the two columns on, three change.
+    p.op([0x4F, 0x78])
+    p.store("smoke_col")
+    p.op([0xB9])
+    p.when(.NC) { p => p.op([0x79]) }
+
+    // Lays out three columns from A on, counted from its door, as they look with the edge in `smoke_col`.
+    p.label("smoke_lay")
+    p.op([0x47])
+    // It goes over everything, except that he has to be seen coming in.
+    p.load("smoke")
+    p.cp(SMOKE_WAITS)
+    p.a(SMOKE_LOOK)
+    p.when(.NZ) { p => p.a(SMOKE_LOOK | 0x80) }
+    p.store("smoke_look")
+    p.load("smoke_side")
+    p.test_a()
+    p.op([0x78])
+    p.when(.NZ) { p => p.op([0x3E, 29, 0x90]) }
+    p.store("smoke_at")
+    for col in 0..3u8 {
+        p.load("smoke_at")
+        p.op([0xC6, col, 0x6F, 0x47])
+        p.load("smoke_side")
+        p.test_a()
+        p.op([0x78])
+        p.when(.NZ) { p => p.op([0x3E, 31, 0x90]) }
+        // B = how far in front of the dark it is.
+        p.op([0x47])
+        p.load("smoke_col")
+        p.op([0x4F, 0x78, 0x91, 0x47, 0x1E, col * 32])
+        p.call("smoke_column")
+    }
+    p.set("smoke_due", 2)
+
+    // Where the tiles for `smoke_step` are.
+    p.label("smoke_source")
+    p.load("smoke_step")
+    p.op([0x4F, 0x87, 0x87, 0x87, 0x81, 0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29])
+    p.addr(0x11, "smoke_tiles", 0)
+    p.op([0x19, 0x7D])
+    p.store("smoke_src")
+    p.op([0x7C])
+    p.store_at("smoke_src", 1)
+    p.ret()
+
+    // Column L of the map into the copy at E. First the room's own, then the smoke over it.
+    p.label("smoke_column")
+    p.op([0x16, 0xCC, 0xC5, 0xD5, 0x01, 32, 0])
+    for page in [0xD0u8, 0xD4] {
+        p.op([0x26, page, 0xE5])
+        for _ in 0..SMOKE_ROWS { p.op([0x7E, 0x12, 0x1C, 0x09]) }
+        p.op([0xE1])
+        if page == 0xD0 { p.op([0x7B, 0xC6, 96 - SMOKE_ROWS.to_u8(), 0x5F]) }
+    }
+    p.op([0xE1, 0xC1, 0x78])
+    p.cp(0x80)
+    p.jump_if(.NC, "smoke_dark")
+    p.cp(2)
+    p.ret_if(.NC)
+    // Its ragged edge leaves rock alone until the dark is there. Rock has the tiles from 128 up.
+    p.op([0xC6, SPARE_TILES, 0x4F])
+    p.load("smoke_look")
+    p.op([0x5F])
+    p.load("smoke_side")
+    p.op([0x0F, 0x0F, 0x0F, 0xB3, 0x5F, 0x06, 0])
+    p.label("smoke_edge")
+    p.op([0xCB, 0x7E])
+    p.when(.Z) { p =>
+        p.op([0x78, 0xE6, 3, 0x87, 0x81, 0x77, 0x7D, 0xC6, 96, 0x6F, 0x73, 0xD6, 96, 0x6F])
+    }
+    p.op([0x2C, 0x04, 0x78])
+    p.cp(SMOKE_ROWS.to_u8())
+    p.jump_if(.NZ, "smoke_edge")
+    p.ret()
+    p.label("smoke_dark")
+    p.op([0x3E, SPARE_TILES + pepper.knight_rooms.SMOKE_TILES.to_u8() - 1])
+    for _ in 0..SMOKE_ROWS { p.op([0x22]) }
+    p.op([0x7D, 0xC6, 96 - SMOKE_ROWS.to_u8(), 0x6F])
+    p.load("smoke_look")
+    for _ in 0..SMOKE_ROWS { p.op([0x22]) }
     p.ret()
 }
 
@@ -7652,13 +8055,15 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.op([0x36, kind_of("great lamp fire")])
         p.call("pick_palette")
-        p.call("say_great_lamp")
-        p.call("run_save")
+        p.a(pepper.knight_music.LAMP)
+        p.call("music_start")
+        p.load("run_new_outfit")
+        p.test_a()
+        p.when(.Z) { p => p.call("run_save") }
     }
-    // It stays quiet until he has left.
+    // After that it stays quiet until he has left.
     p.call("open_doors")
     p.call("say_open")
-    p.call("say_clear")
     p.jump("lay_out")
 
     // Quiet again: the doors open, wax rains, and there's something to choose.
@@ -7667,6 +8072,18 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.set("shake", 14)
     p.call("open_doors")
     p.call("say_open")
+    // The tutorial's waves are an ambush too, but its node kind is OPENING.
+    p.load("run_area")
+    p.cp(pepper.knight_run.OPENING_AREA)
+    p.when(.Z) { p =>
+        p.load("run_hurt_here")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.a(1)
+            p.hl("rx_outfit")
+            p.call("run_far")
+        }
+    }
     p.call("fight_won")
     // The opening's ambush always pays.
     p.load("run_area")
@@ -7678,6 +8095,9 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     // Nobody is left. The run remembers that and may pay for it, and what the room gives comes out.
     p.label("fight_won")
     zero(mut p, "had_life")
+    p.load("smoke")
+    p.test_a()
+    p.when(.NZ) { p => zero(mut p, "smoke_wait"); p.set("smoke", SMOKE_LEAVES) }
     p.load("run_kind")
     p.cp(pepper.knight_run.SHRINE)
     p.when(.Z) { p => p.call("open_doors") }
@@ -7690,6 +8110,17 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     }
     p.call("give_purse_back")
     p.jump("lay_out")
+
+    // A new coat belongs in both rotating copies. Finish one before
+    // touching the other so the previous save always survives a power cut.
+    p.label("save_room")
+    p.load("run_new_outfit")
+    p.test_a()
+    p.when(.NZ) { p =>
+        zero(mut p, "run_new_outfit")
+        p.call("run_save")
+    }
+    p.jump("run_save")
 
     // Keeps a copy of the purse, and puts it back.
     p.label("hold_purse")
@@ -7819,6 +8250,20 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.Z) { p =>
         p.set("placed", 1)
+        // Keep the glass on the floor. A second starting gift goes on the shelf.
+        p.load("run_kind")
+        p.cp(pepper.knight_run.CROSSING)
+        p.when(.Z) { p =>
+            p.load("run_reward")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.set("new_x", 24)
+                p.set("new_y", 64)
+                p.set("new_kind", kind_of("stand"))
+                zero(mut p, "new_flag")
+                p.call("add_actor")
+            }
+        }
         p.call("count_stands")
         p.when(.Z) { p =>
             p.load("run_reward")
@@ -7930,20 +8375,21 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.load("run_kind")
     p.cp(pepper.knight_run.REST)
     p.jump_if(.Z, "rest_place")
-    // In the Crossing the starting offers use the mirror stand first.
+    // In the Crossing, places 0 and 2 are offers and place 1 is the mirror.
     p.cp(pepper.knight_run.CROSSING)
     p.when(.Z) { p =>
         p.load("run_node")
         p.test_a()
         p.ret_if(.NZ)
-        p.load("run_reward")
-        p.test_a()
+        p.load("lay_n")
+        p.cp(1)
         p.when(.Z) { p =>
-            p.load("lay_n")
-            p.cp(1)
-            p.ret_if(.NZ)
-            p.op([0x3E, pepper.knight_ui.icon("up_0"), 0x0E, PAGE_MIRROR])
+            p.op([0x3E, 255, 0x0E, PAGE_MIRROR])
             p.jump("gift_is")
+        }
+        p.when(.NC) { p =>
+            p.set("lay_n", 1)
+            p.set("lay_item", 1)
         }
     }
     p.load("run_reward")
@@ -8054,7 +8500,7 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.op([0xC6, pepper.knight_ui.icon("oil_0")])
     p.jump("gift_is")
 
-    // The two prizes behind their gates, three oils, and the forge or else the cabinet.
+    // The two prizes on the high shelves, three oils, and the forge or else the cabinet.
     p.label("rest_place")
     p.load("lay_n")
     p.cp(5)
@@ -8129,10 +8575,16 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.op([0x79])
     p.cp(NO_PAGE)
     p.when_else(.Z, { p =>
-        p.op([0xAF, 0x47])
+        // The room pays nothing any more once it's his.
+        p.load("run_reward")
+        p.op([0x4F, 0xC5, 0xAF, 0x47])
         p.call("run_claim")
+        p.op([0xC1])
         p.jump_if(.NC, "say_clink")
-        p.call("say_full")
+        p.op([0x79])
+        p.cp(pepper.knight_run.PAYS_ABILITY)
+        p.a(pepper.knight_music.ABILITY)
+        p.when_else(.Z, { p => p.call("cue") }, { p => p.call("say_full") })
     }, { p =>
         p.call("page_open")
         p.test_a()
@@ -8151,7 +8603,7 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.call("equip")
     p.call("lay_out")
     p.call("set_doors")
-    p.jump("run_save")
+    p.jump("save_room") // A spare shard can put wax in the bank.
 }
 
 // ---- camera ----
@@ -9209,32 +9661,62 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.op([0x36, 0, 0xC6, 4, 0x6F])
     p.jump("hide_loop")
 
-    // Draws the A bytes of sprites at HL.
+    // Draws the A bytes of sprites at HL, four each: x, y, tile, colours. A boss fills most of the screen's forty this way, so
+    // the camera stays in B and C and the next free sprite in DE.
     p.label("draw_list")
     p.test_a()
     p.ret_if(.Z)
-    p.op([0xCB, 0x3F, 0xCB, 0x3F])
-    p.store("rows")
+    p.op([0x85])
+    p.store("list_end")
+    p.load("cam_x")
+    p.op([0xD6, 8, 0x47])
+    p.load("cam_y")
+    p.op([0xD6, 16, 0x4F])
+    p.load("oam_i")
+    p.op([0x5F, 0x16, 0xC0])
     p.label("draw_list_loop")
-    p.op([0x2A, 0x47, 0x2A, 0x4F, 0x2A, 0x57, 0x2A, 0x5F, 0xE5])
-    p.call("to_screen")
-    p.op([0xCB, 0x63])
-    p.when_else(.NZ, { p =>
-        p.op([0xCB, 0xA3])
-        p.call("pair")
-    }, { p => p.call("dot") })
-    p.dec("rows")
-    p.op([0xE1])
+    p.op([0x7B])
+    p.cp(160)
+    p.jump_if(.Z, "draw_list_done")
+    // x goes in second. A spare sprite's x does no harm if this one is off screen.
+    p.op([0x2A, 0x90, 0x1C, 0x12, 0x1D, 0x3D])
+    p.cp(167)
+    p.jump_if(.NC, "draw_list_off_x")
+    p.op([0x2A, 0x91, 0x3D])
+    p.cp(159)
+    p.jump_if(.NC, "draw_list_off_y")
+    p.op([0x3C, 0x12, 0x1C, 0x1C, 0x2A, 0x12, 0x1C, 0x2A, 0xCB, 0x67])
+    p.jump_if(.NZ, "draw_list_pair")
+    p.op([0x12, 0x1C])
+    p.label("draw_list_next")
+    p.load("list_end")
+    p.op([0xBD])
     p.jump_if(.NZ, "draw_list_loop")
+    p.label("draw_list_done")
+    p.op([0x7B])
+    p.store("oam_i")
     p.ret()
+    // Off screen, but the other half of a pair may not be. "pair" sorts that out, from the sprite DE began at.
+    p.label("draw_list_off_x")
+    p.op([0x23])
+    p.label("draw_list_off_y")
+    p.op([0x23, 0x2A, 0xCB, 0x67])
+    p.jump_if(.Z, "draw_list_next")
+    p.op([0x1C, 0x1C, 0x1C])
+    p.label("draw_list_pair")
+    p.op([0x1D, 0x1D, 0x1D, 0x7B])
+    p.store("oam_i")
+    p.op([0xE5, 0xC5, 0x2B, 0x5E, 0xCB, 0xA3, 0x2B, 0x56, 0x2B, 0x4E, 0x2B, 0x46])
+    to_screen(mut p)
+    p.call("pair")
+    p.op([0xC1, 0xE1])
+    p.load("oam_i")
+    p.op([0x5F, 0x16, 0xC0])
+    p.jump("draw_list_next")
 
-    // (B, C) in the room becomes a place on the screen. Overwrites A.
+    // (B, C) in the room becomes a place on the screen. Overwrites A and HL.
     p.label("to_screen")
-    p.op([0xE5, 0x78])
-    p.sub_var("cam_x")
-    p.op([0x47, 0x79])
-    p.sub_var("cam_y")
-    p.op([0x4F, 0xE1])
+    to_screen(mut p)
     p.ret()
 
     // Two 8x16 sprites side by side at screen place (B, C), tile D, colours E. Whatever is off screen is skipped.
@@ -9629,7 +10111,11 @@ priv fn emit_pause(mut p: pepper.sm83.Asm) {
 
 // ---- moments that stop the world ----
 
+/// What `song_area` holds in a room with a boss, and while a short tune plays.
 const NO_SONG: u8 = 0xFF
+const A_CUE: u8 = 0xFE
+/// The lit lamps the Crossing's song counts: one of each area before Snuffer's Hall.
+const FOUR_LAMPS: u8 = 0x1E
 /// Snuffer's Hall.
 priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     // Power on. Goes on with the saved run, at the doorway it was saved in, or starts a new game.
@@ -9711,6 +10197,72 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     p.load("song_area")
     p.op([0x87])
     p.jump_if(.C, "music_lit")
+    p.ret_if(.NZ)
+    // The Crossing's grows with every lamp.
+    p.load("lit")
+    p.and(FOUR_LAMPS)
+    p.op([0x06, 0])
+    p.label("count_lamps")
+    p.op([0x87])
+    p.when(.C) { p => p.op([0x04]) }
+    p.op([0xB7])
+    p.jump_if(.NZ, "count_lamps")
+    p.op([0x78])
+    p.jump("music_lamps")
+
+    // He comes into a room: a rest room has a tune to greet him, and another region its own song.
+    p.label("new_song")
+    p.load("run_area")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("run_kind")
+        p.cp(pepper.knight_run.REST)
+        p.a(pepper.knight_music.REST)
+        p.jump_if(.Z, "cue")
+    }
+    p.call("song_here")
+    p.cp_var("song_area")
+    p.ret_if(.Z)
+    p.jump("area_song")
+
+    // Plays the short tune A. The song that belongs here comes back when it ends, or at the next doorway.
+    p.label("cue")
+    p.call("music_start")
+    p.set("song_area", A_CUE)
+    p.ret()
+
+    // Once a frame in play: is a short tune over, and how hot is the fight? The song takes that up at its next bar.
+    p.label("song_tick")
+    p.load("song_area")
+    p.cp(A_CUE)
+    p.when(.Z) { p =>
+        p.load("mu_wait")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.jump("area_song")
+    }
+    p.load("frame")
+    p.and(15)
+    p.ret_if(.NZ)
+    // 3 for WICKED, 2 from a chain of four, 1 while anything lives, and 0 when it's calm.
+    p.load("power_chain")
+    p.op([0x06, 3])
+    p.cp(9)
+    p.when(.C) { p =>
+        p.op([0x06, 2])
+        p.cp(4)
+        p.when(.C) { p =>
+            p.load("boss_phase")
+            p.cp(FIGHTING)
+            p.when_else(.Z, { p => p.op([0x06, 1]) }, { p =>
+                p.call("count_living")
+                p.op([0x06, 1])
+                p.when(.Z) { p => p.op([0x05]) }
+            })
+        }
+    }
+    p.op([0x78])
+    p.store("mu_heat")
     p.ret()
 
     // A = the song that belongs here: the run's area, whatever room this is, with bit 7 once it's lit, or NO_SONG.
@@ -9722,6 +10274,13 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     p.load("run_area")
     p.cp(pepper.knight_run.OPENING_AREA)
     p.when(.Z) { p => p.a(0) }
+    p.op([0xB7])
+    p.ret_if(.Z)
+    p.cp(pepper.knight_pool.HALL)
+    p.when(.Z) { p =>
+        p.a(pepper.knight_music.HALL)
+        p.ret()
+    }
     p.op([0x4F])
     p.call("area_a_is_lit")
     p.op([0x79])
@@ -9777,10 +10336,10 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     p.store("fx_y")
     p.set("fx_kind", 3)
     p.call("add_fx")
-    p.call("say_death")
     p.load("retry")
     p.test_a()
     p.when(.NZ) { p =>
+        p.call("say_death")
         p.a(24)
         p.call("linger")
         p.call("bank_beads")
@@ -9789,7 +10348,7 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
         p.assign("masks", "masks_max")
         p.jump("wake_here")
     }
-    p.a(10)
+    p.a(pepper.knight_music.DEATH)
     p.call("music_start")
     p.a(12)
     p.call("linger")
@@ -9826,8 +10385,8 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     // The Great Lamp catches, and the whole area warms for good. The Hall's catches in the Snuffer's own ending.
     p.label("light_area")
     zero(mut p, "lighting stop")
-    p.call("music_stop")
-    p.call("say_great_lamp")
+    p.a(pepper.knight_music.LAMP)
+    p.call("music_start")
     p.set("shake", 30)
     p.load("palette_page")
     p.add(2)
@@ -9966,6 +10525,11 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     zero(mut p, "press")
     p.label("main_loop")
     p.call("wait_frame")
+    // Opening the doors fills the last wave's frame. Commit a fight's
+    // new coat at the next blank, before handling even a pause.
+    p.load("run_new_outfit")
+    p.test_a()
+    p.when(.NZ) { p => call_far(mut p, "save_room") }
     p.tick_down("shake")
     p.load("shake")
     p.test_a()
@@ -10031,11 +10595,7 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     for name in ["player", "shots_update", "actors_update"] { call_far(mut p, name) }
     for name in ["boss_update", "throws_update"] { call_far(mut p, name) }
     p.call("waves_update")
-    p.load("resting")
-    p.test_a()
-    p.when(.Z) { p => p.call("run_tick") }
-    p.call("power_tick")
-    zero(mut p, "press")
+    zero(mut p, "press rung")
     for event in [("lost", "die"), ("burned", "scorch"), ("leave", "change_room"), ("lighting", "light_area"), ("taking", "take_it")] {
         p.load(event.0)
         p.test_a()
@@ -10047,6 +10607,15 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     call_far(mut p, "camera")
     p.call("watch_crits")
     call_far(mut p, "draw_sprites")
+    // What the picture doesn't wait for. The weapons thin their sprites only when it's done early.
+    p.load("resting")
+    p.test_a()
+    p.when(.Z) { p => p.call("run_tick") }
+    p.call("power_tick")
+    p.call("song_tick")
+    p.load("smoke")
+    p.test_a()
+    p.when(.NZ) { p => p.call("smoke_tick") }
     p.jump("main_loop")
 }
 
@@ -10244,6 +10813,7 @@ pub fn program() -> pepper.sm83.Asm {
     emit_scenes(mut p)
     emit_rooms(mut p)
     emit_waves(mut p)
+    emit_smoke(mut p)
     emit_status(mut p)
     emit_pause(mut p)
     emit_tables(mut p)
@@ -10285,6 +10855,17 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(3)
     p.label("area_palettes")
     for a in art { p.op(pepper.knight_art.area_palettes(a)) }
+    // The first and last are the Crossing's usual dark and lit pages. Bake the three in between
+    // with the same fade as every other room, so palette upload costs exactly the same.
+    let paints = pepper.sm83.Asm.new()
+    pepper.knight_toys.art(mut paints, 1)
+    let warmth = pepper.knight_rooms.place(paints, "toy_warmth")
+    for lamps in 1..4u64 {
+        let hub = pepper.knight_scenery.area(0)
+        for i in 0..64u64 { hub.dark.items.set(i, paints.rom[warmth + lamps * 64 + i]) }
+        let pages = pepper.knight_art.area_palettes(hub)
+        for i in 0..256u64 { p.op([pages[i]]) }
+    }
     p.label("sprite_palettes")
     for outfit in 0..pepper.knight_hero.OUTFITS { for n in 0..AREAS { p.op(pepper.knight_art.sprite_palettes(outfit, n)) } }
     p.bank(SHEET_BANK.to_u64())
@@ -10330,6 +10911,8 @@ pub fn program() -> pepper.sm83.Asm {
     p.data("common_tiles", pepper.knight_art.common_tiles())
     p.data("hud_data", pepper.knight_art.hud_tiles())
     p.data("arc_data", pepper.knight_art.arcs())
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.data("smoke_tiles", pepper.knight_rooms.smoke())
 
     // The hero: pictures, then tables and everything that moves him.
     let wb = next_bank(mut p)
@@ -10427,7 +11010,7 @@ pub fn program() -> pepper.sm83.Asm {
 test "it builds, and the parts that must stay visible fit in bank 0" {
     let p = program()
     assert (p.labels.get_cloned("code_end") ?? 0xFFFF) <= pepper.sm83.BANK_SIZE
-    assert (p.labels.get_cloned("mu_step") ?? 0) >= pepper.sm83.BANK_SIZE
+    assert (p.labels.get_cloned("mu_row") ?? 0) >= pepper.sm83.BANK_SIZE
     // Variables stop short of the fixed tables at 0xC400.
     assert p.banks.get_cloned("home_end") == .Some(1)
     assert p.banks.get_cloned("hero_end") == p.banks.get_cloned("hero_frames")
@@ -10442,4 +11025,17 @@ test "it builds, and the parts that must stay visible fit in bank 0" {
 test "every creature row is distinct" {
     let all = creatures()
     for i in 0..all.len() { assert kind_of(all[i].name) == i.to_u8() }
+}
+
+test "every chase room suits the smoke" {
+    for r in pepper.knight_pool.pool() {
+        if r.kind != pepper.knight_run.CHASE { continue }
+        // It covers this much of the map, and only comes from the side.
+        assert r.room.width() == 16 && r.room.height() * 2 <= SMOKE_ROWS
+        assert r.enter == pepper.knight_pool.LEFT && r.leave == pepper.knight_pool.RIGHT
+        // It keeps its bit where these keep theirs.
+        for c in creatures() { assert !c.remembered || r.room.cell_of(c.letter) == 0 }
+        // Nothing in there may change the map, because it puts the room's first picture back.
+        assert r.room.cell_of('%') == 0 && r.room.cell_of('i') == 0
+    }
 }

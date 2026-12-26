@@ -1,5 +1,6 @@
 from edk import Ed
-K=Ed('/tmp/wk/knight.blood')
+import os
+K=Ed(os.environ['WORK']+'/knight.blood')
 K.r("""const M_FRESH: u8 = 7
 ""","""/// What broke it open, while it's open: BLOW_BELL or BLOW_WALL.
 pub const M_WHY: u8 = 6

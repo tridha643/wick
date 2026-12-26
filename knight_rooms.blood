@@ -51,9 +51,9 @@ pub fn slice() -> Vec<Room> {
     [
         Room { name: "waking", area: 0, map_x: 0, map_y: 0, left: "", right: "small lamp", up: "", down: "", grid: "################ #..............# #..............# #......$.......# ###...---......# #.=............. #$=.....#.c.c.c. ################ ################" },
         Room { name: "small lamp", area: 0, map_x: 1, map_y: 0, left: "waking", right: "broken hall", up: "", down: "", grid: "########## #........# #........# #........# .......... .....L.... ########## ##########" },
-        Room { name: "broken hall", area: 0, map_x: 2, map_y: 0, left: "small lamp", right: "needle pit", up: "", down: "", grid: "################ ##............## #..............# #.....$..f.....# #...#####...F..# #..............# #.f.......---..# #..............# ......---....... .......C..c..c.. ################ ################" },
-        Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# #..........f...# .......f........ ....o........... ##.....##.....## ##^^^^^##^^^^^##" },
-        Room { name: "great hall", area: 0, map_x: 4, map_y: 0, left: "needle pit", right: "area 0", up: "", down: "", grid: "################ #..............# #..............# #..............# #..............# #......G.......# #....#####.....# #..............# ####.......##### #............### .....--..--..... ..............$. ################ ################", waves: "c7b c9b/fa7 f59 cbb/Cbb c3b f59 fa9" },
+        Room { name: "broken hall", area: 0, map_x: 2, map_y: 0, left: "small lamp", right: "needle pit", up: "", down: "", grid: "################ ##............## #..............# #.....$..f.....# #...#####...F..# #..............# #.f.......---..# #............... ......---....... .......C..c..c.. ################ ################" },
+        Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# ...........f...# .......f........ ....o--......... ###....###.##### ###^^^^###^#####" },
+        Room { name: "great hall", area: 0, map_x: 4, map_y: 0, left: "needle pit", right: "area 0", up: "", down: "", grid: "################ #..............# #..............# #..............# #..............# #......G.......# #....#####.....# #..............# ####.......##### #............### .....----....... ..............$. ################ ################", waves: "c7b c9b/fa7 f59 cbb/Cbb c3b f59 fa9" },
     ]
 }
 
@@ -259,6 +259,27 @@ pub fn toys() -> Toys {
         }
         out.pieces.push(move piece)
         if name == "water_deep" { out.wet = (out.tiles.len() / 16).to_u8() }
+    }
+    out
+}
+
+/// The edge of the dark in the Hall's chase rooms: eight steps of `SMOKE_TILES`, two across and four down, then the one behind it.
+pub const SMOKE_TILES: u64 = 9
+pub fn smoke() -> Vec<u8> {
+    let p = pepper.sm83.Asm.new()
+    pepper.knight_toys.art(mut p, 1)
+    let out: Vec<u8> = []
+    for step in 1..9u64 {
+        let n = pepper.knight_toys.picture("smoke_$step").to_u64()
+        let from = place(p, "toy_tiles_$n")
+        let map = place(p, "toy_map_$n")
+        for i in 0..8u64 {
+            let tile = p.rom[map + i * 2].to_u64()
+            let art = if tile == 255 { Vec.filled(16, 0u8) } else { [p.rom[from + tile * 16 + b] for b in 0..16u64] }
+            for b in turned(art, (p.rom[map + i * 2 + 1] >> 5 & 3).to_u64()) { out.push(b) }
+        }
+        let dark = place(p, "toy_tiles_${pepper.knight_toys.picture("smoke_dark")}")
+        for b in 0..16u64 { out.push(p.rom[dark + b]) }
     }
     out
 }

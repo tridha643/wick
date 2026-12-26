@@ -1,5 +1,6 @@
 """The eight parts every big moment is made of (FEEL.md, Effects), the finisher's and the boss's sets, and the eight signature endings.
 Sprites: FIRE 1 burnt orange, 2 orange, 3 white-hot. HEAD 1 ink, 2 wax white, 3 orange (smoke). STEEL 1 ink, 2 body, 3 light: the blade's own tint. Nothing fades by dithering."""
+from tempfile import gettempdir
 from kit import np, Image, to8
 from cuts import path, trail
 import arms, bug_moves
@@ -151,4 +152,4 @@ if __name__ == '__main__':
             for j, i in np.argwhere(a): o.putpixel((x + int(i), y + int(j)), to8(PAL_[pal][a[j, i] - 1]))
             x += a.shape[1] + 4; hh = max(hh, a.shape[0])
         x += 8
-    o = o.crop((0, 0, 480, y + hh + 4)); o.save('/tmp/fx1.png'); o.resize((o.width * 3, o.height * 3), 0).save('/tmp/fx.png'); print(o.size)
+    o = o.crop((0, 0, 480, y + hh + 4)); o.save(f'{gettempdir()}/fx1.png'); o.resize((o.width * 3, o.height * 3), 0).save(f'{gettempdir()}/fx.png'); print(o.size)

@@ -1,4 +1,5 @@
 """Most boss sprites on one line, by pose, once settled and while moving."""
+from tempfile import gettempdir
 from bossproofs import *
 from collections import defaultdict
 g=B(b,0,x=30); h=H(g); g.w('masks',5); m=g.p.memory; mx=defaultdict(int); av=defaultdict(list); shots={}
@@ -15,4 +16,4 @@ P=int(sys.argv[2]) if len(sys.argv)>2 else 8
 for k in sorted(mx): print('state',k[0],'pose',k[1]//(P*4),'most',mx[k],'mean %.1f'%(sum(av[k])/len(av[k])),len(av[k]))
 ks=sorted(shots,key=lambda k:-mx[k])[:8]; im=Image.new('RGB',(160*4,144*2))
 for j,k in enumerate(ks): im.paste(shots[k],(j%4*160,j//4*144))
-im.resize((1280,576),0).save('/tmp/lines.png'); print(ks)
+im.resize((1280,576),0).save(f'{gettempdir()}/lines.png'); print(ks)

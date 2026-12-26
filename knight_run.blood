@@ -2021,24 +2021,13 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             inc hl
             cp [hl]
             ret nz
-            ld a,[run_knew]
-            and $MET_TRIALS
-            ret z
             ld a,[run_trial]
-            ld d,a
-            ld a,[run_lock_r]
             jp .needs
         .treasure:
             ld a,[run_treasure]
-            ld d,a
-            ld a,[run_lock_t]
         .needs:
-            ; Leave both the exit and its sign blank until the move is available.
-            ld b,a
-            ld a,[abilities]
-            cpl
-            and b
-            ld e,0
+            ld d,a
+            call rx_missing_move
             ret z
             ld d,$SHUT
             ret
@@ -3896,18 +3885,36 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             jp nz,.add
             ret
 
+        ; The map and the doorway both hide a side room until it can be entered. Z means visible.
+        rx_missing_move:
+            ld hl,run_trial
+            cp [hl]
+            jp nz,.treasure
+            ld a,[run_knew]
+            and $MET_TRIALS
+            xor $MET_TRIALS
+            ret nz
+            ld a,[run_lock_r]
+            jp .needs
+        .treasure:
+            ld hl,run_treasure
+            cp [hl]
+            jp nz,rx_no
+            ld a,[run_lock_t]
+        .needs:
+            ld b,a
+            ld a,[abilities]
+            cpl
+            and b
+            ret
+
         ; B = column and C = row on the map for node A, D = its kind, E = its state. No carry: there is no such node.
         rx_map:
             cp $MOST_NODES
             ret nc
             ld e,a
-            ld hl,run_trial
-            cp [hl]
-            jp nz,.known
-            ld a,[run_knew]
-            and $MET_TRIALS
-            ret z
-        .known:
+            call rx_missing_move
+            ret nz
             ld a,e
             call rx_node
             ld a,[hl+]
@@ -4076,6 +4083,11 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
 
         ; The Snuffer is out. Opens the next Colder night, banks the purse, and from now on everything has been met.
         rx_win:
+            ; Dawn replaces the normal boss payout. Bank the wax and unlock the cap for future runs.
+            ld a,$WAX_BOSS
+            call rx_earn
+            ld a,[run_boss_weapons+4]
+            call rx_drop
             ld a,$WON
             call rx_shelve
             ld a,0xFF

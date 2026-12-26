@@ -297,7 +297,7 @@ def needle_pit_can_be_crossed_by_pogo():
     print('   frames',f,'reached',best,'masks',g.r('masks')); assert best>=224; eq(g.r('masks'),4)
 @proof
 def video_memory_only_in_vblank():
-    g=G(boot=1); seen=[0,0,0,0]; kind=[0]; bad=[]; at=[0]; blocks=[0]; most=[0]
+    g=G(boot=1); seen=[0,0,0,0]; kind=[0]; bad=[]; at=[0]; blocks=[0]; most=[0]; smoke=[0]
     def start(_):
         m=g.p.memory
         if not m[0xFF40]&128: at[0]=None; return
@@ -307,10 +307,11 @@ def video_memory_only_in_vblank():
         area=v('send_map') or v('send_tiles'); sent=sum(m[SYM['sends']+i*5+4]+1 for i in range(v('send_n'))); most[0]=max(most[0],sent); blocks[0]=(2 if v('split') else 4 if v('page_up') else 0)+(0 if area else sent+sum(m[SYM['pictures']+i*6+2] for i in range(5))+v('bgq_n'))+(v('send_rows')*4 if v('send_rows') and not v('palette_dirty') and not area else 0)+(32 if v('send_page') else 0 if v('palette_dirty') else 64 if v('send_map') or v('send_tiles') else 0)
         if v('pw_dirty'): blocks[0]+=2*v('pw_wide')  # two tiles per power sprite
         kind[0]=[n for n in ('split','pw_dirty','send_map','send_tiles','palette_dirty','send_page','bgq_n','send_rows','send_n','worn_bg') if v(n)]
+        smoke[0]=v('smoke_due')
         if at[0]<144: bad.append(('start',at[0]))
     def end(_):
         if at[0] is None: return
-        m=g.p.memory; ly=m[0xFF44]; seen[3]+=1
+        m=g.p.memory; ly=m[0xFF44]; seen[3]+=1; blocks[0]+=9*(smoke[0]>m[SYM['smoke_due']])
         late=(ly or 154)+1+blocks[0]*32/456
         if late>seen[0]: seen[0]=late; seen[2]=(ly,blocks[0],m[SYM['room']],kind[0]); seen[1]=max(seen[1],blocks[0])
         if late>153: bad.append(('late',late,blocks[0]))
@@ -331,6 +332,8 @@ def video_memory_only_in_vblank():
     g.goto(YARD+6,60,144)
     for f in range(200):
         g.w('masks',4); g.w('inv',200); g.hold(*[('b','right'),('b',),('a','left'),('down','a')][f//9%4]); g.step(1)
+    chase(CHASES[0],g=g)
+    for f in range(400): g.w('masks',4); g.w('px',min(g.r('px'),150)); g.hold(*[('b','right'),('right',),('a','right'),('b',)][f//9%4]); g.step(1)
     g.hold(); g.goto(LAMP_ROOM,60,80); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.step(1); g.put(5,CRAWLER,g.r('px'),g.r('py'),30,1); g.step(500)
     print('   copies checked',seen[3],'most blocks in a frame',seen[1],'latest finish: line %.1f of 144-153, copy time included'%seen[0],seen[2],'most for creatures',most[0]); eq(bad[:5],[],'outside')
 @proof
@@ -389,7 +392,7 @@ def every_move_in_layout_two():
     g.goto(LAMP_ROOM,70,80); g.step(4); assert g.r('near_lamp'); g.press('select',n=2); g.step(20); eq(g.r('resting'),1)
 @proof
 def effects_leave_the_music_alone():
-    names=['mu_wait','mu_rows','mu_order','mu_notes','mu_age','mu_decay','mu_env']; runs=[]
+    names=['mu_wait','mu_rows','mu_order','mu_notes','mu_age','mu_decay','mu_env','mu_bar','mu_chord','mu_step']; runs=[]
     for noisy in(0,1):
         g=arena(); log=[]; hits=[0]
         def tick(c): log.append(tuple(g.p.memory[SYM[n]] for n in names))
@@ -936,7 +939,9 @@ def boss_rooms_play_only_their_bosss_song():
         g.w('boss_hp',1); g.w('inv',255); n=0
         while g.r('boss_phase')!=3 and n<200: g.w('px',g.r('boss_x')-8); g.w('py',g.r('boss_y')); g.w('dir',0); g.w('face',0); g.press('up','b',n=3); g.step(10); n+=1
         while g.r('boss_phase') and n<900: g.w('inv',99); g.step(1); n+=1
-        eq((g.r('boss_phase'),n<900),(0,True),'won'); g.step(2); quiet(g,log,300,'after the win'); assert g.wax()>=20
+        eq((g.r('boss_phase'),n<900),(0,True),'won'); g.step(2); eq(playing(log),8,'the lamp catches'); n=0
+        while g.p.memory[SYM['mu_wait']] and n<200: g.w('inv',99); g.step(1); n+=1
+        assert 90<n<140,n; log+=['stop','stop']; quiet(g,log,300,'after the win'); assert g.wax()>=20
         won=ram(g)
         eq((len(g.find(GREAT)),len(g.find(FIRE)),g.r('lit')&2),(0,1,2),'the boss lights the lamp')
         g.walk(at-1); eq(playing(log),(area,'lit'),'once he has left'); g.walk(at); quiet(g,log,120,'back in the empty room'); eq(g.r('boss_phase'),0)
@@ -954,14 +959,52 @@ def boss_rooms_play_only_their_bosss_song():
 def bosses_wait_in_the_runs_own_rooms():
     import re
     rows=''.join(open(os.path.dirname(ROOT)+'/../'+f).read() for f in ('knight_bosses.blood','knight_bosses_late.blood'))
-    for area,name in enumerate(('WORM','BELL','DRAIN','MOTH','SNUFFER'),1):
+    for area,(name,song) in enumerate((('WORM',5),('BELL',13),('DRAIN',14),('MOTH',15),('SNUFFER',6)),1):
         hits=int(re.search(name+r'_HITS: u64 = (\d+)',rows)[1])
         g=G(boot=150); g.crossing(area); g.walk(node_of(g,BOSS)); eq(g.r('boss_phase'),1,name); assert g.r('room')<92
         g.hold('right' if g.r('px')<100 else 'left'); n=0
         while g.r('boss_phase')!=2 and n<90: g.w('inv',99); g.step(1); n+=1
-        g.hold(); g.step(4); hp=g.r('boss_most')+g.r('boss_most',1)*256; eq(hp,hits*g.r('run_hits'),name+' health, scaled once'); l=g.logic
+        g.hold(); g.step(4); hp=g.r('boss_most')+g.r('boss_most',1)*256; eq(hp,hits*g.r('run_hits'),name+' health, scaled once'); eq(g.r('mu_song'),song,name+' has a song of its own'); l=g.logic
         for f in range(600): g.w('masks',5); g.w('inv',99); g.step(1)
         eq((g.r('boss_phase'),g.r('run_area')),(2,area)); slow=600-(g.logic-l); print('   ',name,'health',hp,'frames late',slow); assert slow<=6,slow
+@proof
+def every_place_has_its_song():
+    now=lambda g:(g.r('mu_song'),g.r('mu_light'),g.r('mu_lamps')); on=lambda g:g.p.memory[SYM['mu_wait']]>0
+    # the Crossing's grows with every lamp, and the Hall has its own
+    for lit,lamps in ((0,0),(2,1),(2|8,2),(2|8|16,3),(2|4|8|16,4),(63,4)):
+        g=G(boot=150); g.walk(0x80); g.w('lit',lit); g.w('song_area',99); g.walk(1); eq(now(g),(0,lamps==4,lamps),f'lamps {lit:b}')
+    for area,song in enumerate((1,2,3,4,12),1):
+        g=G(boot=150); g.crossing(area); g.w('lit',0); g.w('song_area',99); g.walk(1); eq(now(g)[:2],(song,0),area)
+        if area<5: g.w('lit',1<<area); g.walk(0); eq(now(g)[:2],(song,1),'lit')
+    # a rest room greets him, and then the region goes on. Leaving sooner brings its song at once
+    for soon in (0,1):
+        g=rootwell(); at=node_of(g,REST); g.walk(at,wait=0); n=0
+        while g.r('mu_song')!=7 and n<90: g.step(1); n+=1
+        eq((g.r('mu_song'),on(g)),(7,True)); n=0
+        if soon: g.step(60); g.walk(0); eq(g.r('mu_song'),1); continue
+        while g.r('mu_song')==7 and n<300: g.step(1); n+=1
+        eq(g.r('mu_song'),1); assert 150<n<200,n
+    # the shrine's gift
+    g=rootwell(); g.walk(node_of(g,SHRINE))
+    for i in living(g): g.a(i,'hits',0)
+    g.step(90); i=g.find(K['gift'])[0]; g.w('px',g.a(i,'x')); g.w('py',g.a(i,'y')); g.step(8); eq((g.r('abilities'),g.r('mu_song'),on(g)),(1,9,True)); g.step(80); eq(g.r('mu_song'),1)
+    # how hot the fight is
+    g=arena(); heat=lambda:(g.step(34),g.r('mu_heat'))[1]; eq(heat(),0,'calm'); g.put(0,BRUTE,150,80,200,1,rest=250); g.w('inv',255); eq(heat(),1,'a fight')
+    for chain,want in ((3,1),(4,2),(8,2),(9,3)):
+        g.w('power_chain',chain); g.w('frame',15); g.step(2); eq(g.r('mu_heat'),want,f'chain {chain}')
+@proof
+def hits_on_one_frame_share_one_sound():
+    "three shots reach three brutes at once: each is hurt and flashes, and one sound and one burst go with it. The next ones have their own"
+    g=arena(x=40); n={'burst':0,'say_hit':0}
+    for i in range(3): g.put(i,BRUTE,80+i*30,80,200,1,rest=250)
+    g.step(2); hp=[g.a(i,'hits') for i in range(3)]
+    for name in n: g.p.hook_register(BANK[name],SYM[name],lambda _,k=name:n.__setitem__(k,n[k]+1),None)
+    def shoot():
+        for k in range(3): [g.w('shots',v,k*8+j) for j,v in enumerate((9,84+k*30,86,0,0))]
+        g.step(2); return [g.a(i,'flash') for i in range(3)]
+    flash=shoot()
+    lost=[a-g.a(i,'hits') for i,a in enumerate(hp)]; assert all(lost) and all(flash),(lost,flash)
+    eq(n,{'burst':1,'say_hit':1}); g.step(8); shoot(); eq(n,{'burst':2,'say_hit':2})
 @proof
 def the_last_blow_wins_the_run():
     g=G(boot=150); g.crossing(5); g.walk(node_of(g,BOSS)); g.hold('right' if g.r('px')<100 else 'left'); n=0
@@ -973,7 +1016,7 @@ def the_last_blow_wins_the_run():
     while g.r('run_wins')==wins and n<900: g.step(1); n+=1
     eq((g.r('run_wins'),g.wax()),(wins+1,0),'won as the lamp catches, and the wax is in the bank'); h=G(ram=ram(g),boot=200); eq((h.r('run_wins'),h.r('run_area'),h.r('masks')),(wins+1,0,h.r('masks_max')),'whatever happens to the power')
     while not g.p.memory[SYM['page_up']] and n<3000: g.step(1); n+=1
-    assert g.p.memory[SYM['page_up']],'no ending'; g.step(60); g.p.button('a'); g.step(19); eq(g.r('pg_id'),17,'credits'); g.press('start',n=4); g.step(120); eq((g.r('run_area'),g.r('boss_phase'),g.r('masks'),g.r('room')),(0,0,g.r('masks_max'),h.r('room')),'the next candle'); eq([e for e in log if e!='stop'],[11,0,'lit'],'dawn, then the Crossing'); x=g.r('px'); g.hold('left'); g.step(30); assert g.r('px')<x-10
+    assert g.p.memory[SYM['page_up']],'no ending'; g.step(60); g.p.button('a'); g.step(19); eq(g.r('pg_id'),17,'credits'); g.press('start',n=4); g.step(120); eq((g.r('run_area'),g.r('boss_phase'),g.r('masks'),g.r('room')),(0,0,g.r('masks_max'),h.r('room')),'the next candle'); eq([e for e in log if e!='stop'],[8,16,17,0],'the lamp, dawn, the credits, then the Crossing'); x=g.r('px'); g.hold('left'); g.step(14); assert g.r('px')<x-10
 @proof
 def the_first_run_sends_them_one_at_a_time():
     for novice in (1,0):
@@ -1310,6 +1353,73 @@ def pushing_at_a_wall_he_stands_still():
     eq(len(seen),1); still=seen.pop(); x=g.r('px'); g.hold('left')
     while g.r("px")==x: g.step(1)
     assert g.r('anim_now')!=still
+CHASES=("gallery of plinths","two guillotines","falling steps","the hurdles")
+def chase(name,flip=0,g=None,**k):
+    "in by the door on the left, or on the right when the room is turned round"
+    pool=open(os.path.join(os.environ['WORK'],'knight_pool.blood')).read(); rooms=re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"',pool,re.M)
+    g=g or G(boot=150); g.goto(rooms.index(name),flip=flip,side=flip,kind=CHASE,area=5,exits=(1,1,255,255),**k); return g
+def smoked(g):
+    "columns of the picture that aren't the room's own"
+    m=g.p.memory; return [x for x in range(32) if any(m[b,0x9800+y*32+x]!=m[1,(0xD000,0xD400)[b]+y*32+x] for y in range(26) for b in (0,1))]
+def in_from(g): return g.r('room_right')-g.r('px') if g.r('room_flip') else g.r('px')
+def still(g,x=120):
+    "nobody but one creature far off that does nothing, so the room isn't won"
+    g.clear(); g.put(0,CRAWLER,240-x if g.r('room_flip') else x,8,40); g.w('masks',4); g.w('inv',0); g.step(1)
+@proof
+def the_smoke_waits_at_the_door_then_bites_once():
+    "all four chase rooms, both ways round. A flame and a push onward, and it falls back"
+    for name in CHASES:
+        for flip in (0,1):
+            g=chase(name,flip); still(g); edge=[31-x if flip else x for x in smoked(g)]; eq(sorted(edge),[0,1,2],f'{name} {flip}: seen at the door'); eq(g.r('masks'),4)
+            n=0
+            while g.r('masks')==4 and n<90: eq(g.r('smoke_x') in (12,14),True); g.step(1); n+=1
+            assert n<90,name; eq((g.r('masks'),g.r('push_dir')),(3,flip),name); at=in_from(g); g.step(60); eq(g.r('masks'),3,'and only one'); assert in_from(g)>at,(name,flip)
+            g.w('inv',0); g.w('px',200 if flip else 40); g.w('smoke_wait',0); g.w('smoke_x',38); g.step(12); eq(g.r('masks'),2); g.step(14); assert g.r('smoke_x')<=14,'sent back'
+@proof
+def a_kill_sends_the_smoke_back():
+    g=chase(CHASES[1]); still(g); g.put(1,CRAWLER,122,96,1); g.w('px',100); g.w('py',96); g.w('smoke_wait',0); g.w('smoke_x',70); g.w('dir',0); g.step(1); x=g.r('smoke_x'); g.press('b',n=2); g.step(18)
+    print('   from',x,'to',g.r('smoke_x')); assert x-50<=g.r('smoke_x')<=x-40; eq(g.r('masks'),4)
+@proof
+def the_smoke_draws_off_and_leaves_the_room_as_it_was():
+    for name in CHASES:
+        for flip in (0,1):
+            # as far as it goes
+            g=chase(name,flip); still(g); g.w('px',10 if flip else 230); most=0; n=0
+            while g.r('smoke') and n<900: g.w('inv',9); g.w('px',10 if flip else 230); g.w('py',90); g.step(1); n+=1; most=max(most,g.r('smoke_x'))
+            g.step(3); eq((g.r('smoke'),smoked(g)),(0,[]),name); assert most<=g.r('room_right')-38 and 400<n<620,(most,n)
+            assert g.r('run_state',g.r('run_node'))&0x80
+            # and as soon as nobody is left
+            g=chase(name,flip); still(g); g.w('smoke_x',90); g.w('px',10 if flip else 230); g.w('smoke_wait',0); g.w('inv',99); g.step(9); assert smoked(g); g.clear(); g.step(60); eq((g.r('smoke'),smoked(g)),(0,[]),name+' won')
+@proof
+def the_smoke_comes_again_only_by_the_same_door():
+    g=G(); g.crossing(5); node=node_of(g,CHASE); g.walk(node); assert g.r('smoke')
+    side=g.r('smoke_side'); back=g.r('run_exits',side); on=next(s for s in range(4) if g.r('run_exits',s)<0x80 and s!=side)
+    g.step(90); g.walk(back,side); eq(g.r('smoke'),0,'not in the next room'); g.walk(node,side^1); assert g.r('smoke'),'he went back the way he came'
+    m=ram(g); h=G(ram=m,boot=200); eq((h.r('run_node'),h.r('smoke'),h.r('smoke_side')),(node,1,side),'after a restart it stands at the door'); n=h.r('masks'); h.step(200); eq((h.r('smoke'),h.r('masks')),(1,n),'and waits for him to begin')
+    g.walk(g.r('run_exits',on),on); eq(g.r('smoke'),0); g.walk(node,on^1); eq((g.r('smoke'),smoked(g)),(0,[]),'he got through')
+@proof
+def the_smoke_and_the_pages():
+    "a page over it takes the tiles it uses, and gives them back"
+    g=chase(CHASES[3]); still(g); g.w('px',220); g.w('inv',99); g.w('smoke_wait',0); g.w('smoke_x',60); g.step(12); m=g.p.memory
+    tiles=lambda: bytes(m[0,0x9000+93*16+i] for i in range(144)); rom=lambda: bytes(m[BANK['smoke_tiles'],SYM['smoke_tiles']+g.r('smoke_step')*144+i] for i in range(144)); eq(tiles(),rom())
+    for key in ('start','select'):
+        g.p.button(key,4); g.step(40); g.w('inv',99); x=g.r('smoke_x'); g.step(30); eq(g.r('smoke_x'),x,'it stands still behind the page'); g.p.button(key,4); g.step(30); eq(tiles(),rom(),key); assert smoked(g)
+@proof
+def the_smoke_can_end_a_run():
+    g=chase(CHASES[0]); still(g); g.w('masks',1); g.w('mercy',0) if 'mercy' in SYM else 0; g.step(100); eq((g.r('masks'),g.r('killer')),(0,0x40|6),'by the Snuffer')
+@proof
+def the_smoke_drops_no_frame():
+    "every chase room as it is, both ways round, with him fighting on at its edge"
+    most=0
+    for name in CHASES:
+        for flip in (0,1):
+            g=chase(name,flip); f='left' if flip else 'right'; g.step(30); l=g.logic; t=g.t; late=[]
+            for i in range(600):
+                g.w('masks',6); b=g.logic; g.hold(f,*(('b',) if i%24<3 else ()),*(('a',) if i%50>40 else ())); g.step(1)
+                if in_from(g)>150: g.w('px',150 if not flip else g.r('room_right')-150)
+                if g.logic==b: late.append((i,g.r('smoke_x')))
+            print('   ',name,flip,'late',len(late),late[:4]); most=max(most,len(late))
+    eq(most,0)
 def one(n):
     import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')
@@ -1332,6 +1442,6 @@ def leave_with_parent():
 if __name__=='__main__':
     from multiprocessing import Pool
     names=[f.__name__ for f in T if not sys.argv[1:] or f.__name__ in sys.argv[1:]]; bad=0
-    with Pool(4,leave_with_parent) as pool:
+    with Pool(int(os.environ.get("JOBS", 4)),leave_with_parent) as pool:
         for n,r,o in pool.imap(one,names): bad+=r!='PASS'; print(r[:4],n,r[5:]); print(o,end='',flush=True)
     print('failed:',bad,'of',len(names))

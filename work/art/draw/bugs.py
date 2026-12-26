@@ -1,6 +1,7 @@
 """The thirteen creatures of FULL.md and their tough versions. Each is a function that poses its parts, so every frame
 keeps the same anatomy. They face right. y runs down to the floor at 16; a tall one may reach up to -16.
 Colours: 1 ink, 2 body, 3 light. An ink outline goes round everything at the end."""
+from tempfile import gettempdir
 from kit import np, Image, ImageDraw, to8, smooth
 POSES = ['move_1', 'move_2', 'wind_1', 'wind_2', 'hit_1', 'hit_2', 'tired', 'stun', 'body']
 
@@ -468,4 +469,4 @@ if __name__ == '__main__':
             for y, x in np.argwhere(a): c.putpixel((int(x) + 1, int(y) + 3), to8(BONE[a[y, x] - 1]))
             out.paste(c, (j * 18, Y))
         Y += h
-    out.resize((out.width * S, out.height * S), 0).save('/tmp/bugs.png'); print(out.size)
+    out.resize((out.width * S, out.height * S), 0).save(f'{gettempdir()}/bugs.png'); print(out.size)

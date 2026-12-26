@@ -4,7 +4,7 @@
 
 [Rootwell](v2/rootwell.wav) · [Mothwood](v2/mothwood.wav) · [23 singles](v2/) · [Levels and pitches](levels.tsv) · [Prior blind result](blind/2026-12-26.md)
 
-Use the 23 filenames from `new/` to select the singles in `v2/`. Copy under random names for the listener. Every single has the same 800 ms window. The WAVs contain just PCM and the format header. Keep the key and this note separate. The goal is 12/14 with nobody mistaking the alarm for a reward. I can't reliably judge these by ear here. Recognition, the feel of the ladder, masking on a handheld and fatigue all need listening. Approval was pending at this stage. Only the sample exists and nothing has been installed.
+Use the 23 filenames from `new/` to select the singles in `v2/`. Copy under random names for the listener. Every single has the same 800 ms window. The WAVs contain just PCM and the format header. Keep the key and this note separate. The goal is 12/14 with nobody mistaking the alarm for a reward. I can't reliably judge these by ear here. Recognition, the feel of the ladder, masking on a handheld and fatigue all need listening. The comparison is complete. Keep the existing effects. Only the sample exists and nothing has been installed.
 
 ### Changes to hear
 

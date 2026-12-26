@@ -1,6 +1,7 @@
 """A sample, not installed: the title as one great light with everything else black against it. python mood_title.py OUT.gif
 The light is painted as one number for every pixel, 0 black to 10 white-hot, over one warm ramp. Three neighbouring steps and black make a palette, and every tile
 takes the palette that shows it best. The picture's own flips are found, so the glow's right side costs next to nothing."""
+from tempfile import gettempdir
 from pictures import *
 from paint import _4
 from gb import Hero, Screen
@@ -76,7 +77,7 @@ def new(f):
     pg, _ = PG; q = Page(); q.a, q.p, q.pals = pg.a.copy(), pg.p.copy(), pg.pals; words_on('title', q); s = Screen(160, 144); im = s.show(np.array(q.image()), np.zeros((144, 160), bool), *cast(f)); assert s.lost == 0, s.lost; return Image.fromarray(im), s
 if __name__ == '__main__':
     PG = picture(); im, s = new(0); print('tiles', tiles_of(PG[0]), 'today', tiles_of(made('title')[1]), 'palettes', sorted(set(PG[0].p.ravel().tolist())), 'sprites', max(new(f)[1].oam for f in range(STEPS)), 'a line', max(new(f)[1].most for f in range(STEPS)))
-    news = [new(f)[0] for f in range(STEPS)]; olds = [shown('title', f)[0] for f in range(4)]; news[0].save('/tmp/mood_1x.png'); Z = 4; W, H = 160 * Z, 144 * Z; TOP_, GAP = 28, 16
+    news = [new(f)[0] for f in range(STEPS)]; olds = [shown('title', f)[0] for f in range(4)]; news[0].save(f'{gettempdir()}/mood_1x.png'); Z = 4; W, H = 160 * Z, 144 * Z; TOP_, GAP = 28, 16
     font = ImageFont.load_default(18); ends = 168; cuts = sorted({*range(0, ends, HOLD), *range(0, ends, 6)}) + [ends]; out = []; ms = []                      # both loops, for as long as they take to meet again
     for a, b in zip(cuts, cuts[1:]):
         o = Image.new('RGB', (W * 2 + GAP, H + TOP_), (16, 16, 20)); d = ImageDraw.Draw(o); d.text((4, 3), 'SAMPLE', fill=(255, 190, 90), font=font); d.text((W + GAP + 4, 3), 'TODAY', fill=(170, 170, 185), font=font)
