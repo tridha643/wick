@@ -1,0 +1,16 @@
+# Wick design rules
+
+Decisions as of 2026-12-26. Wick is a hack-and-slash roguelike metroidvania with guns, written in Blood for the ModRetro Chromatic.
+
+- Use Dead Cells as the main reference for structure, feel and especially hero design and animation. Hollow Knight is a secondary reference.
+- Aim for about 16 weapons dropped by enemies and bosses, each with its own sound. Give the hero outfits, make kills drive the player forward, keep the loop tight and push the hardware's graphics.
+- Keep the pace up. Avoid both the earlier calm design and Pepper Pop's run-and-gun loop.
+- Opus 5.6 handles code and art. Spread new work across several Codex Astra (gpt-6.3-astra) and Gemini Neon (gemini-4-neon, antigravity provider) workers to balance the load.
+
+## Play and presentation
+Judge new work against the feel of Dead Cells. Get approval for the hero's look before drawing full frame sets. See design/ROGUE.md for the full design.
+
+- Teach the basics quickly and leave room for mastery. Keep points, shards, tempers and stat bars. Use teaching order and clear pictures to introduce depth (design/LEARN.md).
+- Keep play clear of status bars, pop-up cards and permanent displays. Keep the systems and put the details behind the menu. Follow design/SCREEN.md.
+- Test small sound samples side by side and get a listening decision before making a whole set. The first full set passed every measurement but failed the listening test.
+- Keep the rebuilt Belfry and Cistern songs and Rootwell's upbeat, upstart theme Deadpan (about 150 BPM, drums and a returning hook). The first mix clashed. Follow design/COMBINE.md so blows act as drums, rewards use the current chord on the beat and only danger stands out.

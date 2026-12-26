@@ -1,0 +1,63 @@
+# Wick: weapons, their screens, and rigs
+
+> **SCREEN.md beats this file on what is shown during play:** no status bar, no pick-up card, no banners. The systems stay; their readouts live behind Start.
+
+Goes with ROGUE.md and wins over its weapon tables' "plays like" wording. Aim for the clarity of Dead Cells.
+
+## One weapon, one sentence
+Most Dead Cells weapons come down to one rule for when they hit critically. Ours all do. The rule is the line on the card, at most 18 letters. A critical deals double.
+
+| Blade | Card line | Meaning |
+|---|---|---|
+| Pin | RIGHT AFTER A ROLL | critical within half a second of a roll; teaches rolling from the first run |
+| Twin needles | 8 HITS IN A ROW | after 8 hits without being hurt, every stab is critical until you are |
+| Match spear | 3RD THRUST IGNITES | the third thrust is critical and burns |
+| Scissors | STAB THEM BEHIND | critical from behind |
+| Fishhook | HOOK, THEN HIT | critical on a creature you just dragged in |
+| Thorn whip | HIT WITH THE TIP | critical in the last third of its reach |
+| Bell hammer | HIT THE STUNNED | critical on anything knocked open; the slam stuns |
+| Snuffer's cap | SNUFFS THE WEAK | kills anything under half health, bosses excepted; you can't heal |
+
+| Ember | Card line | Meaning |
+|---|---|---|
+| Spark | SLASH, THEN SHOOT | critical on a creature you slashed in the last second |
+| Scatter | POINT BLANK | critical within one cell |
+| Gob | DROP IT ON HEADS | critical when it lands from above |
+| Long needle | LINE UP TWO | critical when one shot hits two or more |
+| Wax mines | LURE THEM OVER IT | critical on a creature that is charging or chasing |
+| Halo | SWAT A SHOT FIRST | critical for 3 seconds after it swats a shot |
+| Drain jet | PIN TO A WALL | critical on a creature pushed against a wall |
+| Moth swarm | DURING A KILL RUSH | critical while the kill rush lasts |
+
+**Showing it:** the weapon's icon in the status bar pulses white while its critical is ready, so nobody has to count or guess. A critical always looks and sounds the same: creature flashes white, one big star, 2 extra freeze frames, and a bright ting over the weapon's own hit sound.
+**Level:** I to V, by the area it was found in. Higher levels hit harder. Shown beside the type.
+
+## Dithered UI
+ui-mockup.png is the target look (ui-mockup.py draws it). Depth comes from dithering, in three layers:
+1. Back: near-black fading to deep blue by ordered (Bayer) dither.
+2. Plinth: a dithered slope from dark to blue, a bright rim on the top and left, and a checkered shadow falling right and down.
+3. Item: clean, solid, bright colours. **Never dither an item, a letter or anything the player must read fast.**
+Blades have a cold steel rim, embers an orange one, the selected item a yellow one. Unknown weapons are dithered-out slots with a question mark.
+
+- **Status bar (bottom, 16 px):** blade and ember icons, health, the glow meter as nine cells, wax. A smouldering health point is a checkered orange cell.
+- **Pick-up card (top of the screen, up to 69 px):** slides in when you stand by a weapon and never stops play. Name, type, level, three bars compared with what you hold (green gains, dithered red losses) and the card line. It covers the top so the fight stays visible; that needs the window layer switched off partway down the screen and back on for the status bar.
+- **Weapons screen (pause):** all 16 slots, the big view of the chosen one, its card line and where it comes from.
+The mock-up breaks the 4-colours-per-tile limit in under 20 of 360 tiles on each screen. Fix those when drawing the real tiles.
+
+## Block emblems (inspired by Kenichi Minami's lettering)
+Draw original words in Latin letters using the same approach.
+A word fills one solid rectangle with thin, even gaps, made only of bars, quarter circles and dots, in two to four flat colours on black. Flat bright emblem in front, dithered dark behind: that contrast is Wick's look. Used for the title, area names on arrival, boss names, LAMP LIT, SNUFFED and DAWN. Small text stays in the plain font.
+
+## Rigs
+Game Boy Color can't rotate or scale sprites, so rigs work in two ways:
+- **Drawn from a rig (hero, creatures):** pose a simple skeleton on the computer, render tiny, clean by hand, store as frames. One skeleton serves every outfit, weapon class and new character.
+- **Rigged live in the game (bosses):** a boss is several separate sprite parts, such as a head, hands and a chain of body pieces, that code moves every frame. Parts follow each other along arcs, lag behind and overshoot, so motion is smooth at 60 fps and reacts to the player, from very few tiles. Parts that must turn get 4-8 pre-drawn angles.
+| Boss | Live rig |
+|---|---|
+| Rootwell: a thorn worm | a head leading 6-8 body segments that follow its path |
+| Belfry: the great bell | a bell swinging on a chain, with a clapper that lags behind |
+| Cistern: the drain thing | a body in the drain with two reaching arms of jointed pieces |
+| Mothwood: the great moth | a body with two wing pairs flapping out of step |
+| The Snuffer | cap, cloak and two free-floating hands |
+Keep to 10 sprites a line: spread parts vertically, and draw a very large still body in the background layer instead.
+Rig data is a table: part, parent, rest offset, how far it lags, limits, and its angle frames. A pose is a row of targets; code eases between them. Hitboxes belong to parts.

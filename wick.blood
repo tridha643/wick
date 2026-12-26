@@ -1,0 +1,1991 @@
+/// Wickfall: a candle falls down a well, and its gun is in its boots.
+///
+/// The loop: fall, shoot down to slow the fall and clear the way, stomp to reload without landing.
+/// Six kills before touching ground heals a heart. Every eighth room is a camp: pick one of three
+/// gifts, the gate opens, and the well changes colour and gets meaner. Each metre is a point, and
+/// each kill is worth ten points for every link in the chain, so diving through monsters pays.
+///
+/// The world is a loop 256 pixels tall, so every height is one byte and wraps by itself.
+/// Tiles live at 0xD000 and their colours at 0xD400, laid out exactly like video memory.
+namespace pepper.wick
+
+const SOLID: u8 = 32
+const FALLING: u8 = 1
+const DEAD: u8 = 2
+const PLAYER_LINE: u8 = 36
+const SHOT_SLOTS: u64 = 10
+const SPARK_SLOTS: u64 = 8
+const MONSTER_SLOTS: u8 = 12
+const ROOMS_PER_DEPTH: u8 = 7
+const CAMP_ROOM: u8 = 32
+const START_ROOM: u8 = 33
+const CHAIN_HEAL: u8 = 6
+const FIRST_AMMO: u8 = 8
+const MOST_AMMO: u8 = 12
+const FIRST_HEARTS: u8 = 4
+const MOST_HEARTS: u8 = 5
+
+const KEY_RIGHT: u8 = 0x01
+const KEY_LEFT: u8 = 0x02
+const KEY_A: u8 = 0x10
+const KEY_B: u8 = 0x20
+
+const CRAWLER: u8 = 1
+const MOTH: u8 = 2
+const URCHIN: u8 = 3
+const POOF: u8 = 4
+/// From the second depth: a crawler under a shell. Three shots, or one stomp.
+const SHELL: u8 = 5
+/// From the third depth: a floating eye that spits embers up at the candle.
+const EYE: u8 = 6
+/// The shot kind for an eye's ember. It only hurts the candle.
+const EMBER_SHOT: u8 = 6
+
+const GIFT_CLIP: u8 = 1
+const GIFT_TRIPLE: u64 = 2
+const GIFT_PIERCE: u64 = 3
+const GIFT_RELOAD: u64 = 4
+const GIFT_BLAST: u64 = 5
+
+/// First sprite tiles, in the order `pepper.wick_art.sprites` packs them.
+const HERO_RUN: u8 = 4
+const HERO_FALL: u8 = 12
+const HERO_RISE: u8 = 16
+const CRAWLER_TILE: u8 = 20
+const MOTH_TILE: u8 = 28
+const URCHIN_TILE: u8 = 36
+const POOF_TILE: u8 = 44
+const GIFT_TILE: u8 = 48
+const SHOT_TILE: u8 = 72
+const SIDE_SHOT_TILE: u8 = 74
+const SPARK_TILE: u8 = 76
+const DIGIT_TILE: u8 = 80
+const SHELL_TILE: u8 = 100
+const EYE_TILE: u8 = 108
+const EMBER_TILE: u8 = 116
+
+priv fn rgb(r: u64, g: u64, b: u64) -> u64 { r | g << 5 | b << 10 }
+
+priv fn palettes(colours: [u64]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in colours {
+        out.push((c & 0xFF).to_u8())
+        out.push((c >> 8).to_u8())
+    }
+    out
+}
+
+priv fn declare_memory(mut p: pepper.sm83.Asm) {
+    p.place("zero", 0)
+    p.place("monsters", 0xC400)
+    p.place("queue", 0xC500)
+    p.place("sparks", 0xC600)
+    p.vars("state keys press frame stop shake seed music_wait music_step tint tint_ready")
+    p.vars("px py vy vfrac speed hfrac dir ground coyote jump_wait inv hearts anim steps")
+    p.vars("firing seed_wait ammo ammo_max chain heal_chain started over_wait")
+    p.vars("cam old_cam gen_y room_row room_n room_id last_room biome")
+    p.array("room_ptr", 2)
+    p.array("score", 4)
+    p.array("best", 4)
+    p.vars("qx qy q_read q_write q_left")
+    p.array("hud", 20)
+    p.vars("camp camp_y near")
+    p.array("gift", 3)
+    p.array("own", 6)
+    p.vars("want taken pay")
+    p.vars("m_i m_kind m_x m_y m_dir m_hp m_timer m_a m_b new_kind new_x new_hp")
+    p.vars("oam_i s_x s_y s_tile s_attr spark_half b_x b_y b_kind b_life")
+    for i in 0..SHOT_SLOTS { p.array("b$i", 4) }
+}
+
+// ---- memory and video ----
+
+priv fn emit_video(mut p: pepper.sm83.Asm) {
+    // Copies BC bytes from HL to DE.
+    p.label("memcpy")
+    p.op([0x2A, 0x12, 0x13, 0x0B, 0x78, 0xB1])
+    p.jump_if(.NZ, "memcpy")
+    p.ret()
+
+    // Zeroes BC bytes from HL.
+    p.label("memzero")
+    p.op([0xAF, 0x22, 0x0B, 0x78, 0xB1])
+    p.jump_if(.NZ, "memzero")
+    p.ret()
+
+    p.label("lcd_off")
+    p.op([0xF0, 0x40, 0x07])
+    p.ret_if(.NC)
+    p.label("lcd_wait")
+    p.op([0xF0, 0x44, 0xFE, 145])
+    p.jump_if(.NZ, "lcd_wait")
+    p.io(0x40, 0)
+    p.ret()
+
+    // Sends up to three changed 16-pixel rows to video memory. Only safe while the screen is blank.
+    p.label("draw_rows")
+    p.set("q_left", 3)
+    p.label("draw_rows_loop")
+    p.load("q_read")
+    p.cp_var("q_write")
+    p.ret_if(.Z)
+    p.op([0x6F, 0x26, 0xC5, 0x3C, 0xE6, 15])
+    p.store("q_read")
+    // B = which quarter of the map, C = offset in it.
+    p.op([0x7E, 0x07, 0x07, 0xE6, 3, 0x47, 0x7E, 0xE6, 0x30, 0x87, 0x87, 0x4F])
+    p.op([0x16, 0xD0])
+    p.call("send_row")
+    p.io(0x4F, 1)
+    p.op([0x16, 0xD4])
+    p.call("send_row")
+    p.io(0x4F, 0)
+    p.dec("q_left")
+    p.jump_if(.NZ, "draw_rows_loop")
+    p.ret()
+
+    // The console's block copier moves 64 bytes from page D|B to video page 0x98|B.
+    p.label("send_row")
+    p.op([0x78, 0xB2, 0xE0, 0x51, 0x79, 0xE0, 0x52])
+    p.op([0x78, 0xF6, 0x98, 0xE0, 0x53, 0x79, 0xE0, 0x54])
+    p.io(0x55, 3)
+    p.ret()
+
+    p.label("send_tint")
+    p.a(0)
+    p.store("tint_ready")
+    p.load("biome")
+    p.and(3)
+    p.op([0xCB, 0x37, 0x87, 0x87])
+    p.hl("well_palettes")
+    // The palettes are page aligned, 64 bytes each.
+    p.op([0x6F])
+    p.io(0x68, 0x80)
+    p.op([0x06, 64])
+    p.label("send_tint_loop")
+    p.op([0x2A, 0xE0, 0x69, 0x05])
+    p.jump_if(.NZ, "send_tint_loop")
+    p.ret()
+
+    p.label("random")
+    p.load("seed")
+    p.op([0x47, 0x87, 0x87, 0x80, 0xC6, 0x2F, 0x47, 0xF0, 0x04, 0xA8])
+    p.store("seed")
+    p.op([0xCB, 0x37])
+    p.ret()
+}
+
+// ---- the well ----
+
+priv fn emit_map(mut p: pepper.sm83.Asm) {
+    // A = tile under (qx, qy), HL = its address.
+    p.label("probe")
+    p.load("qy")
+    p.op([0x47, 0x07, 0x07, 0xE6, 3, 0xF6, 0xD0, 0x67, 0x78, 0xE6, 0x38, 0x87, 0x87, 0x47])
+    p.load("qx")
+    p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0xB0, 0x6F, 0x7E])
+    p.ret()
+
+    // Empties the 16x16 block under (qx, qy).
+    p.label("clear_block")
+    p.call("probe")
+    p.op([0x7D, 0xE6, 0xDE, 0x6F])
+    p.op([0xAF, 0x22, 0x77, 0x7D, 0xC6, 31, 0x6F, 0xAF, 0x22, 0x77])
+    p.op([0xCB, 0xD4, 0x32, 0x77, 0x7D, 0xD6, 31, 0x6F, 0xAF, 0x32, 0x77])
+    // Queues the row that holds `qy` for redrawing.
+    p.label("mark_row")
+    p.load("qy")
+    p.op([0xE6, 0xF0, 0x47])
+    p.load("q_write")
+    p.op([0x6F, 0x26, 0xC5, 0x70, 0x3C, 0xE6, 15])
+    p.store("q_write")
+    p.ret()
+
+    // Breaks the crate under (qx, qy).
+    p.label("break_crate")
+    p.call("clear_block")
+    p.call("sfx_crack")
+    p.jump("burst")
+
+    // Chooses the next room: a camp every so often, otherwise anything but the last one.
+    p.label("next_room")
+    p.set("room_row", 0)
+    p.load("room_n")
+    p.cp(ROOMS_PER_DEPTH)
+    p.when_else(.Z, { p =>
+        p.set("room_n", 0)
+        p.set("room_id", CAMP_ROOM)
+    }, { p =>
+        p.inc("room_n")
+        p.label("pick_room")
+        p.call("random")
+        p.and(31)
+        p.store("room_id")
+        p.load("biome")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("room_id")
+            p.and(15)
+            p.store("room_id")
+        }
+        p.load("last_room")
+        p.op([0x47])
+        p.load("room_id")
+        p.op([0xE6, 0xFE, 0xB8])
+        p.jump_if(.Z, "pick_room")
+        p.store("last_room")
+    })
+    p.label("find_room")
+    p.hl("room_data")
+    p.load("room_id")
+    p.op([0x01, (pepper.wick_level.ROOM_BYTES & 0xFF).to_u8(), (pepper.wick_level.ROOM_BYTES >> 8).to_u8()])
+    p.label("find_room_loop")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x09, 0x3D])
+        p.jump("find_room_loop")
+    }
+    p.op([0x7D])
+    p.store("room_ptr")
+    p.op([0x7C])
+    p.store_at("room_ptr", 1)
+    p.ret()
+
+    // Lays down one row of blocks at `gen_y`, with its monsters.
+    p.label("gen_row")
+    p.load("room_ptr")
+    p.op([0x5F])
+    p.load_at("room_ptr", 1)
+    p.op([0x57])
+    p.load("gen_y")
+    p.op([0x47, 0x07, 0x07, 0xE6, 3, 0xF6, 0xD0, 0x67, 0x78, 0xE6, 0x30, 0x87, 0x87, 0x6F])
+    p.op([0x06, 2])
+    p.label("gen_line")
+    p.op([0x0E, 20])
+    p.label("gen_tile")
+    p.op([0x1A, 0x13, 0x77, 0xE5])
+    // The colour table is page aligned, so the tile number is its low byte.
+    p.hl("attributes")
+    p.op([0x6F, 0x7E, 0xE1, 0xCB, 0xD4, 0x77, 0xCB, 0x94, 0x2C, 0x0D])
+    p.jump_if(.NZ, "gen_tile")
+    p.op([0x7D, 0xC6, 12, 0x6F, 0x05])
+    p.jump_if(.NZ, "gen_line")
+    for _ in 0..2u64 {
+        p.op([0x1A, 0x13])
+        p.store("new_kind")
+        p.op([0x1A, 0x13])
+        p.store("new_x")
+        p.op([0xD5])
+        p.load("new_kind")
+        p.test_a()
+        p.when(.NZ) { p => p.call("add_monster") }
+        p.op([0xD1])
+    }
+    p.op([0x7B])
+    p.store("room_ptr")
+    p.op([0x7A])
+    p.store_at("room_ptr", 1)
+    p.assign("qy", "gen_y")
+    p.call("mark_row")
+
+    // The camp's gifts wait on the row above its floor.
+    p.load("room_id")
+    p.cp(CAMP_ROOM)
+    p.when(.Z) { p =>
+        p.load("room_row")
+        p.cp(5)
+        p.when(.Z) { p =>
+            p.set("camp", 1)
+            p.assign("camp_y", "gen_y")
+            p.call("roll_gifts")
+        }
+    }
+    p.inc("room_row")
+    p.load("room_row")
+    p.cp(8)
+    p.jump_if(.Z, "next_room")
+    p.ret()
+
+    p.label("add_monster")
+    // Deeper down, half the crawlers wear shells and half the moths are eyes.
+    p.call("random")
+    p.and(1)
+    p.when(.NZ) { p =>
+        p.load("new_kind")
+        p.cp(CRAWLER)
+        p.when(.Z) { p =>
+            p.load("biome")
+            p.test_a()
+            p.when(.NZ) { p => p.set("new_kind", SHELL) }
+        }
+        p.load("new_kind")
+        p.cp(MOTH)
+        p.when(.Z) { p =>
+            p.load("biome")
+            p.cp(2)
+            p.when(.NC) { p => p.set("new_kind", EYE) }
+        }
+    }
+    // Hit points: crawler 1, moth 2, urchin 3, shell 3, eye 2.
+    p.assign("new_hp", "new_kind")
+    p.load("new_kind")
+    p.cp(SHELL)
+    p.when(.Z) { p => p.set("new_hp", 3) }
+    p.load("new_kind")
+    p.cp(EYE)
+    p.when(.Z) { p => p.set("new_hp", 2) }
+    p.op([0x21, 0x00, 0xC4, 0x06, MONSTER_SLOTS])
+    p.label("add_monster_loop")
+    p.op([0x7E, 0xB7])
+    p.when(.Z) { p =>
+        p.op([0xE5])
+        p.load("new_kind")
+        p.op([0xE1, 0x22])
+        p.load("new_x")
+        p.op([0x22])
+        p.load("gen_y")
+        p.op([0x22])
+        // Half start out facing left.
+        p.load("seed")
+        p.op([0xCB, 0x3F, 0xE6, 1, 0x22])
+        p.load("new_hp")
+        p.op([0x22, 0xAF, 0x22, 0x22, 0x77])
+        p.ret()
+    }
+    p.op([0x7D, 0xC6, 8, 0x6F, 0x05])
+    p.jump_if(.NZ, "add_monster_loop")
+    p.ret()
+}
+
+/// Flags after this: `.NC` when the well is solid at the player's position plus an offset.
+priv fn probe_player(mut p: pepper.sm83.Asm, dx: u8, dy: u8) {
+    p.load("px")
+    p.add(dx)
+    p.store("qx")
+    p.load("py")
+    p.add(dy)
+    p.store("qy")
+    p.call("probe")
+    p.cp(SOLID)
+}
+
+/// Same, just ahead of the monster being updated.
+priv fn probe_monster(mut p: pepper.sm83.Asm, dy: u8) {
+    p.load("m_dir")
+    p.test_a()
+    p.when_else(.NZ, { p => p.a(0xFF) }, { p => p.a(16) })
+    p.add_var("m_x")
+    p.store("qx")
+    p.load("m_y")
+    p.add(dy)
+    p.store("qy")
+    p.call("probe")
+    p.cp(SOLID)
+}
+
+// ---- sound ----
+
+/// Pulse steps are (frames, duty, envelope, Hz), noise steps (frames, envelope, NR43).
+priv fn effect(mut p: pepper.sm83.Asm, name: str, priority: u8, pulse: [(u8, u8, u8, u64)], noise: [(u8, u8, u8)]) {
+    p.label("sfx_$name")
+    if pulse.len() > 0 {
+        p.de("pulse_$name")
+        p.a(priority)
+        if noise.len() > 0 { p.call("start_pulse") } else { p.jump("start_pulse") }
+    }
+    if noise.len() > 0 {
+        p.de("noise_$name")
+        p.a(priority)
+        p.jump("start_noise")
+    }
+
+    if pulse.len() > 0 {
+        p.label("pulse_$name")
+        for step in pulse {
+            let pitch = 2048 - (131072 + step.3 / 2) / step.3
+            p.op([step.0, step.1 << 6, step.2, (pitch & 255).to_u8(), (pitch >> 8 | 0x80).to_u8()])
+        }
+        p.op([0])
+    }
+    if noise.len() > 0 {
+        p.label("noise_$name")
+        for step in noise { p.op([step.0, step.1, step.2]) }
+        p.op([0])
+    }
+}
+
+priv fn emit_sound(mut p: pepper.sm83.Asm) {
+    p.label("sfx_tick")
+    p.call("tick_pulse")
+    p.jump("tick_noise")
+
+    // Independent voices let a gunshot under a pickup keep its noise attack.
+    for voice in [("pulse", 0x12u8), ("noise", 0x21)] {
+        let name = voice.0
+        let envelope = voice.1
+        p.array(name, 4) // priority, frames left, next step (little endian)
+        p.label("tick_$name")
+        p.hl(name)
+        p.op([0x7E, 0xB7])
+        p.ret_if(.Z)
+        p.op([0x23, 0x35])
+        p.ret_if(.NZ)
+        p.op([0x23, 0x5E, 0x23, 0x56, 0x2B, 0x2B]) // DE = next step, HL = timer
+        p.op([0x1A, 0xB7])
+        p.jump_if(.NZ, "play_$name")
+        p.op([0x2B, 0x77])
+        // Trigger at zero volume with the DAC still on to avoid a pop.
+        p.io(envelope, 0x08)
+        p.io(envelope + 2, 0x80)
+        p.ret()
+
+        // A = priority, DE = script. Play the attack immediately.
+        p.label("start_$name")
+        p.hl(name)
+        p.op([0xBE])
+        p.ret_if(.C)
+        p.op([0x22, 0x1A])
+        p.label("play_$name")
+        p.op([0x22, 0x13])
+        // Copy the step to NR11–14 or NR42–43. Noise always triggers with NR44 = 0x80.
+        let first = if name == "pulse" { 0x11u8 } else { 0x21 }
+        let last = if name == "pulse" { 0x14u8 } else { 0x22 }
+        for reg in first..last + 1 { p.op([0x1A, 0x13, 0xE0, reg]) }
+        if name == "noise" { p.io(0x23, 0x80) }
+        p.op([0x73, 0x23, 0x72])
+        p.ret()
+    }
+
+    effect(mut p, "jump", 1, [
+        (1, 2, 0x81, 262), (1, 2, 0x91, 349), (2, 1, 0x81, 466),
+        (2, 1, 0x61, 587), (4, 0, 0x41, 699),
+    ], [])
+    effect(mut p, "load", 1, [(2, 0, 0x61, 659), (4, 1, 0x51, 988)], [(1, 0x41, 0x32)])
+    effect(mut p, "empty", 2, [(1, 0, 0x61, 294)], [(1, 0x71, 0x37), (1, 0x31, 0x52)])
+    effect(mut p, "shot", 2, [
+        (1, 1, 0x71, 932), (1, 2, 0x61, 587), (2, 2, 0x31, 330),
+    ], [(1, 0x51, 0x35), (2, 0x31, 0x53)])
+    effect(mut p, "spit", 3, [], [
+        (2, 0x41, 0x54), (2, 0x62, 0x44), (2, 0x82, 0x35),
+        (2, 0x91, 0x25), (4, 0x51, 0x14),
+    ])
+    effect(mut p, "crack", 3, [], [
+        (1, 0xB1, 0x34), (1, 0x61, 0x4B), (1, 0x91, 0x47), (3, 0x41, 0x55),
+    ])
+    effect(mut p, "boom", 4, [
+        (1, 0, 0xB1, 554), (1, 1, 0x91, 311), (3, 2, 0x61, 175),
+    ], [
+        (1, 0xD1, 0x34), (2, 0xB1, 0x4D), (1, 0xB1, 0x43),
+        (2, 0x91, 0x56), (4, 0x51, 0x5B),
+    ])
+    // A stomp always falls through to kill. Keep its deeper impact on both voices.
+    effect(mut p, "stomp", 5, [
+        (1, 2, 0xC1, 392), (1, 2, 0xC1, 233), (2, 2, 0xB1, 147), (4, 1, 0x61, 98),
+    ], [(1, 0xB1, 0x45), (2, 0x81, 0x64), (2, 0x41, 0x55)])
+    effect(mut p, "gift", 6, [
+        (3, 1, 0xA1, 659), (3, 1, 0xA1, 880), (3, 1, 0x91, 1047),
+        (5, 2, 0x81, 1319), (5, 0, 0x41, 1760),
+    ], [])
+    effect(mut p, "ouch", 7, [
+        (3, 2, 0xC2, 440), (2, 2, 0x91, 415), (4, 1, 0xC2, 247), (6, 1, 0x71, 208),
+    ], [(1, 0xA1, 0x36), (3, 0x71, 0x53)])
+    effect(mut p, "death", 8, [
+        (4, 2, 0xC2, 440), (4, 1, 0xB2, 294), (5, 2, 0xA2, 208),
+        (5, 1, 0x82, 147), (12, 2, 0x62, 110),
+    ], [(2, 0xC1, 0x45), (4, 0x91, 0x63), (8, 0x51, 0x75)])
+
+    p.label("music")
+    p.dec("music_wait")
+    p.ret_if(.NZ)
+    p.set("music_wait", 8)
+    p.load("music_step")
+    p.inc("music_step")
+    p.and(63)
+    p.op([0x87, 0x87, 0x5F])
+    p.hl("song")
+    p.op([0x6B, 0x2C, 0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x57, 0x2D])
+        p.io(0x16, 0x40)
+        p.io(0x17, 0x53)
+        p.op([0x7E, 0xE0, 0x18, 0x7A, 0xE0, 0x19, 0x2C])
+    }
+    p.op([0x2C, 0x2C, 0x7E, 0xB7])
+    p.when_else(.NZ, { p =>
+        p.op([0x57, 0x2D, 0xAF, 0xE0, 0x1A])
+        p.io(0x1A, 0x80)
+        p.io(0x1C, 0x40)
+        p.op([0x7E, 0xE0, 0x1D, 0x7A, 0xE0, 0x1E])
+    }, { p => p.op([0xE0, 0x1A]) })
+    p.ret()
+}
+
+// ---- the candle ----
+
+priv fn emit_player(mut p: pepper.sm83.Asm) {
+    p.label("step_right")
+    probe_player(mut p, 12, 4)
+    p.jump_if(.NC, "bonk")
+    probe_player(mut p, 12, 14)
+    p.jump_if(.NC, "bonk")
+    p.inc("px")
+    p.ret()
+    p.label("step_left")
+    probe_player(mut p, 3, 4)
+    p.jump_if(.NC, "bonk")
+    probe_player(mut p, 3, 14)
+    p.jump_if(.NC, "bonk")
+    p.dec("px")
+    p.ret()
+    p.label("bonk")
+    p.set("speed", 0)
+    p.ret()
+
+    // C clear when either foot is on something solid.
+    p.label("feet")
+    probe_player(mut p, 5, 16)
+    p.ret_if(.NC)
+    probe_player(mut p, 10, 16)
+    p.ret()
+
+    p.label("step_down")
+    p.call("feet")
+    p.when(.NC) { p =>
+        p.set("vy", 0)
+        p.set("steps", 1)
+        p.ret()
+    }
+    p.inc("py")
+    p.ret()
+
+    p.label("step_up")
+    // The top of the screen is as high as it goes.
+    p.load("py")
+    p.sub_var("cam")
+    p.jump_if(.Z, "head_stop")
+    probe_player(mut p, 5, 2)
+    p.jump_if(.NC, "head_hit")
+    probe_player(mut p, 10, 2)
+    p.jump_if(.NC, "head_hit")
+    p.dec("py")
+    p.ret()
+    p.label("head_hit")
+    p.op([0xE6, 0xFC])
+    p.cp(pepper.wick_level.CRATE)
+    p.when(.Z) { p => p.call("break_crate") }
+    p.label("head_stop")
+    p.set("vy", 0)
+    p.set("steps", 1)
+    p.ret()
+
+    p.label("player")
+    p.tick_down("inv")
+    p.tick_down("jump_wait")
+    p.tick_down("seed_wait")
+
+    p.load("keys")
+    p.and(KEY_RIGHT | KEY_LEFT)
+    p.when_else(.Z, { p =>
+        p.load("speed")
+        p.sub(5)
+        p.when(.C) { p => p.a(0) }
+        p.store("speed")
+    }, { p =>
+        p.and(KEY_LEFT)
+        p.when(.NZ) { p => p.a(1) }
+        p.cp_var("dir")
+        p.when(.NZ) { p =>
+            p.store("dir")
+            p.set("speed", 8)
+        }
+        p.load("speed")
+        p.add(3)
+        p.cp(28)
+        p.when(.NC) { p => p.a(28) }
+        p.store("speed")
+        p.inc("anim")
+    })
+    p.load("hfrac")
+    p.add_var("speed")
+    p.op([0x47, 0xE6, 0x0F])
+    p.store("hfrac")
+    p.op([0x78, 0xCB, 0x37, 0xE6, 0x0F])
+    p.when(.NZ) { p =>
+        p.store("steps")
+        p.label("walk_loop")
+        p.load("dir")
+        p.test_a()
+        p.when_else(.Z, { p => p.call("step_right") }, { p => p.call("step_left") })
+        p.dec("steps")
+        p.jump_if(.NZ, "walk_loop")
+    }
+
+    // Standing refills the clip and ends the chain.
+    p.set("ground", 0)
+    p.load("vy")
+    p.op([0xCB, 0x7F])
+    p.when(.Z) { p =>
+        p.call("feet")
+        p.when(.NC) { p =>
+            p.set("ground", 1)
+            p.set("coyote", 6)
+            p.a(0)
+            for name in ["vy", "vfrac", "chain", "heal_chain", "firing"] { p.store(name) }
+            p.load("ammo")
+            p.cp_var("ammo_max")
+            p.when(.NZ) { p =>
+                p.assign("ammo", "ammo_max")
+                p.call("sfx_load")
+            }
+        }
+    }
+    p.load("ground")
+    p.test_a()
+    p.when(.Z) { p => p.tick_down("coyote") }
+
+    // A jumps from the ground. A new press in the air starts the boots firing.
+    p.load("press")
+    p.and(KEY_A)
+    p.when(.NZ) { p => p.set("jump_wait", 6) }
+    p.load("press")
+    p.and(KEY_A | KEY_B)
+    p.when(.NZ) { p =>
+        p.load("coyote")
+        p.test_a()
+        p.when(.Z) { p => p.set("firing", 1) }
+    }
+    p.load("jump_wait")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("coyote")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.set("vy", 0xC6)
+            p.a(0)
+            for name in ["jump_wait", "coyote", "ground", "firing"] { p.store(name) }
+            p.call("sfx_jump")
+        }
+    }
+
+    p.load("ground")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("vy")
+        p.op([0xCB, 0x7F])
+        p.when_else(.NZ, { p =>
+            // Rising: let go of A early for a shorter jump.
+            p.load("keys")
+            p.and(KEY_A)
+            p.when_else(.NZ, { p => p.op([0x06, 3]) }, { p => p.op([0x06, 7]) })
+            p.load("vy")
+            p.op([0x80])
+        }, { p =>
+            p.add(3)
+            p.cp(40)
+            p.when(.NC) { p => p.a(40) }
+        })
+        p.store("vy")
+        p.call("fire")
+    }
+
+    p.load("vy")
+    p.op([0xCB, 0x7F])
+    p.when(.NZ) { p => p.op([0x2F, 0x3C]) }
+    p.add_var("vfrac")
+    p.op([0x47, 0xE6, 0x0F])
+    p.store("vfrac")
+    p.op([0x78, 0xCB, 0x37, 0xE6, 0x0F])
+    p.when(.NZ) { p =>
+        p.store("steps")
+        p.load("vy")
+        p.op([0xCB, 0x7F])
+        p.when_else(.NZ, { p =>
+            p.label("rise_loop")
+            p.call("step_up")
+            p.dec("steps")
+            p.jump_if(.NZ, "rise_loop")
+        }, { p =>
+            p.label("fall_loop")
+            p.call("step_down")
+            p.dec("steps")
+            p.jump_if(.NZ, "fall_loop")
+        })
+    }
+    p.ret()
+
+    // One shot from the boots. Its kick turns a fall into a short hover.
+    p.label("fire")
+    p.load("firing")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("keys")
+    p.and(KEY_A | KEY_B)
+    p.when(.Z) { p =>
+        p.store("firing")
+        p.ret()
+    }
+    p.load("seed_wait")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("seed_wait", 8)
+    p.load("ammo")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.store("firing")
+        p.jump("sfx_empty")
+    }
+    p.dec("ammo")
+    p.call("sfx_shot")
+    p.load("vy")
+    p.op([0xCB, 0x7F])
+    p.when(.Z) { p => p.set("vy", 0xF4) }
+    p.load("px")
+    p.add(4)
+    p.store("b_x")
+    p.load("py")
+    p.add(8)
+    p.store("b_y")
+    p.op([0x3E, 1])
+    p.call("add_shot")
+    p.load_at("own", GIFT_TRIPLE)
+    p.test_a()
+    p.ret_if(.Z)
+    p.a(2)
+    p.call("add_shot")
+    p.a(3)
+    p.jump("add_shot")
+
+    p.label("hurt")
+    p.load("inv")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("inv", 90)
+    p.set("stop", 10)
+    p.set("shake", 16)
+    p.set("vy", 0xD8)
+    p.a(0)
+    p.store("chain")
+    p.store("heal_chain")
+    p.dec("hearts")
+    p.jump_if(.NZ, "sfx_ouch")
+    p.set("state", DEAD)
+    p.set("over_wait", 40)
+    p.assign("qx", "px")
+    p.assign("qy", "py")
+    p.call("burst")
+    p.call("burst")
+    p.call("sfx_death")
+    p.jump("save_best")
+
+    // Adds A hearts, up to the most the bar can show.
+    p.label("heal")
+    p.add_var("hearts")
+    p.cp(MOST_HEARTS + 1)
+    p.when(.NC) { p => p.a(MOST_HEARTS) }
+    p.store("hearts")
+    p.jump("sfx_gift")
+}
+
+// ---- shots and sparks ----
+
+priv fn emit_shots(mut p: pepper.sm83.Asm) {
+    // Starts a shot at (b_x, b_y). A: 1 down, 2 down-left, 3 down-right, 4 left, 5 right.
+    p.label("add_shot")
+    p.store("b_kind")
+    p.cp(EMBER_SHOT)
+    p.a(20)
+    p.when(.Z) { p => p.a(60) }
+    p.store("b_life")
+    for i in 0..SHOT_SLOTS {
+        let b = "b$i"
+        p.load(b)
+        p.test_a()
+        p.when(.Z) { p =>
+            p.assign(b, "b_kind")
+            p.load("b_x")
+            p.store_at(b, 1)
+            p.load("b_y")
+            p.store_at(b, 2)
+            p.load("b_life")
+            p.store_at(b, 3)
+            p.ret()
+        }
+    }
+    p.ret()
+
+    p.label("shots")
+    for i in 0..SHOT_SLOTS {
+        let b = "b$i"
+        p.load(b)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.hl(b)
+            p.call("shot")
+        }
+    }
+    p.ret()
+
+    // Moves the shot at HL. Clears it when it hits something or burns out.
+    p.label("shot")
+    p.op([0xE5, 0x46, 0x23, 0x4E, 0x23, 0x56])
+    p.op([0x78])
+    p.cp(EMBER_SHOT)
+    p.jump_if(.Z, "ember")
+    p.op([0x78])
+    p.cp(4)
+    p.when_else(.C, { p =>
+        p.op([0x7A, 0xC6, 5, 0x57, 0x78])
+        p.cp(2)
+        p.when(.Z) { p => p.op([0x0D]) }
+        p.cp(3)
+        p.when(.Z) { p => p.op([0x0C]) }
+    }, { p =>
+        p.when_else(.Z, { p => p.op([0x79, 0xD6, 4, 0x4F]) }, { p => p.op([0x79, 0xC6, 4, 0x4F]) })
+    })
+    p.op([0x72, 0x2B, 0x71, 0x23, 0x23, 0x35])
+    p.jump_if(.Z, "shot_gone")
+    // A shot is as wide as the candle's feet, so it clears whatever they stand on.
+    p.op([0x79, 0xC6, 6])
+    p.store("qx")
+    p.op([0x7A, 0xC6, 7])
+    p.store("qy")
+    p.call("probe")
+    p.op([0xE6, 0xFC])
+    p.cp(pepper.wick_level.CRATE)
+    p.when(.Z) { p => p.call("break_crate") }
+    p.load("qx")
+    p.sub(5)
+    p.store("qx")
+    p.call("probe")
+    p.cp(SOLID)
+    p.when(.C) { p =>
+        p.op([0xE1])
+        p.ret()
+    }
+    p.op([0xE6, 0xFC])
+    p.cp(pepper.wick_level.CRATE)
+    p.when(.Z) { p => p.call("break_crate") }
+    p.label("shot_gone")
+    p.op([0xE1, 0x36, 0])
+    p.ret()
+
+    // An ember rises two pixels a frame until it hits rock, burns out, or burns the candle.
+    p.label("ember")
+    p.op([0x15, 0x15, 0x72, 0x23, 0x35])
+    p.jump_if(.Z, "shot_gone")
+    p.op([0x79])
+    p.store("b_x")
+    p.op([0x7A])
+    p.store("b_y")
+    p.add(2)
+    p.store("qy")
+    p.load("b_x")
+    p.add(3)
+    p.store("qx")
+    p.call("probe")
+    p.cp(SOLID)
+    p.jump_if(.NC, "shot_gone")
+    p.load("b_x")
+    p.sub_var("px")
+    p.add(1)
+    p.cp(13)
+    p.when(.C) { p =>
+        p.load("b_y")
+        p.sub_var("py")
+        p.add(2)
+        p.cp(15)
+        p.when(.C) { p =>
+            p.call("hurt")
+            p.jump("shot_gone")
+        }
+    }
+    p.op([0xE1])
+    p.ret()
+
+    // Four sparks at (qx, qy), written over the older half of the pool.
+    p.label("burst")
+    p.load("spark_half")
+    p.xor(20)
+    p.store("spark_half")
+    p.op([0x4F])
+    p.hl("sparks")
+    p.op([0x69])
+    p.de("spark_table")
+    p.op([0x0E, 4])
+    p.label("burst_loop")
+    p.load("qx")
+    p.op([0x22])
+    p.load("qy")
+    p.op([0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x0D])
+    p.jump_if(.NZ, "burst_loop")
+    p.ret()
+
+    p.label("draw_sparks")
+    p.set("s_tile", SPARK_TILE)
+    p.set("s_attr", 4)
+    for i in 0..SPARK_SLOTS {
+        let at = i * 5
+        p.load_at("sparks", at + 4)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x3D])
+            p.store_at("sparks", at + 4)
+            for axis in 0..2u64 {
+                p.load_at("sparks", at + 2 + axis)
+                p.op([0x47])
+                p.load_at("sparks", at + axis)
+                p.op([0x80])
+                p.store_at("sparks", at + axis)
+                if axis == 0 {
+                    p.store("s_x")
+                } else {
+                    p.sub_var("cam")
+                    p.store("s_y")
+                }
+            }
+            p.call("sprite")
+        }
+    }
+    p.ret()
+}
+
+// ---- monsters ----
+
+priv fn emit_monsters(mut p: pepper.sm83.Asm) {
+    p.label("monsters_update")
+    p.set("m_i", 0)
+    p.label("monster_loop")
+    p.load("m_i")
+    p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.de("m_kind")
+        p.op([0x01, 8, 0])
+        p.call("memcpy")
+        p.call("monster")
+        p.load("m_i")
+        p.op([0x5F, 0x16, 0xC4])
+        p.hl("m_kind")
+        p.op([0x01, 8, 0])
+        p.call("memcpy")
+    }
+    p.load("m_i")
+    p.add(8)
+    p.store("m_i")
+    p.cp(MONSTER_SLOTS * 8)
+    p.jump_if(.NZ, "monster_loop")
+    p.ret()
+
+    p.label("monster_step")
+    p.load("m_dir")
+    p.test_a()
+    p.when_else(.NZ, { p => p.dec("m_x") }, { p => p.inc("m_x") })
+    p.ret()
+
+    p.label("monster")
+    // Gone once it has scrolled off the top.
+    p.load("m_y")
+    p.sub_var("cam")
+    p.sub(192)
+    p.cp(44)
+    p.when(.C) { p =>
+        p.set("m_kind", 0)
+        p.ret()
+    }
+    p.inc("m_timer")
+    p.tick_down("m_b")
+    p.load("m_kind")
+    p.cp(POOF)
+    p.when(.Z) { p =>
+        p.load("m_timer")
+        p.cp(12)
+        p.ret_if(.C)
+        p.set("m_kind", 0)
+        p.ret()
+    }
+    p.cp(MOTH)
+    p.jump_if(.Z, "moth")
+    p.cp(EYE)
+    p.jump_if(.Z, "eye")
+
+    // Crawlers, shells and urchins pace back and forth, every frame from the third depth.
+    p.load("biome")
+    p.cp(2)
+    p.when(.C) { p =>
+        p.load("m_timer")
+        p.and(1)
+        p.jump_if(.Z, "monster_hits")
+    }
+    probe_monster(mut p, 8)
+    p.jump_if(.NC, "monster_turn")
+    // Only urchins walk off ledges.
+    p.load("m_kind")
+    p.cp(URCHIN)
+    p.when(.NZ) { p =>
+        probe_monster(mut p, 16)
+        p.jump_if(.C, "monster_turn")
+    }
+    p.call("monster_step")
+    p.jump("monster_hits")
+    p.label("monster_turn")
+    p.load("m_dir")
+    p.xor(1)
+    p.store("m_dir")
+    p.jump("monster_hits")
+
+    // Moths drift towards the flame once they are on screen, but leave camps alone.
+    p.label("moth")
+    p.load("camp")
+    p.test_a()
+    p.jump_if(.NZ, "monster_hits")
+    p.load("m_y")
+    p.sub_var("cam")
+    p.cp(130)
+    p.when(.C) { p =>
+        p.load("m_timer")
+        p.and(1)
+        p.when(.Z) { p =>
+            p.load("px")
+            p.cp_var("m_x")
+            p.when(.NZ) { p => p.when_else(.C, { p => p.dec("m_x") }, { p => p.inc("m_x") }) }
+        }
+        p.load("biome")
+        p.cp(2)
+        p.a(3)
+        p.when(.NC) { p => p.a(1) }
+        p.op([0x47])
+        p.load("m_timer")
+        p.op([0xA0])
+        p.when(.Z) { p =>
+            p.load("py")
+            p.sub_var("m_y")
+            p.when(.NZ) { p =>
+                p.op([0xCB, 0x7F])
+                p.when_else(.NZ, { p => p.dec("m_y") }, { p => p.inc("m_y") })
+            }
+        }
+    }
+
+    // Eyes hang still and spit an ember up whenever the candle is above them.
+    p.label("eye")
+    p.load("camp")
+    p.test_a()
+    p.jump_if(.NZ, "monster_hits")
+    p.load("m_timer")
+    p.and(63)
+    p.jump_if(.NZ, "monster_hits")
+    p.load("m_y")
+    p.sub_var("cam")
+    p.cp(128)
+    p.jump_if(.NC, "monster_hits")
+    p.load("m_y")
+    p.sub_var("py")
+    p.cp(128)
+    p.jump_if(.NC, "monster_hits")
+    p.load("m_x")
+    p.add(4)
+    p.store("b_x")
+    p.load("m_y")
+    p.sub(6)
+    p.store("b_y")
+    p.a(EMBER_SHOT)
+    p.call("add_shot")
+    p.call("sfx_spit")
+
+    p.label("monster_hits")
+    for i in 0..SHOT_SLOTS {
+        let b = "b$i"
+        let miss = p.fresh()
+        p.load(b)
+        p.test_a()
+        p.jump_if(.Z, miss)
+        p.cp(EMBER_SHOT)
+        p.jump_if(.Z, miss)
+        p.load_at(b, 1)
+        p.add(6)
+        p.sub_var("m_x")
+        p.cp(20)
+        p.jump_if(.NC, miss)
+        p.load_at(b, 2)
+        p.add(10)
+        p.sub_var("m_y")
+        p.cp(21)
+        p.jump_if(.NC, miss)
+        // Piercing shots keep going, and only hurt each frame they overlap.
+        p.load_at("own", GIFT_PIERCE)
+        p.test_a()
+        p.when(.Z) { p => p.store(b) }
+        p.dec("m_hp")
+        p.jump_if(.Z, "kill")
+        p.set("m_b", 8)
+        p.call("sfx_crack")
+        p.label(miss)
+    }
+
+    p.load("px")
+    p.sub_var("m_x")
+    p.add(10)
+    p.cp(21)
+    p.ret_if(.NC)
+    p.load("py")
+    p.sub_var("m_y")
+    p.add(13)
+    p.cp(26)
+    p.ret_if(.NC)
+    p.op([0x47])
+    p.load("m_kind")
+    p.cp(URCHIN)
+    p.jump_if(.Z, "hurt")
+    p.op([0x78])
+    p.cp(12)
+    p.jump_if(.NC, "hurt")
+    // A shot's kick is slow enough to still land a stomp. Only a real jump up into a monster hurts.
+    p.load("vy")
+    p.add(16)
+    p.op([0xCB, 0x7F])
+    p.jump_if(.NZ, "hurt")
+    // A stomp bounces, reloads, and leaves a moment of safety.
+    p.set("vy", 0xCE)
+    p.assign("ammo", "ammo_max")
+    p.a(0)
+    p.store("firing")
+    p.load("inv")
+    p.cp(12)
+    p.when(.C) { p => p.set("inv", 12) }
+    p.call("sfx_stomp")
+    p.set("shake", 8)
+    p.load_at("own", GIFT_BLAST)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("m_x")
+        p.add(4)
+        p.store("b_x")
+        p.load("m_y")
+        p.store("b_y")
+        p.a(4)
+        p.call("add_shot")
+        p.a(5)
+        p.call("add_shot")
+    }
+
+    p.label("kill")
+    p.set("m_kind", POOF)
+    p.set("m_timer", 0)
+    p.set("stop", 3)
+    p.call("sfx_boom")
+    p.load("m_x")
+    p.add(4)
+    p.store("qx")
+    p.assign("qy", "m_y")
+    p.call("burst")
+    p.load_at("own", GIFT_RELOAD)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("ammo")
+        p.add(2)
+        p.cp_var("ammo_max")
+        p.when(.NC) { p => p.load("ammo_max") }
+        p.store("ammo")
+    }
+    p.load("chain")
+    p.cp(9)
+    p.when(.C) { p => p.inc("chain") }
+    p.assign("pay", "chain")
+    p.label("pay_loop")
+    p.call("add_tens")
+    p.dec("pay")
+    p.jump_if(.NZ, "pay_loop")
+    p.inc("heal_chain")
+    p.load("heal_chain")
+    p.cp(CHAIN_HEAL)
+    p.ret_if(.NZ)
+    p.set("heal_chain", 0)
+    p.a(1)
+    p.jump("heal")
+}
+
+// ---- camps ----
+
+const GIFT_SPOTS: [u8; 3] = [24, 72, 120]
+
+priv fn emit_camp(mut p: pepper.sm83.Asm) {
+    // Something for survival on the left, two gun changes you don't own beside it.
+    p.label("roll_gifts")
+    p.call("random")
+    p.and(1)
+    p.store("gift")
+    p.set("taken", 0)
+    for slot in 1..3u64 {
+        p.call("random")
+        p.and(3)
+        p.add(2)
+        p.store("want")
+        p.call("find_gift")
+        p.store_at("gift", slot)
+        p.store("taken")
+    }
+    p.ret()
+
+    // A = an unowned gun change, starting the search at `want`, or a heal when none is left.
+    p.label("find_gift")
+    p.op([0x06, 4])
+    p.label("find_gift_loop")
+    p.load("want")
+    p.cp_var("taken")
+    p.when(.NZ) { p =>
+        p.op([0x4F])
+        p.hl("own")
+        p.op([0x85, 0x6F, 0x7E, 0xB7])
+        p.when(.Z) { p =>
+            p.op([0x79])
+            p.ret()
+        }
+    }
+    p.load("want")
+    p.op([0x3C])
+    p.cp(6)
+    p.when(.Z) { p => p.a(2) }
+    p.store("want")
+    p.op([0x05])
+    p.jump_if(.NZ, "find_gift_loop")
+    p.a(0)
+    p.ret()
+
+    p.label("camp_update")
+    p.a(0)
+    p.store("near")
+    p.load("camp")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("ground")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("py")
+    p.cp_var("camp_y")
+    p.ret_if(.NZ)
+    for i in 0..3u8 {
+        p.load("px")
+        p.sub(GIFT_SPOTS[i.to_u64()] - 14)
+        p.cp(29)
+        p.when(.C) { p =>
+            p.set("near", i + 1)
+            p.load("press")
+            p.and(KEY_B)
+            p.ret_if(.Z)
+            p.load_at("gift", i.to_u64())
+            p.jump("take_gift")
+        }
+    }
+    p.ret()
+
+    p.label("take_gift")
+    p.store("want")
+    p.a(0)
+    p.store("camp")
+    p.store("near")
+    p.load("want")
+    p.op([0x4F])
+    p.hl("own")
+    p.op([0x85, 0x6F, 0x36, 1, 0x79])
+    p.test_a()
+    p.when(.Z) { p =>
+        p.a(2)
+        p.call("heal")
+    }
+    p.load("want")
+    p.cp(GIFT_CLIP)
+    p.when(.Z) { p =>
+        p.load("ammo_max")
+        p.cp(MOST_AMMO)
+        p.when_else(.Z, { p =>
+            p.a(2)
+            p.call("heal")
+        }, { p =>
+            p.add(2)
+            p.store("ammo_max")
+            p.store("ammo")
+        })
+    }
+    // Drop through the gate into a new colour.
+    for row in [16u8, 32] {
+        for x in [64u8, 80] {
+            p.set("qx", x)
+            p.load("camp_y")
+            p.add(row)
+            p.store("qy")
+            p.call("clear_block")
+            p.call("burst")
+        }
+    }
+    p.load("biome")
+    p.cp(9)
+    p.when(.C) { p => p.inc("biome") }
+    p.set("tint_ready", 1)
+    p.set("shake", 24)
+    p.call("sfx_boom")
+    p.jump("sfx_gift")
+}
+
+// ---- drawing sprites ----
+
+priv fn emit_sprites(mut p: pepper.sm83.Asm) {
+    // One 8x16 sprite at screen position (s_x, s_y), skipped when off screen.
+    p.label("sprite")
+    p.load("s_y")
+    p.sub(140)
+    p.cp(100)
+    p.ret_if(.C)
+    p.load("oam_i")
+    p.cp(160)
+    p.ret_if(.Z)
+    p.op([0x5F, 0x16, 0xC0])
+    p.load("s_y")
+    p.add(16)
+    p.op([0x12, 0x1C])
+    p.load("s_x")
+    p.add(8)
+    p.op([0x12, 0x1C])
+    p.load("s_tile")
+    p.op([0x12, 0x1C])
+    p.load("s_attr")
+    p.op([0x12, 0x1C, 0x7B])
+    p.store("oam_i")
+    p.ret()
+
+    // A 16x16 sprite, mirrored when the attribute asks for it.
+    p.label("sprite16")
+    p.load("s_attr")
+    p.and(0x20)
+    p.when_else(.Z, { p =>
+        p.call("sprite")
+        p.inc("s_tile")
+        p.inc("s_tile")
+    }, { p =>
+        p.inc("s_tile")
+        p.inc("s_tile")
+        p.call("sprite")
+        p.dec("s_tile")
+        p.dec("s_tile")
+    })
+    p.load("s_x")
+    p.add(8)
+    p.store("s_x")
+    p.jump("sprite")
+
+    p.label("draw_sprites")
+    p.set("oam_i", 0)
+    p.load("state")
+    p.cp(DEAD)
+    p.when(.NZ) { p => p.call("draw_hero") }
+    for i in 0..SHOT_SLOTS {
+        let b = "b$i"
+        p.load(b)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.cp(EMBER_SHOT)
+            p.when_else(.Z, { p =>
+                p.set("s_tile", EMBER_TILE)
+                p.set("s_attr", 3)
+            }, { p =>
+                p.cp(4)
+                p.a(SHOT_TILE)
+                p.when(.NC) { p => p.a(SIDE_SHOT_TILE) }
+                p.store("s_tile")
+                p.set("s_attr", 4)
+            })
+            p.load_at(b, 1)
+            p.store("s_x")
+            p.load_at(b, 2)
+            p.sub_var("cam")
+            p.store("s_y")
+            p.call("sprite")
+        }
+    }
+
+    p.set("m_i", 0)
+    p.label("draw_monster_loop")
+    p.load("m_i")
+    p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.de("m_kind")
+        p.op([0x01, 8, 0])
+        p.call("memcpy")
+        p.call("draw_monster")
+    }
+    p.load("m_i")
+    p.add(8)
+    p.store("m_i")
+    p.cp(MONSTER_SLOTS * 8)
+    p.jump_if(.NZ, "draw_monster_loop")
+
+    p.load("camp")
+    p.test_a()
+    p.when(.NZ) { p =>
+        for i in 0..3u8 {
+            p.set("s_x", GIFT_SPOTS[i.to_u64()])
+            // Gifts bob, and the one in reach glows.
+            p.load("frame")
+            p.op([0xCB, 0x37, 0xE6, 1, 0x47])
+            p.load("camp_y")
+            p.sub_var("cam")
+            p.op([0x90, 0x3D, 0x3D])
+            p.store("s_y")
+            p.load_at("gift", i.to_u64())
+            p.op([0x87, 0x87])
+            p.add(GIFT_TILE)
+            p.store("s_tile")
+            p.load("near")
+            p.cp(i + 1)
+            p.a(5)
+            p.when(.Z) { p => p.a(4) }
+            p.store("s_attr")
+            p.call("sprite16")
+        }
+    }
+    p.call("draw_sparks")
+
+    // Hide the hardware sprites nobody used.
+    p.load("oam_i")
+    p.op([0x6F, 0x26, 0xC0])
+    p.label("hide_loop")
+    p.op([0x7D, 0xFE, 160])
+    p.ret_if(.NC)
+    p.op([0x36, 0, 0x2C])
+    p.jump("hide_loop")
+
+    p.label("draw_hero")
+    p.load("inv")
+    p.and(4)
+    p.ret_if(.NZ)
+    p.assign("s_x", "px")
+    p.load("py")
+    p.sub_var("cam")
+    p.store("s_y")
+    p.load("ground")
+    p.test_a()
+    p.when_else(.Z, { p =>
+        p.load("vy")
+        p.op([0xCB, 0x7F])
+        p.when_else(.Z, { p => p.a(HERO_FALL) }, { p => p.a(HERO_RISE) })
+    }, { p =>
+        p.load("speed")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("anim")
+            p.and(4)
+            p.add(HERO_RUN)
+        }
+    })
+    p.store("s_tile")
+    // The flame goes blue when the clip is empty.
+    p.load("ammo")
+    p.test_a()
+    p.a(0)
+    p.when(.Z) { p => p.a(1) }
+    p.op([0x47])
+    p.load("dir")
+    p.test_a()
+    p.when(.NZ) { p => p.a(0x20) }
+    p.op([0xB0])
+    p.store("s_attr")
+    p.call("sprite16")
+    // The chain counter rides beside the flame.
+    p.load("chain")
+    p.cp(2)
+    p.ret_if(.C)
+    p.op([0x87])
+    p.add(DIGIT_TILE)
+    p.store("s_tile")
+    p.load("px")
+    p.add(16)
+    p.store("s_x")
+    p.load("s_y")
+    p.sub(4)
+    p.store("s_y")
+    p.set("s_attr", 6)
+    p.jump("sprite")
+
+    p.label("draw_monster")
+    p.assign("s_x", "m_x")
+    p.load("m_y")
+    p.sub_var("cam")
+    p.store("s_y")
+    p.load("frame")
+    p.and(8)
+    p.op([0xCB, 0x3F, 0x47])
+    p.load("m_kind")
+    p.cp(POOF)
+    p.when(.Z) { p =>
+        p.set("s_tile", POOF_TILE)
+        p.set("s_attr", 4)
+        p.jump("sprite16")
+    }
+    for kind in [(CRAWLER, CRAWLER_TILE, 2u8), (MOTH, MOTH_TILE, 2), (URCHIN, URCHIN_TILE, 3), (SHELL, SHELL_TILE, 7), (EYE, EYE_TILE, 6)] {
+        p.cp(kind.0)
+        p.when(.Z) { p =>
+            p.a(kind.1)
+            p.op([0x80])
+            p.store("s_tile")
+            p.set("s_attr", kind.2)
+            p.jump("draw_flash")
+        }
+    }
+    p.ret()
+    // A monster that was just hit flashes.
+    p.label("draw_flash")
+    p.load("m_b")
+    p.and(2)
+    p.when(.NZ) { p => p.set("s_attr", 4) }
+    p.jump("sprite16")
+}
+
+// ---- camera and status bar ----
+
+priv fn emit_status(mut p: pepper.sm83.Asm) {
+    // The view only ever goes down. Each new 16 pixels is a metre and a fresh row below.
+    p.label("camera")
+    p.load("started")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("py")
+        p.cp(88)
+        p.ret_if(.C)
+        p.set("started", 1)
+    }
+    p.assign("old_cam", "cam")
+    p.load("py")
+    p.sub_var("cam")
+    p.sub(PLAYER_LINE)
+    p.ret_if(.C)
+    p.ret_if(.Z)
+    p.cp(180)
+    p.ret_if(.NC)
+    p.cp(4)
+    p.when(.NC) { p => p.a(4) }
+    p.add_var("cam")
+    p.store("cam")
+    p.xor(0)
+    p.op([0x47])
+    p.load("old_cam")
+    p.op([0xA8, 0xE6, 0xF0])
+    p.ret_if(.Z)
+    p.op([0x78, 0xE6, 0xF0])
+    p.add(160)
+    p.store("gen_y")
+    p.call("gen_row")
+    // A point a metre.
+    p.addr(0x21, "score", 3)
+    p.op([0x06, 4])
+    p.jump("score_carry")
+
+    // Ten points.
+    p.label("add_tens")
+    p.addr(0x21, "score", 2)
+    p.op([0x06, 3])
+    p.label("score_carry")
+    p.op([0x34, 0x7E, 0xFE, 10])
+    p.ret_if(.NZ)
+    p.op([0x36, 0, 0x2B, 0x05])
+    p.jump_if(.NZ, "score_carry")
+    // Past 9999 it stays at 9999.
+    p.hl("score")
+    p.op([0x3E, 9, 0x22, 0x22, 0x22, 0x77])
+    p.ret()
+
+    p.label("put_digits")
+    p.op([0x06, 4])
+    p.label("put_digits_loop")
+    p.op([0x1A, 0x13])
+    p.add(pepper.wick_art.FONT_BASE)
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "put_digits_loop")
+    p.ret()
+
+    p.label("status")
+    p.load("state")
+    p.cp(DEAD)
+    p.when(.Z) { p =>
+        p.hl("over_text")
+        p.de("hud")
+        p.op([0x01, 20, 0])
+        p.call("memcpy")
+        p.addr(0x21, "hud", 6)
+        p.de("score")
+        p.call("put_digits")
+        p.addr(0x21, "hud", 16)
+        p.de("best")
+        p.jump("put_digits")
+    }
+    // Beside a gift, the bar says what it does.
+    p.load("near")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.hl("gift")
+        p.op([0x85, 0x6F, 0x7E, 0x87, 0x87, 0x47, 0x87, 0x87, 0x80, 0x4F, 0x06, 0])
+        p.hl("gift_text")
+        p.op([0x09])
+        p.de("hud")
+        p.op([0x01, 20, 0])
+        p.jump("memcpy")
+    }
+    p.hl("hud")
+    for i in 0..MOST_HEARTS {
+        p.load("hearts")
+        p.cp(i + 1)
+        p.a(pepper.wick_art.HEART)
+        p.when(.C) { p => p.a(if i < FIRST_HEARTS { pepper.wick_art.NO_HEART } else { pepper.wick_art.BAR }) }
+        p.op([0x22])
+    }
+    p.a(pepper.wick_art.BAR)
+    p.op([0x22])
+    for i in 0..MOST_AMMO / 2 {
+        let done = p.fresh()
+        p.load("ammo_max")
+        p.cp(i * 2 + 2)
+        p.a(pepper.wick_art.BAR)
+        p.jump_if(.C, done)
+        p.load("ammo")
+        p.sub(i * 2)
+        p.when(.C) { p => p.a(0) }
+        p.cp(2)
+        p.when(.NC) { p => p.a(2) }
+        p.add(pepper.wick_art.SHOTS)
+        p.label(done)
+        p.op([0x22])
+    }
+    p.a(pepper.wick_art.BAR)
+    p.op([0x22, 0x22, 0x22])
+    p.op([0x22])
+    p.de("score")
+    p.jump("put_digits")
+}
+
+// ---- starting over ----
+
+/// Writes text to video memory with the screen off.
+priv fn text(mut p: pepper.sm83.Asm, row: u64, col: u64, words: str) {
+    p.io(0x4F, 1)
+    for i in 0..words.len() { poke(mut p, row, col + i, 6) }
+    p.io(0x4F, 0)
+    for i in 0..words.len() { poke(mut p, row, col + i, pepper.wick_art.glyph(words.byte(i))) }
+}
+
+priv fn poke(mut p: pepper.sm83.Asm, row: u64, col: u64, value: u8) {
+    let at = 0x9800 + row * 32 + col
+    p.op([0x3E, value, 0xEA, (at & 0xFF).to_u8(), (at >> 8).to_u8()])
+}
+
+priv fn emit_start(mut p: pepper.sm83.Asm) {
+    // The title is a place: the candle already stands in it, and shooting the floor starts the game.
+    p.label("new_game")
+    p.call("lcd_off")
+    p.a(0)
+    for name in ["cam", "room_row", "room_n", "last_room", "biome", "camp", "near", "chain", "heal_chain", "started", "vy", "vfrac", "speed", "hfrac", "dir", "inv", "firing", "stop", "shake", "q_read", "q_write", "coyote", "jump_wait", "spark_half"] {
+        p.store(name)
+    }
+    for i in 0..4u64 { p.store_at("score", i) }
+    for i in 0..6u64 { p.store_at("own", i) }
+    for i in 0..SHOT_SLOTS { p.store("b$i") }
+    p.op([0x21, 0x00, 0xC4, 0x01, 128, 0])
+    p.call("memzero")
+    p.hl("sparks")
+    p.op([0x01, 40, 0])
+    p.call("memzero")
+    p.set("px", 72)
+    p.set("py", 64)
+    p.set("ground", 1)
+    p.set("hearts", FIRST_HEARTS)
+    p.set("ammo", FIRST_AMMO)
+    p.set("ammo_max", FIRST_AMMO)
+    p.set("state", FALLING)
+    p.set("room_id", START_ROOM)
+    p.call("find_room")
+    p.a(0)
+    p.label("first_rows")
+    p.store("gen_y")
+    p.call("gen_row")
+    p.call("draw_rows")
+    p.load("gen_y")
+    p.add(16)
+    p.cp(176)
+    p.jump_if(.NZ, "first_rows")
+    p.call("send_tint")
+
+    let title = "WICKFALL"
+    p.io(0x4F, 1)
+    for i in 0..32u64 { poke(mut p, 2 + i / 16, 2 + i % 16, 5) }
+    p.io(0x4F, 0)
+    for i in 0..32u64 {
+        let first = pepper.wick_art.logo_tile(title.byte(i % 16 / 2))
+        poke(mut p, 2 + i / 16, 2 + i % 16, first + (i / 16 * 2 + i % 2).to_u8())
+    }
+    text(mut p, 5, 5, "BEST")
+    for i in 0..4u64 {
+        p.io(0x4F, 1)
+        poke(mut p, 5, 10 + i, 6)
+        p.io(0x4F, 0)
+        p.load_at("best", i)
+        p.add(pepper.wick_art.FONT_BASE)
+        p.op([0xEA, 0xAA + i.to_u8(), 0x98])
+    }
+    text(mut p, 13, 7, "A JUMP")
+    text(mut p, 14, 3, "A IN AIR SHOOT")
+    p.call("status")
+    p.call("draw_sprites")
+    p.hl("hud")
+    p.op([0x11, 0x00, 0x9C, 0x01, 20, 0])
+    p.call("memcpy")
+    p.io(0x40, 0xE7)
+    p.ret()
+
+    // The best score lives in the cartridge's battery memory behind a two-byte signature.
+    p.label("load_best")
+    p.op([0x3E, 0x0A, 0xEA, 0x00, 0x00])
+    p.op([0xFA, 0x00, 0xA0])
+    p.cp('W')
+    p.when(.Z) { p =>
+        p.op([0xFA, 0x01, 0xA0])
+        p.cp('F')
+        p.when(.Z) { p =>
+            for i in 0..4u8 {
+                p.op([0xFA, 2 + i, 0xA0])
+                p.cp(10)
+                p.when(.NC) { p => p.a(0) }
+                p.store_at("best", i.to_u64())
+            }
+        }
+    }
+    p.op([0xAF, 0xEA, 0x00, 0x00])
+    p.ret()
+
+    p.label("save_best")
+    for i in 0..4u64 {
+        p.addr(0x21, "best", i)
+        p.load_at("score", i)
+        p.op([0xBE])
+        p.ret_if(.C)
+        p.jump_if(.NZ, "new_best")
+    }
+    p.ret()
+    p.label("new_best")
+    p.op([0x3E, 0x0A, 0xEA, 0x00, 0x00])
+    p.op([0x3E, 'W', 0xEA, 0x00, 0xA0, 0x3E, 'F', 0xEA, 0x01, 0xA0])
+    for i in 0..4u8 {
+        p.load_at("score", i.to_u64())
+        p.store_at("best", i.to_u64())
+        p.op([0xEA, 2 + i, 0xA0])
+    }
+    p.op([0xAF, 0xEA, 0x00, 0x00])
+    p.ret()
+}
+
+priv fn emit_main(mut p: pepper.sm83.Asm) {
+    // Double speed, so there is room for everything in one frame.
+    p.op([0xF3, 0x31, 0xFE, 0xFF])
+    p.op([0xAF, 0xE0, 0xFF, 0xE0, 0x0F])
+    p.io(0x00, 0x30)
+    p.io(0x4D, 1)
+    p.op([0x10, 0x00])
+    p.call("lcd_off")
+    p.op([0x21, 0x00, 0xC0, 0x01, 0x00, 0x18])
+    p.call("memzero")
+    p.op([0x21, 0x00, 0x80, 0x01, 0x00, 0x20])
+    p.call("memzero")
+    for sheet in [("sprite_data", 0x80u8, pepper.wick_art.sprites().len()), ("tile_data", 0x90, pepper.wick_art.tiles().len()), ("logo_data", 0x88, pepper.wick_art.logo().len())] {
+        p.hl(sheet.0)
+        p.op([0x11, 0x00, sheet.1])
+        p.addr(0x01, "zero", sheet.2)
+        p.call("memcpy")
+    }
+    p.hl("dma_code")
+    p.op([0x11, 0x80, 0xFF, 0x01, 10, 0])
+    p.call("memcpy")
+    p.io(0x6A, 0x80)
+    p.hl("obj_palettes")
+    p.op([0x06, 64])
+    p.label("obj_palette_loop")
+    p.op([0x2A, 0xE0, 0x6B, 0x05])
+    p.jump_if(.NZ, "obj_palette_loop")
+    // The bar's colours. 0x80 lets it cover sprites.
+    p.io(0x4F, 1)
+    p.op([0x21, 0x00, 0x9C, 0x06, 32, 0x3E, 0x87])
+    p.label("bar_colour")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "bar_colour")
+    p.io(0x4F, 0)
+
+    p.io(0x26, 0x80)
+    p.io(0x10, 0)
+    p.io(0x25, 0xFF)
+    p.io(0x24, 0x55)
+    for i in 0..16u8 { p.io(0x30 + i, if i < 8 { i * 0x22 + 1 } else { (15 - i) * 0x22 + 1 }) }
+    p.io(0x4A, 136)
+    p.io(0x4B, 7)
+    p.set("music_wait", 1)
+    p.call("load_best")
+    p.call("new_game")
+    p.op([0xAF, 0xE0, 0x0F])
+    p.io(0xFF, 1)
+    p.op([0xFB])
+
+    p.label("main_loop")
+    p.op([0x76, 0x00])
+    p.op([0xCD, 0x80, 0xFF])
+    p.load("cam")
+    p.op([0xE0, 0x42])
+    p.load("shake")
+    p.op([0xE6, 2])
+    p.op([0xE0, 0x43])
+    p.call("draw_rows")
+    p.hl("hud")
+    p.op([0x11, 0x00, 0x9C, 0x01, 20, 0])
+    p.call("memcpy")
+    p.load("tint_ready")
+    p.test_a()
+    p.when(.NZ) { p => p.call("send_tint") }
+
+    // Buttons in the high half of `keys`, D-pad in the low half.
+    p.io(0x00, 0x20)
+    p.op([0xF0, 0x00, 0xF0, 0x00, 0x2F, 0xE6, 0x0F, 0x47])
+    p.io(0x00, 0x10)
+    p.op([0xF0, 0x00, 0xF0, 0x00, 0xF0, 0x00, 0xF0, 0x00, 0x2F, 0xE6, 0x0F, 0xCB, 0x37, 0xB0, 0x47])
+    p.io(0x00, 0x30)
+    p.load("keys")
+    p.op([0x2F, 0xA0, 0x4F])
+    // Presses made during a freeze are kept until the game moves again.
+    p.load("press")
+    p.op([0xB1])
+    p.store("press")
+    p.op([0x78])
+    p.store("keys")
+
+    p.inc("frame")
+    p.call("music")
+    p.call("sfx_tick")
+    p.tick_down("shake")
+    p.load("stop")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("stop")
+        p.jump("main_loop")
+    }
+    p.load("state")
+    p.cp(DEAD)
+    p.when(.Z) { p =>
+        p.tick_down("over_wait")
+        p.load("over_wait")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("press")
+            p.and(0xF0)
+            p.when(.NZ) { p =>
+                p.call("new_game")
+                p.a(0)
+                p.store("press")
+                p.jump("main_loop")
+            }
+        }
+        p.a(0)
+        p.store("press")
+        p.call("status")
+        p.call("draw_sprites")
+        p.jump("main_loop")
+    }
+    p.call("player")
+    p.call("camera")
+    p.call("shots")
+    p.call("monsters_update")
+    p.call("camp_update")
+    p.a(0)
+    p.store("press")
+    p.call("status")
+    p.call("draw_sprites")
+    p.jump("main_loop")
+}
+
+/// One depth's colours: backdrop, dim masonry, rock and lit rim, then the camp gate's glow.
+priv fn well(back: u64, dim: u64, rock: u64, rim: u64) -> Vec<u8> {
+    let white = rgb(31, 30, 26)
+    let bar = rgb(2, 1, 4)
+    palettes([
+        back, dim, rock, rim,
+        back, rgb(9, 4, 3), rgb(17, 9, 4), rgb(27, 17, 8),
+        back, rgb(9, 6, 2), rgb(28, 17, 3), rgb(31, 28, 12),
+        back, dim, rock, rgb(31, 22, 8),
+        back, dim, rock, rim,
+        back, back, rgb(31, 14, 3), rgb(31, 26, 9),
+        back, back, rgb(31, 14, 3), white,
+        bar, bar, rgb(31, 12, 5), white,
+    ])
+}
+
+priv fn emit_data(mut p: pepper.sm83.Asm) {
+    let ink = rgb(5, 2, 6)
+    let wax = rgb(31, 29, 23)
+    p.data("dma_code", [0x3E, 0xC0, 0xE0, 0x46, 0x3E, 0x28, 0x3D, 0x20, 0xFD, 0xC9])
+    // Candle, candle with a dead flame, soft monsters, spiked monsters, fire, gifts, chain digits and
+    // eyes, shells.
+    p.data("obj_palettes", palettes([
+        0, ink, wax, rgb(31, 17, 2),
+        0, ink, rgb(22, 23, 26), rgb(8, 14, 29),
+        0, ink, rgb(14, 27, 29), wax,
+        0, wax, rgb(30, 4, 8), wax,
+        0, rgb(31, 12, 2), rgb(31, 17, 2), rgb(31, 30, 16),
+        0, ink, rgb(31, 12, 5), rgb(26, 22, 18),
+        0, ink, rgb(31, 27, 10), rgb(30, 4, 8),
+        0, ink, rgb(9, 18, 14), rgb(20, 27, 24),
+    ]))
+    // Pixel steps per frame and lifetime for each of a burst's sparks.
+    p.data("spark_table", [0xFE, 0xFE, 12, 2, 0xFE, 14, 0xFF, 0xFD, 16, 1, 0xFF, 10])
+    p.data("sprite_data", pepper.wick_art.sprites())
+    p.data("tile_data", pepper.wick_art.tiles())
+    p.data("logo_data", pepper.wick_art.logo())
+    p.label("over_text")
+    bar_text(mut p, "SCORE      BEST")
+    p.label("gift_text")
+    for words in ["B TAKE HEAL 2 HEARTS", "B TAKE 2 MORE SHOTS", "B TAKE TRIPLE SHOT", "B TAKE PIERCING SHOT", "B TAKE KILLS RELOAD", "B TAKE STOMP BLAST"] {
+        bar_text(mut p, words)
+    }
+    p.align_page()
+    p.label("attributes")
+    for tile in 0..256u64 {
+        p.op([if tile >= 16 && tile < 20 { 3u8 } else if tile >= 32 && tile < 36 { 1 } else if tile >= 36 && tile < 40 { 2 } else { 0 }])
+    }
+    p.data("song", pepper.sound.well_song())
+    p.data("well_palettes", well(rgb(4, 3, 10), rgb(7, 6, 15), rgb(1, 1, 3), rgb(17, 13, 27)))
+    p.op(well(rgb(1, 6, 9), rgb(2, 9, 12), rgb(0, 1, 3), rgb(7, 24, 21)))
+    p.op(well(rgb(9, 3, 4), rgb(13, 5, 5), rgb(2, 0, 1), rgb(29, 13, 8)))
+    p.op(well(rgb(6, 7, 7), rgb(9, 10, 10), rgb(1, 1, 2), rgb(27, 27, 21)))
+    p.data("room_data", pepper.wick_level.rooms())
+}
+
+/// Twenty tiles of status bar text.
+priv fn bar_text(mut p: pepper.sm83.Asm, words: str) {
+    for i in 0..20u64 { p.op([pepper.wick_art.glyph(if i < words.len() { words.byte(i) } else { ' ' })]) }
+}
+
+pub fn program() -> pepper.sm83.Asm {
+    let p = pepper.sm83.Asm.new()
+    declare_memory(mut p)
+    emit_main(mut p)
+    emit_start(mut p)
+    emit_player(mut p)
+    emit_shots(mut p)
+    emit_monsters(mut p)
+    emit_camp(mut p)
+    emit_status(mut p)
+    emit_sprites(mut p)
+    emit_map(mut p)
+    emit_sound(mut p)
+    emit_video(mut p)
+    emit_data(mut p)
+    // MBC5 with battery memory, like the Chromatic cartridges, for the best score.
+    p.rom.items.set(0x147, 0x1B)
+    p.rom.items.set(0x149, 0x02)
+    p
+}
+
+test "it fits in the cartridge" {
+    let p = program()
+    assert p.rom.len() <= pepper.sm83.ROM_SIZE
+    assert p.finish("WICKFALL")?.len() == pepper.sm83.ROM_SIZE
+}

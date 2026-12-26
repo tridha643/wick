@@ -1,0 +1,190 @@
+# Wick: the whole game
+
+> **SCREEN.md beats this file on what is shown during play:** no status bar, no pick-up card, no banners. The systems stay; their readouts live behind Start.
+
+This file says what "finished" means. It wins over GAME.md, SPEC.md and PRINCIPLES.md. ROGUE.md still decides combat rules and controls, WEAPONS.md the weapons, MOVEMENT.md the measured numbers. Prices, health and times are starting points to tune by play.
+
+**You are the last box of candles in a dead world. Light its four Great Lamps, then put out the one who puts out the light.**
+
+## The loop, at four sizes
+| Size | What you do | What pulls you on |
+|---|---|---|
+| 5 seconds | roll in, slash three times, keep holding to shoot, finish | the kill gives your roll back, speeds you up and throws the body into the next one |
+| 1 minute | clear a packed room | wax, a weapon, a door that opens |
+| 5 minutes | cross an area: fights, one fork, a guardian, a boss | a new weapon, and a rest room with an oil |
+| 20 minutes | a run through 3 to 5 areas | a lamp lit for good, an ability, a bigger candle |
+Glow ties it together: slashes earn it, shots and healing spend it. So the way out of trouble is always to go forward.
+
+## The campaign: why there is a next run
+1. **Rootwell** holds the air dash. Its boss room exit needs the dash, and you have it by then.
+2. The rest room after Rootwell has two doors: **Belfry** (cling) or **Cistern** (wings). Both need the dash.
+3. After either, the way to **Mothwood** (Flare) opens. It needs cling or wings.
+4. The **seal to Snuffer's Hall** opens when all four Great Lamps are lit. Lamps stay lit between runs. If one is still dark, the rest room after Mothwood offers the missing area instead, so a superb first run can still go all the way.
+5. A lit lamp opens that area's door straight from the Crossing.
+6. Beating the Snuffer rolls the ending and unlocks **Colder nights** 1 to 3: tougher creatures in earlier areas, less healing, better weapons. Each win opens the next.
+So a normal player needs several runs, and every run leaves something behind: a lamp, an ability, a weapon in the pool, wax, or a candle on the shelf.
+
+## A run is a chain of nodes
+| Area | Nodes on the main path | Side doors |
+|---|---|---|
+| Rootwell | entrance, fight, fight, fork, ambush, shrine, lamp, boss | treasure (roll gap) |
+| Belfry | entrance, fight, climb, fork, ambush, shrine, fight, lamp, boss | treasure (dash), trial (wings) |
+| Cistern | entrance, fight, drop, fork, ambush, shrine, fight, lamp, boss | treasure (dash), trial (cling) |
+| Mothwood | entrance, fight, fight, fork, ambush, shrine, fight, ambush, lamp, boss | treasure (cling), trial (wings) |
+| Snuffer's Hall | entrance, chase, fight, ambush, chase, lamp, boss | treasure (Flare) |
+- **Fork:** two exits, shown by a sign over each door: weapon, chandler (shop) or oil. Taking one closes the other. Both rejoin.
+- **Shrine:** a tough guardian, then the ability. Once you own it, the shrine gives a weapon choice instead.
+- **Trial:** a small room of pure movement or a no-damage fight. Pays a wax shard.
+- **Main paths only ever need the dash**, and only after Rootwell's shrine. Anything needing cling, wings or Flare is a side door.
+- **Which way rooms run:** each room has one entrance and one exit side: left to right, up, or down. A room's exit side must match the next room's entrance. Every room may also be used mirrored, which doubles the pool. Rooms with carved words never mirror.
+
+## Rooms to make
+| Pool, per area | Count |
+|---|---|
+| Fight | 6 (at least one exits up and one exits down) |
+| Ambush | 2 |
+| Fork | 1 |
+| Treasure and trial | 2 |
+| Lamp | 1 |
+Fixed, per area: entrance, shrine, boss arena with its Great Lamp. That is 15 rooms for each of the first four areas. Snuffer's Hall: 3 fights, 2 ambushes, 3 chases, treasure, lamp, entrance, arena (12). Shared: Crossing (3 rooms), the five opening rooms of the slice, rest room, chandler, smoke room not needed (the smoke waits in the area's lamp room). **About 80 in all.** The five slice rooms are the first-ever run's opening and teach every button.
+
+## The areas
+Each has its own creatures, one toy no other area has, and a boss that tests its ability. A toy is something to hit or use in a fight, not scenery.
+
+| Area | Toy | Weak creatures | Tough | Fights feel like |
+|---|---|---|---|---|
+| Crossing | hanging lanterns to bounce on | crawler, fly | tough crawler | learning |
+| Rootwell | breakable walls and floors; thrown bodies break them too | crawler, hopper, charger | tough charger, tough hopper | a scrum in a tunnel |
+| Belfry | **bells**: slash one and the ring stuns everything within three cells | fly, diver, shield bearer | tough fly, ringer | a fight on a staircase |
+| Cistern | **black water**: you run slowly and can't shoot in it. Levers drain it | spitter, hopper, lunger | tough shield bearer | picking your ground |
+| Mothwood | **webs** hold you or a creature for a moment; Flare burns them. Some rooms are dark but for your flame | wisp, dropper, spitter | tough dropper | hunting and being hunted |
+| Snuffer's Hall | **the dark**: a wall of smoke crosses the room behind you. Every kill pushes it back | acolyte, gunner, shield bearer | tough acolyte | running forward because you must |
+
+## Creatures
+Letters go in room grids; a capital is the tough one with a weapon to drop.
+| Letter | Creature | Its one trick | Answer |
+|---|---|---|---|
+| c | crawler | walks at you, short lunge | slash it |
+| f | fly | hovers, darts in a straight line | wait, or shoot |
+| h | hopper | arcs over you and lands hard | roll under |
+| x | charger | long wind-up, long rush | clash or roll through; it stuns itself on walls |
+| s | spitter | lobs a shot, backs away | roll in, or slash the shot back |
+| k | shield bearer | blocks the front | get behind, or knock it open |
+| w | wisp | drifts through walls while the area is dark | shoot it |
+| d | diver | hangs above, drops straight down on you | sidestep; it sticks in the floor for a moment |
+| e | lunger | hides in water or a grate, bursts out | watch for bubbles |
+| p | dropper | hangs on a thread, drops, then runs | cut the thread and it lands stunned |
+| a | acolyte | rolls through your first slash, then counters | hold back the second slash, or shoot |
+| q | gunner | three straight shots, then reloads | slash the shots, close in during the reload |
+| R | ringer (tough only) | hammers the floor; a wave runs both ways | jump the wave |
+Every attack has a wind-up of at least 18 frames for weak creatures and 24 for tough ones. No more than two creatures may start attacks in the same half second, and none may attack from off screen. At most 6 fight at once; ambushes send more in waves.
+
+## Bosses
+Health bar along the top. Every attack has a pose and a sound of its own at least 24 frames before it hurts. Three attacks each, faster and with one change below half health. Each has one opening that rewards the area's lesson. Aim for 60 to 90 seconds.
+| Boss | Attacks | Opening | Below half | Drops |
+|---|---|---|---|---|
+| **Thorn worm** (Rootwell) | bursts from the floor under you, dust first; sweeps across at head height; rains thorns | the head rests on the ground after a sweep; dash over the body to reach it | two bursts in a row | Thorn whip |
+| **The great bell** (Belfry) | swings side to side; slams and sends a wave both ways; calls three flies | slash the clapper when the bell tips up; walls let you cling above the wave | the swing drops lower, waves come in pairs | Bell hammer |
+| **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | an arm sticks after a slam, hurt it to bring the head up; double jump clears the sweep | the water rises to leave two ledges | Drain jet |
+| **The great moth** (Mothwood) | dives; shakes dust that hangs in the air; beats its wings to push you to the thorns | lands and folds after three dives; shots light the dust, and burning dust hurts it | the room goes dark but for your flame and its eyes | Moth swarm |
+| **The Snuffer** (Hall) | the cap slams down where you stood; two hands sweep and clap; throws your own last weapon's attack | hands stick after a clap; hit the cap while it is down | see below | Snuffer's cap |
+**The Snuffer has three parts.** Half health: he puts the room's lamps out one by one, each darkening part of the floor; finishers relight them. Last tenth: he snuffs you. The screen goes black, your flame is one spark, and the four Great Lamps you lit answer, one by one. You come back with full glow for the last blow. That is the ending's payoff for the whole campaign.
+
+## Between areas
+**Rest room:** full health; the Great Lamp's light on the wall; choose one of three oils; the chandler's cabinet for permanent upgrades; two prize doors (beat the area's time, or 15 kills in a row unhurt).
+**Permanent upgrades, bought with banked wax:**
+| Upgrade | Steps | Price |
+|---|---|---|
+| Taller candle (health 5 to 9) | 4 | 120, 240, 400, 650 |
+| Deeper glow (9 to 15) | 3 | 100, 220, 380 |
+| Start a run with a choice of 2 found weapons | 1 | 200 |
+| Chandler stocks a third item | 1 | 150 |
+| Keep half your wax when you die | 1 | 300 |
+Four wax shards also make one free step of taller candle.
+**Chandler, in the run:** two weapons (25 and 40), one health (15), one oil (50). Prices rise by a third each area.
+**Wax:** weak creature 1, tough 8, cache 10, boss 60, an unhurt ambush 15. Wax you carry is banked at every rest room and lost to your smoke if you die.
+
+## The Crossing
+Four doors under four dark windows, one for each lamp; a lit lamp's window glows in its colour. The sealed door is in the middle. The shelf of burnt candles shows your last eight runs: how far, and what beat you. A mirror changes outfits. An old candle gives one line that depends on how the last run ended. The room is dead at first and warmer with each lamp.
+
+## Words
+Under 40 short lines in the whole game. Old candles speak in one line of at most two rows of 18 letters. No text ever stops a fight.
+
+## Screens
+Title (dithered hall, one flame; continue, new, erase with a hold), a bare play screen (SCREEN.md), pause (map with a strip of totals, weapons, oils held, combos, layout), map of this run's nodes, rest room choice, chandler, death (which candle, what beat it, what you keep, press to go again: back in control within two seconds), ending with time and percent, credits.
+
+## Who owns which file
+| File | Holds | Owner |
+|---|---|---|
+| knight.blood, knight_rooms.blood, knight_art.blood | engine, combat, room baker | room builder |
+| knight_pool.blood, tools/solve_rooms.py | every room, and the proof they can be crossed | room designer |
+| knight_run.blood | seed, node graphs, picking rooms, doors, prices, oils, upgrades, unlocks, the run's save | run author |
+| knight_beasts.blood | behaviour of the new creatures | engine side, after the slice |
+| knight_bosses.blood | boss rigs and attacks | engine side, after the slice |
+| knight_hero, knight_scenery, knight_creatures, knight_weapons, knight_ui, boss art | pictures | artist |
+| knight_music, knight_sfx, knight_sfx_world | sound | Astra |
+Nobody edits a file they don't own. Ask through the lead.
+
+## Finished means
+1. Title to ending can be played on one cartridge file, including every area, boss, ability, weapon, oil, outfit and screen above.
+2. Every room, both ways round, is proven crossable with only what the game guarantees there. No wax, weapon or shrine is out of reach.
+3. 10,000 seeds generate without a dead end, a repeat of a room within a run, an ambush after an ambush, or an area offering fewer than two weapons.
+4. A scripted player reaches the ending, dies and restarts in every area, and saves and loads at every doorway.
+5. 60 frames a second in the busiest room of each area with music and effects on. No creature vanishes for more than 2 frames in a row from too many sprites on a line.
+6. Every boss is beaten by a scripted player using its opening, and no attack hits without its warning.
+7. The old games still build byte for byte.
+
+## How the pieces join
+**Pool rooms** (knight_pool.blood, namespace pepper.knight_pool). The run author codes against this shape, so changing it means telling the lead.
+```
+pub const LEFT: u8 = 0   pub const RIGHT: u8 = 1   pub const UP: u8 = 2   pub const DOWN: u8 = 3   pub const NO_SIDE: u8 = 0xFF
+pub const FIGHT 0, AMBUSH 1, FORK 2, TREASURE 3, TRIAL 4, LAMP 5, ENTRANCE 6, SHRINE 7, BOSS 8, REST 9, CHANDLER 10, CHASE 11, CROSSING 12, OPENING 13
+pub struct PoolRoom {
+    pub room: pepper.knight_rooms.Room,   // left/right/up/down stay ""; doorways are open edge cells
+    pub kind: u8, pub enter: u8, pub leave: u8,
+    pub side: u8,        // a second way out (side door or a fork's other door), or NO_SIDE
+    pub needs: u8,       // ability bits needed from enter to leave: 1 air dash, 2 cling, 4 wings, 8 Flare
+    pub side_needs: u8,  // the same for the side door
+    pub mirror: bool,    // may be used flipped left to right
+}
+pub fn pool() -> Vec<PoolRoom>
+```
+Ability bits must match `abilities` in knight.blood; check there first, and the engine's values win.
+**The run** (knight_run.blood, namespace pepper.knight_run) keeps this run's nodes in RAM and answers the engine: which room and mirror flag is this node, and which node is through this side (or shut, or locked and by what). The engine loads rooms and moves the hero; the run module never touches video, sprites or the hero.
+**Doorways:** any two rooms join, because a door is a fade and the engine puts the hero at the matching doorway of the next room. Doorways are two cells tall at the sides, two or three cells wide in floors and ceilings. A floor doorway must have safe landing space below its partner's ceiling doorway, and a ceiling doorway needs ledges up to within one jump of it plus a ledge beside it to arrive on.
+
+## Power-ups and upgrades
+Four kinds, each on its own clock, so there is always something to pick up next.
+| Kind | Lasts | Where |
+|---|---|---|
+| **Flares** (power-ups) | 10 seconds | dropped in a fight |
+| **Tempering** (weapon upgrades) | this run | forge: a fork reward, and one free use in every rest room |
+| **Oils** (perks) | this run, hold three | rest rooms, chandler, some treasure rooms |
+| **Candle upgrades** | for good | the chandler's cabinet, wax shards |
+
+**Flares.** Walk through one to take it: no button, no menu. The hero's flame changes colour while it burns, and its icon drains in the status bar, so it costs no extra sprites. One at a time; a new one replaces the old.
+| Flare | Flame | For 10 seconds |
+|---|---|---|
+| Wildfire | orange-red | shots cost no glow and fire twice as fast |
+| White heat | white | slashes deal double |
+| Hard wax | gold | hits cost no health; three hits end it early |
+| Quicksilver | blue | the kill rush stays on and the roll has no rest |
+| Magnet | green | all wax flies to you and counts double; every kill gives +1 glow |
+Where they come from, so good play earns them: every 12th kill in a row without being hurt always drops one; a tough creature drops one a quarter of the time; ambushes drop one at the start of the last wave. Never the one burning now. They fade after 8 seconds on the floor. A flare never changes how far you can jump, so rooms stay proven.
+
+**Tempering.** The forge offers two cards for the weapon you choose; take one. Each also raises its level by one (up to V). A weapon holds two tempers, shown as pips on its card.
+| Temper | Does |
+|---|---|
+| Burning | criticals set the creature alight |
+| Greedy | kills with it drop 1 extra wax |
+| Hungry | every 10th kill with it heals one |
+| Heavy | knocks creatures twice as far |
+| Bright | its hits give glow half again as often; for embers, every third shot is free |
+| Keen | its critical is easier: longer window or wider zone, by weapon |
+| Echo | a critical strikes again 12 frames later for half |
+| Brittle | double damage, but one lost health point can't be won back |
+Tempers stay with the weapon if you drop it, and go with it to your smoke.
+
+**More candle upgrades:** Longer flares (10 to 14 seconds, 180 wax); Forge offers a third card (220 wax); First oil free at the start of a run (350 wax).
+**Fork signs are now:** weapon, chandler, oil, forge. Two different ones each time.
+**Treasure rooms** hold one of: weapon, oil, wax cache, wax shard.

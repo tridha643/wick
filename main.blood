@@ -1,0 +1,41 @@
+/// Writes each cartridge, plus a symbol file for emulator debuggers.
+namespace pepper
+
+pub fn symbols(labels: Map<str, u64>, banks: Map<str, u64>) -> str {
+    let out = ""
+    let digits = "0123456789abcdef"
+    for name in labels.keys_view() {
+        let at = labels.get_cloned(name) ?? 0
+        if at < 0x10000 && !name.starts_with("_") {
+            let bank = banks.get_cloned(name) ?? 0
+            for shift in [4u64, 0] {
+                let d = bank >> shift & 15
+                out.push(digits[d..d + 1])
+            }
+            out.push(":")
+            for shift in [12u64, 8, 4, 0] {
+                let d = at >> shift & 15
+                out.push(digits[d..d + 1])
+            }
+            out.push(" ")
+            out.push(name)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    std.sys.Fs.make_dir_all("build")?
+    for game in [("wickfall", "WICKFALL", pepper.wick.program()), ("pepper-pop", "PEPPER POP", pepper.game.program()), ("wick-knight", "WICK", pepper.knight.program())] {
+        let name = game.0
+        let p = game.2
+        std.sys.Fs.write("build/$name.gbc", p.finish(game.1)?)?
+        std.sys.write_text("build/$name.sym", symbols(p.labels, p.banks))?
+    }
+}
+
+test "every label the game uses exists" {
+    let p = pepper.game.program()
+    assert p.finish("PEPPER POP")?.len() == pepper.sm83.ROM_SIZE
+}

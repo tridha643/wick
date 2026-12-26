@@ -1,0 +1,79 @@
+/// The level map and its conversion to tile columns.
+namespace pepper.level
+
+/// One character per 16x16 block: `#` grass, `=` dirt, `x` brick, `?` prize, `s` stone, `c` coin,
+/// `~` cloud, `m` bush. `w` walker, `b` bat and `B` boss mark where enemies start.
+pub const MAP: str = """
+    ...........................................................~....................................................................
+    ..~.......~..........~.......~....~......~.........~.............~.......~.............~......~.....~......~......~.......~.....
+    ........c.............cc..............ccc...b.........c...c..............b................cc....................................
+    .......x?x...........................xxxxx.........................?.?.?................ss.......xxx?xxx..c.c...................
+    ............................x........................sss.sss..........................ssss..b...................................
+    .m..........w.m...w.........x..m.w.......w....m.......................w...w...w.....ssssss...w.....w..w.......m...........B.....
+    #####################..#############################...........###########################..###############..###################
+    =====================..=============================...........===========================..===============..===================
+    """
+
+pub const WIDTH: u64 = 128
+pub const HEIGHT: u64 = 8
+
+pub fn at(x: u64, y: u64) -> u8 { MAP.byte(y * (WIDTH + 1) + x) }
+
+/// First tile of the block for a map character. Tiles from 32 up are solid.
+pub fn block_tile(c: u8) -> u8 {
+    match c {
+        'c' => 4,
+        '~' => 8,
+        'm' => 12,
+        '#' => 32,
+        '=' => 36,
+        'x' => 40,
+        '?' => 44,
+        's' => 52,
+        _ => 0,
+    }
+}
+
+/// 256 columns of 16 tiles, so a tile's address is column * 16 + row.
+pub fn tiles() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for col in 0..WIDTH * 2 {
+        for row in 0..HEIGHT * 2 {
+            let base = block_tile(at(col / 2, row / 2))
+            out.push(base + (col % 2 + row % 2 * 2).to_u8())
+        }
+    }
+    out
+}
+
+/// Enemy records: kind, x low, x high, y, vertical speed, direction (1 left), health, timer.
+pub fn enemies() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for x in 0..WIDTH {
+        for y in 0..HEIGHT {
+            let c = at(x, y)
+            let kind: u8 = match c { 'w' => 1, 'b' => 2, 'B' => 3, _ => 0 }
+            if kind != 0 {
+                let top = if kind == 3 { y * 16 - 16 } else { y * 16 }
+                let health: u8 = match kind { 3 => 16, 1 => 2, _ => 1 }
+                let px = x * 16
+                out.push(kind)
+                out.push((px & 0xFF).to_u8())
+                out.push((px >> 8).to_u8())
+                out.push(top.to_u8())
+                out.push(0)
+                out.push(1)
+                out.push(health)
+                out.push(0)
+            }
+        }
+    }
+    if 128 > out.len() { out.resize_u8(128, 0) }
+    out
+}
+
+test "level fills the map and enemies fit their table" {
+    assert MAP.len() + 1 == (WIDTH + 1) * HEIGHT
+    assert tiles().len() == 4096
+    assert enemies().len() == 128
+}

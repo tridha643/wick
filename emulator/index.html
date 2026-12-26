@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocket shelf</title>
+<meta name="claude:search" content="A handheld game player with a shelf of cartridges. Pick a cartridge to load it into the console and play in the page with touch buttons or a keyboard. Add your own Game Boy or Game Boy Color ROM files. A retro emulator styled as a toy handheld in yellow, cream and red.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6c431,#3a2f10);--ink:light-dark(#231d1a,#f7efdc);--soft:light-dark(#5b4a18,#cdbf95);--shell:light-dark(#f7f2e6,#e4dcc9);--edge:light-dark(#d9cfb6,#a89d84);--red:#d9302a;--dark:#231d1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.45 ui-rounded,"SF Pro Rounded",Nunito,system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:28px;align-items:start}
+h1{font-size:34px;line-height:1.05;font-weight:700;margin:6px 0 4px}p{margin:0 0 14px;color:var(--soft)}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,label:focus-within{outline:3px solid var(--red);outline-offset:3px}
+#shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:16px}
+.game{position:relative}
+.cart{display:block;width:100%;background:#8d8a86;color:#fff;border-radius:8px 8px 4px 4px;padding:20px 10px 16px;position:relative;transition:transform .15s;text-align:left}
+.cart::before{content:"";position:absolute;inset:7px 24% auto;height:6px;border-radius:3px;background:#6f6c69}
+.cart::after{content:"";position:absolute;left:18%;right:18%;bottom:0;height:7px;background:repeating-linear-gradient(90deg,#d8b25a 0 5px,#6f6c69 5px 9px)}
+.cart:hover{transform:translateY(-4px)}.cart[aria-current=true]{background:var(--red)}
+.cart canvas{display:block;width:100%;aspect-ratio:160/144;image-rendering:pixelated;border-radius:3px;background:var(--dark)}
+.cart b{display:block;font-weight:600;font-size:14px;line-height:1.2;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop{position:absolute;top:-8px;right:-8px;width:44px;height:44px;display:grid;place-items:center}
+.drop i{width:26px;height:26px;border-radius:50%;background:var(--dark);color:#fff;font:600 15px/26px system-ui;text-align:center}
+.drop.sure{width:auto}.drop.sure i{width:auto;padding:0 10px;border-radius:13px;background:var(--red)}
+#add{display:grid;place-content:center;justify-items:center;text-align:center;gap:4px;min-height:168px;border:2px dashed var(--soft);border-radius:8px;cursor:pointer;color:var(--ink);font-weight:600;padding:10px}
+#add small{font-weight:400;font-size:13px;color:var(--soft)}#add input{position:absolute;opacity:0;width:1px;height:1px}
+#add.over{border-color:var(--red);border-style:solid}
+#note{min-height:24px;margin-top:14px;font-weight:600}
+.keys{font-size:14px;margin-top:10px}kbd{font:600 13px system-ui;border:1.5px solid var(--soft);border-radius:5px;padding:0 6px;color:var(--ink)}
+#unit{position:relative;padding-top:26px}
+#slot{position:absolute;top:0;left:50%;width:112px;height:60px;margin-left:-56px;border-radius:8px 8px 0 0;background:var(--red);transform:translateY(26px);transition:none}
+#slot::before{content:"";position:absolute;inset:8px 26px auto;height:6px;border-radius:3px;background:#a81f1a}
+#unit.in #slot{animation:slide .55s cubic-bezier(.3,.9,.5,1) both}#unit.on #slot{transform:translateY(8px)}
+@keyframes slide{from{transform:translateY(-70px);opacity:0}60%{transform:translateY(-10px);opacity:1}to{transform:translateY(8px);opacity:1}}
+#shell{position:relative;background:var(--shell);color:var(--dark);border-radius:18px 18px 54px 18px;padding:16px 16px 22px;border-bottom:7px solid var(--edge);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#face{background:var(--dark);border-radius:12px 12px 30px 12px;padding:14px 18px 18px}
+#screen{position:relative;outline:none;overflow:hidden;border-radius:3px;background:#0b090c}
+#screen canvas{display:block;width:100%;aspect-ratio:160/144;image-rendering:pixelated}
+#cover{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;padding:12px;background:#14101a;color:#f7efdc;font-weight:600}
+#cover[hidden]{display:none}#cover.see{background:#14101acc}
+#bar{width:140px;height:8px;border:1px solid #f7efdc;border-radius:4px;padding:1px}#bar i{display:block;height:100%;width:0;border-radius:2px;background:#ff8a2b;transition:width .18s}
+#go{background:var(--red);color:#fff;padding:0 22px;min-height:44px;border-radius:22px;font-weight:600}
+.tools{display:flex;justify-content:space-between;gap:6px;margin:10px 0 14px}
+.tools button{flex:1;min-height:44px;font-size:13px;font-weight:600;border-radius:8px;background:color-mix(in srgb,var(--edge) 55%,transparent)}.tools button:disabled{opacity:.45;cursor:default}
+#pads{display:flex;justify-content:space-between;align-items:center;touch-action:none}
+#cross{width:132px;height:132px;position:relative;touch-action:none}
+#cross::before,#cross::after{content:"";position:absolute;background:var(--dark);border-radius:7px}#cross::before{inset:0 44px}#cross::after{inset:44px 0}
+#cross i{position:absolute;inset:0;z-index:1}#cross i::before{content:"";position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;border-radius:50%;background:#3b332f;transform:translate(calc(var(--x,0)*38px),calc(var(--y,0)*38px))}
+.ab{display:flex;gap:12px;transform:rotate(-20deg)}
+.ab button{width:62px;height:62px;border-radius:50%;background:var(--red);color:#fff;font-weight:700;font-size:20px;box-shadow:0 4px 0 #951d18;touch-action:none}.ab button span{display:block;transform:rotate(20deg)}
+.ab .down{transform:translateY(3px);box-shadow:0 1px 0 #951d18}
+.mid{display:flex;justify-content:center;gap:16px;margin-top:20px}
+.mid button{min-height:44px;font-size:13px;font-weight:600;touch-action:none}.mid button::before{content:"";display:block;width:58px;height:13px;border-radius:7px;background:#8d8a86;margin:0 auto 4px}.mid .down::before{background:var(--dark)}
+@media(max-width:640px){main{grid-template-columns:minmax(0,1fr);gap:20px;padding:12px}#unit{order:-1}#shelf{grid-template-columns:repeat(2,minmax(0,1fr))}.keys{display:none}h1{font-size:28px}}
+@media(prefers-reduced-motion:reduce){#unit.in #slot{animation:none}.cart,#bar i{transition:none}}
+</style></head><body>
+<main>
+<section><h1>Pocket shelf</h1><p>Pick a cartridge to load it.</p>
+<div id="shelf"><label id="add"><input type="file" id="file" accept=".gb,.gbc,.sgb" multiple>Add a game<small>.gb or .gbc file</small></label></div>
+<div id="note" role="status"></div>
+<div class="keys"><kbd>Arrows</kbd> move &nbsp; <kbd>X</kbd> A &nbsp; <kbd>Z</kbd> B &nbsp; <kbd>Enter</kbd> start &nbsp; <kbd>Shift</kbd> select</div></section>
+<section id="unit"><div id="slot"></div><div id="shell">
+<div id="face"><div id="screen" tabindex="0" aria-label="Game screen"><canvas id="c" width="160" height="144"></canvas><div id="cover"><span id="say">No cartridge</span><div id="bar" hidden><i></i></div><button id="go" hidden>Resume</button></div></div></div>
+<div class="tools"><button id="pause" disabled>Pause</button><button id="keep" disabled>Save spot</button><button id="back" disabled>Load spot</button><button id="mute" aria-pressed="false">Mute</button></div>
+<div id="pads"><div id="cross" role="group" aria-label="Direction pad"><i></i></div><div class="ab"><button data-k="B" aria-label="B"><span>B</span></button><button data-k="A" aria-label="A"><span>A</span></button></div></div>
+<div class="mid"><button data-k="select">Select</button><button data-k="start">Start</button></div>
+</div></section>
+</main>
+<!--ENGINE-->
+<script>
+{
+const $ = id => document.getElementById(id), CPU = 4194304, FRAMES = 4096;
+const unpack = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const pen = $('c').getContext('2d');
+let core, audio, gain, soundAt = 0, muted = false;
+let now = null;       // the running game: {game, e, pad, ticks}
+let running = false, last = 0, turn = 0;
+
+// Games you add, saves and spots stay in this browser. Without storage they last until you close the page.
+const memory = new Map();
+const open = new Promise(done => {
+  try {
+    const r = indexedDB.open('pocket-shelf', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => done(r.result); r.onerror = () => done(null);
+  } catch { done(null); }
+});
+async function store(mode, act, fallback) {
+  const db = await open;
+  if (!db) return fallback();
+  return new Promise(done => {
+    try {
+      const t = db.transaction('kv', mode), r = act(t.objectStore('kv'));
+      t.oncomplete = () => done(r.result); t.onerror = t.onabort = () => done(fallback());
+    } catch { done(fallback()); }
+  });
+}
+const load = key => store('readonly', s => s.get(key), () => memory.get(key));
+const save = (key, value) => store('readwrite', s => s.put(value, key), () => void memory.set(key, value));
+const erase = key => store('readwrite', s => s.delete(key), () => void memory.delete(key));
+
+// ---- emulator core (binjgb) ----
+let starting;
+function getCore() {
+  return starting ??= Binjgb({ instantiateWasm: (imports, ready) => {
+    WebAssembly.instantiate(unpack(WASM), imports).then(made => ready(made.instance));
+  } }).then(made => core = made);
+}
+function insert(rom, rate) {
+  const size = (rom.length + 0x7fff) & ~0x7fff, at = core._malloc(size);
+  new Uint8Array(core.HEAP8.buffer, at, size).fill(0).set(rom);
+  const e = core._emulator_new_simple(at, size, rate, FRAMES, 0);
+  if (!e) { core._free(at); return null; }
+  const pad = core._joypad_new();
+  core._emulator_set_default_joypad_callback(e, pad);
+  return { e, pad, ticks: 0 };
+}
+function eject(g) { core._emulator_delete(g.e); core._joypad_delete(g.pad); }
+function paint(ctx, e) {
+  const image = ctx.createImageData(160, 144);
+  image.data.set(new Uint8Array(core.HEAP8.buffer, core._get_frame_buffer_ptr(e), 92160));
+  ctx.putImageData(image, 0, 0);
+}
+function advance(g, seconds, onFrame, onSound) {
+  g.ticks += seconds * CPU;
+  for (;;) {
+    const events = core._emulator_run_until_f64(g.e, g.ticks);
+    if (events & 1) onFrame?.();
+    if (events & 2) onSound?.();
+    if (events & 4 || events & ~7) return;
+  }
+}
+/** Copies the cartridge's battery memory, or the whole machine, out of or into the core. */
+function snapshot(g, kind, bytes) {
+  const file = kind === 'battery' ? core._ext_ram_file_data_new(g.e) : core._state_file_data_new(g.e);
+  const view = () => new Uint8Array(core.HEAP8.buffer, core._get_file_data_ptr(file), core._get_file_data_size(file));
+  let out;
+  if (bytes) {
+    if (bytes.length === view().length) {
+      view().set(bytes);
+      kind === 'battery' ? core._emulator_read_ext_ram(g.e, file) : core._emulator_read_state(g.e, file);
+      out = true;
+    }
+  } else {
+    kind === 'battery' ? core._emulator_write_ext_ram(g.e, file) : core._emulator_write_state(g.e, file);
+    out = view().slice();
+  }
+  core._file_data_delete(file);
+  return out;
+}
+function playSound() {
+  const size = core._get_audio_buffer_capacity(now.e), raw = new Uint8Array(core.HEAP8.buffer, core._get_audio_buffer_ptr(now.e), size);
+  if (audio.state !== 'running') return;
+  const chunk = audio.createBuffer(2, FRAMES, audio.sampleRate), left = chunk.getChannelData(0), right = chunk.getChannelData(1);
+  for (let i = 0; i < FRAMES; i++) { left[i] = raw[2 * i] / 255; right[i] = raw[2 * i + 1] / 255; }
+  const node = audio.createBufferSource();
+  node.buffer = chunk; node.connect(gain);
+  if (soundAt < audio.currentTime) soundAt = audio.currentTime + .06;
+  node.start(soundAt); soundAt += FRAMES / audio.sampleRate;
+}
+function tick(t) {
+  if (!running) return;
+  advance(now, Math.min((t - last) / 1000, .05), () => paint(pen, now.e), playSound);
+  last = t;
+  requestAnimationFrame(tick);
+}
+async function keepBattery() {
+  if (now && core._emulator_was_ext_ram_updated(now.e)) await save('battery:' + now.game.id, snapshot(now, 'battery'));
+}
+setInterval(keepBattery, 1000);
+
+// ---- the shelf ----
+const games = [];
+/** Reads a ROM's header. Returns its title, or throws a sentence to show. */
+function inspect(name, rom) {
+  if (/\.gba$/i.test(name)) throw `${name} is a Game Boy Advance game. This plays Game Boy and Game Boy Color games.`;
+  if (rom.length < 0x150 || rom[0x104] !== 0xCE || rom[0x105] !== 0xED) throw `${name} isn't a Game Boy or Game Boy Color game.`;
+  if (rom.length > 8 << 20) throw `${name} is too big to be a Game Boy game.`;
+  const title = String.fromCharCode(...rom.slice(0x134, 0x143)).replace(/[^ -~].*$/s, '').trim();
+  return name.replace(/\.(gb|gbc|sgb)$/i, '') || title;
+}
+async function idOf(rom) {
+  let h = 2166136261;
+  for (const b of rom) h = Math.imul(h ^ b, 16777619);
+  return (h >>> 0).toString(16) + '-' + rom.length;
+}
+/** Boots the game out of sight for a moment, so its own title screen is the label. */
+async function drawLabel(game) {
+  await getCore();
+  const g = insert(game.rom, 44100);
+  if (!g) return;
+  for (let i = 0; i < 10; i++) { advance(g, game.preview / 10); await wait(0); }
+  paint(game.label.getContext('2d'), g.e);
+  eject(g);
+}
+function shelve(game) {
+  const box = document.createElement('div'), cart = document.createElement('button'), name = document.createElement('b');
+  box.className = 'game'; cart.className = 'cart';
+  game.label = Object.assign(document.createElement('canvas'), { width: 160, height: 144 });
+  name.textContent = game.name;
+  cart.append(game.label, name); cart.onclick = () => play(game);
+  box.append(cart); game.cart = cart;
+  if (game.added) {
+    const drop = document.createElement('button'), mark = document.createElement('i');
+    drop.className = 'drop'; mark.textContent = '×'; drop.append(mark);
+    drop.setAttribute('aria-label', 'Remove ' + game.name);
+    drop.onclick = async () => {
+      if (!drop.classList.contains('sure')) {
+        drop.classList.add('sure'); mark.textContent = 'Remove and erase save';
+        setTimeout(() => { drop.classList.remove('sure'); mark.textContent = '×'; }, 3000);
+        return;
+      }
+      if (now?.game === game) stop();
+      games.splice(games.indexOf(game), 1); box.remove();
+      for (const key of ['rom:', 'battery:', 'spot:']) await erase(key + game.id);
+      await save('added', games.filter(g => g.added).map(({ id, name }) => ({ id, name })));
+    };
+    box.append(drop);
+  }
+  $('shelf').insertBefore(box, $('add')); games.push(game);
+  return drawLabel(game);
+}
+async function addFiles(files) {
+  for (const file of files) {
+    try {
+      const rom = new Uint8Array(await file.arrayBuffer()), name = inspect(file.name, rom), id = await idOf(rom);
+      const twin = games.find(g => g.id === id);
+      if (twin) { $('note').textContent = `${twin.name} is already on the shelf.`; continue; }
+      const game = { id, name, rom, added: true, preview: 6 };
+      await save('rom:' + id, rom);
+      const shelved = shelve(game);
+      await save('added', games.filter(g => g.added).map(({ id, name }) => ({ id, name })));
+      $('note').textContent = `Added ${name}.`;
+      await shelved;
+    } catch (problem) { $('note').textContent = typeof problem === 'string' ? problem : `Couldn't read ${file.name}.`; }
+  }
+}
+$('file').onchange = async () => { await addFiles([...$('file').files]); $('file').value = ''; };
+addEventListener('dragover', v => { v.preventDefault(); $('add').classList.add('over'); });
+addEventListener('dragleave', () => $('add').classList.remove('over'));
+addEventListener('drop', v => { v.preventDefault(); $('add').classList.remove('over'); addFiles([...v.dataTransfer.files]); });
+
+// ---- loading and playing ----
+function step(words, share) { $('say').textContent = words; $('bar').firstChild.style.width = share + '%'; }
+function buttons(on) { $('pause').disabled = $('keep').disabled = !on; if (!on) $('back').disabled = true; }
+function stop() {
+  running = false;
+  if (now) { eject(now); now = null; }
+  for (const g of games) g.cart.removeAttribute('aria-current');
+  buttons(false); $('unit').className = ''; pen.clearRect(0, 0, 160, 144);
+  $('cover').className = ''; $('cover').hidden = false; $('bar').hidden = $('go').hidden = true; $('say').textContent = 'No cartridge';
+}
+async function play(game) {
+  const mine = ++turn;
+  audio ??= new AudioContext(); audio.resume();
+  if (!gain) { gain = audio.createGain(); gain.gain.value = muted ? 0 : .5; gain.connect(audio.destination); }
+  await keepBattery(); stop();
+  game.cart.setAttribute('aria-current', 'true');
+  if (innerWidth <= 640) $('unit').scrollIntoView({ block: 'start' });
+  $('bar').hidden = false; step('Loading ' + game.name, 10);
+  void $('unit').offsetWidth; $('unit').className = 'in';
+  await wait(420); await getCore();
+  if (mine !== turn) return;
+  step('Reading cartridge', 45);
+  const g = insert(game.rom, audio.sampleRate);
+  if (!g) { $('bar').hidden = true; $('unit').className = ''; game.cart.removeAttribute('aria-current'); $('say').textContent = "This cartridge won't start here."; return; }
+  const battery = await load('battery:' + game.id), spot = await load('spot:' + game.id);
+  if (mine !== turn) { eject(g); return; }
+  step(battery ? 'Restoring your save' : 'Starting', 80);
+  if (battery) snapshot(g, 'battery', battery);
+  await wait(160);
+  if (mine !== turn) { eject(g); return; }
+  step('Starting', 100); await wait(200);
+  if (mine !== turn) { eject(g); return; }
+  now = { ...g, game }; $('unit').className = 'on'; $('bar').hidden = true;
+  buttons(true); $('back').disabled = !spot; resume();
+}
+function resume() {
+  if (!now) return;
+  audio.resume(); $('cover').hidden = true; $('go').hidden = true; $('pause').textContent = 'Pause';
+  $('screen').focus({ preventScroll: true });
+  running = true; last = performance.now(); requestAnimationFrame(tick);
+}
+function pause() {
+  if (!running) return;
+  running = false; release(); keepBattery(); audio.suspend();
+  $('cover').className = 'see'; $('cover').hidden = false; $('say').textContent = 'Paused'; $('go').hidden = false; $('pause').textContent = 'Resume';
+}
+$('go').onclick = resume; $('pause').onclick = () => running ? pause() : resume();
+$('mute').onclick = () => { muted = !muted; if (gain) gain.gain.value = muted ? 0 : .5; $('mute').textContent = muted ? 'Unmute' : 'Mute'; $('mute').setAttribute('aria-pressed', muted); };
+$('keep').onclick = async () => { if (!now) return; await save('spot:' + now.game.id, snapshot(now, 'state')); $('back').disabled = false; $('note').textContent = 'Spot saved.'; if (running) $('screen').focus({ preventScroll: true }); };
+$('back').onclick = async () => {
+  const g = now, spot = g && await load('spot:' + g.game.id);
+  if (!spot || g !== now) return;
+  const fits = snapshot(g, 'state', spot);
+  if (fits) g.ticks = core._emulator_get_ticks_f64(g.e);
+  $('note').textContent = fits ? 'Back at your saved spot.' : "That spot is from another version of the game."; resume();
+};
+addEventListener('blur', pause); document.addEventListener('visibilitychange', () => document.hidden && pause());
+
+// ---- buttons ----
+const NAMES = ['up', 'down', 'left', 'right', 'A', 'B', 'start', 'select'];
+const press = (name, down) => { if (now) core['_set_joyp_' + name](now.e, down ? 1 : 0); };
+function release() { for (const n of NAMES) press(n, false); aim(0, 0); }
+const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyX: 'A', Space: 'A', KeyZ: 'B', Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select' };
+function onKey(v) {
+  const name = KEYS[v.code];
+  if (!name || !running || /^(BUTTON|INPUT)$/.test(v.target.tagName) && /Space|Enter/.test(v.code)) return;
+  press(name, v.type === 'keydown'); v.preventDefault();
+}
+addEventListener('keydown', onKey); addEventListener('keyup', onKey);
+for (const b of document.querySelectorAll('[data-k]')) {
+  b.onpointerdown = v => { v.preventDefault(); b.setPointerCapture(v.pointerId); b.classList.add('down'); press(b.dataset.k, true); };
+  b.onpointerup = b.onpointercancel = () => { b.classList.remove('down'); press(b.dataset.k, false); };
+}
+function aim(x, y) {
+  press('left', x < 0); press('right', x > 0); press('up', y < 0); press('down', y > 0);
+  $('cross').style.setProperty('--x', x); $('cross').style.setProperty('--y', y);
+}
+const steer = v => {
+  const r = $('cross').getBoundingClientRect(), x = (v.clientX - r.left) / r.width - .5, y = (v.clientY - r.top) / r.height - .5;
+  const reach = Math.hypot(x, y);
+  // A thumb can slide between directions; diagonals need a clear push both ways.
+  aim(reach > .1 && Math.abs(x) > reach * .4 ? Math.sign(x) : 0, reach > .1 && Math.abs(y) > reach * .4 ? Math.sign(y) : 0);
+};
+$('cross').onpointerdown = v => { v.preventDefault(); $('cross').setPointerCapture(v.pointerId); steer(v); };
+$('cross').onpointermove = v => { if ($('cross').hasPointerCapture(v.pointerId)) steer(v); };
+$('cross').onpointerup = $('cross').onpointercancel = () => aim(0, 0);
+
+// ---- open the shop ----
+(async () => {
+  for (const g of BUILT_IN) await shelve({ id: g.id, name: g.name, rom: unpack(g.rom), preview: 1 });
+  for (const { id, name } of await load('added') ?? []) {
+    const rom = await load('rom:' + id);
+    if (rom) await shelve({ id, name, rom, added: true, preview: 6 });
+  }
+  globalThis.shelfReady?.({ games, play, press, addFiles, state: () => now });
+})();
+}
+</script></body></html>

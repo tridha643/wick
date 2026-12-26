@@ -1,0 +1,123 @@
+/// The well: hand-drawn 10x8 rooms, baked to tiles with lit edges, each also mirrored.
+///
+/// `#` rock, `=` breakable crate, `|` camp gate, `c` crawler, `m` moth, `u` urchin (never stomp it).
+namespace pepper.wick_level
+
+pub const ROOM_COUNT: u64 = 16
+pub const ROW_BYTES: u64 = 44
+pub const ROOM_BYTES: u64 = 352
+pub const CRATE: u8 = 32
+pub const GATE: u8 = 36
+pub const ROCK: u8 = 40
+
+/// The first 8 are gentle. The rest join from the second depth on.
+const ROOMS: [str; 16] = [
+    "#........# #........# ##..c...## #######..# #........# #..m.....# #......### #........#",
+    "#........# #........# #..====..# #........# #.m....m.# #........# ##......## #........#",
+    "#........# ###....### ###....### #....m...# #........# #..c.....# #.=####..# #........#",
+    "#........# #...c....# #..###...# #........# #......c.# #....====# #........# #........#",
+    "#........# #.m....m.# #........# #........# ##==..==## #........# #...m....# #........#",
+    "#........# #........# #u.......# #........# #...##...# #...##...# #........# #........#",
+    "#........# ####...### #........# #....c...# #..=###..# #........# #.m......# #........#",
+    "#........# #.c......# ####..=..# #........# #.....c..# #..=..#### #........# #........#",
+    "#........# #u.......# #........# #===..===# #........# #.......u# #........# #........#",
+    "#........# #.m.mm.m.# #........# #........# ###====### #........# #..u.....# #........#",
+    "#........# ##.c..c.## ##=####=## #........# #u.......# #........# #...m....# #........#",
+    "#........# #...uu...# #........# ###....### ##......## #.m....m.# #........# #........#",
+    "#........# #c.......# ######=..# #.......m# #.......c# #..=###### #m.......# #........#",
+    "#........# #...m....# #u.......# #........# #.======.# #........# #.......u# #........#",
+    "#........# #========# #........# #.c....c.# #.##..##.# #........# #u.......# #........#",
+    "#........# #m......m# #...##...# #u.......# #........# #...##...# #m......m# #........#",
+]
+/// Pick one gift, and the gate opens.
+const CAMP: str = "#........# #........# #........# #........# #........# #........# ####||#### ####||####"
+/// The title screen: shoot through the crates to begin.
+const START: str = "#........# #........# #........# #........# #........# ##======## #........# #........#"
+
+priv fn cell(room: str, x: u64, y: u64, mirror: bool) -> u8 {
+    room.byte(y * 11 + if mirror { 9 - x } else { x })
+}
+
+priv fn is_block(c: u8) -> bool { c == '#' || c == '=' || c == '|' }
+
+/// Rock at tile position (`x`, `y`), counting everything outside the room's sides as rock.
+priv fn rock_at(room: str, x: u64, y: u64, mirror: bool) -> bool {
+    if x >= 20 { return true }
+    let row = if y >= 16 { 15 } else { y }
+    cell(room, x / 2, row / 2, mirror) == '#'
+}
+
+priv fn tile_at(room: str, x: u64, y: u64, mirror: bool) -> u8 {
+    let c = cell(room, x / 2, y / 2, mirror)
+    let quarter = (y % 2 * 2 + x % 2).to_u8()
+    if c == '=' { return CRATE + quarter }
+    if c == '|' { return GATE + quarter }
+    if c == '#' {
+        let edges: u8 = 0
+        if y > 0 && !rock_at(room, x, y - 1, mirror) { edges += 1 }
+        if !rock_at(room, x, y + 1, mirror) { edges += 2 }
+        if x > 0 && !rock_at(room, x - 1, y, mirror) { edges += 4 }
+        if !rock_at(room, x + 1, y, mirror) { edges += 8 }
+        return ROCK + edges + if (x * 5 + y * 3) % 7 < 3 { 16 } else { 0 }
+    }
+    // Quiet masonry behind everything: mostly bare, with the odd brick, chain or lamp niche.
+    let pick = (x / 2 * 7 + y / 2 * 11 + room.byte(24).to_u64() + room.byte(36).to_u64() * 3) % 13
+    let block: u8 = match pick { 1 => 1, 4 => 2, 6 => 1, 8 => 3, 10 => 2, 11 => 4, _ => 0 }
+    block * 4 + quarter
+}
+
+priv fn bake(mut out: Vec<u8>, room: str, mirror: bool) {
+    for row in 0..8u64 {
+        for y in 0..2u64 {
+            for x in 0..20u64 { out.push(tile_at(room, x, row * 2 + y, mirror)) }
+        }
+        // Up to two monsters a row: kind, x.
+        let found: u64 = 0
+        for x in 0..10u64 {
+            let kind: u8 = match cell(room, x, row, mirror) { 'c' => 1, 'm' => 2, 'u' => 3, _ => 0 }
+            if kind > 0 && found < 2 {
+                out.push(kind)
+                out.push((x * 16).to_u8())
+                found += 1
+            }
+        }
+        while found < 2 {
+            out.push(0)
+            out.push(0)
+            found += 1
+        }
+    }
+}
+
+/// Every room then its mirror image, then the camp, then the title room.
+pub fn rooms() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for room in ROOMS {
+        bake(mut out, room, false)
+        bake(mut out, room, true)
+    }
+    bake(mut out, CAMP, false)
+    bake(mut out, START, false)
+    out
+}
+
+test "rooms are the right size and open at both ends" {
+    for room in ROOMS {
+        assert room.len() == 87
+        for x in 1..9u64 { assert cell(room, x, 0, false) == '.' && cell(room, x, 7, false) == '.' }
+        for y in 0..8u64 { assert is_block(cell(room, 0, y, false)) && is_block(cell(room, 9, y, false)) }
+    }
+    assert rooms().len() == (ROOM_COUNT * 2 + 2) * ROOM_BYTES
+}
+
+test "crawlers stand on something" {
+    let floating: u64 = 0
+    for room in ROOMS {
+        for y in 0..7u64 {
+            for x in 0..10u64 {
+                if cell(room, x, y, false) == 'c' && !is_block(cell(room, x, y + 1, false)) { floating += 1 }
+            }
+        }
+    }
+    assert floating == 0
+}

@@ -1,0 +1,146 @@
+/// The last bosses: the Moth, the Snuffer and the ending. ENGINE.md says what a boss may call and what each routine is given.
+///
+/// The shade is a worked example, not a boss of the game. It only stands in the Hall's test yard and shows how a boss from
+/// `pepper.knight_boss_art` gets on the screen: its colours, a cloak in the background, and a cap streamed in as it changes.
+namespace pepper.knight_bosses_late
+
+const WHO: u8 = pepper.knight_boss_art.SNUFFER
+
+pub fn bosses() -> Vec<pepper.knight.Boss> {
+    [
+        pepper.knight.Boss {
+            name: "shade", area: 5, hits: 40, start: "shade_start", think: "shade_think", draw: "shade_draw", hit: "shade_hit",
+            art: WHO, crowd: 2,
+        },
+    ]
+}
+
+pub fn emit(mut p: pepper.sm83.Asm) { shade(mut p) }
+
+// Its bytes of `boss_ram`: whether the cloak has a place, frames left, step, the cap that's up and its sprites, the cap it
+// wants. Then what `fetch` brings: a picture's row, and where its sprites go.
+const PLACED: u64 = 0
+const LEFT: u64 = 1
+const STEP: u64 = 2
+const CAP: u64 = 3
+const SPRITES: u64 = 4
+const WANTED: u64 = 5
+const ROW: u64 = 16
+const SPOTS: u64 = 32
+
+priv fn shade(mut p: pepper.sm83.Asm) {
+    p.label("shade_start")
+    p.a(1)
+    p.store_at("boss_ram", LEFT)
+    p.a(255)
+    p.store_at("boss_ram", CAP)
+    p.label("shade_hit")
+    p.ret()
+
+    p.label("shade_think")
+    // One soft part in the middle of the cloak, which stands a little left of (boss_x, boss_y).
+    p.a(pepper.knight.PART_SOFT)
+    p.store("parts")
+    p.load("boss_x")
+    p.sub(56)
+    p.store_at("parts", 1)
+    p.load("boss_y")
+    p.sub(48)
+    p.store_at("parts", 2)
+    p.a(48)
+    p.store_at("parts", 3)
+    p.a(64)
+    p.store_at("parts", 4)
+
+    // The cloak: 12 by 10 tiles, standing on the floor. Ask until it has its place.
+    p.load("boss_ram")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("boss_x")
+        p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0xD6, 10, 0x47])
+        p.load("boss_y")
+        p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0xD6, 8, 0x4F])
+        p.a(pepper.knight_boss_art.background_id(WHO, "calm"))
+        p.call("bg_place")
+        p.ret_if(.NC)
+        p.a(1)
+        p.store_at("boss_ram", PLACED)
+    }
+    p.load_at("boss_ram", LEFT)
+    p.op([0x3D])
+    p.store_at("boss_ram", LEFT)
+    p.ret_if(.NZ)
+    p.a(8)
+    p.store_at("boss_ram", LEFT)
+    p.load_at("boss_ram", STEP)
+    p.op([0x3C, 0xE6, 7])
+    p.store_at("boss_ram", STEP)
+    p.op([0x87, 0x5F, 0x16, 0])
+    p.hl("shade_steps")
+    p.op([0x19, 0x2A, 0x56])
+    p.store_at("boss_ram", WANTED)
+    p.op([0x7A])
+    p.jump("bg_show")
+    // A cap and a cloak for each step.
+    p.label("shade_steps")
+    for s in [("cap", "rise_1"), ("cap", "rise_2"), ("tilt", "calm"), ("tilt", "wide"), ("lean", "calm"), ("lean", "cower"), ("side", "calm"), ("cap", "wide")] {
+        p.op([pepper.knight_boss_art.picture_id(WHO, s.0), pepper.knight_boss_art.background_id(WHO, s.1)])
+    }
+
+    p.label("shade_draw")
+    p.load_at("boss_ram", WANTED)
+    p.op([0x47])
+    p.load_at("boss_ram", CAP)
+    p.op([0xB8])
+    p.when(.NZ) { p =>
+        // Its row: 12 bytes for each picture.
+        p.op([0x68, 0x26, 0, 0x29, 0x29, 0x54, 0x5D, 0x29, 0x19])
+        p.de("boss_pictures_$WHO")
+        p.op([0x19])
+        p.addr(0x11, "boss_ram", ROW)
+        p.op([0x0E, 12])
+        p.bank_of("boss_pictures_$WHO")
+        p.call("fetch")
+        // Its tiles, two for each sprite, to the boss's own tile 0. Until they fit, the old cap stays.
+        p.load_at("boss_ram", ROW + 3)
+        p.op([0x87, 0x47])
+        p.load_at("boss_ram", ROW + 1)
+        p.op([0x6F])
+        p.load_at("boss_ram", ROW + 2)
+        p.op([0x67, 0x1E, 0])
+        p.load_at("boss_ram", ROW)
+        p.call("boss_send")
+        p.when(.C) { p =>
+            p.load_at("boss_ram", WANTED)
+            p.store_at("boss_ram", CAP)
+            p.load_at("boss_ram", ROW + 3)
+            p.store_at("boss_ram", SPRITES)
+            p.load_at("boss_ram", ROW + 5)
+            p.op([0x6F])
+            p.load_at("boss_ram", ROW + 6)
+            p.op([0x67])
+            p.addr(0x11, "boss_ram", SPOTS)
+            p.op([0x0E, 16])
+            p.bank_of("boss_pictures_$WHO")
+            p.call("fetch")
+        }
+    }
+    p.load_at("boss_ram", SPRITES)
+    p.test_a()
+    p.ret_if(.Z)
+    // A sprite each: y and x from the part's place, and its two tiles.
+    p.addr(0x21, "boss_ram", SPOTS)
+    p.op([0x47, 0x16, 0])
+    p.label("shade_sprite")
+    p.op([0xC5, 0xD5])
+    p.load("boss_y")
+    p.op([0x86, 0x23, 0xD6, 30, 0x4F])
+    p.load("boss_x")
+    p.op([0x86, 0x23, 0xD6, 32, 0x47, 0xE5])
+    p.call("own_tile")
+    p.op([0x1E, pepper.knight.GRAND])
+    p.call("boss_back")
+    p.op([0xE1, 0xD1, 0xC1, 0x14, 0x14, 0x05])
+    p.jump_if(.NZ, "shade_sprite")
+    p.ret()
+}

@@ -1,0 +1,537 @@
+/// Rooms as text, and the baker that turns them into tiles, colours, collision cells and spawns.
+///
+/// `#` rock  `.` air  `-` one-way ledge  `^` spikes  `v` hot wax  `=` breakable  `~` slick rock
+/// `%` web  `|` lamp gate  `L` lamp  `G` Great Lamp  `$` wax cache  `o` hanging lantern  `c` crawler
+/// `u` black water  `e` a lunger in black water  `i` web that holds  `:` lever gate  `!` lever  `b` bell  `*` stand
+/// `N` old candle  `B` boss. Other letters become a row in `pepper.knight.creatures` with that letter. One without a
+/// row is left out.
+///
+/// A baked room is: cells (one byte per 16x16 block), tiles, tile colours, eight 4-byte spawns, then three waves
+/// of six 3-byte creatures. Nothing in it says which rooms come before or after.
+namespace pepper.knight_rooms
+
+pub struct Room {
+    pub name: str, pub area: u8, pub map_x: u8, pub map_y: u8,
+    pub left: str, pub right: str, pub up: str, pub down: str,
+    pub grid: str,
+    /// An ambush: waves separated by `/`, each up to six creatures as letter, column and row in hexadecimal.
+    pub waves: str = "",
+}
+
+// Collision cells. Everything from SOLID up stops the candle.
+pub const AIR: u8 = 0
+pub const LEDGE: u8 = 1
+pub const SPIKES: u8 = 2
+pub const HOT_WAX: u8 = 3
+/// Black water: air that slows the run and stops shots.
+pub const WATER: u8 = 4
+/// A web that holds whoever touches it, then tears.
+pub const HOLD: u8 = 5
+pub const SOLID: u8 = 0x80
+pub const ROCK: u8 = 0x80
+pub const CRUMBLE: u8 = 0x81
+pub const SLICK: u8 = 0x82
+pub const GATE: u8 = 0x83
+pub const WEB: u8 = 0x84
+/// A doorway while an ambush lasts.
+pub const SHUT: u8 = 0x85
+/// Opens for good with the room's lever.
+pub const LEVERGATE: u8 = 0x86
+
+pub const NO_ROOM: u8 = 0xFF
+pub const MAX_SPAWNS: u64 = 7
+const MAX_WAVES: u64 = 3
+const WAVE_SIZE: u64 = 6
+/// Bytes of spawns and waves at the end of a baked room.
+pub const LIVES: u64 = 32 + MAX_WAVES * WAVE_SIZE * 3
+/// Bit 3 of a tile's colour byte picks the second tile bank, where area tiles live.
+const AREA_BANK: u8 = 8
+
+pub fn slice() -> Vec<Room> {
+    [
+        Room { name: "waking", area: 0, map_x: 0, map_y: 0, left: "", right: "small lamp", up: "", down: "", grid: "################ #..............# #..............# ####...........# #.=............. #$=.....c..c..c. ################ ################" },
+        Room { name: "small lamp", area: 0, map_x: 1, map_y: 0, left: "waking", right: "broken hall", up: "", down: "", grid: "########## #........# #........# #........# .......... .....L.... ########## ##########" },
+        Room { name: "broken hall", area: 0, map_x: 2, map_y: 0, left: "small lamp", right: "needle pit", up: "", down: "", grid: "################ ##............## #..............# #.....$..f.....# #...#####...F..# #..............# #.f.......---..# #..............# ......---....... .......C..c..c.. ################ ################" },
+        Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# #..........f...# .......f........ ....o........... ##.....##.....## ##^^^^^##^^^^^##" },
+        Room { name: "great hall", area: 0, map_x: 4, map_y: 0, left: "needle pit", right: "area 0", up: "", down: "", grid: "################ #..............# #..............# #..............# #..............# #......G.......# #....#####.....# #..............# ####.......##### #............### .....--..--..|.. .............|$. ################ ################", waves: "c7b c9b/fa7 f59 cbb/Cbb c3b f59 fa9" },
+    ]
+}
+
+/// Rooms no door leads to, for trying things out. The proofs use them.
+pub fn yard() -> Vec<Room> {
+    let all = [
+        boss_yard("boss yard", 0),
+        Room { name: "stand yard", area: 0, map_x: 1, map_y: 2, left: "", right: "", up: "stand yard", down: "stand yard", grid: "#########..#### #.............# #.............# #.............# #.............# #.............# #.............# #.............# ....b.........# ..*.....*...*.# #####..######## #####..########" },
+    ]
+    for area in 1..6u8 { all.push(boss_yard("boss yard $area", area)) }
+    all
+}
+
+/// A plain room for each area's boss to be tried in.
+priv fn boss_yard(name: str, area: u8) -> Room {
+    Room { name: name.clone(), area: area, map_x: area, map_y: 3, left: "waking", right: "", up: "", down: "", grid: "############### #.............# #.............# #.............# #.............# #.............# #..--.....--..# #.............# #.............# .............B. ############### ###############" }
+}
+
+/// Background props: room, prop, and its top left corner in tiles. Rock is drawn over them.
+const DECOR: [(str, str, u64, u64); 13] = [
+    ("waking", "keyhole", 13, 2), ("waking", "chain", 26, 2),
+    ("small lamp", "pillar", 2, 2), ("small lamp", "pillar", 15, 2),
+    ("broken hall", "candelabra", 2, 10), ("broken hall", "keyhole", 20, 2), ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
+    ("needle pit", "keyhole", 12, 4), ("needle pit", "candelabra", 20, 4),
+    ("great hall", "keyhole", 2, 2), ("great hall", "candelabra", 20, 2), ("great hall", "pillar", 26, 12),
+]
+
+/// Words carved in the wall: room, column, row in tiles, text.
+const CARVINGS: [(str, u64, u64, str); 9] = [
+    ("waking", 5, 3, "A JUMP"), ("waking", 5, 5, "B SLASH"),
+    ("small lamp", 7, 4, "DOWN A"), ("small lamp", 7, 6, "ROLL"),
+    ("broken hall", 20, 14, "HOLD B"), ("broken hall", 20, 16, "SHOOT"),
+    ("needle pit", 3, 6, "IN AIR"), ("needle pit", 3, 8, "DOWN B"), ("great hall", 9, 18, "DOWN B HEALS"),
+]
+
+pub fn Room.width(r: Room) -> u64 {
+    for i in 0..r.grid.len() { if r.grid.byte(i) == ' ' { return i } }
+    r.grid.len()
+}
+pub fn Room.height(r: Room) -> u64 { (r.grid.len() + 1) / (r.width() + 1) }
+pub fn Room.letter(r: Room, x: u64, y: u64) -> u8 { r.grid.byte(y * (r.width() + 1) + x) }
+
+/// Rows of cells in the view. A room's picture has at least as many: one row of ground under a lower room, out of reach.
+pub const VIEW_ROWS: u64 = 9
+pub fn Room.picture_rows(r: Room) -> u64 { std.num.max(r.height(), VIEW_ROWS) }
+
+/// The same room as deep as its picture. Ways down go on down, and everything else stands on rock.
+priv fn Room.deeper(r: Room) -> Room {
+    let out = r.clone()
+    for _ in r.height()..r.picture_rows() {
+        let row = ""
+        for x in 0..r.width() {
+            let c = r.letter(x, r.height() - 1)
+            row = "$row${if c == '.' || c == '-' { "." } else { "#" }}"
+        }
+        out.grid = "${out.grid} $row"
+    }
+    out
+}
+
+/// The first cell with this letter: row in the high half, column in the low. 0 when there is none.
+pub fn Room.cell_of(r: Room, letter: u8) -> u8 {
+    for y in 0..r.height() { for x in 0..r.width() { if r.letter(x, y) == letter { return (y * 16 + x).to_u8() } } }
+    0
+}
+
+/// A room's number, or 0x80 and an area's for "area 0" to "area 5".
+pub fn find(rooms: [Room], name: str) -> u8 {
+    if name.len() == 0 { return NO_ROOM }
+    if name.starts_with("area ") { return 0x80 | name.byte(5) - '0' }
+    for i in 0..rooms.len() { if rooms[i].name == name { return i.to_u8() } }
+    assert false
+    NO_ROOM
+}
+
+pub fn Room.wave_count(r: Room) -> u8 {
+    if r.waves.len() == 0 { return 0 }
+    let count: u8 = 1
+    for i in 0..r.waves.len() { if r.waves.byte(i) == '/' { count += 1 } }
+    count
+}
+
+priv fn cell_of(letter: u8) -> u8 {
+    match letter {
+        '#' => ROCK, '-' => LEDGE, '^' => SPIKES, 'v' => HOT_WAX, '=' => CRUMBLE, '~' => SLICK, '|' => GATE, '%' => WEB, ':' => LEVERGATE,
+        'u' | 'e' => WATER, 'i' => HOLD, _ => AIR
+    }
+}
+
+priv fn water(c: u8) -> bool { c == 'u' || c == 'e' }
+
+/// Whether this cell is under water: water itself, or a ledge or lever with water above it or at
+/// either end of its row of them.
+priv fn Room.wet(r: Room, x: u64, y: u64) -> bool {
+    let c = r.letter(x, y)
+    if c != '-' && c != '!' { return water(c) }
+    let left = x
+    while left > 0 && (r.letter(left, y) == '-' || r.letter(left, y) == '!') { left -= 1 }
+    let right = x
+    while right + 1 < r.width() && (r.letter(right, y) == '-' || r.letter(right, y) == '!') { right += 1 }
+    water(r.letter(left, y)) || water(r.letter(right, y)) || y > 0 && water(r.letter(x, y - 1))
+}
+
+/// Rock at a tile, treating everything past the room's edges as whatever the edge is.
+priv fn rock_at(r: Room, x: u64, y: u64) -> bool {
+    let c = r.letter(std.num.min(x / 2, r.width() - 1), std.num.min(y / 2, r.height() - 1))
+    c == '#' || c == '~'
+}
+
+/// Whether a neighbouring cell hides an edge of rock.
+priv fn closed(r: Room, x: u64, y: u64) -> bool {
+    let c = r.letter(x, y)
+    c == '#' || c == '~' || c == '='
+}
+
+/// A room being painted: a tile number and a colour byte for each 8x8 square.
+struct Canvas { wide: u64, high: u64, tiles: Vec<u8>, colours: Vec<u8> }
+
+priv fn Canvas.put(mut c: Canvas, x: u64, y: u64, tile: u8, colour: u8) {
+    if x < c.wide && y < c.high {
+        c.tiles.items.set(y * c.wide + x, tile)
+        c.colours.items.set(y * c.wide + x, colour | AREA_BANK)
+    }
+}
+
+priv fn piece_named(art: pepper.knight_scenery.Scenery, name: str) -> u64 {
+    for i in 0..art.pieces.len() { if art.pieces[i].name == name { return i } }
+    assert false
+    0
+}
+
+/// Things from `pepper.knight_toys` that every area shares, as pieces for `paint`. Their tiles follow the carved letters.
+pub struct Toys {
+    pub tiles: Vec<u8>, pub pieces: Vec<pepper.knight_scenery.Piece>,
+    /// How many of the tiles, from the first, are water.
+    pub wet: u8,
+}
+pub const TOY_TILES: u64 = CARVED_END
+
+const CARVED_END: u64 = 196
+
+priv fn has_piece(art: pepper.knight_scenery.Scenery, name: str) -> bool {
+    for i in 0..art.pieces.len() { if art.pieces[i].name == name { return true } }
+    false
+}
+
+/// Where a label's bytes are in the cartridge.
+pub fn place(p: pepper.sm83.Asm, name: str) -> u64 {
+    (p.banks.get_cloned(name) ?? 0) * pepper.sm83.BANK_SIZE + (p.labels.get_cloned(name) ?? 0) % pepper.sm83.BANK_SIZE
+}
+
+pub fn toys() -> Toys {
+    let p = pepper.sm83.Asm.new()
+    pepper.knight_toys.art(mut p, 1)
+    let out = Toys { tiles: [], pieces: [], wet: 0 }
+    for name in ["water_1", "water_deep", "hold", "bell_1"] {
+        let n = pepper.knight_toys.picture(name).to_u64()
+        let from = place(p, "toy_tiles_$n")
+        let map = place(p, "toy_map_$n")
+        let row = place(p, "toy_pictures") + n * 8
+        let count = p.rom[row + 3].to_u64()
+        let first = TOY_TILES + out.tiles.len() / 16
+        assert first + count <= 256
+        for i in 0..count * 16 { out.tiles.push(p.rom[from + i]) }
+        let piece = pepper.knight_scenery.Piece { name: "toy $name", w: p.rom[row + 6].to_u64(), tiles: [], attrs: [] }
+        for i in 0..piece.w * p.rom[row + 7].to_u64() {
+            let tile = p.rom[map + i * 2].to_u64()
+            piece.tiles.push(if tile == 255 { 0 } else { (first + tile).to_u8() })
+            piece.attrs.push(p.rom[map + i * 2 + 1])
+        }
+        out.pieces.push(move piece)
+        if name == "water_deep" { out.wet = (out.tiles.len() / 16).to_u8() }
+    }
+    out
+}
+
+/// The tiles of the arena of a boss that has a background: only the ones its rooms show, so that the rest are free for it.
+/// They're packed from number KEPT_FROM up, which is where the second half of video memory's 256 begins, and go round to 0.
+/// The first is empty.
+pub struct TileSet {
+    pub tiles: Vec<u8>, pub kept: u64,
+    pub wall: Vec<u8>, pub door: Vec<u8>,
+}
+pub const KEPT_FROM: u8 = 128
+
+/// How many tiles each half of what's free has.
+pub fn TileSet.most(s: TileSet) -> u8 { ((256 - s.kept) / 2).to_u8() }
+
+/// Packs the tiles of the rooms that are `mine`, and renumbers those rooms.
+pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: pepper.knight_scenery.Scenery, toys: Toys) -> TileSet {
+    let now: Vec<u8> = Vec.filled(256, 0u8)
+    let kept: Vec<u64> = [0]
+    let see = [false for _ in 0..256u64]
+    see.items.set(0, true)
+    let back = wall(art)
+    let shut = door(art)
+    let wanted: Vec<u8> = []
+    for i in 0..16u64 { wanted.push(back[i]) }
+    for i in 0..4u64 { wanted.push(shut[i]) }
+    for i in 0..toys.wet.to_u64() { wanted.push((TOY_TILES + i).to_u8()) }
+    for n in 0..rooms.len() {
+        if mine[n] {
+            let cells = rooms[n].width() * rooms[n].height()
+            for i in 0..rooms[n].width() * rooms[n].picture_rows() * 4 { wanted.push(baked[n][cells + i]) }
+        }
+    }
+    for t in wanted {
+        if !see[t.to_u64()] {
+            see.items.set(t.to_u64(), true)
+            now.items.set(t.to_u64(), ((KEPT_FROM.to_u64() + kept.len()) % 256).to_u8())
+            kept.push(t.to_u64())
+        }
+    }
+    now.items.set(0, KEPT_FROM)
+    assert kept.len() < 128
+    let all = art.tiles.clone()
+    for b in pepper.knight_art.carved_letters() { all.push(b) }
+    for b in toys.tiles { all.push(b) }
+    let tiles: Vec<u8> = Vec.filled(4096, 0u8)
+    for i in 0..kept.len() {
+        for k in 0..16u64 { tiles.items.set((128 + i) * 16 + k, all[kept[i] * 16 + k]) }
+    }
+    for n in 0..rooms.len() {
+        if mine[n] {
+            let cells = rooms[n].width() * rooms[n].height()
+            let room = baked[n].clone()
+            for i in 0..rooms[n].width() * rooms[n].picture_rows() * 4 { room.items.set(cells + i, now[room[cells + i].to_u64()]) }
+            baked.items.set(n, move room)
+        }
+    }
+    let new_wall = back.clone()
+    for i in 0..16u64 { new_wall.items.set(i, now[back[i].to_u64()]) }
+    let new_door = shut.clone()
+    for i in 0..4u64 { new_door.items.set(i, now[shut[i].to_u64()]) }
+    TileSet { tiles: move tiles, kept: kept.len(), wall: move new_wall, door: move new_door }
+}
+
+/// A shut doorway: four tiles, then their colours.
+pub fn door(art: pepper.knight_scenery.Scenery) -> Vec<u8> {
+    let n = piece_named(art, "levergate")
+    let out: Vec<u8> = []
+    for t in art.pieces[n].tiles { out.push(t) }
+    for c in art.pieces[n].attrs { out.push(c | AREA_BANK) }
+    assert out.len() == 8
+    out
+}
+
+/// Draws a whole piece. Its empty tiles let the wall through. Corners may be left of or above the room.
+priv fn Canvas.stamp(mut c: Canvas, art: pepper.knight_scenery.Scenery, name: str, left: i64, top: i64) {
+    let n = piece_named(art, name)
+    for i in 0..art.pieces[n].tiles.len() {
+        let x = left + (i % art.pieces[n].w).to_i64()
+        let y = top + (i / art.pieces[n].w).to_i64()
+        if x >= 0 && y >= 0 && art.pieces[n].tiles[i] != 0 {
+            c.put(x.to_u64(), y.to_u64(), art.pieces[n].tiles[i], art.pieces[n].attrs[i])
+        }
+    }
+}
+
+priv fn Canvas.stamp_cell(mut c: Canvas, art: pepper.knight_scenery.Scenery, name: str, x: u64, y: u64) {
+    c.stamp(art, name, (x * 2).to_i64(), (y * 2).to_i64())
+}
+
+/// The 4x4 tiles of bare wall that repeat behind everything: numbers, then colours.
+pub fn wall(art: pepper.knight_scenery.Scenery) -> Vec<u8> {
+    let back = piece_named(art, "back")
+    let out: Vec<u8> = []
+    for t in art.pieces[back].tiles { out.push(t) }
+    for c in art.pieces[back].attrs { out.push(c | AREA_BANK) }
+    out
+}
+
+priv fn paint(room: Room, art: pepper.knight_scenery.Scenery) -> Canvas {
+    let r = room.deeper()
+    let wide = r.width() * 2
+    let high = r.height() * 2
+    let c = Canvas { wide: wide, high: high, tiles: Vec.filled(wide * high, 0u8), colours: Vec.filled(wide * high, 0u8) }
+    let back = wall(art)
+    for y in 0..high { for x in 0..wide { c.put(x, y, back[y % 4 * 4 + x % 4], back[y % 4 * 4 + x % 4 + 16]) } }
+
+    for layer in ["glow", "props", "lamps"] {
+        if layer == "props" {
+            for d in DECOR {
+                if d.0 == r.name {
+                    if d.1 == "pillar" {
+                        c.stamp(art, "capital", d.2.to_i64(), d.3.to_i64())
+                        // A pillar stands on whatever rock comes first below it.
+                        let y = d.3 + 2
+                        while y < high && !rock_at(r, d.2 + 1, y) {
+                            c.stamp(art, "shaft", d.2.to_i64(), y.to_i64())
+                            y += 2
+                        }
+                    } else { c.stamp(art, d.1, d.2.to_i64(), d.3.to_i64()) }
+                }
+            }
+            for d in pepper.knight_pool.PROPS {
+                if d.0 == r.name {
+                    let n = piece_named(art, d.1)
+                    let tall = art.pieces[n].tiles.len() / art.pieces[n].w
+                    for i in 0..d.4.to_u64() { c.stamp(art, d.1, d.2.to_i64(), (d.3.to_u64() + i * tall).to_i64()) }
+                }
+            }
+        } else {
+            for y in 0..r.height() {
+                for x in 0..r.width() {
+                    let letter = r.letter(x, y)
+                    let up: i64 = if letter == 'G' { 8 } else { 5 }
+                    if letter == 'L' || letter == 'G' {
+                        let name = if layer == "glow" { "glow" } else if letter == 'G' { "great" } else { "lamp" }
+                        c.stamp(art, name, (x * 2).to_i64() - 3, (y * 2).to_i64() - up)
+                    }
+                    if (letter == 'o' || letter == 'b') && layer == "lamps" {
+                        for link in 0..y { if has_piece(art, "chain") && !rock_at(r, x * 2, link * 2) { c.stamp_cell(art, "chain", x, link) } }
+                        if letter == 'o' { c.stamp_cell(art, "lantern", x, y) } else { c.stamp(art, "toy bell_1", (x * 2).to_i64() - 1, (y * 2).to_i64()) }
+                    }
+                }
+            }
+        }
+    }
+
+    for y in 0..high {
+        for x in 0..wide {
+            let letter = r.letter(x / 2, y / 2)
+            if letter == '#' || letter == '~' {
+                let edges: u64 = 0
+                if y / 2 > 0 && !closed(r, x / 2, y / 2 - 1) { edges += 1 }
+                if y / 2 + 1 < r.height() && !closed(r, x / 2, y / 2 + 1) { edges += 2 }
+                if x / 2 > 0 && !closed(r, x / 2 - 1, y / 2) { edges += 4 }
+                if x / 2 + 1 < r.width() && !closed(r, x / 2 + 1, y / 2) { edges += 8 }
+                let n = piece_named(art, if letter == '~' { "slick" } else if (x / 2 * 7 + y / 2 * 5) % 3 == 0 { "rock2" } else { "rock" })
+                let part = pepper.knight_scenery.rock_part(edges, y % 2 * 2 + x % 2)
+                c.put(x, y, art.pieces[n].tiles[part], art.pieces[n].attrs[part])
+            }
+        }
+    }
+    for y in 0..r.height() {
+        for x in 0..r.width() {
+            if r.wet(x, y) { c.stamp_cell(art, if y > 0 && r.wet(x, y - 1) { "toy water_deep" } else { "toy water_1" }, x, y) }
+            if r.letter(x, y) == 'i' {
+                // One picture covers two cells each way, from the top left of each patch of web.
+                let n = piece_named(art, "toy hold")
+                let (left, top) = (0u64, 0u64)
+                while x > left && r.letter(x - left - 1, y) == 'i' { left += 1 }
+                while y > top && r.letter(x, y - top - 1) == 'i' { top += 1 }
+                for q in 0..4u64 {
+                    let part = (top % 2 * 2 + q / 2) * 4 + left % 2 * 2 + q % 2
+                    if art.pieces[n].tiles[part] != 0 { c.put(x * 2 + q % 2, y * 2 + q / 2, art.pieces[n].tiles[part], art.pieces[n].attrs[part]) }
+                }
+            }
+            let name = match r.letter(x, y) {
+                '-' => "ledge", '^' => "spikes", '=' => "breakable", '%' => "web", '|' => "gate", '!' => "lever", ':' => "levergate", _ => ""
+            }
+            if name.len() > 0 { c.stamp_cell(art, name, x, y) }
+            if r.letter(x, y) == 'v' {
+                let n = piece_named(art, "wax")
+                let deep: u64 = if y > 0 && r.letter(x, y - 1) == 'v' { 4 } else { 0 }
+                for q in 0..4u64 { c.put(x * 2 + q % 2, y * 2 + q / 2, art.pieces[n].tiles[deep + q], art.pieces[n].attrs[deep + q]) }
+            }
+        }
+    }
+    for words in CARVINGS {
+        if words.0 == r.name {
+            for i in 0..words.3.len() {
+                let b = words.3.byte(i)
+                if b != ' ' { c.put(words.1 + i, words.2, pepper.knight_art.CARVED + pepper.knight_art.glyph_index(b), pepper.knight_scenery.BACK) }
+            }
+        }
+    }
+    c
+}
+
+priv fn nibble(c: u8) -> u8 { if c >= 'a' { c - 'a' + 10 } else { c - '0' } }
+
+/// `flag` is the next free save flag. Things the save remembers use one each.
+pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knight.Creature], mut flag: u8) -> Vec<u8> {
+    let w = r.width()
+    let h = r.height()
+    let out: Vec<u8> = []
+    for y in 0..h { for x in 0..w { out.push(cell_of(r.letter(x, y))) } }
+    let canvas = paint(r, art)
+    for t in canvas.tiles { out.push(t) }
+    for c in canvas.colours { out.push(c) }
+
+    let spawns: u64 = 0
+    for y in 0..h {
+        for x in 0..w {
+            for kind in 1..creatures.len() {
+                if creatures[kind].letter == r.letter(x, y) {
+                    assert spawns < MAX_SPAWNS
+                    spawns += 1
+                    out.push(kind.to_u8())
+                    out.push((x * 16).to_u8())
+                    out.push((y * 16).to_u8())
+                    if creatures[kind].remembered {
+                        flag += 1
+                        out.push(flag)
+                    } else { out.push(0) }
+                }
+            }
+        }
+    }
+    for _ in spawns..8u64 { for _ in 0..4u64 { out.push(0) } }
+
+    let end = out.len() + MAX_WAVES * WAVE_SIZE * 3
+    if r.waves.len() > 0 {
+        for wave in r.waves.split("/") {
+            let left = WAVE_SIZE
+            for one in wave.split(" ") {
+                assert left > 0
+                left -= 1
+                let found: u8 = 0
+                for kind in 1..creatures.len() { if creatures[kind].letter == one.byte(0) { found = kind.to_u8() } }
+                out.push(found)
+                out.push(nibble(one.byte(1)) * 16)
+                out.push(nibble(one.byte(2)) * 16)
+            }
+            for _ in 0..left * 3 { out.push(0) }
+        }
+    }
+    assert out.len() <= end
+    out.resize_u8(end, 0)
+    out
+}
+
+/// How many cells of doorway an edge has, and how far they are from the matching corner.
+priv fn doorway(r: Room, side: str) -> (u64, u64) {
+    let count: u64 = 0
+    let first: u64 = 99
+    let length = if side == "left" || side == "right" { r.height() } else { r.width() }
+    for i in 0..length {
+        let c = match side {
+            "left" => r.letter(0, length - 1 - i),
+            "right" => r.letter(r.width() - 1, length - 1 - i),
+            "up" => r.letter(i, 0),
+            _ => r.letter(i, r.height() - 1),
+        }
+        if cell_of(c) < SPIKES {
+            count += 1
+            if first == 99 { first = i }
+        }
+    }
+    (count, first)
+}
+
+/// Where a room's left, right, up and down exits lead.
+priv fn exits(rooms: [Room], r: Room) -> [u8; 4] { [find(rooms, r.left), find(rooms, r.right), find(rooms, r.up), find(rooms, r.down)] }
+
+/// Every exit has a way back, and both sides open at the same place.
+pub fn doors_match(rooms: [Room]) -> bool {
+    let sides = ["left", "right", "up", "down"]
+    for i in 0..rooms.len() {
+        let mine = exits(rooms, rooms[i])
+        for side in 0..4u64 {
+            let door = doorway(rooms[i], sides[side])
+            if mine[side] == NO_ROOM {
+                if door.0 > 0 { return false }
+            } else if mine[side] >= 0x80 {
+                if door.0 < 2 { return false }
+            } else {
+                // 0 and 1 face each other, and so do 2 and 3.
+                let facing = side + 1 - side % 2 * 2
+                let next = mine[side].to_u64()
+                if exits(rooms, rooms[next])[facing].to_u64() != i { return false }
+                if door.0 < 2 || door != doorway(rooms[next], sides[facing]) { return false }
+            }
+        }
+    }
+    true
+}
+
+test "rooms are well formed and doors line up" {
+    let rooms = slice()
+    for r in rooms {
+        let w = r.width()
+        let h = r.height()
+        assert w >= 10 && w <= 16 && h >= 8 && h <= 16
+        assert r.grid.len() == h * (w + 1) - 1
+        for y in 1..h { assert r.grid.byte(y * (w + 1) - 1) == ' ' }
+    }
+    assert doors_match(rooms)
+}

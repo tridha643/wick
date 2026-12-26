@@ -1,0 +1,293 @@
+/// A small structured assembler for the Game Boy Color CPU (SM83).
+namespace pepper.sm83
+
+/// The smallest cartridge. Programs that use more banks get the next power of two.
+pub const ROM_SIZE: u64 = 32768
+pub const BANK_SIZE: u64 = 0x4000
+
+/// The boot ROM refuses to start a cartridge whose header lacks these exact bytes.
+const BOOT_LOGO: [u8; 48] = [
+    0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B, 0x03, 0x73, 0x00, 0x83,
+    0x00, 0x0C, 0x00, 0x0D, 0x00, 0x08, 0x11, 0x1F, 0x88, 0x89, 0x00, 0x0E,
+    0xDC, 0xCC, 0x6E, 0xE6, 0xDD, 0xDD, 0xD9, 0x99, 0xBB, 0xBB, 0x67, 0x63,
+    0x6E, 0x0E, 0xEC, 0xCC, 0xDD, 0xDC, 0x99, 0x9F, 0xBB, 0xB9, 0x33, 0x3E,
+]
+
+/// CPU flag conditions. After `cp`, `.C` means A was smaller and `.NC` means it was not.
+@derive(Copy)
+pub enum Cond { NZ, Z, NC, C }
+
+/// A two-byte address to fill in once every label is known.
+pub struct Fixup { at: u64, label: str, offset: u64 }
+/// A one-byte bank number to fill in the same way.
+pub struct BankFixup { at: u64, label: str }
+
+pub struct Asm {
+    pub rom: Vec<u8>,
+    pub labels: Map<str, u64>,
+    /// The ROM bank each code or data label is in.
+    pub banks: Map<str, u64>,
+    fixups: Vec<Fixup>,
+    bank_fixups: Vec<BankFixup>,
+    next_var: u64,
+    next_label: u64,
+}
+
+/// Code starts at 0x150, past the header. Variables are handed out from 0xC100.
+pub fn Asm.new() -> Asm {
+    let rom: Vec<u8> = Vec.filled(0x150, 0)
+    // The vertical blank interrupt only needs to wake `halt`.
+    rom.items.set(0x40, 0xD9)
+    Asm { rom: move rom, labels: Map.new(), banks: Map.new(), fixups: [], bank_fixups: [], next_var: 0xC100, next_label: 0 }
+}
+
+pub fn Asm.op(mut p: Asm, bytes: [u8]) {
+    for b in bytes { p.rom.push(b) }
+}
+
+/// Bank 0 is always visible at 0x0000. Every other bank appears at 0x4000 once selected.
+pub fn Asm.label(mut p: Asm, name: str) {
+    let at = p.rom.len()
+    let bank = at / BANK_SIZE
+    p.labels.insert(name.clone(), if bank == 0 { at } else { BANK_SIZE + at % BANK_SIZE })
+    p.banks.insert(name.clone(), bank)
+}
+
+/// Pads up to the start of bank `n`. Fails to build if earlier code already ran past it.
+pub fn Asm.bank(mut p: Asm, n: u64) {
+    assert p.rom.len() <= n * BANK_SIZE
+    p.rom.resize_u8(n * BANK_SIZE, 0)
+}
+
+/// A = the bank `target` is in.
+pub fn Asm.bank_of(mut p: Asm, target: str) {
+    p.op([0x3E])
+    p.bank_fixups.push(BankFixup { at: p.rom.len(), label: target.clone() })
+    p.op([0])
+}
+
+/// Makes the bank holding `target` visible at 0x4000. Only call this from bank 0. Overwrites A.
+pub fn Asm.select_bank(mut p: Asm, target: str) {
+    p.bank_of(target)
+    p.op([0xEA, 0x00, 0x20])
+}
+
+pub fn Asm.fresh(mut p: Asm) -> str {
+    p.next_label += 1
+    let n = p.next_label
+    "_L$n"
+}
+
+/// Names `size` bytes of work RAM. Consecutive calls get consecutive addresses.
+pub fn Asm.array(mut p: Asm, name: str, size: u64) {
+    p.labels.insert(name.clone(), p.next_var)
+    p.next_var += size
+}
+
+pub fn Asm.vars(mut p: Asm, names: str) {
+    for name in names.split(" ") { p.array(name, 1) }
+}
+
+/// Names a fixed address.
+pub fn Asm.place(mut p: Asm, name: str, address: u64) { p.labels.insert(name.clone(), address) }
+
+pub fn Asm.data(mut p: Asm, name: str, bytes: [u8]) {
+    p.label(name)
+    p.op(bytes)
+}
+
+pub fn Asm.align_page(mut p: Asm) {
+    while p.rom.len() % 256 != 0 { p.rom.push(0) }
+}
+
+/// Emits `opcode` then the address of `target` + `offset`.
+pub fn Asm.addr(mut p: Asm, opcode: u8, target: str, offset: u64) {
+    p.rom.push(opcode)
+    p.fixups.push(Fixup { at: p.rom.len(), label: target.clone(), offset: offset })
+    p.op([0, 0])
+}
+
+pub fn Asm.load(mut p: Asm, name: str) { p.addr(0xFA, name, 0) }
+pub fn Asm.store(mut p: Asm, name: str) { p.addr(0xEA, name, 0) }
+pub fn Asm.load_at(mut p: Asm, name: str, offset: u64) { p.addr(0xFA, name, offset) }
+pub fn Asm.store_at(mut p: Asm, name: str, offset: u64) { p.addr(0xEA, name, offset) }
+pub fn Asm.a(mut p: Asm, n: u8) { p.op([0x3E, n]) }
+pub fn Asm.hl(mut p: Asm, name: str) { p.addr(0x21, name, 0) }
+pub fn Asm.de(mut p: Asm, name: str) { p.addr(0x11, name, 0) }
+pub fn Asm.set(mut p: Asm, name: str, n: u8) {
+    p.a(n)
+    p.store(name)
+}
+pub fn Asm.assign(mut p: Asm, to: str, from: str) {
+    p.load(from)
+    p.store(to)
+}
+
+pub fn Asm.add(mut p: Asm, n: u8) { p.op([0xC6, n]) }
+pub fn Asm.adc(mut p: Asm, n: u8) { p.op([0xCE, n]) }
+pub fn Asm.sub(mut p: Asm, n: u8) { p.op([0xD6, n]) }
+pub fn Asm.sbc(mut p: Asm, n: u8) { p.op([0xDE, n]) }
+pub fn Asm.and(mut p: Asm, n: u8) { p.op([0xE6, n]) }
+pub fn Asm.xor(mut p: Asm, n: u8) { p.op([0xEE, n]) }
+pub fn Asm.or(mut p: Asm, n: u8) { p.op([0xF6, n]) }
+pub fn Asm.cp(mut p: Asm, n: u8) { p.op([0xFE, n]) }
+/// Sets the Z flag from A.
+pub fn Asm.test_a(mut p: Asm) { p.op([0xB7]) }
+
+/// These combine A with a variable, and overwrite HL.
+pub fn Asm.add_var(mut p: Asm, name: str) {
+    p.hl(name)
+    p.op([0x86])
+}
+pub fn Asm.sub_var(mut p: Asm, name: str) {
+    p.hl(name)
+    p.op([0x96])
+}
+pub fn Asm.sbc_var_at(mut p: Asm, name: str, offset: u64) {
+    p.addr(0x21, name, offset)
+    p.op([0x9E])
+}
+pub fn Asm.cp_var(mut p: Asm, name: str) {
+    p.hl(name)
+    p.op([0xBE])
+}
+pub fn Asm.inc(mut p: Asm, name: str) {
+    p.hl(name)
+    p.op([0x34])
+}
+pub fn Asm.dec(mut p: Asm, name: str) {
+    p.hl(name)
+    p.op([0x35])
+}
+/// Counts a timer down and stops at zero.
+pub fn Asm.tick_down(mut p: Asm, name: str) {
+    p.load(name)
+    p.test_a()
+    p.when(.NZ) { p => p.dec(name) }
+}
+
+/// 16-bit little-endian variable plus or minus a small constant.
+pub fn Asm.add16(mut p: Asm, name: str, n: u8) {
+    p.load(name)
+    p.add(n)
+    p.store(name)
+    p.load_at(name, 1)
+    p.adc(0)
+    p.store_at(name, 1)
+}
+pub fn Asm.sub16(mut p: Asm, name: str, n: u8) {
+    p.load(name)
+    p.sub(n)
+    p.store(name)
+    p.load_at(name, 1)
+    p.sbc(0)
+    p.store_at(name, 1)
+}
+
+/// Adds a 16-bit constant to the variable at `name` + `offset`.
+pub fn Asm.add16_at(mut p: Asm, name: str, offset: u64, n: u64) {
+    p.load_at(name, offset)
+    p.add((n & 0xFF).to_u8())
+    p.store_at(name, offset)
+    p.load_at(name, offset + 1)
+    p.adc((n >> 8).to_u8())
+    p.store_at(name, offset + 1)
+}
+
+pub fn Asm.io(mut p: Asm, register: u8, value: u8) { p.op([0x3E, value, 0xE0, register]) }
+
+pub fn Asm.jump(mut p: Asm, target: str) { p.addr(0xC3, target, 0) }
+pub fn Asm.call(mut p: Asm, target: str) { p.addr(0xCD, target, 0) }
+pub fn Asm.ret(mut p: Asm) { p.op([0xC9]) }
+
+pub fn Asm.jump_if(mut p: Asm, c: Cond, target: str) {
+    let opcode: u8 = match c { .NZ => 0xC2, .Z => 0xCA, .NC => 0xD2, .C => 0xDA }
+    p.addr(opcode, target, 0)
+}
+pub fn Asm.ret_if(mut p: Asm, c: Cond) {
+    let opcode: u8 = match c { .NZ => 0xC0, .Z => 0xC8, .NC => 0xD0, .C => 0xD8 }
+    p.op([opcode])
+}
+
+pub fn Cond.opposite(c: Cond) -> Cond {
+    match c { .NZ => .Z, .Z => .NZ, .NC => .C, .C => .NC }
+}
+
+/// Runs `body` only when the flags match.
+pub fn Asm.when(mut p: Asm, c: Cond, body: (mut Asm) -> ()) {
+    let end = p.fresh()
+    p.jump_if(c.opposite(), end)
+    body(mut p)
+    p.label(end)
+}
+
+pub fn Asm.when_else(mut p: Asm, c: Cond, yes: (mut Asm) -> (), no: (mut Asm) -> ()) {
+    let other = p.fresh()
+    let end = p.fresh()
+    p.jump_if(c.opposite(), other)
+    yes(mut p)
+    p.jump(end)
+    p.label(other)
+    no(mut p)
+    p.label(end)
+}
+
+/// Resolves labels, writes the header and checksums, and pads to a whole cartridge.
+pub fn Asm.finish(mut p: Asm, title: str) -> Vec<u8> fails { std.NotFound } {
+    let rom = p.rom.clone()
+    for f in p.fixups {
+        let address = p.labels.get(f.label)? + f.offset
+        rom.items.set(f.at, (address & 0xFF).to_u8())
+        rom.items.set(f.at + 1, (address >> 8).to_u8())
+    }
+    for f in p.bank_fixups { rom.items.set(f.at, p.banks.get(f.label)?.to_u8()) }
+    let size = ROM_SIZE
+    let size_code: u8 = 0
+    while size < rom.len() {
+        size *= 2
+        size_code += 1
+    }
+    rom.resize_u8(size, 0)
+    rom.items.set(0x148, size_code)
+
+    let entry: [u8; 4] = [0x00, 0xC3, 0x50, 0x01]
+    for i in 0..4u64 { rom.items.set(0x100 + i, entry[i]) }
+    for i in 0..48u64 { rom.items.set(0x104 + i, BOOT_LOGO[i]) }
+    for i in 0..title.len() { rom.items.set(0x134 + i, title.byte(i)) }
+    rom.items.set(0x143, 0xC0)
+    rom.items.set(0x14B, 0x33)
+
+    let header: u8 = 0
+    for i in 0x134..0x14Du64 { header = header.wrapping_sub(rom[i]).wrapping_sub(1) }
+    rom.items.set(0x14D, header)
+
+    let total: u64 = 0
+    for b in rom { total += b.to_u64() }
+    rom.items.set(0x14E, ((total >> 8) & 0xFF).to_u8())
+    rom.items.set(0x14F, (total & 0xFF).to_u8())
+    rom
+}
+
+test "labels resolve forward and the ROM is cartridge sized" {
+    let p = Asm.new()
+    p.jump("end")
+    p.label("end")
+    let rom = p.finish("T")?
+    assert rom.len() == ROM_SIZE
+    assert rom[0x151] == 0x53 && rom[0x152] == 0x01
+}
+
+test "banked labels resolve to the visible window and the header states the size" {
+    let p = Asm.new()
+    p.select_bank("far")
+    p.hl("far")
+    p.bank(2)
+    p.op([0])
+    p.data("far", [7])
+    let rom = p.finish("T")?
+    assert rom.len() == 0x10000
+    assert rom[0x148] == 1
+    assert rom[0x151] == 2
+    assert rom[0x156] == 0x01 && rom[0x157] == 0x40
+    assert rom[0x8001] == 7
+}

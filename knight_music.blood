@@ -1,0 +1,464 @@
+/// Wick. Channel 2 sings and channel 3 plays a plucked wave. Leave 1 and 4 for effects.
+namespace pepper.knight_music
+
+// Area IDs 0–4 are also song IDs.
+pub const BOSS: u8 = 5
+pub const FINAL: u8 = 6
+pub const REST: u8 = 7
+pub const LAMP: u8 = 8
+pub const ABILITY: u8 = 9
+pub const DEATH: u8 = 10
+pub const TITLE: u8 = 11
+
+/// Emit in bank zero. Start with A = song, then optionally call music_lit.
+/// Tick with A = current ROM bank (MBC5 is write-only). All calls may clobber AF/BC/DE/HL.
+pub fn player(mut p: pepper.sm83.Asm) {
+    p.vars("mu_song mu_wait mu_speed mu_rows mu_light mu_age mu_decay mu_duty mu_env mu_low mu_attack")
+    p.array("mu_order", 2)
+    p.array("mu_notes", 2)
+
+    p.label("music_start")
+    p.store("mu_song")
+    p.op([0x47])
+    p.call("music_stop")
+    p.op([0xAF])
+    p.store("mu_light")
+    p.store("mu_rows")
+    // Rounded triangle with a second harmonic to keep the bass audible on a small speaker.
+    p.io(0x1A, 0)
+    let wave = [0x89u8, 0xBD, 0xEF, 0xFF, 0xED, 0xBA, 0x98, 0x88, 0x87, 0x77, 0x76, 0x54, 0x32, 0x11, 0x12, 0x46]
+    for i in 0..16u64 {
+        p.io(0x30 + i.to_u8(), wave[i])
+    }
+    p.io(0x1A, 0x80)
+    p.op([0x78, 0x87, 0x87, 0x80, 0x5F, 0x16, 0])
+    p.hl("mu_songs")
+    p.op([0x19, 0x2A])
+    p.store("mu_speed")
+    p.op([0x2A])
+    p.store("mu_attack")
+    p.op([0x2A])
+    p.store("mu_env")
+    p.op([0x2A])
+    p.store("mu_order")
+    p.op([0x7E])
+    p.store_at("mu_order", 1)
+    p.set("mu_wait", 1)
+    p.ret()
+
+    p.label("music_lit")
+    p.set("mu_light", 1)
+    p.ret()
+
+    p.label("music_stop")
+    p.op([0xAF])
+    p.store("mu_wait")
+    p.store("mu_age")
+    p.store("mu_decay")
+    p.op([0xE0, 0x1C])
+    p.io(0x17, 8)
+    p.io(0x19, 0x80)
+    p.ret()
+
+    p.label("music_tick")
+    p.op([0x47])
+    p.load("mu_wait")
+    p.test_a()
+    p.ret_if(.Z)
+    p.dec("mu_wait")
+    p.when(.Z) { p =>
+        p.op([0x78, 0xF5])
+        p.select_bank("mu_score")
+        p.call("mu_step")
+        p.op([0xF1, 0xEA, 0, 0x20])
+    }
+    // Soften the attack, then let the wave ring at quarter volume before damping it.
+    p.load("mu_age")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store("mu_age")
+        p.cp(48)
+        p.when(.Z) { p =>
+            p.load("mu_duty")
+            p.op([0xE0, 0x16])
+        }
+        // A one-count shimmer on held notes, without retriggering the envelope.
+        p.load("mu_age")
+        p.cp(40)
+        p.when(.C) { p =>
+            p.and(4)
+            p.op([0x0F, 0x0F])
+            p.hl("mu_low")
+            p.op([0xAE, 0xE0, 0x18])
+        }
+    }
+    p.load("mu_decay")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x3D])
+    p.store("mu_decay")
+    p.when(.Z) { p =>
+        p.op([0xE0, 0x1C])
+        p.ret()
+    }
+    p.cp(54)
+    p.ret_if(.NZ)
+    p.io(0x1C, 0x60)
+    p.ret()
+
+    // Frames per step, attack duty, envelope, order pointer. Indexed by song ID.
+    p.label("mu_songs")
+    let id: u8 = 0
+    for song in [
+        (16u8, 0x80u8, 0x67u8), (13, 0x00, 0x64), (12, 0x40, 0x75),
+        (10, 0x80, 0x56), (14, 0x00, 0x65), (6, 0x40, 0x82),
+        (5, 0x00, 0x83), (12, 0x80, 0x65), (10, 0x80, 0x85),
+        (7, 0x40, 0x83), (12, 0x00, 0x65), (14, 0x00, 0x75),
+    ] {
+        p.op([song.0, song.1])
+        p.addr(song.2, "mu_order_$id", 0)
+        id += 1
+    }
+}
+
+priv fn read_ptr(mut p: pepper.sm83.Asm, name: str) {
+    p.load(name)
+    p.op([0x6F])
+    p.load_at(name, 1)
+    p.op([0x67])
+}
+
+priv fn save_ptr(mut p: pepper.sm83.Asm, name: str) {
+    p.op([0x7D])
+    p.store(name)
+    p.op([0x7C])
+    p.store_at(name, 1)
+}
+
+priv fn sequencer(mut p: pepper.sm83.Asm) {
+    p.label("mu_step")
+    p.assign("mu_wait", "mu_speed")
+    p.load("mu_rows")
+    p.test_a()
+    p.when(.Z) { p =>
+        read_ptr(mut p, "mu_order")
+        // A zero-length entry stops. A 255 entry points back to the first phrase.
+        p.op([0x2A, 0xB7])
+        p.jump_if(.Z, "music_stop")
+        p.cp(255)
+        p.when(.Z) { p => p.op([0x2A, 0x66, 0x6F, 0x2A]) }
+        p.store("mu_rows")
+        p.op([0x2A])
+        p.store("mu_notes")
+        p.op([0x2A])
+        p.store_at("mu_notes", 1)
+        save_ptr(mut p, "mu_order")
+    }
+    p.dec("mu_rows")
+    read_ptr(mut p, "mu_notes")
+    p.op([0x2A, 0x47, 0x2A, 0x4F])
+    save_ptr(mut p, "mu_notes")
+    p.op([0x78])
+    p.call("mu_pulse")
+    p.op([0x79])
+    p.jump("mu_wave")
+
+    for voice in ["pulse", "wave"] {
+        p.label("mu_$voice")
+        p.op([0x47, 0xCB, 0x7F])
+        p.when(.NZ) { p =>
+            p.load("mu_light")
+            p.test_a()
+            p.ret_if(.Z)
+        }
+        p.op([0x78])
+        p.and(63)
+        p.ret_if(.Z)
+        p.cp(1)
+        p.when(.Z) { p =>
+            if voice == "pulse" {
+                p.io(0x17, 8)
+                p.io(0x19, 0x80)
+            } else {
+                p.io(0x1C, 0)
+                p.set("mu_decay", 0)
+            }
+            p.ret()
+        }
+        // Wave clock is half the square clock. Read the pitch one octave up.
+        if voice == "wave" { p.add(12) }
+        p.op([0x87, 0x5F, 0x16, 0])
+        p.hl("mu_pitch")
+        p.op([0x19])
+        if voice == "pulse" {
+            p.set("mu_age", 53)
+            p.op([0xCB, 0x70])
+            p.when_else(.Z, { p =>
+                p.load("mu_attack")
+                p.op([0xE0, 0x16])
+                p.load("mu_light")
+                p.op([0x3C, 0x0F, 0x0F])
+                p.store("mu_duty")
+                p.load("mu_env")
+            }, { p =>
+                p.io(0x16, 0x40)
+                p.set("mu_duty", 0)
+                p.a(0x42)
+            })
+            p.op([0xE0, 0x17, 0x2A])
+            p.store("mu_low")
+            p.op([0xE0, 0x18, 0x7E, 0xE0, 0x19])
+        } else {
+            p.set("mu_decay", 63)
+            p.a(0x40)
+            p.op([0xCB, 0x70])
+            p.when(.NZ) { p => p.a(0x60) }
+            p.op([0xE0, 0x1C])
+            p.op([0x2A, 0xE0, 0x1D, 0x7E, 0xE0, 0x1E])
+        }
+        p.ret()
+    }
+    p.label("mu_pitch")
+    let octave = [261626u64, 277183, 293665, 311127, 329628, 349228, 369994, 391995, 415305, 440000, 466164, 493883]
+    p.op([0, 0, 0, 0, 0, 0, 0, 0])
+    for note in 36..96u64 {
+        let hz = (octave[note % 12] << (note / 12)) >> 5
+        let pitch = 2048 - (131072000 + hz / 2) / hz
+        p.op([(pitch & 255).to_u8(), (pitch >> 8 | 0x80).to_u8()])
+    }
+}
+
+/// A dot sustains for one step, a dash damps. + marks notes revealed by light, ~ an echo.
+priv fn line(score: str) -> Vec<u8> {
+    let notes: Vec<u8> = []
+    let i: u64 = 0
+    while i < score.len() {
+        let c = score.byte(i)
+        i += 1
+        if c == ' ' || c == '|' { continue }
+        if c == '.' || c == '-' {
+            notes.push(if c == '.' { 0u8 } else { 1 })
+            continue
+        }
+        let flags: u8 = 0
+        if c == '+' || c == '~' {
+            flags = if c == '+' { 128u8 } else { 64 }
+            c = score.byte(i)
+            i += 1
+        }
+        assert c >= 'A' && c <= 'G'
+        let scale = [9u8, 11, 0, 2, 4, 5, 7]
+        let semitone = scale[(c - 'A').to_u64()]
+        if score.byte(i) == '#' {
+            semitone += 1
+            i += 1
+        }
+        let octave = score.byte(i) - '0'
+        i += 1
+        let midi = (octave + 1) * 12 + semitone
+        assert midi >= 36 && midi < 96
+        notes.push((midi - 32) | flags)
+    }
+    notes
+}
+
+/// Each letter selects a phrase. Store its two voices interleaved, once for both lights.
+priv fn song(mut p: pepper.sm83.Asm, id: u8, order: str, phrases: [(str, str)]) {
+    let start = p.rom.len()
+    let lengths: Vec<u8> = []
+    for pair in phrases {
+        let n = lengths.len()
+        let lead = line(pair.0)
+        let bass = line(pair.1)
+        assert lead.len() == bass.len() && lead.len() > 0 && lead.len() < 255
+        p.label("mu_phrase_${id}_$n")
+        for i in 0..lead.len() {
+            assert (bass[i] & 63) < 52
+            p.op([lead[i], bass[i]])
+        }
+        lengths.push(lead.len().to_u8())
+    }
+    p.label("mu_order_$id")
+    for i in 0..order.len() {
+        let n = (order.byte(i) - 'A').to_u64()
+        p.addr(lengths[n], "mu_phrase_${id}_$n", 0)
+    }
+    if id >= REST && id <= DEATH { p.op([0]) } else { p.addr(255, "mu_order_$id", 0) }
+    assert p.rom.len() - start <= 1536
+}
+
+/// Emit once at the beginning of a free ROM bank.
+pub fn data(mut p: pepper.sm83.Asm) {
+    let start = p.rom.len()
+    p.label("mu_score")
+    sequencer(mut p)
+    // Title. A, C, B, high E, D. A breath before the wick catches.
+    song(mut p, TITLE, "ABACDEBF", [
+        ("A4.. C5 B4. E5. | D5... ~B4. .. | A4. E4. G4. A4. | B4... -.. ~E4",
+         "A2.. E3 . C4 . E3 | G2. D3. B3. D3. | F2.. C3 . E3 . C3 | E2. B2. E3. G#3."),
+        ("C5. . B4 A4... | G4.. A4 E4. ~D4. | F4. A4. E5. D5. | B4... ~G#4. ..",
+         "F2. C3. A3. E3. | C3.. G3 . C4 . G3 | D3. A3. F3. A3. | E3. B3. G#3. E3."),
+        ("C5.. D5 E5. G5. | F5. E5. D5.. C5 | A4. B4 C5 . B4 . G4 | A4... ....",
+         "C3. G3. C4. E4. | D3. A3. D4. F4. | F3. C4. E3. B3. | A2. E3. C4.. B3"),
+        ("-.. ~E5 . ~D5 . ~B4 | G4... D5... | F4.. G4 A4. C5. | E4. ~E5. -...",
+         "C3 G3 E4 G3 C3 G3 D4 G3 | B2 G3 D4 G3 B2 G3 D4 G3 | A2 F3 C4 F3 A2 F3 C4 F3 | G2 E3 B3 E3 G2 E3 B3 E3"),
+        ("F4. G4 A4 . C5 . A4 | B4. A4. G4. E4. | D4. F4. A4. B4. | C5. B4. G#4. E4.",
+         "F2.. C3 A3. C3. | G2.. D3 B3. D3. | D3.. A3 F3. D3. | E3.. B3 E4. B3."),
+        ("A4.. C5 B4. E5. | D5... E5. B4. | C5... ~A4... | -... ....",
+         "A2. E3. C4. E3. | G2. D3. B3. G3. | F2. C3. A3. E3. | E2.. B2 E3..."),
+    ])
+
+    // Crossing. The title intervals, stretched into calls from either end of the hall.
+    song(mut p, 0, "ABCADBEC", [
+        ("E4... . G4. F#4 | B4... . +D5 +C5 . | A4... ~E4... | -... +B3. +D4.",
+         "E2.. +B2 . ~G3 . +B2 | D3.. +A3 . +F#3 . +A3 | C3. +G3. +E3. ~B3. | B2. +F#3. +A3. +D3."),
+        ("G4.. E4 . D4.. | B3... +D4. E4. | F#4. . A4 . B4.. | G4... . ~D4. .",
+         "C3.. +G3 . +B3 . +G3 | +G2.. +D3 . +G3 . +A3 | D3. +A3. +F#3. +A3. | E3. +B3. +G3. +D3."),
+        ("C5. B4. . G4.. | D5... ~B4. +G4. | F#4... E4. D#4. | E4... -...",
+         "A2.. +E3 . +C4 . +B3 | G2.. +D3 . +B3 . +D3 | B2.. +F#3 . +B3 . +F#3 | E2.. +B2 . +G3 . +B2"),
+        ("-... +E5. +D5. | B4.. A4 . G4.. | E5... D5.. B4 | A4... ~F#4...",
+         "G2. D3. B3. +D4. | F#2. +D3. +A3. +D3. | C3. +G3. B3. +E4. | D3.. +A3 . +F#3 . +D3"),
+        ("E4. B4. . ~E4.. | G4. D5. . ~G4.. | A4.. B4 C5. E5. | D5.. B4 . A4. G4",
+         "C3. +E3. G3. +E3. | B2. +D3. G3. +D3. | A2. +E3. +A3. +C4. | D3. +A3. +D4. +A3."),
+    ])
+
+    // Rootwell. Muddy sixes, with a short answer tucked behind the low downbeat.
+    song(mut p, 1, "ABACDEFC", [
+        ("-.. D4. F4 | E4.. A4.. | G4. . ~E4. . | D4.. +C4 D4.",
+         "D2. +A2 +D3. +A2 | +C3. +G3 +E3. +G3 | G2. +D3 +B3. +D3 | D3. +A2 +F3. +E3"),
+        ("F4. E4 D4.. | A3.. +E4. G4 | F4.. C4. D4 | E4.. ~C4..",
+         "D2. +A2 F3. +A2 | +F2. +C3 +F3. +C3 | A#2. +F3 +D3. +F3 | C3. +G3 +E3. +C3"),
+        ("B3. D4 G4.. | A4. G4 E4.. | D4.. ~A3.. | -.. +A3. +C4",
+         "G2. +D3 +B3. +D3 | A2. +E3 +C#3. +E3 | D2. +A2 +D3. +E3 | F3. +E3 +C3. +A2"),
+        ("A4.. C5. B4 | E5.. D5.. | ~A4. . +G4. F4 | E4.. D4. C4",
+         "F2. +C3 +F3. +A3 | C3. +G3 +E3. +G3 | D3. +A3 +F3. +A3 | A2. +E3 +G3. +E3"),
+        ("D4. A3 D4. F4 | G4. D4 . B3. | C4. E4 G4.. | A4.. ~E4. .",
+         "D2. +A2 D3. +A2 | G2. +D3 +G3. +D3 | C3. +G3 E3. +G3 | +A2. +E3 +A3. +G3"),
+        ("F4.. ~C4. . | D4. F4 A4.. | B4. A4 F4. D4 | C#4.. +E4..",
+         "A#2. +F3 +D3. +F3 | F2. +C3 +A3. +C3 | G2. +D3 +G3. +B3 | A2. +E3 C#3. +E3"),
+    ])
+
+    // Belfry. Bells drift in threes. In daylight their upper partials answer.
+    song(mut p, 2, "ABACDEBC", [
+        ("D5.. ... ~A4.. | -.. F#5.. ~E5.. | B4.. ... +D5. +A5 | G5.. ~D5.. ...",
+         "B2.. +F#3.. ~D4.. | A2.. +E3.. +C#4.. | G2.. +D3.. ~B3.. | +D3.. +A3.. ~D4.."),
+        ("E5.. . D5. A4.. | B4.. ~F#4.. +A4.. | G4.. B4. D5 E5.. | F#5.. ... ~C#5..",
+         "A2.. +E3.. +A3.. | B2.. +F#3.. +D4.. | E3.. +B3.. +G3.. | F#3.. +C#4.. +A3.."),
+        ("D5.. . C#5. B4.. | A4.. +F#5.. E5.. | D5.. ... ~D4.. | -.. ... +A4..",
+         "G2.. +D3.. +B3.. | A2.. +E3.. +C#4.. | D3.. +A3.. +F#3.. | ~D4.. +A3.. ~E3.."),
+        ("A5.. ~E5.. . F#5. | D5.. ... ~A4.. | G5.. ~D5.. . E5. | C#5.. ... ~G4..",
+         "F#3.. +A3.. +D4.. | B2.. +F#3.. +B3.. | E3.. +G3.. +B3.. | A2.. +E3.. +A3.."),
+        ("B4. D5. C#5. F#5.. | E5.. ... B4.. | D5. C#5. A4. D5.. | C#5.. ~F#4.. ...",
+         "G2.. +B3.. +D4.. | E3.. +B3.. +G3.. | F#3.. +A3.. +C#4.. | F#2.. +C#3.. +F#3.."),
+    ])
+
+    // Cistern. Ten steps grouped 3 + 3 + 2 + 2. Ripples travel back against the pulse.
+    song(mut p, 3, "ABCADBEF", [
+        ("-.. C5.. ~G4. ~C4. | D5.. . A#4. . D#5. . | C5.. ... +G4. +D#4. | ~D4.. ... -...",
+         "C3.. +G3.. ~D4. +G3. | +A#2.. ~F3.. +C4. +F3. | G#2.. +D#3.. +A#3. +D#3. | G2.. +D3.. +G3. +B3."),
+        ("G4.. C5.. D5. G4. | D#5.. ... ~A#4. .. | F4.. G#4.. C5. D5. | B4.. ... +G4. ..",
+         "C3.. +G3.. +D#3. +G3. | D#3.. +A#3.. +G3. +A#3. | F3.. +C4.. +G#3. +C4. | G2.. +D3.. +B3. +D3."),
+        ("C5.. ~C4.. . G4.. | A#4.. ~A#3.. . F4.. | G#4.. G4.. D#4. D4. | C4.. ... +G3. ..",
+         "G#2.. +D#3.. +A#3. +G3. | G2.. +D3.. +A#3. +D3. | F2.. +C3.. +G#3. +C3. | C3.. +G3.. +C4. +D#4."),
+        ("G5.. . D#5. . D5. . | F5.. . C5. . G#4. . | D#5.. C5.. G4. D#4. | -.. ~C5.. ~G4. ~D#4.",
+         "D#3.. +G3.. +A#3. +G3. | F3.. +G#3.. +C4. +G#3. | C3.. +G3.. +C4. +G3. | +C3.. +D#3.. +G3. +C4."),
+        ("G#4. A#4 C5.. D#5. D5. | C5.. G4.. ~D#4. .. | F4. G4 G#4.. C5. A#4. | G4.. ... ~G3. ..",
+         "G#2.. +D#3.. +C4. +D#3. | C3.. +G3.. +D#3. +G3. | F2.. +C3.. +G#3. +C3. | D#3.. +A#3.. +G3. +A#3."),
+        ("C4.. D#4.. D4. G4. | F4.. ... +C5. +G#4. | G4.. B4.. D5. F5. | D5.. ~B4.. -...",
+         "G#2.. +D#3.. +G3. +D#3. | F2.. +C3.. +G#3. +C3. | G2.. +D3.. +B3. +D3. | +G3.. +D3.. +G2. .."),
+    ])
+
+    // Mothwood. Four wingbeats out, three back. A raised sixth slips in through the canopy.
+    song(mut p, 4, "ABACDEFC", [
+        ("A4. . C5 E5.. | D5. B4. ~G4.. | A4... +C5 B4. | G4.. ~E4 ...",
+         "A2. +E3. +C4. +E3 | G2. +D3. +B3. +D3 | F#2. +A3. +C4. +A3 | E2. +B2. +G3. +B2"),
+        ("E4. G4 A4 C5.. | B4.. G4 D5.. | C5. G4. A4. E4 | F#4... ~D4..",
+         "C3. +G3. +E4. +G3 | G2. +D3. +B3. +D3 | A2. +E3. +C4. +E3 | D3. +A3. +F#3. +A3"),
+        ("B4. D5. E5.. | G5. E5. D5. B4 | A4... ~E4.. | -... +G4. +B4",
+         "E3. +B3. +G3. +B3 | G2. +D3. +B3. +D3 | A2. +E3. +C4. +E3 | ~D3. +A3. ~F#3. +D3"),
+        ("-.. ~E5 ~C5.. | -.. ~D5 ~B4.. | A4 C5 B4 E5 D5.. | F#5... ~A4..",
+         "A3 E4 C4 E4 A3. +E4 | G3 D4 B3 D4 G3. +D4 | F#3. +A3. +E4. +A3 | D3. +F#3. +A3. +F#3"),
+        ("C5.. B4 A4. G4 | E4. A4. D5.. | B4. G4. D4. E4 | F#4. A4. ~C5..",
+         "F3. +C4. +A3. +C4 | D3. +A3. +F3. +A3 | G2. +D3. +B3. +D3 | D3. +A3. +C4. +A3"),
+        ("G4. B4 D5 G5.. | E5... ~B4.. | C5 D5 E5 G5 F#5.. | E5.. D5 B4..",
+         "G2. +D3. +B3. +D3 | C3. +G3. +C4. +G3 | A2. +E3. +C4. +E3 | B2. +F#3. +D4. +F#3"),
+    ])
+
+    // The guardians. Staccato bass on the offbeats, a second voice chasing a bar behind.
+    song(mut p, BOSS, "ABACDEFGABHIEFCJ", [
+        ("D4.. A4 . F4. E4 D4.. ~A3 . D4.. | D#4.. A4 . F4. E4 D#4.. ~A3 . C4..",
+         "D2. D3 ~A2 . ~D2 ~F3. D2 ~D3. ~A2 C3. ~A2. | D2. D3 ~A#2 . ~D2 ~F3. D2 ~D3. ~A#2 C3. ~A#2."),
+        ("F4. A4. D5.. C5 . A4. F4 E4... | A4.. G4 . E4. C#4 . A3.. ~E4. ~A4.",
+         "D2. D3 ~A2 . ~D2 ~F3. C3. G2. A2. ~C3. | A2. E3 ~A2 . ~A2 ~G3. A2 ~E3. ~A2 C#3. ~E3."),
+        ("F4. A4. C5.. A4 . F4. E4 D4... | C#4. E4. A4. C#5. E5.. D5 C#5. A4.",
+         "A#2. F3. A#3. ~F3. G2. D3. A#3. ~D3. | A2 ~E3 A3 ~E3 A2 ~E3 ~G3 ~E3 A2 ~E3 A3 ~E3 G3 ~E3 ~C#3 ~E3"),
+        ("D5... . ~A4.. F5.. E5 . C5.. | D5.. ~F4 . A4.. G4. A4. A#4. C5.",
+         "A#2. F3. D3. ~F3. C3. G3. E3. ~G3. | D3. A3. F3. ~A3. D3. A3. C4. ~A3."),
+        ("A4... F4.. E4 . D4.. A3... | A#3. D4. F4. A4. G4... . E4..",
+         "F2. C3. A3. ~C3. D2. A2. F3. ~A2. | G2. D3. A#3. ~D3. A2. E3. G3. ~E3."),
+        ("D4 F4 A4. ~D4 ~F4 ~A4. E4 G4 A#4. ~E4 ~G4 ~A#4. | F4 A4 C5. ~F4 ~A4 ~C5. G4 A#4 D5. E5. F5.",
+         "D2.. ~D3 . ~A2.. C3.. ~G2 . ~C3.. | A#2.. ~F3 . ~A#2.. G2.. ~D3 . ~G2.."),
+        ("E5.. C5 . A4.. D5.. A#4 . G4.. | C5. A#4. A4. G4. F4. E4. C#4. A3.",
+         "A2.. ~E3 . ~A2.. G2.. ~D3 . ~G2.. | F2. C3. E2. ~A2. D2. A2. A2. ~C#3."),
+        ("F5.. E5 . C5.. A4.. F4 E4. C4. | D4... -... A3. C4. C#4. E4.",
+         "F2. C3. A3. ~C3. C3. G3. E3. ~G3. | D2. D3 ~A2 . ~D2 ~F3. D2 ~D3. ~A2 C3. ~A2."),
+        ("F4.. D4 . A3.. G4.. E4 . C4.. | A4.. F4 . D4.. A#4.. G4 . E4..",
+         "A#2 ~F3 A#3 ~F3 A#2 ~F3 ~A#3 ~F3 C3 ~G3 C4 ~G3 C3 ~G3 ~C4 ~G3 | D3 ~A3 D4 ~A3 D3 ~A3 ~D4 ~A3 E3 ~A#3 E4 ~A#3 E3 ~A#3 ~E4 ~A#3"),
+        ("D5... C#5... A4.. E4 . C#4.. | D4.. A3 . D4.. -... ~A4. ~E4.",
+         "A2 ~E3 A3 ~E3 A2 ~E3 ~A3 ~E3 A2 ~E3 A3 ~E3 A2 ~E3 ~C#3 ~E3 | D2. D3 ~A2 . ~D2 ~F3. D2. -.. ~A2.."),
+    ])
+
+    // The Snuffer. The wick is first interrupted, then carries right over the ostinato.
+    song(mut p, FINAL, "ABACDEFGHIAJDEKGLM", [
+        ("A4... .. C5. B4.. - . ~E4.. | A4... .. C5. B4.. - . ~F4..",
+         "A2. A3 ~A2 . ~E3 ~A2. A#2. A3 ~A2 . ~E3 ~A2. | F2. A3 ~F2 . ~C3 ~F2. E2. G#3 ~E2 . ~B2 ~E2."),
+        ("A4.. C5 . E5.. D#5. B4. G#4. E4. | F4. E4. D4. C4. B3... . E4..",
+         "A2 ~E3 A3 ~E3 A2 ~E3 ~A3 ~E3 G#2 ~E3 B3 ~E3 G#2 ~E3 ~B3 ~E3 | F2 ~C3 A3 ~C3 F2 ~C3 ~A3 ~C3 E2 ~B2 G#3 ~B2 E2 ~B2 ~G#3 ~B2"),
+        ("C5.. B4 . A4.. G#4.. E4 . F4.. | E4. F4. A4. B4. C5. D5. E5. G#5.",
+         "F2. C3. A3. ~C3. E2. B2. G#3. ~B2. | E2 ~B2 E3 ~B2 F2 ~C3 ~F3 ~C3 G2 ~D3 G3 ~D3 G#2 ~E3 ~B3 ~E3"),
+        ("A5... .. E5. . C5.. B4... | G5... .. D5. . B4.. A4...",
+         "A2. E3. C4. ~E3. A2. E3. C4. ~E3. | G2. D3. B3. ~D3. G2. D3. B3. ~D3."),
+        ("F5.. E5 . C5.. D5.. C5 . A4.. | B4. C5. B4. G#4. E4... ~E5...",
+         "F2. C3. A3. ~C3. D2. A2. F3. ~A2. | E2. B2. G#3. ~B2. E2. B2. E3. ~B2."),
+        ("-... .... ~A4. ~C5. ~B4. ~E5. | ~D5... .... -... E4...",
+         "A2... .. ~C3. B2... E3... | D3... . ~A2.. F2. A2. D3. ~F3."),
+        ("A4... .. C5. B4... E5... | D5... .... ~B4.. G4 . E4..",
+         "A2 ~E3 A3 ~E3 C4 ~E3 ~A3 ~E3 A2 ~E3 A3 ~E3 C4 ~E3 ~A3 ~E3 | G2 ~D3 G3 ~D3 B3 ~D3 ~G3 ~D3 G2 ~D3 G3 ~D3 B3 ~D3 ~G3 ~D3"),
+        ("C5... .. E5. D5... G5... | F5... E5.. D5 . C5. B4 A4...",
+         "F2 ~C3 A3 ~C3 C4 ~C3 ~A3 ~C3 F2 ~C3 A3 ~C3 C4 ~C3 ~A3 ~C3 | D2 ~A2 F3 ~A2 A3 ~A2 ~F3 ~A2 D2 ~A2 F3 ~A2 A3 ~A2 ~F3 ~A2"),
+        ("G#4. B4. E5. G#5. B5.. G#5 . E5.. | C5. B4. A4. G#4. F4. E4. D4. B3.",
+         "E2. B2. E3. ~B2. E2. B2. E3. ~B2. | F2. C3. E2. ~B2. D2. A2. E2. ~G#2."),
+        ("C5.. E5 . G5.. A5... .. G5. | F5.. E5 . D5.. G#4... E4...",
+         "C3 ~G3 C4 ~G3 C3 ~G3 ~C4 ~G3 F2 ~C3 A3 ~C3 F2 ~C3 ~A3 ~C3 | D2 ~A2 F3 ~A2 D2 ~A2 ~F3 ~A2 E2 ~B2 G#3 ~B2 E2 ~B2 ~G#3 ~B2"),
+        ("A3. C4. B3. E4. D4.. B3 . G3.. | A3.. C4 . B3.. E4.. G#4 . B4..",
+         "F2. C3. F3. ~C3. G2. D3. G3. ~D3. | A2. E3. A3. ~E3. B2. E3. G#3. ~B3."),
+        ("F5... .. E5. D5... C5... | B4.. D5 . G5.. A5.. G5 . E5..",
+         "F2 ~C3 A3 ~C3 F2 ~C3 ~A3 ~C3 F2 ~C3 A3 ~C3 F2 ~C3 ~A3 ~C3 | G2 ~D3 B3 ~D3 G2 ~D3 ~B3 ~D3 A2 ~E3 C4 ~E3 A2 ~E3 ~C4 ~E3"),
+        ("D5.. B4 . G#4.. F4. E4. D4. B3. | A3... .... -... ....",
+         "E2 ~B2 G#3 ~B2 E2 ~B2 ~G#3 ~B2 E2 ~B2 G#3 ~B2 E2 ~B2 ~G#3 ~B2 | A2. E3 ~A2 . ~A3 ~E3. A2. -.. ~E2.."),
+    ])
+
+    // Rest, the same arc in miniature.
+    song(mut p, REST, "A", [
+        ("A4. C5 B4 E5. D5. | C5. . A4 ....",
+         "F3. A3. C4. E4. | A3. E3. ~A2.. -"),
+    ])
+
+    // Great Lamp. The third rises as the last chord opens into A major.
+    song(mut p, LAMP, "A", [
+        ("A4.. C5 B4. E5. | D5. B4. G5. E5. | C#5 D5 E5 A5 ....",
+         "A2 E3 A3 C4 G2 D3 B3 D4 | F2 C3 A3 C4 G2 D3 G3 B3 | A2 E3 A3 C#4 ~A3.. -"),
+    ])
+
+    song(mut p, ABILITY, "A", [
+        ("E4 A4 C5 E5 . D5. B4 | E5. A5.. ~E5..",
+         "A2. E3. C4. G3. | A3 E4 C4 A3 ~E3.. -"),
+    ])
+
+    song(mut p, DEATH, "A", [
+        ("E5.. C5 B4. G#4. | A4... A3...",
+         "A3. E3. G#3. E3. | F3. E3. A2.. -"),
+    ])
+    assert p.rom.len() - start <= pepper.sm83.BANK_SIZE
+}

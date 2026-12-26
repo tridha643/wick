@@ -1,0 +1,1517 @@
+/// The game itself: a pepper that runs, jumps, stomps and spits seeds.
+///
+/// The loop: chained kills raise HEAT, heat upgrades the gun, one hit cools it to zero.
+/// Beating the boss starts a harder round with the score kept.
+namespace pepper.game
+
+const SOLID: u8 = 32
+const PLAYING: u8 = 1
+const BULLETS: u64 = 6
+const RAPID_HEAT: u8 = 3
+const DOUBLE_HEAT: u8 = 6
+const MAX_HEAT: u8 = 8
+
+const POOF_KIND: u8 = 4
+const BOSS_KIND: u8 = 3
+const BOSS_FLOOR: u8 = 64
+/// High byte of the camera position once the boss arena has scrolled in.
+const ARENA_PAGE: u8 = 7
+
+const KEY_RIGHT: u8 = 0x01
+const KEY_LEFT: u8 = 0x02
+const KEY_A: u8 = 0x10
+const KEY_B: u8 = 0x20
+const KEY_START: u8 = 0x80
+
+/// First tiles in the order `pepper.art.sprites` packs them.
+const HERO: u8 = 0
+const HERO_JUMP: u8 = 12
+const SEED: u8 = 16
+const WALKER: u8 = 20
+const BAT: u8 = 28
+const POOF: u8 = 36
+const BOSS: u8 = 40
+
+priv fn rgb(r: u64, g: u64, b: u64) -> u64 { r | g << 5 | b << 10 }
+
+priv fn palettes(colours: [u64]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in colours {
+        out.push((c & 0xFF).to_u8())
+        out.push((c >> 8).to_u8())
+    }
+    out
+}
+
+priv fn declare_memory(mut p: pepper.sm83.Asm) {
+    p.place("oam", 0xC000)
+    p.place("enemies", 0xC400)
+    p.place("queue", 0xC500)
+    p.place("map", 0xD000)
+    p.vars("state keys press frame stop music_wait music_step seed_wait")
+    p.array("best", 5)
+    p.array("px", 2)
+    p.vars("py vy vfrac speed hfrac dir ground coyote jump_wait inv hearts anim steps")
+    p.vars("heat heat_wait round win_wait")
+    p.array("score", 5)
+    p.array("safe_x", 2)
+    p.vars("safe_y")
+    p.array("cam", 2)
+    p.vars("last_col psx")
+    p.array("qx", 2)
+    p.vars("qy new_tile q_read q_write col_ready col_x col_n")
+    p.array("tile_col", 16)
+    p.array("attr_col", 16)
+    p.array("hud", 20)
+    p.vars("e_i esx e_w e_kind")
+    p.array("e_x", 2)
+    p.vars("e_y e_vy e_dir e_hp e_timer")
+    p.vars("oam_i s_x s_y s_tile s_attr flash gain")
+    for i in 0..BULLETS { p.array("b$i", 5) }
+}
+
+// ---- video helpers ----
+
+priv fn emit_video(mut p: pepper.sm83.Asm) {
+    // Copies BC bytes from HL to DE.
+    p.label("memcpy")
+    p.op([0x2A, 0x12, 0x13, 0x0B, 0x78, 0xB1])
+    p.jump_if(.NZ, "memcpy")
+    p.ret()
+
+    // Zeroes BC bytes from HL.
+    p.label("memzero")
+    p.op([0xAF, 0x22, 0x0B, 0x78, 0xB1])
+    p.jump_if(.NZ, "memzero")
+    p.ret()
+
+    p.label("lcd_off")
+    p.op([0xF0, 0x40, 0x07])
+    p.ret_if(.NC)
+    p.label("lcd_wait")
+    p.op([0xF0, 0x44, 0xFE, 145])
+    p.jump_if(.NZ, "lcd_wait")
+    p.io(0x40, 0)
+    p.ret()
+
+    // Reads the map column in A into the column buffers, to be drawn at the next blank.
+    p.label("queue_col")
+    p.store("col_n")
+    p.and(31)
+    p.store("col_x")
+    p.load("col_n")
+    p.op([0xCB, 0x37, 0x47, 0xE6, 0x0F, 0xF6, 0xD0, 0x67, 0x78, 0xE6, 0xF0, 0x6F])
+    p.de("tile_col")
+    p.op([0x06, 16])
+    p.label("queue_col_loop")
+    p.op([0x2A, 0x12, 0x13, 0x05])
+    p.jump_if(.NZ, "queue_col_loop")
+    p.hl("tile_col")
+    p.de("attr_col")
+    p.op([0x0E, 16])
+    p.label("queue_attr_loop")
+    // The attribute table is page aligned, so the tile number is its low byte.
+    p.op([0x2A, 0xE5])
+    p.hl("attributes")
+    p.op([0x6F, 0x7E, 0xE1, 0x12, 0x13, 0x0D])
+    p.jump_if(.NZ, "queue_attr_loop")
+    p.set("col_ready", 1)
+    p.ret()
+
+    // Draws both column buffers. Only safe while the screen is blank.
+    p.label("draw_col")
+    p.set("col_ready", 0)
+    p.io(0x4F, 1)
+    p.de("attr_col")
+    p.call("draw_col_plane")
+    p.io(0x4F, 0)
+    p.de("tile_col")
+    p.label("draw_col_plane")
+    p.op([0x26, 0x98])
+    p.load("col_x")
+    p.op([0x6F, 0x06, 16])
+    p.label("draw_col_loop")
+    p.op([0x1A, 0x77, 0x13, 0x7D, 0xC6, 32, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+    p.op([0x05])
+    p.jump_if(.NZ, "draw_col_loop")
+    p.ret()
+
+    // Applies one queued block change: address low, address high, first tile, attribute.
+    p.label("draw_queued")
+    p.load("q_read")
+    p.cp_var("q_write")
+    p.ret_if(.Z)
+    p.op([0x87, 0x87, 0x6F, 0x26, 0xC5])
+    p.op([0x5E, 0x2C, 0x56, 0x2C, 0x46, 0x2C, 0x4E])
+    p.load("q_read")
+    p.op([0x3C, 0xE6, 7])
+    p.store("q_read")
+    p.op([0x62, 0x6B])
+    p.io(0x4F, 1)
+    p.op([0x79, 0x22, 0x77, 0xCB, 0xED, 0x32, 0x77])
+    p.io(0x4F, 0)
+    p.op([0x62, 0x6B, 0x78, 0x22, 0x3C, 0x77, 0xCB, 0xED, 0x2D, 0x3C, 0x22, 0x3C, 0x77])
+    p.ret()
+}
+
+// ---- map access ----
+
+priv fn emit_map(mut p: pepper.sm83.Asm) {
+    // A = tile under (qx, qy), HL = its address. Anything off the bottom or top is open sky.
+    p.label("probe")
+    p.load("qy")
+    p.cp(128)
+    p.when(.NC) { p =>
+        p.op([0xAF])
+        p.ret()
+    }
+    p.load("qx")
+    p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0x47])
+    p.load_at("qx", 1)
+    p.op([0xCB, 0x37, 0x87, 0xB0])
+    p.op([0xCB, 0x37, 0x4F, 0xE6, 0x0F, 0xF6, 0xD0, 0x67])
+    p.load("qy")
+    p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0x47, 0x79, 0xE6, 0xF0, 0xB0, 0x6F, 0x7E])
+    p.ret()
+
+    // Replaces the 16x16 block under (qx, qy) with `new_tile` and queues the redraw.
+    p.label("set_block")
+    p.call("probe")
+    p.op([0x7D, 0xE6, 0xEE, 0x6F, 0xE5])
+    p.load("new_tile")
+    p.op([0x47, 0x77, 0x2C, 0xC6, 2, 0x77, 0x7D, 0xC6, 16, 0x6F, 0x78, 0xC6, 3, 0x77, 0x2D, 0x3D, 0x3D, 0x77])
+    p.op([0xE1])
+    // DE = screen address: 0x9800 + row * 32 + column % 32.
+    p.op([0x7D, 0xE6, 0x0F, 0x47, 0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0xF6, 0x98, 0x57])
+    p.op([0x78, 0xE6, 7, 0xCB, 0x37, 0x87, 0x5F])
+    p.op([0x7D, 0xCB, 0x37, 0xE6, 0x0F, 0xB3, 0x5F, 0x7C, 0xE6, 1, 0xCB, 0x37, 0xB3, 0x5F])
+    p.load("new_tile")
+    p.op([0x47])
+    p.load("q_write")
+    p.op([0x87, 0x87, 0x6F, 0x26, 0xC5, 0x73, 0x2C, 0x72, 0x2C, 0x70, 0x2C, 0xE5])
+    p.hl("attributes")
+    p.op([0x68, 0x7E, 0xE1, 0x77])
+    p.load("q_write")
+    p.op([0x3C, 0xE6, 7])
+    p.store("q_write")
+    p.ret()
+}
+
+/// Flags after this: `.NC` when the map is solid at the player's position plus an offset.
+priv fn probe_player(mut p: pepper.sm83.Asm, dx: u8, dy: u8) {
+    p.load("px")
+    p.add(dx)
+    p.store("qx")
+    p.load_at("px", 1)
+    p.adc(0)
+    p.store_at("qx", 1)
+    p.load("py")
+    p.add(dy)
+    p.store("qy")
+    p.call("probe")
+    p.cp(SOLID)
+}
+
+/// Same, for the enemy being updated.
+priv fn probe_enemy(mut p: pepper.sm83.Asm, dy: u8) {
+    p.assign("qx", "e_x")
+    p.load_at("e_x", 1)
+    p.store_at("qx", 1)
+    p.load("e_dir")
+    p.test_a()
+    p.when_else(.NZ, { p => p.sub16("qx", 1) }, { p => p.add16("qx", 16) })
+    p.load("e_y")
+    p.add(dy)
+    p.store("qy")
+    p.call("probe")
+    p.cp(SOLID)
+}
+
+/// `out` = world x relative to the camera, plus 32. Z is set when it fits, so -32 to 223.
+priv fn screen_x(mut p: pepper.sm83.Asm, world: str, out: str) {
+    p.load(world)
+    p.sub_var("cam")
+    p.store(out)
+    p.load_at(world, 1)
+    p.sbc_var_at("cam", 1)
+    p.op([0x47])
+    p.load(out)
+    p.add(24)
+    p.store(out)
+    p.op([0x78])
+    p.adc(0)
+    p.test_a()
+}
+
+// ---- sound ----
+
+priv fn emit_sound(mut p: pepper.sm83.Asm) {
+    // Each effect: sweep, duty, envelope, pitch low, pitch high.
+    for fx in [("jump", [0x15u8, 0x80, 0xA2, 0x00, 0x85]), ("shoot", [0x1B, 0x40, 0x91, 0x80, 0x87]), ("coin", [0x24, 0x80, 0xB1, 0x90, 0x87]), ("heat_up", [0x16, 0x80, 0xC3, 0x00, 0x86]), ("ouch", [0x2C, 0x80, 0xD3, 0x00, 0x86])] {
+        let name = fx.0
+        p.label("sfx_$name")
+        for i in 0..5u64 { p.io(0x10 + i.to_u8(), fx.1[i]) }
+        p.ret()
+    }
+    for fx in [("pop", 0xC1u8, 0x42u8), ("boom", 0xF4, 0x63)] {
+        let name = fx.0
+        p.label("sfx_$name")
+        p.io(0x20, 0)
+        p.io(0x21, fx.1)
+        p.io(0x22, fx.2)
+        p.io(0x23, 0x80)
+        p.ret()
+    }
+
+    p.label("music")
+    p.dec("music_wait")
+    p.ret_if(.NZ)
+    p.set("music_wait", 7)
+    p.load("music_step")
+    p.inc("music_step")
+    p.and(63)
+    p.op([0x87, 0x87, 0x5F])
+    p.hl("song")
+    p.op([0x6B, 0x2C, 0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x57, 0x2D])
+        p.io(0x16, 0x80)
+        p.io(0x17, 0x72)
+        p.op([0x7E, 0xE0, 0x18, 0x7A, 0xE0, 0x19, 0x2C])
+    }
+    p.op([0x2C, 0x2C, 0x7E, 0xB7])
+    p.when_else(.NZ, { p =>
+        p.op([0x57, 0x2D, 0xAF, 0xE0, 0x1A])
+        p.io(0x1A, 0x80)
+        p.io(0x1C, 0x40)
+        p.op([0x7E, 0xE0, 0x1D, 0x7A, 0xE0, 0x1E])
+    }, { p => p.op([0xE0, 0x1A]) })
+    p.ret()
+}
+
+// ---- player ----
+
+priv fn emit_player(mut p: pepper.sm83.Asm) {
+    p.label("step_right")
+    probe_player(mut p, 13, 3)
+    p.jump_if(.NC, "bonk")
+    probe_player(mut p, 13, 14)
+    p.jump_if(.NC, "bonk")
+    p.load_at("px", 1)
+    p.cp(7)
+    p.when(.Z) { p =>
+        p.load("px")
+        p.cp(0xEC)
+        p.ret_if(.NC)
+    }
+    p.add16("px", 1)
+    p.ret()
+
+    p.label("step_left")
+    probe_player(mut p, 2, 3)
+    p.jump_if(.NC, "bonk")
+    probe_player(mut p, 2, 14)
+    p.jump_if(.NC, "bonk")
+    // In the boss arena the left edge of the screen is a wall.
+    p.load_at("cam", 1)
+    p.cp(ARENA_PAGE)
+    p.when(.Z) { p =>
+        p.load("px")
+        p.cp_var("cam")
+        p.ret_if(.Z)
+    }
+    p.load_at("px", 1)
+    p.op([0x47])
+    p.load("px")
+    p.op([0xB0])
+    p.ret_if(.Z)
+    p.sub16("px", 1)
+    p.ret()
+    p.label("bonk")
+    p.set("speed", 0)
+    p.ret()
+
+    // C clear when either foot is on something solid.
+    p.label("feet")
+    probe_player(mut p, 4, 16)
+    p.ret_if(.NC)
+    probe_player(mut p, 11, 16)
+    p.ret()
+
+    p.label("step_down")
+    p.call("feet")
+    p.when(.NC) { p =>
+        p.set("vy", 0)
+        p.set("steps", 1)
+        p.ret()
+    }
+    p.inc("py")
+    p.ret()
+
+    p.label("step_up")
+    probe_player(mut p, 8, 1)
+    p.jump_if(.NC, "head_hit")
+    probe_player(mut p, 4, 1)
+    p.jump_if(.NC, "head_stop")
+    probe_player(mut p, 11, 1)
+    p.jump_if(.NC, "head_stop")
+    p.dec("py")
+    p.ret()
+    p.label("head_hit")
+    p.op([0xE6, 0xFC])
+    p.cp(44)
+    p.when(.Z) { p =>
+        p.set("new_tile", 48)
+        p.call("set_block")
+        p.call("prize")
+        p.jump("head_stop")
+    }
+    p.cp(40)
+    p.when(.Z) { p =>
+        p.set("new_tile", 0)
+        p.call("set_block")
+        p.call("sfx_pop")
+    }
+    p.label("head_stop")
+    p.set("vy", 0)
+    p.set("steps", 1)
+    p.ret()
+
+    // A prize block refills a heart, or pays out points when health is full.
+    p.label("prize")
+    p.call("sfx_heat_up")
+    p.load("hearts")
+    p.cp(3)
+    p.when(.C) { p =>
+        p.inc("hearts")
+        p.ret()
+    }
+    p.a(5)
+    p.jump("add_score")
+
+    p.label("player")
+    p.tick_down("inv")
+    p.tick_down("jump_wait")
+    p.tick_down("seed_wait")
+
+    // Turning around is snappy; letting go slides briefly.
+    p.load("keys")
+    p.and(KEY_RIGHT | KEY_LEFT)
+    p.when_else(.Z, { p =>
+        p.load("speed")
+        p.sub(4)
+        p.when(.C) { p => p.a(0) }
+        p.store("speed")
+    }, { p =>
+        p.and(KEY_LEFT)
+        p.when(.NZ) { p => p.a(1) }
+        p.cp_var("dir")
+        p.when(.NZ) { p =>
+            p.store("dir")
+            p.set("speed", 6)
+        }
+        p.load("speed")
+        p.add(2)
+        p.cp(28)
+        p.when(.NC) { p => p.a(28) }
+        p.store("speed")
+        p.inc("anim")
+    })
+    p.load("hfrac")
+    p.add_var("speed")
+    p.op([0x47, 0xE6, 0x0F])
+    p.store("hfrac")
+    p.op([0x78, 0xCB, 0x37, 0xE6, 0x0F])
+    p.when(.NZ) { p =>
+        p.store("steps")
+        p.label("walk_loop")
+        p.load("dir")
+        p.test_a()
+        p.when_else(.Z, { p => p.call("step_right") }, { p => p.call("step_left") })
+        p.dec("steps")
+        p.jump_if(.NZ, "walk_loop")
+    }
+
+    // Standing, or falling off a ledge with a few frames left to still jump.
+    p.set("ground", 0)
+    p.load("vy")
+    p.op([0xCB, 0x7F])
+    p.when(.Z) { p =>
+        p.call("feet")
+        p.when(.NC) { p =>
+            p.set("ground", 1)
+            p.set("vy", 0)
+            p.set("vfrac", 0)
+            p.set("coyote", 7)
+        }
+    }
+    p.load("ground")
+    p.test_a()
+    p.when(.Z) { p => p.tick_down("coyote") }
+
+    p.load("press")
+    p.and(KEY_A)
+    p.when(.NZ) { p => p.set("jump_wait", 7) }
+    p.load("jump_wait")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("coyote")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.set("vy", 0xC4)
+            p.a(0)
+            p.store("jump_wait")
+            p.store("coyote")
+            p.store("ground")
+            p.call("sfx_jump")
+        }
+    }
+
+    // Light gravity while rising with A held, heavy after letting go, medium when falling.
+    p.load("ground")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("vy")
+        p.op([0xCB, 0x7F])
+        p.when_else(.NZ, { p =>
+            p.load("keys")
+            p.and(KEY_A)
+            p.when_else(.NZ, { p => p.op([0x06, 2]) }, { p => p.op([0x06, 7]) })
+            p.load("vy")
+            p.op([0x80])
+        }, { p =>
+            p.add(4)
+            p.cp(56)
+            p.when(.NC) { p => p.a(56) }
+        })
+        p.store("vy")
+    }
+
+    p.load("vy")
+    p.op([0xCB, 0x7F])
+    p.when(.NZ) { p => p.op([0x2F, 0x3C]) }
+    p.add_var("vfrac")
+    p.op([0x47, 0xE6, 0x0F])
+    p.store("vfrac")
+    p.op([0x78, 0xCB, 0x37, 0xE6, 0x0F])
+    p.when(.NZ) { p =>
+        p.store("steps")
+        p.load("vy")
+        p.op([0xCB, 0x7F])
+        p.when_else(.NZ, { p =>
+            p.label("rise_loop")
+            p.call("step_up")
+            p.dec("steps")
+            p.jump_if(.NZ, "rise_loop")
+        }, { p =>
+            p.label("fall_loop")
+            p.call("step_down")
+            p.dec("steps")
+            p.jump_if(.NZ, "fall_loop")
+        })
+    }
+
+    // Coins under the player's middle.
+    probe_player(mut p, 8, 8)
+    p.op([0xE6, 0xFC])
+    p.cp(4)
+    p.when(.Z) { p =>
+        p.set("new_tile", 0)
+        p.call("set_block")
+        p.call("sfx_coin")
+        p.call("warm_up")
+        p.a(1)
+        p.call("add_score")
+    }
+
+    // Remember solid ground with solid ground either side, for falling in pits.
+    p.load("ground")
+    p.test_a()
+    p.when(.NZ) { p =>
+        probe_player(mut p, 28, 16)
+        p.when(.NC) { p =>
+            p.assign("safe_x", "px")
+            p.load_at("px", 1)
+            p.store_at("safe_x", 1)
+            p.assign("safe_y", "py")
+        }
+    }
+    p.load("py")
+    p.sub(130)
+    p.cp(70)
+    p.when(.C) { p =>
+        p.assign("px", "safe_x")
+        p.load_at("safe_x", 1)
+        p.store_at("px", 1)
+        p.assign("py", "safe_y")
+        p.a(0)
+        p.store("inv")
+        p.call("hurt")
+        p.a(0)
+        p.store("vy")
+        p.store("speed")
+    }
+    p.ret()
+
+    p.label("hurt")
+    p.load("inv")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("inv", 90)
+    p.set("stop", 8)
+    p.set("vy", 0xDC)
+    p.a(0)
+    p.store("heat")
+    p.store("heat_wait")
+    p.call("sfx_ouch")
+    p.dec("hearts")
+    p.ret_if(.NZ)
+    p.set("state", 2)
+    p.ret()
+
+    // Kills and coins heat the pepper up and keep the chain alive.
+    p.label("warm_up")
+    p.set("heat_wait", 140)
+    p.load("heat")
+    p.cp(MAX_HEAT)
+    p.ret_if(.Z)
+    p.inc("heat")
+    p.load("heat")
+    p.cp(RAPID_HEAT)
+    p.jump_if(.Z, "sfx_heat_up")
+    p.cp(DOUBLE_HEAT)
+    p.jump_if(.Z, "sfx_heat_up")
+    p.ret()
+
+    p.label("cool_down")
+    p.load("heat")
+    p.test_a()
+    p.ret_if(.Z)
+    p.dec("heat_wait")
+    p.ret_if(.NZ)
+    p.dec("heat")
+    p.set("heat_wait", 40)
+    p.ret()
+
+    // Adds A to the score, whose digits are stored most significant first.
+    p.label("add_score")
+    p.store("gain")
+    p.label("add_score_loop")
+    p.addr(0x21, "score", 4)
+    p.op([0x06, 5])
+    p.label("add_score_carry")
+    p.op([0x34, 0x7E, 0xFE, 10])
+    p.when(.Z) { p =>
+        p.op([0x36, 0, 0x2B, 0x05])
+        p.jump_if(.NZ, "add_score_carry")
+    }
+    p.dec("gain")
+    p.jump_if(.NZ, "add_score_loop")
+    p.ret()
+}
+
+// ---- shooting ----
+
+priv fn emit_bullets(mut p: pepper.sm83.Asm) {
+    // Fires one seed from height B above the usual muzzle, if a slot is free.
+    p.label("spawn_seed")
+    for i in 0..BULLETS {
+        let b = "b$i"
+        p.load(b)
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("py")
+            p.add(5)
+            p.op([0x90])
+            p.store_at(b, 3)
+            p.load("dir")
+            p.op([0x3C])
+            p.store(b)
+            p.load("px")
+            p.add(6)
+            p.store_at(b, 1)
+            p.load_at("px", 1)
+            p.adc(0)
+            p.store_at(b, 2)
+            p.ret()
+        }
+    }
+    p.ret()
+
+    p.label("bullets")
+    p.load("keys")
+    p.and(KEY_B)
+    p.when(.NZ) { p =>
+        p.load("seed_wait")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("heat")
+            p.cp(RAPID_HEAT)
+            p.when_else(.C, { p => p.a(15) }, { p => p.a(8) })
+            p.store("seed_wait")
+            p.call("sfx_shoot")
+            p.op([0x06, 0])
+            p.call("spawn_seed")
+            p.load("heat")
+            p.cp(DOUBLE_HEAT)
+            p.when(.NC) { p =>
+                p.op([0x06, 8])
+                p.call("spawn_seed")
+            }
+        }
+    }
+    for i in 0..BULLETS {
+        let b = "b$i"
+        let done = p.fresh()
+        let kill = p.fresh()
+        p.load(b)
+        p.test_a()
+        p.jump_if(.Z, done)
+        p.cp(1)
+        p.when_else(.Z, { p => p.add16_at(b, 1, 4) }, { p => p.add16_at(b, 1, 0xFFFC) })
+        p.load_at(b, 1)
+        p.store("qx")
+        p.load_at(b, 2)
+        p.store_at("qx", 1)
+        screen_x(mut p, "qx", "s_x")
+        p.jump_if(.NZ, kill)
+        p.load("s_x")
+        p.store_at(b, 4)
+        p.cp(196)
+        p.jump_if(.NC, kill)
+        p.cp(20)
+        p.jump_if(.C, kill)
+        p.add16("qx", 4)
+        p.load_at(b, 3)
+        p.add(4)
+        p.store("qy")
+        p.call("probe")
+        p.cp(SOLID)
+        p.jump_if(.C, done)
+        p.op([0xE6, 0xFC])
+        p.cp(40)
+        p.when(.Z) { p =>
+            p.set("new_tile", 0)
+            p.call("set_block")
+            p.call("sfx_pop")
+        }
+        p.label(kill)
+        p.a(0)
+        p.store(b)
+        p.label(done)
+    }
+    p.ret()
+}
+
+// ---- enemies ----
+
+priv fn emit_enemies(mut p: pepper.sm83.Asm) {
+    p.label("enemies_update")
+    p.set("e_i", 0)
+    p.label("enemy_loop")
+    p.load("e_i")
+    p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.de("e_kind")
+        p.op([0x01, 8, 0])
+        p.call("memcpy")
+        p.call("enemy")
+        p.load("e_i")
+        p.op([0x5F, 0x16, 0xC4])
+        p.hl("e_kind")
+        p.op([0x01, 8, 0])
+        p.call("memcpy")
+    }
+    p.load("e_i")
+    p.add(8)
+    p.store("e_i")
+    p.cp(128)
+    p.jump_if(.NZ, "enemy_loop")
+    p.ret()
+
+    p.label("enemy_step")
+    p.load("e_dir")
+    p.test_a()
+    p.when_else(.NZ, { p => p.sub16("e_x", 1) }, { p => p.add16("e_x", 1) })
+    p.ret()
+
+    p.label("enemy")
+    screen_x(mut p, "e_x", "esx")
+    p.ret_if(.NZ)
+    p.load("e_kind")
+    p.cp(POOF_KIND)
+    p.when(.Z) { p =>
+        p.dec("e_timer")
+        p.when(.Z) { p => p.set("e_kind", 0) }
+        p.ret()
+    }
+    p.set("e_w", 20)
+    p.load("e_kind")
+    p.cp(1)
+    p.jump_if(.Z, "walker")
+    p.cp(2)
+    p.jump_if(.Z, "bat")
+
+    // Boss: wait, face the player, hop, repeat. It waits less when badly hurt.
+    p.set("e_w", 36)
+    p.inc("e_timer")
+    // It flashes just before a hop.
+    p.load("e_timer")
+    p.cp(32)
+    p.when(.Z) { p => p.set("flash", 12) }
+    p.load("e_timer")
+    p.cp(45)
+    p.jump_if(.C, "enemy_hits")
+    p.when(.Z) { p =>
+        p.set("e_vy", 0xFB)
+        p.load("esx")
+        p.add(8)
+        p.cp_var("psx")
+        p.a(0)
+        p.when(.NC) { p => p.a(1) }
+        p.store("e_dir")
+        p.call("sfx_jump")
+    }
+    // Hops stay on the final screen.
+    p.load("e_dir")
+    p.test_a()
+    p.when_else(.NZ, { p =>
+        // Left limit: the screen edge once the arena is locked, the arena's own edge before.
+        p.load_at("cam", 1)
+        p.cp(ARENA_PAGE)
+        p.a(0x5C)
+        p.when(.Z) { p => p.load("cam") }
+        p.op([0x47])
+        p.load("e_x")
+        p.op([0xB8])
+        p.when(.NC) { p => p.call("enemy_step") }
+    }, { p =>
+        p.load("e_x")
+        p.cp(0xDC)
+        p.when(.C) { p => p.call("enemy_step") }
+    })
+    p.load("e_y")
+    p.add_var("e_vy")
+    p.store("e_y")
+    p.load("e_timer")
+    p.and(3)
+    p.when(.Z) { p => p.inc("e_vy") }
+    p.load("e_vy")
+    p.op([0xCB, 0x7F])
+    p.jump_if(.NZ, "enemy_hits")
+    p.load("e_y")
+    p.cp(BOSS_FLOOR)
+    p.jump_if(.C, "enemy_hits")
+    p.set("e_y", BOSS_FLOOR)
+    p.call("sfx_boom")
+    p.load("e_hp")
+    p.cp(8)
+    p.a(0)
+    p.when(.C) { p => p.a(25) }
+    p.store("e_timer")
+    p.jump("enemy_hits")
+
+    // Walkers turn at walls and ledges. From round 2 they move every frame.
+    p.label("walker")
+    p.load("round")
+    p.cp(2)
+    p.when(.C) { p =>
+        p.load("frame")
+        p.and(1)
+        p.jump_if(.Z, "enemy_hits")
+    }
+    probe_enemy(mut p, 8)
+    p.jump_if(.NC, "walker_turn")
+    probe_enemy(mut p, 16)
+    p.jump_if(.C, "walker_turn")
+    p.call("enemy_step")
+    p.jump("enemy_hits")
+    p.label("walker_turn")
+    p.load("e_dir")
+    p.xor(1)
+    p.store("e_dir")
+    p.jump("enemy_hits")
+
+    p.label("bat")
+    p.call("enemy_step")
+    p.inc("e_timer")
+    p.load("e_timer")
+    p.and(1)
+    p.jump_if(.Z, "enemy_hits")
+    p.load("e_timer")
+    p.and(32)
+    p.when_else(.Z, { p => p.inc("e_y") }, { p => p.dec("e_y") })
+
+    p.label("enemy_hits")
+    screen_x(mut p, "e_x", "esx")
+    p.ret_if(.NZ)
+    for i in 0..BULLETS {
+        let b = "b$i"
+        let miss = p.fresh()
+        p.load(b)
+        p.test_a()
+        p.jump_if(.Z, miss)
+        p.load_at(b, 4)
+        p.add(6)
+        p.sub_var("esx")
+        p.cp_var("e_w")
+        p.jump_if(.NC, miss)
+        p.load_at(b, 3)
+        p.add(6)
+        p.sub_var("e_y")
+        p.cp_var("e_w")
+        p.jump_if(.NC, miss)
+        p.a(0)
+        p.store(b)
+        p.call("damage")
+        p.load("e_kind")
+        p.cp(POOF_KIND)
+        p.ret_if(.Z)
+        p.label(miss)
+    }
+
+    p.load("psx")
+    p.add(10)
+    p.sub_var("esx")
+    p.cp_var("e_w")
+    p.ret_if(.NC)
+    p.load("py")
+    p.add(14)
+    p.sub_var("e_y")
+    p.cp_var("e_w")
+    p.ret_if(.NC)
+    p.cp(11)
+    p.jump_if(.NC, "hurt")
+    p.load("vy")
+    p.op([0x3D, 0xCB, 0x7F])
+    p.jump_if(.NZ, "hurt")
+    // A stomp: bounce, and hold A to bounce higher.
+    p.set("vy", 0xCC)
+    // A moment of safety, so the bounce can't turn into a hit.
+    p.load("inv")
+    p.cp(16)
+    p.when(.C) { p => p.set("inv", 16) }
+    // A stomped boss is slammed back down, or has its next hop delayed.
+    p.load("e_kind")
+    p.cp(BOSS_KIND)
+    p.when(.Z) { p =>
+        p.load("e_timer")
+        p.cp(45)
+        p.when_else(.C, { p => p.set("e_timer", 0) }, { p => p.set("e_vy", 5) })
+    }
+    // Stomps hit twice as hard as a seed.
+    p.call("damage")
+    p.load("e_kind")
+    p.cp(POOF_KIND)
+    p.ret_if(.Z)
+
+    p.label("damage")
+    p.set("flash", 4)
+    p.dec("e_hp")
+    p.jump_if(.NZ, "sfx_pop")
+    p.set("stop", 4)
+    p.call("warm_up")
+    p.call("sfx_boom")
+    p.load("e_kind")
+    p.cp(BOSS_KIND)
+    p.when(.Z) { p =>
+        p.set("win_wait", 100)
+        p.set("stop", 20)
+        p.a(50)
+        p.call("add_score")
+    }
+    p.set("e_kind", POOF_KIND)
+    p.set("e_timer", 14)
+    // Points grow with the chain.
+    p.load("heat")
+    p.op([0x3C])
+    p.jump("add_score")
+}
+
+// ---- drawing sprites ----
+
+priv fn emit_sprites(mut p: pepper.sm83.Asm) {
+    // One 8x16 sprite at (s_x, s_y); s_x carries the usual +32.
+    p.label("sprite")
+    p.load("oam_i")
+    p.cp(160)
+    p.ret_if(.Z)
+    p.op([0x5F, 0x16, 0xC0])
+    p.load("s_y")
+    p.add(16)
+    p.op([0x12, 0x1C])
+    p.load("s_x")
+    p.sub(24)
+    p.op([0x12, 0x1C])
+    p.load("s_tile")
+    p.op([0x12, 0x1C])
+    p.load("s_attr")
+    p.op([0x12, 0x1C, 0x7B])
+    p.store("oam_i")
+    p.ret()
+
+    // A 16x16 sprite, mirrored when the attribute asks for it.
+    p.label("sprite16")
+    p.load("s_attr")
+    p.and(0x20)
+    p.when_else(.Z, { p =>
+        p.call("sprite")
+        p.inc("s_tile")
+        p.inc("s_tile")
+    }, { p =>
+        p.inc("s_tile")
+        p.inc("s_tile")
+        p.call("sprite")
+        p.dec("s_tile")
+        p.dec("s_tile")
+    })
+    p.load("s_x")
+    p.add(8)
+    p.store("s_x")
+    p.jump("sprite")
+
+    p.label("draw_sprites")
+    p.set("oam_i", 0)
+    screen_x(mut p, "px", "psx")
+    p.when(.Z) { p =>
+        p.load("inv")
+        p.and(4)
+        p.when(.Z) { p =>
+            p.assign("s_x", "psx")
+            p.assign("s_y", "py")
+            p.load("ground")
+            p.test_a()
+            p.when_else(.Z, { p => p.a(HERO_JUMP) }, { p =>
+                p.load("speed")
+                p.test_a()
+                p.when(.NZ) { p =>
+                    p.load("anim")
+                    p.and(8)
+                    p.op([0xCB, 0x3F])
+                    p.add(4)
+                }
+            })
+            p.store("s_tile")
+            // The hero glows once the gun is upgraded.
+            p.op([0x06, 0])
+            p.load("heat")
+            p.cp(RAPID_HEAT)
+            p.when(.NC) { p =>
+                p.load("frame")
+                p.and(4)
+                p.when(.NZ) { p => p.op([0x06, 6]) }
+            }
+            p.load("dir")
+            p.test_a()
+            p.when(.NZ) { p => p.a(0x20) }
+            p.op([0xB0])
+            p.store("s_attr")
+            p.call("sprite16")
+        }
+    }
+    for i in 0..BULLETS {
+        let b = "b$i"
+        p.load(b)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load_at(b, 4)
+            p.store("s_x")
+            p.load_at(b, 3)
+            p.store("s_y")
+            p.set("s_tile", SEED)
+            p.set("s_attr", 6)
+            p.call("sprite")
+        }
+    }
+
+    p.set("e_i", 0)
+    p.label("draw_enemy_loop")
+    p.load("e_i")
+    p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.de("e_kind")
+        p.op([0x01, 8, 0])
+        p.call("memcpy")
+        p.call("draw_enemy")
+    }
+    p.load("e_i")
+    p.add(8)
+    p.store("e_i")
+    p.cp(128)
+    p.jump_if(.NZ, "draw_enemy_loop")
+
+    // Hide the hardware sprites nobody used.
+    p.load("oam_i")
+    p.op([0x6F, 0x26, 0xC0])
+    p.label("hide_loop")
+    p.op([0x7D, 0xFE, 160])
+    p.ret_if(.NC)
+    p.op([0x36, 0, 0x2C])
+    p.jump("hide_loop")
+
+    p.label("draw_enemy")
+    screen_x(mut p, "e_x", "esx")
+    p.ret_if(.NZ)
+    p.assign("s_x", "esx")
+    p.assign("s_y", "e_y")
+    p.load("frame")
+    p.and(8)
+    p.op([0xCB, 0x3F, 0x47])
+    p.load("e_kind")
+    p.cp(1)
+    p.when(.Z) { p =>
+        p.a(WALKER)
+        p.op([0x80])
+        p.store("s_tile")
+        p.set("s_attr", 1)
+        p.jump("sprite16")
+    }
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.a(BAT)
+        p.op([0x80])
+        p.store("s_tile")
+        p.set("s_attr", 2)
+        p.jump("sprite16")
+    }
+    p.cp(POOF_KIND)
+    p.when(.Z) { p =>
+        p.set("s_tile", POOF)
+        p.set("s_attr", 4)
+        p.jump("sprite16")
+    }
+    p.load("flash")
+    p.test_a()
+    p.when_else(.Z, { p => p.a(3) }, { p => p.a(5) })
+    p.store("s_attr")
+    for quarter in 0..4u8 {
+        p.load("esx")
+        p.add(quarter % 2 * 16)
+        p.store("s_x")
+        p.load("e_y")
+        p.add(quarter / 2 * 16)
+        p.store("s_y")
+        p.set("s_tile", BOSS + quarter * 4)
+        p.call("sprite16")
+    }
+    p.ret()
+}
+
+// ---- camera and status bar ----
+
+priv fn emit_camera(mut p: pepper.sm83.Asm) {
+    // A = leftmost map column on screen.
+    p.label("camera_col")
+    p.load("cam")
+    p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xCB, 0x3F, 0x47])
+    p.load_at("cam", 1)
+    p.op([0xCB, 0x37, 0x87, 0xB0])
+    p.ret()
+
+    // One pixel towards keeping the player between 64 and 72 pixels from the left.
+    p.label("camera_step")
+    p.load("px")
+    p.sub_var("cam")
+    p.op([0x47])
+    p.load_at("px", 1)
+    p.sbc_var_at("cam", 1)
+    p.jump_if(.C, "camera_back")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.op([0x78])
+        p.cp(64)
+        p.jump_if(.C, "camera_back")
+        p.cp(72)
+        p.ret_if(.C)
+    }
+    p.load_at("cam", 1)
+    p.cp(7)
+    p.when(.Z) { p =>
+        p.load("cam")
+        p.cp(0x60)
+        p.ret_if(.NC)
+    }
+    p.add16("cam", 1)
+    p.ret()
+    p.label("camera_back")
+    p.load_at("cam", 1)
+    p.cp(ARENA_PAGE)
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.load("cam")
+    p.op([0xB0])
+    p.ret_if(.Z)
+    p.sub16("cam", 1)
+    p.ret()
+
+    p.label("camera")
+    p.call("camera_step")
+    p.call("camera_step")
+    p.call("camera_col")
+    p.cp_var("last_col")
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.when_else(.NC, { p =>
+        p.op([0x78])
+        p.store("last_col")
+        p.add(21)
+    }, { p =>
+        p.op([0x78])
+        p.store("last_col")
+        p.op([0x3D])
+    })
+    p.jump("queue_col")
+
+    // Builds the top status row in RAM.
+    p.label("status")
+    p.hl("hud")
+    for i in 0..3u8 {
+        p.load("hearts")
+        p.cp(i + 1)
+        p.a(pepper.art.HEART_TILE)
+        p.when(.C) { p => p.a(pepper.art.EMPTY_HEART_TILE) }
+        p.op([0x22])
+    }
+    p.op([0xAF, 0x22])
+    for i in 0..MAX_HEAT {
+        p.load("heat")
+        p.cp(i + 1)
+        p.a(pepper.art.HEAT_TILE)
+        p.when(.C) { p => p.a(pepper.art.EMPTY_HEAT_TILE) }
+        p.op([0x22])
+    }
+    p.op([0xAF, 0x22, 0x22])
+    for i in 0..5u64 {
+        p.load_at("score", i)
+        p.add(pepper.art.FONT_BASE)
+        p.op([0x22])
+    }
+    p.a(pepper.art.FONT_BASE)
+    p.op([0x22])
+    p.ret()
+}
+
+// ---- screens ----
+
+/// Writes text to video memory with the screen off.
+priv fn text(mut p: pepper.sm83.Asm, address: u64, palette: u8, words: str) {
+    for i in 0..words.len() {
+        let c = words.byte(i)
+        if c != ' ' {
+            let at = address + i
+            let low = (at & 0xFF).to_u8()
+            let high = (at >> 8).to_u8()
+            p.io(0x4F, 1)
+            p.op([0x3E, palette, 0xEA, low, high])
+            p.io(0x4F, 0)
+            p.op([0x3E, pepper.art.glyph(c), 0xEA, low, high])
+        }
+    }
+}
+
+priv fn emit_screens(mut p: pepper.sm83.Asm) {
+    // Loads the level and resets the player. Leaves the screen off.
+    p.label("load_level")
+    p.call("lcd_off")
+    p.hl("level_data")
+    p.de("map")
+    p.op([0x01, 0x00, 0x10])
+    p.call("memcpy")
+    p.hl("enemy_data")
+    p.de("enemies")
+    p.op([0x01, 128, 0])
+    p.call("memcpy")
+    p.set("px", 40)
+    p.set("safe_x", 40)
+    p.a(0)
+    for name in ["vy", "vfrac", "speed", "hfrac", "dir", "coyote", "jump_wait", "inv", "anim", "heat", "heat_wait", "win_wait", "last_col", "q_read", "q_write", "flash", "stop", "seed_wait", "frame"] {
+        p.store(name)
+    }
+    p.store("cam")
+    p.store_at("cam", 1)
+    p.store_at("px", 1)
+    p.store_at("safe_x", 1)
+    for i in 0..BULLETS { p.store("b$i") }
+    p.set("py", 80)
+    p.set("safe_y", 80)
+    p.set("ground", 1)
+    p.set("psx", 72)
+
+    // The boss, last in the table, toughens every round up to a cap.
+    p.load("round")
+    p.cp(5)
+    p.when(.NC) { p => p.a(5) }
+    p.op([0x87, 0x87, 0x87])
+    p.add(24)
+    p.store_at("enemies", boss_slot() * 8 + 6)
+
+    p.a(0)
+    p.label("load_cols")
+    p.call("queue_col")
+    p.call("draw_col")
+    p.load("col_n")
+    p.op([0x3C])
+    p.cp(32)
+    p.jump_if(.NZ, "load_cols")
+
+    // Status bar, bottom row.
+    p.io(0x4F, 1)
+    p.addr(0x21, "zero", 0x9C00)
+    p.op([0x06, 64, 0x3E, 7])
+    p.label("bar_colour")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "bar_colour")
+    p.io(0x4F, 0)
+    text(mut p, 0x9C20, 7, "ROUND")
+    text(mut p, 0x9C29, 7, "BEST")
+    p.load("round")
+    p.add(pepper.art.FONT_BASE)
+    p.op([0xEA, 0x26, 0x9C])
+    for i in 0..5u64 {
+        p.load_at("best", i)
+        p.add(pepper.art.FONT_BASE)
+        p.op([0xEA, 0x2E + i.to_u8(), 0x9C])
+    }
+    p.a(pepper.art.FONT_BASE)
+    p.op([0xEA, 0x33, 0x9C])
+    p.ret()
+
+    p.label("screen_on")
+    p.call("status")
+    p.call("draw_sprites")
+    p.io(0x40, 0xE7)
+    p.ret()
+
+    p.label("show_title")
+    p.set("state", 0)
+    p.set("round", 1)
+    p.set("hearts", 3)
+    p.call("load_level")
+    text(mut p, 0x9800 + 32 * 3 + 5, 6, "PEPPER POP")
+    text(mut p, 0x9800 + 32 * 9 + 5, 6, "PUSH START")
+    p.jump("screen_on")
+
+    p.label("new_game")
+    p.a(0)
+    for i in 0..5u64 { p.store_at("score", i) }
+    p.set("hearts", 3)
+    p.set("round", 1)
+    p.label("start_round")
+    p.set("state", PLAYING)
+    p.call("load_level")
+    p.jump("screen_on")
+
+    p.label("next_round")
+    p.load("round")
+    p.cp(9)
+    p.when(.C) { p => p.inc("round") }
+    p.set("hearts", 3)
+    p.jump("start_round")
+
+    // Keeps the better score, comparing digit by digit.
+    p.label("show_over")
+    for i in 0..5u64 {
+        p.addr(0x21, "best", i)
+        p.load_at("score", i)
+        p.op([0xBE])
+        p.jump_if(.C, "best_kept")
+        p.jump_if(.NZ, "best_beaten")
+    }
+    p.jump("best_kept")
+    p.label("best_beaten")
+    p.hl("score")
+    p.de("best")
+    p.op([0x01, 5, 0])
+    p.call("memcpy")
+    p.label("best_kept")
+    p.set("state", 3)
+    p.call("load_level")
+    text(mut p, 0x9800 + 32 * 3 + 5, 6, "GAME OVER")
+    text(mut p, 0x9800 + 32 * 9 + 5, 6, "PUSH START")
+    p.jump("screen_on")
+}
+
+/// The boss is the last enemy the level lists.
+priv fn boss_slot() -> u64 {
+    let records = pepper.level.enemies()
+    loop (i: u64 = 0) {
+        if records[i * 8] == BOSS_KIND { break i } else { continue(i + 1) }
+    }
+}
+
+priv fn emit_main(mut p: pepper.sm83.Asm) {
+    // Double speed, so there is room for everything in one frame.
+    p.op([0xF3, 0x31, 0xFE, 0xFF])
+    p.op([0xAF, 0xE0, 0xFF, 0xE0, 0x0F])
+    p.io(0x00, 0x30)
+    p.io(0x4D, 1)
+    p.op([0x10, 0x00])
+    p.call("lcd_off")
+    p.op([0x21, 0x00, 0xC0, 0x01, 0x00, 0x10])
+    p.call("memzero")
+    p.op([0x21, 0x00, 0x80, 0x01, 0x00, 0x20])
+    p.call("memzero")
+
+    p.hl("sprite_data")
+    p.op([0x11, 0x00, 0x80])
+    p.addr(0x01, "zero", pepper.art.sprites().len())
+    p.call("memcpy")
+    p.hl("block_data")
+    p.op([0x11, 0x00, 0x90])
+    p.addr(0x01, "zero", pepper.art.FONT_BASE.to_u64() * 16 + pepper.art.font().len())
+    p.call("memcpy")
+    p.hl("dma_code")
+    p.op([0x11, 0x80, 0xFF, 0x01, 10, 0])
+    p.call("memcpy")
+
+    for port in [("bg_palettes", 0x68u8), ("obj_palettes", 0x6A)] {
+        let again = p.fresh()
+        p.io(port.1, 0x80)
+        p.hl(port.0)
+        p.op([0x06, 64])
+        p.label(again)
+        p.op([0x2A, 0xE0, port.1 + 1, 0x05])
+        p.jump_if(.NZ, again)
+    }
+
+    p.io(0x26, 0x80)
+    p.io(0x25, 0xFF)
+    p.io(0x24, 0x55)
+    for i in 0..16u8 { p.io(0x30 + i, if i < 8 { i * 0x22 + 1 } else { (15 - i) * 0x22 + 1 }) }
+    p.io(0x4A, 128)
+    p.io(0x4B, 7)
+    p.set("music_wait", 1)
+    p.call("show_title")
+    p.op([0xAF, 0xE0, 0x0F])
+    p.io(0xFF, 1)
+    p.op([0xFB])
+
+    p.label("main_loop")
+    p.op([0x76, 0x00])
+    p.op([0xCD, 0x80, 0xFF])
+    p.load("cam")
+    p.op([0xE0, 0x43])
+    p.load("col_ready")
+    p.test_a()
+    p.when(.NZ) { p => p.call("draw_col") }
+    p.call("draw_queued")
+    p.hl("hud")
+    p.op([0x11, 0x00, 0x9C, 0x01, 20, 0])
+    p.call("memcpy")
+
+    // Buttons in the high half of `keys`, D-pad in the low half.
+    p.io(0x00, 0x20)
+    p.op([0xF0, 0x00, 0xF0, 0x00, 0x2F, 0xE6, 0x0F, 0x47])
+    p.io(0x00, 0x10)
+    p.op([0xF0, 0x00, 0xF0, 0x00, 0xF0, 0x00, 0xF0, 0x00, 0x2F, 0xE6, 0x0F, 0xCB, 0x37, 0xB0, 0x47])
+    p.io(0x00, 0x30)
+    p.load("keys")
+    p.op([0x2F, 0xA0])
+    p.store("press")
+    p.op([0x78])
+    p.store("keys")
+
+    p.inc("frame")
+    p.call("music")
+    p.load("state")
+    p.cp(PLAYING)
+    p.when(.NZ) { p =>
+        p.load("press")
+        p.and(KEY_START)
+        p.when(.NZ) { p => p.call("new_game") }
+        p.jump("main_loop")
+    }
+
+    // Hit-stop: freeze for a few frames so hits land with weight.
+    p.load("stop")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("stop")
+        p.jump("main_loop")
+    }
+    p.tick_down("flash")
+    p.call("player")
+    p.call("camera")
+    screen_x(mut p, "px", "psx")
+    p.call("bullets")
+    p.call("enemies_update")
+    p.call("cool_down")
+    p.call("status")
+    p.call("draw_sprites")
+    p.load("state")
+    p.cp(2)
+    p.when(.Z) { p => p.call("show_over") }
+    p.load("win_wait")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("win_wait")
+        p.when(.Z) { p => p.call("next_round") }
+    }
+    p.jump("main_loop")
+}
+
+priv fn emit_data(mut p: pepper.sm83.Asm) {
+    let sky = rgb(12, 22, 31)
+    let white = rgb(31, 31, 31)
+    let night = rgb(3, 3, 9)
+    p.data("dma_code", [0x3E, 0xC0, 0xE0, 0x46, 0x3E, 0x28, 0x3D, 0x20, 0xFD, 0xC9])
+    p.data("bg_palettes", palettes([
+        sky, white, rgb(23, 28, 31), night,
+        sky, rgb(8, 24, 6), rgb(23, 14, 7), rgb(15, 8, 4),
+        sky, rgb(27, 12, 5), rgb(13, 4, 4), rgb(31, 21, 12),
+        sky, rgb(31, 25, 5), rgb(17, 9, 2), white,
+        sky, rgb(18, 19, 22), rgb(8, 9, 13), rgb(26, 27, 29),
+        sky, rgb(9, 25, 9), rgb(3, 15, 7), night,
+        sky, white, rgb(31, 12, 4), night,
+        night, rgb(31, 8, 6), rgb(9, 9, 16), white,
+    ]))
+    p.data("obj_palettes", palettes([
+        0, rgb(2, 10, 3), rgb(30, 5, 4), rgb(31, 30, 24),
+        0, rgb(8, 2, 12), rgb(21, 8, 27), white,
+        0, rgb(2, 3, 12), rgb(7, 13, 29), rgb(31, 28, 6),
+        0, rgb(4, 4, 7), rgb(15, 17, 21), rgb(31, 19, 3),
+        0, rgb(31, 12, 2), rgb(31, 24, 6), white,
+        0, rgb(31, 12, 2), white, white,
+        0, rgb(20, 5, 2), rgb(31, 19, 3), rgb(31, 31, 18),
+        0, 0, 0, 0,
+    ]))
+    p.data("sprite_data", pepper.art.sprites())
+    p.label("block_data")
+    let blocks: Vec<str> = [
+        pepper.art.SKY, pepper.art.COIN, pepper.art.CLOUD, pepper.art.BUSH, pepper.art.SKY, pepper.art.SKY, pepper.art.SKY, pepper.art.SKY,
+        pepper.art.GROUND, pepper.art.DIRT, pepper.art.BRICK, pepper.art.QUESTION, pepper.art.USED, pepper.art.STONE, pepper.art.SKY, pepper.art.SKY,
+    ]
+    for b in blocks { p.op(pepper.art.block(b)) }
+    p.op(pepper.art.font())
+    p.data("enemy_data", pepper.level.enemies())
+    p.align_page()
+    p.label("attributes")
+    let block_palettes: [u8; 16] = [0, 3, 0, 5, 0, 0, 0, 0, 1, 1, 2, 3, 4, 4, 0, 0]
+    for tile in 0..256u64 { p.op([if tile < 64 { block_palettes[tile / 4] } else { 0 }]) }
+    p.data("song", pepper.sound.song())
+    p.data("level_data", pepper.level.tiles())
+}
+
+pub fn program() -> pepper.sm83.Asm {
+    let p = pepper.sm83.Asm.new()
+    declare_memory(mut p)
+    p.place("zero", 0)
+    emit_main(mut p)
+    emit_video(mut p)
+    emit_map(mut p)
+    emit_sound(mut p)
+    emit_player(mut p)
+    emit_bullets(mut p)
+    emit_enemies(mut p)
+    emit_sprites(mut p)
+    emit_camera(mut p)
+    emit_screens(mut p)
+    emit_data(mut p)
+    p
+}
+
+test "game fits a 32 KiB cartridge" {
+    let p = program()
+    assert p.rom.len() <= pepper.sm83.ROM_SIZE
+}

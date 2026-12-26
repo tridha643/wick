@@ -1,0 +1,47 @@
+/// The creatures the areas add. ENGINE.md says what a routine is given and what it may call.
+namespace pepper.knight_beasts
+
+pub fn creatures() -> Vec<pepper.knight.Creature> {
+    [
+        pepper.knight.Creature {
+            letter: 'h', name: "hopper", hits: 4, wax: 1, think: "think_hopper", art: 'h',
+            body: pepper.knight.Body { x: 1, w: 14, y: 4, h: 11 },
+            traits: pepper.knight.HURTS | pepper.knight.SOFT | pepper.knight.FALLS | pepper.knight.ALIVE, rush: 60, tired: 30, rest: 60,
+        },
+    ]
+}
+
+pub fn emit(mut p: pepper.sm83.Asm) { hopper(mut p) }
+
+/// Walks up, crouches, then arcs over the candle and lands hard. Roll under it.
+priv fn hopper(mut p: pepper.sm83.Asm) {
+    p.label("think_hopper")
+    p.load("m_state")
+    p.cp(pepper.knight.CALM)
+    p.when(.Z) { p =>
+        p.set("rows", 40)
+        p.set("wide", 64)
+        p.call("wants")
+        p.when(.C) { p => pepper.knight.wind_up(mut p, 20, "hopper") }
+        p.jump("walk")
+    }
+    p.cp(pepper.knight.RUSH)
+    p.jump_if(.NZ, "next_state")
+    // The first frame of its rush: off the ground at 4.75 pixels a frame.
+    p.load("m_wait")
+    p.cp_var("k_rush")
+    p.when(.Z) { p =>
+        p.a(76)
+        p.call("leap")
+    }
+    p.assign("go", "m_dir")
+    p.call("go_step")
+    p.call("go_step")
+    p.call("arc")
+    p.when(.NC) { p =>
+        // Down: the rush ends here, not when its time is up.
+        p.set("m_wait", 1)
+        p.set("shake", 4)
+    }
+    p.jump("next_state")
+}

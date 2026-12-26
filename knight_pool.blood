@@ -1,0 +1,1947 @@
+/// Every room of the game that a run can use, as text. The run picks rooms from here; `tools/solve_rooms.py` proves
+/// each one, and its mirror image, can be crossed and never traps anybody. Run it after every change:
+///   python3 tools/solve_rooms.py            all rooms
+///   python3 tools/solve_rooms.py nest       rooms whose name holds "nest"
+/// `tools/draw_rooms.py` draws them with the real tiles into build/wick-rooms/.
+///
+/// Letters, one per 16x16 cell. Everything knight_rooms.blood knows, plus the ones marked new.
+///   Ground    `#` rock  `~` slick rock, no clinging  `-` one-way ledge  `=` breakable  `^` spikes  `v` hot wax
+///   Doors     `|` lamp gate, open once the area is lit  `:` lever gate  `%` web, needs Flare  (`:` is new)
+///   Things    `L` lamp  `G` Great Lamp  `$` wax cache  `o` lantern  `.` air
+///             `!` lever (new): opens every `:` and drains every `u` in the room, for good
+///             `*` pick-up (new): weapon, ability, oil, shard or shop shelf. The run decides, counting them along
+///                 each row from the top. A mirrored room counts from the right, so stand 1 stays stand 1
+///             `N` old candle that says one line (new)   `B` where the boss waits (new)
+///             `b` bell (new): a slash rings it and stuns everything within three cells. Air to walk through
+///             `u` black water (new): air that slows the run and stops shots. Gone once a lever drains it
+///             `i` web that holds (new): stops whoever touches it for a moment, then lets go. Flare burns it
+///   Weak      `c` crawler  `f` fly  `h` hopper  `x` charger  `s` spitter  `k` shield bearer  `w` wisp
+///             `d` diver, hangs under a ceiling  `e` lunger, its cell is black water too  `p` dropper, hangs under
+///             a ceiling  `a` acolyte  `q` gunner   (all but c and f are new)
+///   Tough     the same letter as a capital: `C` `F` `H` `X` `K` `P` `A`, and `R` ringer, which has no weak kind.
+///             `r` is kept free for one. `L` `G` `N` `B` can never be creatures
+///
+/// Never write two `$` side by side: Blood reads `$$` in a string as one `$`, and the row comes out short.
+///
+/// Rules every room keeps: at most 7 spawns in the grid (that is what a baked room holds), six creatures of them;
+/// nothing alive within 3 cells of a doorway; one dangerous creature at most among weak ones.
+namespace pepper.knight_pool
+
+pub const LEFT: u8 = 0
+pub const RIGHT: u8 = 1
+pub const UP: u8 = 2
+pub const DOWN: u8 = 3
+pub const NO_SIDE: u8 = 0xFF
+
+pub const FIGHT: u8 = 0
+pub const AMBUSH: u8 = 1
+pub const FORK: u8 = 2
+pub const TREASURE: u8 = 3
+pub const TRIAL: u8 = 4
+pub const LAMP: u8 = 5
+pub const ENTRANCE: u8 = 6
+pub const SHRINE: u8 = 7
+pub const BOSS: u8 = 8
+pub const REST: u8 = 9
+pub const CHANDLER: u8 = 10
+pub const CHASE: u8 = 11
+pub const CROSSING: u8 = 12
+pub const OPENING: u8 = 13
+
+/// Ability bits, the same as `abilities` in knight.blood.
+pub const DASH: u8 = 1
+pub const CLING: u8 = 2
+pub const WINGS: u8 = 4
+pub const FLARE: u8 = 8
+
+pub const HUB: u8 = 0
+pub const ROOTWELL: u8 = 1
+pub const BELFRY: u8 = 2
+pub const CISTERN: u8 = 3
+pub const MOTHWOOD: u8 = 4
+pub const HALL: u8 = 5
+
+pub struct PoolRoom {
+    /// `left`, `right`, `up` and `down` stay empty: a doorway is a run of open cells on an edge.
+    pub room: pepper.knight_rooms.Room,
+    pub kind: u8, pub enter: u8,
+    /// NO_SIDE for a dead end: you leave the way you came.
+    pub leave: u8,
+    /// A second way out: a side door, or a fork's other door.
+    pub side: u8,
+    /// Abilities needed from enter to leave, and to reach the side door.
+    pub needs: u8, pub side_needs: u8,
+    /// May be used flipped left to right.
+    pub mirror: bool,
+}
+
+/// A grid written over several lines, as the one line `Room` wants.
+priv fn rows(text: str) -> str {
+    let out = ""
+    let gap = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == ' ' || c == '\n' { gap = out.len() > 0 } else {
+            if gap { out.push(" ") }
+            gap = false
+            out.push(text[i..i + 1])
+        }
+    }
+    out
+}
+
+priv fn room(area: u8, kind: u8, name: str, enter: u8, leave: u8, grid: str) -> PoolRoom {
+    let made = pepper.knight_rooms.Room { name: name.clone(), area: area, map_x: 0, map_y: 0, left: "", right: "", up: "", down: "", grid: rows(grid) }
+    PoolRoom { room: move made, kind: kind, enter: enter, leave: leave, side: NO_SIDE, needs: 0, side_needs: 0, mirror: true }
+}
+
+/// Adds the second way out and what it takes to reach it.
+priv fn PoolRoom.door(move r: PoolRoom, side: u8, needs: u8) -> PoolRoom { r.side = side; r.side_needs = needs; r }
+priv fn PoolRoom.takes(move r: PoolRoom, needs: u8) -> PoolRoom { r.needs = needs; r }
+priv fn PoolRoom.waves(move r: PoolRoom, waves: str) -> PoolRoom { r.room.waves = waves.clone(); r }
+priv fn PoolRoom.one_way_round(move r: PoolRoom) -> PoolRoom { r.mirror = false; r }
+
+// ---- Rootwell: cracked walls and floors, and bodies thrown through them ----
+
+priv fn rootwell() -> Vec<PoolRoom> {
+    [
+        // You drop out of the light into a root cellar, and across a pool of wax there's a door you can't reach yet.
+        room(ROOTWELL, ENTRANCE, "mouth of the well", UP, RIGHT, """
+            #########..#####
+            #########.....##
+            #########......#
+            #########..---.#
+            #########......#
+            #..........---.#
+            #..........c...#
+            .........----...
+            ................
+            ##vvvvv#########
+            ################
+        """).door(LEFT, DASH),
+
+        // A stair of roots with a hopper on each step, and a crawlers' nest under it behind a cracked root.
+        room(ROOTWELL, FIGHT, "under the stair", LEFT, RIGHT, """
+            ################
+            #...............
+            #.........X.....
+            #.........######
+            #.....h...######
+            #....#####....##
+            #....#####....##
+            ..---#####....##
+            .......=.c.c.$##
+            ################
+        """),
+
+        // A charger paces a gallery of cracked posts, and every rush it wastes on you knocks one down.
+        room(ROOTWELL, FIGHT, "cracked gallery", LEFT, RIGHT, """
+            ################
+            ######....######
+            ####..h..h..####
+            ###..------..###
+            #..............#
+            #..............#
+            .....=....=.....
+            .....=.c.X=.....
+            ##==############
+            ##...####....###
+            ##-..####....###
+            ##...........###
+            ##########..####
+        """).door(DOWN, 0),
+
+        // The floor is cracked and the crawlers are under it, so you arrive on their heads.
+        room(ROOTWELL, FIGHT, "rotten floor", LEFT, RIGHT, """
+            ############
+            #..........#
+            #..........#
+            ...........#
+            ......c.h..#
+            ####====####
+            #..........#
+            #...---....#
+            #..........#
+            #.......-...
+            #..cc.x.....
+            ############
+        """),
+
+        // A long fall round a hanging clod of earth: hoppers on the way down, a brute at the drain.
+        room(ROOTWELL, FIGHT, "sinkhole", LEFT, DOWN, """
+            ##############
+            #............#
+            .............#
+            ......h......#
+            #####----....#
+            ##.........--#
+            #....####....#
+            #...=$####---#
+            #...######...#
+            #---.####.---#
+            #c..........h#
+            #---......---#
+            #.X........c.#
+            ######..######
+        """),
+
+        // Straight down a chimney of thin roots with everything that lives in it falling after you.
+        room(ROOTWELL, FIGHT, "chimney", UP, RIGHT, """
+            ###..#####
+            ##.....###
+            ##......##
+            ##---...##
+            ##.....h##
+            ##...---##
+            #c.......#
+            #---.....#
+            #....h...#
+            #...-----#
+            #........#
+            #--.......
+            #..x.c....
+            ##########
+        """),
+
+        // You land on a pile of rotten shelves, and it is quicker to go through them than round.
+        room(ROOTWELL, FIGHT, "the woodpile", UP, RIGHT, """
+            #####..#######
+            ####......####
+            ##........####
+            ##.-----...###
+            #........--..#
+            #..h.....h...#
+            #.====.---...#
+            #........c...#
+            #....--.===..#
+            #............#
+            #..--.........
+            #.c....X......
+            ##############
+        """),
+
+        // You climb round a trunk, and a charger on its landing keeps breaking the ledge ahead of you.
+        room(ROOTWELL, FIGHT, "round the trunk", LEFT, UP, """
+            ########..####
+            ####........##
+            ###..........#
+            ###.....---..#
+            ##.........h.#
+            ##..h.....---#
+            #..---##.....#
+            #.....##..c..#
+            #--...##.---.#
+            #.....##.....#
+            #..---##....x#
+            #.....##.----#
+            ...---==.....#
+            ....c.==.....#
+            ##############
+        """),
+
+        // You come up through the floor into the middle of the nest, with walls you can knock down on both sides.
+        room(ROOTWELL, FIGHT, "middle of the nest", DOWN, RIGHT, """
+            ################
+            #####......#####
+            #...#...h..#...#
+            #...#..--..#...#
+            #...=......=...#
+            #cc.=......=.$.#
+            ######....######
+            #..............#
+            #...---..---....
+            #.H........c....
+            ######..########
+        """),
+
+        // Three floors of an old burrow, joined by gaps you can only roll through, with a charger loose in the lowest.
+        room(ROOTWELL, FIGHT, "low burrow", LEFT, RIGHT, """
+            ##############
+            ......##.....#
+            ...........h.#
+            #########..###
+            #.....##.....#
+            #.....##.--..#
+            #.h........c.#
+            ###..#########
+            #............#
+            #..--.........
+            #....c..x.....
+            ###==#########
+            ##.....#######
+            ##---..#######
+            ##.....#######
+            #####..#######
+        """).door(DOWN, 0),
+
+        // The doors shut on a round pit, and they come over both rims at once.
+        room(ROOTWELL, AMBUSH, "the pit", LEFT, RIGHT, """
+            ################
+            ###..........###
+            #..............#
+            #..............#
+            #......--......#
+            #..............#
+            ...--......--...
+            ................
+            ####........####
+            ####........####
+            ################
+        """).waves("h35 hb5 c79/c37 cc7 h49 hb9/X79 h73 c37 cc7"),
+
+        // Two cracked posts cut the floor in three, and hoppers rain on whichever third you pick.
+        room(ROOTWELL, AMBUSH, "bad foundations", LEFT, RIGHT, """
+            ##############
+            #............#
+            #............#
+            #............#
+            #...------...#
+            #............#
+            #.---....---.#
+            #............#
+            .--.=....=.--.
+            ....=....=....
+            ##############
+        """).waves("h43 h93 c69/h35 ha5 c59 x89/H63 c59 c89"),
+
+        // One door ahead and one below, and a dead tree between them to sit under while you choose.
+        room(ROOTWELL, FORK, "split root", LEFT, RIGHT, """
+            ##############
+            ###........###
+            ##..........##
+            #............#
+            #............#
+            .....----.....
+            ..............
+            ####......####
+            ####--..--####
+            ####......####
+            #####..#######
+        """).door(DOWN, 0),
+
+        // A guardian walks the hollow under a shelf no jump can reach, which is the first thing the dash is for.
+        room(ROOTWELL, SHRINE, "hollow husk", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #...........$..#
+            #.----.....#####
+            #..............#
+            #--............#
+            #......*.......#
+            ...--.###.......
+            ......###.X.....
+            ################
+        """),
+
+        // A lamp in a quiet hollow, and something glinting past a gap at your feet.
+        room(ROOTWELL, LAMP, "quiet hollow", LEFT, RIGHT, """
+            ##############
+            ####......####
+            ##..........##
+            #............#
+            #............#
+            ..............
+            ......L.......
+            ###==#########
+            ###...###....#
+            ###--.###....#
+            ###..........#
+            ###########..#
+        """).door(DOWN, 0),
+
+        // The thorn worm's bed: open floor to be hunted on, two shelves to breathe on, a door across a long gap.
+        room(ROOTWELL, BOSS, "thorn bed", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #...............
+            #...............
+            #............###
+            #....---.....###
+            ..--.........###
+            ....G....B...###
+            ################
+            ################
+        """).takes(DASH),
+
+        // A larder with three jars, each behind a wall that only a roll or a thrown body opens.
+        room(ROOTWELL, TREASURE, "the larder", UP, NO_SIDE, """
+            ####..######
+            ##......####
+            ##......####
+            ##.---..#..#
+            ##......=..#
+            ##....--=$.#
+            ##......####
+            #.=--...#..#
+            #$=.....=.*#
+            ############
+        """),
+
+        // Two pools of wax, one stump between them, and a dash for each.
+        room(ROOTWELL, TRIAL, "thorn hurdles", LEFT, NO_SIDE, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            ...............#
+            .......#.....*.#
+            ##vvvvv#vvvvv###
+            ##vvvvv#vvvvv###
+            ################
+        """).takes(DASH),
+    ]
+}
+
+// ---- Belfry: bells that stun whatever hears them, and fights on stairs ----
+
+priv fn belfry() -> Vec<PoolRoom> {
+    [
+        // You come up through the floor under the first bell, with a door across a gap that a jump can't cross.
+        room(BELFRY, ENTRANCE, "under the bells", DOWN, RIGHT, """
+            ##############
+            ####......####
+            ##..........##
+            #............#
+            #............#
+            ..........b..#
+            .............#
+            ##.....---...#
+            ##..f........#
+            ##........--..
+            ##............
+            ##.......#####
+            ##.......#####
+            ####..########
+        """).door(LEFT, DASH),
+
+        // Shields on both sides of a valley, and one bell over the middle that drops every guard at once.
+        room(BELFRY, FIGHT, "valley of shields", LEFT, RIGHT, """
+            ################
+            ###..d....d..###
+            ##............##
+            #..............#
+            .......b........
+            ................
+            ###...----...###
+            ###k........k###
+            #####......#####
+            #####...R..#####
+            ################
+        """),
+
+        // Three teeth of a stopped clock stand in spikes: fence a shield on one while flies cut your jumps.
+        room(BELFRY, FIGHT, "clock teeth", LEFT, RIGHT, """
+            ################
+            ####....d...####
+            #..........F...#
+            #...f..b........
+            #..........k....
+            .....##...###.##
+            .....##.f.###.##
+            ###..##...###.##
+            ###^^##^^^###^##
+            ################
+        """),
+
+        // A diver hangs under every landing, so the stair you just climbed is what falls on you.
+        room(BELFRY, FIGHT, "hanging stair", LEFT, UP, """
+            #####..#####
+            ###......###
+            #..........#
+            #...---....#
+            #....d....k#
+            #.......---#
+            #..k....d..#
+            #-----.....#
+            #..d..b....#
+            #......----#
+            #.......d..#
+            #----......#
+            #..........#
+            .....---...#
+            ...........#
+            ############
+        """),
+
+        // You come up in the middle with shields closing in from both ends, and the bell is the first thing in reach.
+        room(BELFRY, FIGHT, "between the shields", DOWN, RIGHT, """
+            ################
+            #........d.....#
+            #...............
+            #..F.......k....
+            #.........######
+            #......--....d.#
+            #..............#
+            #....---.......#
+            #.......b......#
+            #..--.....--...#
+            #.k.........k..#
+            ######..########
+        """),
+
+        // A ringer stands on a great counterweight in the middle of the shaft, and there are two ways round it to get at him.
+        room(BELFRY, FIGHT, "the counterweight", DOWN, RIGHT, """
+            ##############
+            ##..d....d..##
+            #............#
+            #.............
+            #.....R.......
+            #....####...##
+            #....####....#
+            #--.......--.#
+            #......b.....#
+            #..--...--...#
+            #k........k..#
+            #####..#######
+        """),
+
+        // A ringer owns the only floor, so you fight up the scaffold and drop back on him when the bell goes.
+        room(BELFRY, FIGHT, "scaffold", LEFT, UP, """
+            ######..########
+            ####........####
+            ###...........##
+            #.....---......#
+            #.........---..#
+            #.........k....#
+            #........----..#
+            #....k.........#
+            #..----.b......#
+            #...k.....~~~~~~
+            #..---....~.....
+            #.........~.....
+            #.......--~..~~~
+            ....--.......~~~
+            .......R.....~~~
+            ################
+        """).door(RIGHT, WINGS),
+
+        // The hub of a great wheel: get off at the side, or ride its spokes up and out through the roof.
+        room(BELFRY, FORK, "the hub", DOWN, RIGHT, """
+            ######..######
+            ####......####
+            ##..........##
+            ##...----...##
+            #............#
+            #.--......--..
+            #.............
+            #....----..###
+            #..........###
+            ###......--###
+            ###........###
+            ######..######
+        """).door(UP, 0),
+
+        // Two bells, one at each end, and three waves that never let you stay near either.
+        room(BELFRY, AMBUSH, "between two bells", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #...--....--...#
+            #.b..........b.#
+            #......--......#
+            #..............#
+            .....--..--.....
+            ................
+            ################
+        """).waves("f52 fa2 d77/k39 kc9 d55 da5/F72 f43 fb3 k79"),
+
+        // The way out is up a broken stair, and a ringer sends his waves along the floor below it.
+        room(BELFRY, AMBUSH, "broken stair", LEFT, RIGHT, """
+            ##############
+            #............#
+            #............#
+            #...---.......
+            #......b......
+            #.......---.##
+            #.---.......##
+            ........--..##
+            ............##
+            ##############
+        """).waves("k68 ka8 f42/f42 f82 d54 k98/R68 f32 f92"),
+
+        // The tower's heart beats on an island, and beside it goes up a shaft with nothing in it to stand on.
+        room(BELFRY, SHRINE, "heart of the tower", LEFT, RIGHT, """
+            ################
+            #.........#....#
+            #.........#...$#
+            #..f....f.#..###
+            #.........#..###
+            #.b..*....#..###
+            #...###...#..###
+            #....d.......###
+            ..--...---......
+            ........R.......
+            ################
+        """),
+
+        // The roof over the stairwell has gone, and shields climb while divers drop past them.
+        room(BELFRY, FIGHT, "open stairwell", LEFT, DOWN, """
+            ##############
+            #............#
+            ..............
+            ..............
+            #####.....####
+            #...........d#
+            #....-.......#
+            #..........k.#
+            #..--.....---#
+            #......f.....#
+            #--....b...--#
+            #............#
+            #...--...--..#
+            #.k........F.#
+            ######..######
+        """).door(RIGHT, DASH),
+
+        // Two holes in a roof with a diver beside each, and shields on whichever side you land.
+        room(BELFRY, FIGHT, "two holes", LEFT, DOWN, """
+            ################
+            #..............#
+            ...............#
+            ......f....F...#
+            ####..####..####
+            #.d..........d.#
+            #...--.b..--...#
+            #..............#
+            #..---....---..#
+            #.k..........k.#
+            #####-....-#####
+            #####......#####
+            ######..########
+        """),
+
+        // You fall past a cold window to a lamp, and a slick flue in the corner goes higher than one jump.
+        room(BELFRY, LAMP, "window seat", UP, RIGHT, """
+            #######..#####
+            #####......###
+            #####.......##
+            #####.---...##
+            ~~~~~........#
+            ....~.....--.#
+            ....~........#
+            ~~..~..--....#
+            ~~......-.....
+            ~~........L...
+            ##############
+        """).door(LEFT, WINGS),
+
+        // The great bell swings the width of the hall, and only the shelves on the walls are above its wave.
+        room(BELFRY, BOSS, "the bell chamber", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #.......B......#
+            #..............#
+            #--..........--#
+            #..............#
+            #..--......--..#
+            ................
+            .......G........
+            ################
+            ################
+        """),
+
+        // The ringer's loft has lost its floor, and his savings are across the hole.
+        room(BELFRY, TREASURE, "ringer's loft", LEFT, NO_SIDE, """
+            ##############
+            #............#
+            #............#
+            #....b.....$.#
+            ..........---#
+            .........*...#
+            ###.....##==##
+            ###.....##.$##
+            ###^^^^^######
+            ##############
+        """).takes(DASH),
+
+        // Every step is one cell too high, so each takes both beats of your wings.
+        room(BELFRY, TRIAL, "too high", LEFT, NO_SIDE, """
+            ############
+            #..........#
+            #........*.#
+            #.......####
+            #..........#
+            #..........#
+            #~~~~......#
+            #..........#
+            #..........#
+            #......~~~~#
+            #..........#
+            #..........#
+            #~~~.......#
+            ...........#
+            ...........#
+            ############
+        """).takes(WINGS),
+    ]
+}
+
+// ---- Cistern: black water that slows you and stops your shots, and levers that drain it ----
+
+priv fn cistern() -> Vec<PoolRoom> {
+    [
+        // The overflow drops you beside knee-deep water, and a dry pipe in the wall goes up further than any jump.
+        room(CISTERN, ENTRANCE, "the overflow", UP, RIGHT, """
+            #######..#####
+            #####......###
+            #####.......##
+            #####.---...##
+            #####........#
+            ....#.....--.#
+            ....#..s.....#
+            ##..#..--....#
+            ##..#.....---#
+            ##..#........#
+            ##.....---....
+            ##uueuuuu.....
+            ##############
+        """).door(LEFT, CLING),
+
+        // Three pools between stepping stones, and the lever that empties them is at the bottom of the last.
+        room(CISTERN, FIGHT, "stepping stones", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #...s.....s....#
+            ....--...---....
+            .........h......
+            ###uu#uuu#uuu###
+            ###ue#uuu#eu!###
+            ################
+        """),
+
+        // Pools step up like a spillway, and a tough shield waits on the lip of the highest.
+        room(CISTERN, FIGHT, "the spillway", LEFT, RIGHT, """
+            ################
+            #..............#
+            #...............
+            #..........K....
+            #..........#uu##
+            #.....s...h#####
+            ......#ueu######
+            .....h##########
+            ##uue###########
+            ################
+        """),
+
+        // The lower half is drowned: jump in and wade, or fight up to the lever and drop into an empty tank.
+        room(CISTERN, FIGHT, "the sump", LEFT, DOWN, """
+            ############
+            #..........#
+            ...........#
+            ......s....#
+            #####----..#
+            #.........K#
+            #.......---#
+            #..h.......#
+            #.----...!.#
+            #uuuuuuu---#
+            #uuuuuuuuuu#
+            #uuuu---uuu#
+            #euuuuuuuue#
+            #####..#####
+        """),
+
+        // One lever empties the pool and opens the cage beside it, so pull it only when you're ready for both.
+        room(CISTERN, FIGHT, "one lever", LEFT, DOWN, """
+            ################
+            #..............#
+            ...............#
+            .....!.........#
+            #######--......#
+            #...........s..#
+            #.......s..---.#
+            #####..---.....#
+            #...:..........#
+            #.K.:uuuuu---uu#
+            #####uuuuuuueue#
+            #######..#######
+        """),
+
+        // Water spills from tray to tray down a shaft, with a lunger in each and a shield where it lands.
+        room(CISTERN, FIGHT, "spilling trays", UP, RIGHT, """
+            ####..########
+            ###......#####
+            ##........####
+            ##.----.....##
+            #.......h....#
+            #.......#ue#.#
+            #.......####.#
+            #.....--.....#
+            #.#eu#...s...#
+            #.####..---..#
+            #............#
+            #....---......
+            #.....K.......
+            ##############
+        """),
+
+        // Step off onto the dry side, or wade into the pool and go down with the water.
+        room(CISTERN, FORK, "the siphon", UP, RIGHT, """
+            ######..######
+            ####......####
+            ##..........##
+            #....----....#
+            #............#
+            #.--......--.#
+            #............#
+            #....----.....
+            #.............
+            ###uuuuuuu####
+            ###uuuuuuu####
+            ####..########
+        """).door(DOWN, 0),
+
+        // Two ponds, a lever on a high shelf, and three waves who would rather you stayed wet.
+        room(CISTERN, AMBUSH, "the tank", LEFT, RIGHT, """
+            ################
+            #..............#
+            #......!.......#
+            #.....----.....#
+            #..............#
+            #..---....---..#
+            #..............#
+            ......----......
+            ................
+            ###uuu####uuu###
+            ################
+        """).waves("e49 eb9 s44/h34 hc4 s76/K78 s44 sb4 h88"),
+
+        // Deep water on both sides of one pump block, with no lever: the block is the only good ground there is.
+        room(CISTERN, AMBUSH, "the pump block", LEFT, RIGHT, """
+            ##############
+            #............#
+            #............#
+            #............#
+            #.--......--.#
+            #............#
+            ....--..--....
+            ..............
+            ##uuuu##uuuu##
+            ##uuuu##uuuu##
+            ##############
+        """).waves("s45 s95 e39/h23 hb3 e49 e99/K67 s45 s95 e39 ea9"),
+
+        // You have to climb over the fountain to get past it, and what you came for is on top.
+        room(CISTERN, SHRINE, "dry fountain", LEFT, RIGHT, """
+            ################
+            #.........~~~~~~
+            #.........~....~
+            #.........~...$~
+            #.........~..~~~
+            #.....*......~~~
+            #....###.....~~~
+            #..--.#..-######
+            #.....#.s.######
+            .--...#--.......
+            ......#...K.....
+            ###ueu#ueu######
+            ################
+        """),
+
+        // A drowned stair, and in the corner a straight pipe that only bare hands could climb.
+        room(CISTERN, FIGHT, "drowned stair", LEFT, UP, """
+            #####..#########
+            ####....########
+            ###......#######
+            #....---..######
+            #........K######
+            #.......--######
+            #...h.....#..###
+            #.----....#.....
+            #........s#.....
+            #.....----#..###
+            #...h.....#..###
+            #.---.....#..###
+            ......--.....###
+            .............###
+            ######uueuu#####
+            ################
+        """).door(RIGHT, CLING),
+
+        // You climb out of a flooded cellar past spitters, and the lever at half height empties it behind you.
+        room(CISTERN, FIGHT, "flooded cellar", LEFT, UP, """
+            ###..#########
+            ##....########
+            #...........##
+            #.---.........
+            #.............
+            #....--.....##
+            #..h........##
+            #.----..s.!.##
+            #.......---.##
+            #....K......##
+            #....---....##
+            #...........##
+            ..--........##
+            ....ueuuueuu##
+            ##############
+        """).door(RIGHT, DASH),
+
+        // You climb out of the works into a dry dock, where a lamp stands on the quay across from a shut boathouse.
+        room(CISTERN, LAMP, "dry dock", DOWN, RIGHT, """
+            ##############
+            ####......####
+            ##..........##
+            #............#
+            #............#
+            ..............
+            .........L....
+            ##.....#######
+            ##.....#######
+            ##....-#######
+            ##.....#######
+            ###..#########
+        """).door(LEFT, DASH),
+
+        // The drain breathes in a flooded hall: two shelves over the water, and an island with a cold lamp.
+        room(CISTERN, BOSS, "the last drain", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #...B..........#
+            #..............#
+            #..---....---..#
+            #..............#
+            .--..........--.
+            .......G........
+            ###uuuu##uuuu###
+            ################
+        """),
+
+        // A flooded strongroom: the lever is at the bottom with something, and the bars are at the top.
+        room(CISTERN, TREASURE, "strongroom", LEFT, NO_SIDE, """
+            ##############
+            #............#
+            .............#
+            .............#
+            ###.....######
+            ###.....:....#
+            ###--...:.$.*#
+            ###uuu--######
+            ###uuuuu######
+            ###uuu--######
+            ###!uuue######
+            ##############
+        """),
+
+        // Two pipes too tall to jump, thorns between them, and nothing to hold but the walls.
+        room(CISTERN, TRIAL, "dry pipes", LEFT, NO_SIDE, """
+            ##########
+            #........#
+            #......*.#
+            #..#######
+            #..#######
+            #..#######
+            #..#######
+            #..#....##
+            #.......##
+            ######...#
+            ######...#
+            ####.....#
+            ####.....#
+            .........#
+            .....^...#
+            ##########
+        """).takes(CLING),
+    ]
+}
+
+// ---- Mothwood: webs that hold you, things that hang from the ceiling, and the dark ----
+
+priv fn mothwood() -> Vec<PoolRoom> {
+    [
+        // An old candle sits on a hump between two web-choked ditches, and something hangs over the way on.
+        room(MOTHWOOD, ENTRANCE, "garden gate", LEFT, RIGHT, """
+            ################
+            ##.........p..##
+            #..............#
+            #....w.........#
+            #..............#
+            .......N........
+            .......##.......
+            ###ii.####.ii###
+            ###ii.####.ii###
+            ################
+        """),
+
+        // A pit with webs in its corners, and a tough dropper on a thread over the middle of it.
+        room(MOTHWOOD, FIGHT, "the loom", LEFT, RIGHT, """
+            ################
+            #..p........p..#
+            #..............#
+            #.......s......#
+            #.....----.....#
+            #......P.......#
+            ...--......--...
+            ...........s....
+            #####i.--.i#####
+            #####i..w.i#####
+            ################
+        """),
+
+        // Go through the fallen log past the spitters, or over it under the droppers.
+        room(MOTHWOOD, FIGHT, "fallen log", LEFT, RIGHT, """
+            ################
+            #....p..P.p....#
+            #..............#
+            #.....w........#
+            #.......$......#
+            #...########...#
+            ...-........-...
+            .....s.ii.s.....
+            ################
+        """),
+
+        // Two tree stumps lean over a thorny ditch, and whatever you knock off one stump lands in it.
+        room(MOTHWOOD, FIGHT, "stump and ditch", LEFT, RIGHT, """
+            ################
+            ####p##..##P####
+            ###..........###
+            ##.....w......##
+            #..............#
+            #..............#
+            #.....---......#
+            #...s.....s....#
+            ...###...###....
+            ...###...###....
+            ######^^^#######
+            ################
+        """),
+
+        // Two hollows, one over the other, with everything hanging from the floor of the upper one.
+        room(MOTHWOOD, FIGHT, "hollow over hollow", LEFT, UP, """
+            ##..############
+            #.......#.......
+            #.......#.......
+            #.---...#..#####
+            #.......#..#####
+            #....---#..#####
+            #.--.......#####
+            #....s.....#####
+            #...############
+            #...p....P..p..#
+            #---...........#
+            #..............#
+            #---..---......#
+            .....--........#
+            ........i..i.s.#
+            ################
+        """).door(RIGHT, CLING),
+
+        // The way up is through trapdoors of root, and a chimney of bare bark beside it goes to the top in one go.
+        room(MOTHWOOD, FIGHT, "bark chimney", LEFT, UP, """
+            ###..###########
+            #......###......
+            #......###......
+            #.---..###..####
+            #......###..####
+            #...---###..####
+            #......#....####
+            #.--...#....####
+            #...--......####
+            #........s..####
+            ###--###--######
+            #....p......P..#
+            #.....---......#
+            ...--.....--...#
+            ....i..s..s....#
+            ################
+        """).door(RIGHT, CLING),
+
+        // You put your head up through a cellar floor with something hanging right over it and webs either side.
+        room(MOTHWOOD, FIGHT, "root cellar", DOWN, RIGHT, """
+            ################
+            ####.p...p...###
+            #..............#
+            #.......w.......
+            #...............
+            #.....####..####
+            #..--...P...####
+            #...........####
+            #.--......--####
+            #.s.i....i.s####
+            ######..########
+        """),
+
+        // Each floor of this trunk has a hole gnawed through it, and something hangs over every hole.
+        room(MOTHWOOD, FIGHT, "gnawed trunk", DOWN, RIGHT, """
+            ##############
+            #..p.....P...#
+            #.............
+            #....i...s....
+            ###..#########
+            #.......p....#
+            #..--........#
+            #............#
+            #..---..---..#
+            #.s.i........#
+            ##########..##
+        """),
+
+        // A dead tree with a path past its foot and another out through its top branches.
+        room(MOTHWOOD, FORK, "where the path splits", DOWN, RIGHT, """
+            ########..####
+            ####........##
+            ##..........##
+            ##.....----..#
+            #............#
+            #..----......#
+            #............#
+            #.......---...
+            #.............
+            #...--...#####
+            #........#####
+            ###..#########
+        """).door(UP, 0),
+
+        // The ceiling is all teeth and there's a dropper behind every one, and webs wait where you'd roll.
+        room(MOTHWOOD, AMBUSH, "the teeth", LEFT, RIGHT, """
+            ################
+            ###..##..##..###
+            ###..........###
+            #..............#
+            #..............#
+            #...--.--.--...#
+            #..............#
+            ...--......--...
+            ......i..i......
+            ################
+        """).waves("p52 pa2 s78/w33 wc3 p62 p92/P52 s48 sb8 w73"),
+
+        // You fall through three storeys of branches into the web, and that's when they come.
+        room(MOTHWOOD, AMBUSH, "moth's larder", UP, RIGHT, """
+            ######..######
+            ###........###
+            ##..........##
+            #....----....#
+            #............#
+            #.--......--.#
+            #............#
+            #....----....#
+            #............#
+            #.--......--..
+            #.....ii......
+            ##############
+        """).waves("s4a s9a w23/p58 p88 wb3/P64 w23 wb3 s2a"),
+
+        // Wax glints inside a hollow tree with webs over both holes, and the fire to burn them is in its crown.
+        room(MOTHWOOD, SHRINE, "hollow tree", LEFT, RIGHT, """
+            ##############
+            #...######...#
+            #....p..P....#
+            #.w........w.#
+            #............#
+            #............#
+            #.....*......#
+            #...######...#
+            ..--%....%--..
+            ....%$..$%....
+            ##############
+        """),
+
+        // Down through the roots into a long nest, with a flue at the top that takes two beats of your wings.
+        room(MOTHWOOD, FIGHT, "down the roots", LEFT, DOWN, """
+            ################
+            #.....p..~~~~~~~
+            #........~......
+            #........~......
+            #........~..~~~~
+            ............~~~~
+            ............~~~~
+            ####...#########
+            #.p......p..P.##
+            #..---........##
+            #.............##
+            #....---......##
+            #.i............#
+            #.ii....---....#
+            #..s........s..#
+            #######..#######
+        """).door(RIGHT, WINGS),
+
+        // A bridge of threads with a web where the middle should be, wax at the far end and spitters underneath.
+        room(MOTHWOOD, FIGHT, "thread bridge", LEFT, DOWN, """
+            ################
+            #......P.......#
+            ...............#
+            ...............#
+            ###----i----.$.#
+            #.....p--p.~~~~~
+            #..........~....
+            #..---.....~....
+            #........s.~..~~
+            #......---....~~
+            #.........s...~~
+            ####..##########
+        """).door(RIGHT, WINGS),
+
+        // One lamp at the foot of a slope, and nothing else moves.
+        room(MOTHWOOD, LAMP, "the glade", LEFT, RIGHT, """
+            ################
+            ###..........###
+            #..............#
+            #...............
+            #...............
+            #...........####
+            ..........######
+            ......L.########
+            ################
+        """),
+
+        // The great moth's bed: thorns at both ends for its wings to push you into, and three boughs to hold on to.
+        room(MOTHWOOD, BOSS, "the moth's bed", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #.........B....#
+            #..............#
+            #......--......#
+            #..............#
+            #...--....--...#
+            ................
+            .......G........
+            ###^^######^^###
+            ################
+        """),
+
+        // Inside a dead trunk with no rungs, and wax in the knotholes on the way up.
+        room(MOTHWOOD, TREASURE, "inside the trunk", LEFT, NO_SIDE, """
+            ############
+            #..........#
+            #.$......*.#
+            ####..######
+            ####......##
+            ####....$.##
+            ####..######
+            ####..######
+            #.....######
+            #$....######
+            ####..######
+            ####..######
+            ####..######
+            ...........#
+            .....i..i..#
+            ############
+        """).takes(CLING),
+
+        // Out over the wax, up two steps too tall for you, and back over the wax to where you came in.
+        room(MOTHWOOD, TRIAL, "there and back", LEFT, NO_SIDE, """
+            ##############
+            #............#
+            #............#
+            #............#
+            #*...........#
+            ###vvvvv##...#
+            ##########...#
+            #............#
+            #..........~~#
+            .............#
+            .............#
+            ##vvvvv#######
+            ##############
+        """).takes(WINGS),
+    ]
+}
+
+// ---- Snuffer's Hall: straight, sharp and put out, with the dark coming up behind you ----
+
+priv fn hall() -> Vec<PoolRoom> {
+    [
+        // A great stair with nobody on it, going up to a door that ought to be guarded.
+        room(HALL, ENTRANCE, "the empty stair", DOWN, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #..............#
+            #...............
+            #...............
+            #.........N.####
+            #.........######
+            #.......########
+            #.......########
+            ###..###########
+        """),
+
+        // The dark follows you down a gallery of plinths, and there's an acolyte in the shadow of each one.
+        room(HALL, CHASE, "gallery of plinths", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #..............#
+            #.......q......#
+            ........##......
+            .....#a.##.a.#..
+            ################
+        """),
+
+        // Two great blades hang a hand's breadth off the floor, so you go under them rolling or not at all.
+        room(HALL, CHASE, "two guillotines", LEFT, RIGHT, """
+            ################
+            #...##....##...#
+            #...##....##...#
+            #...##....##...#
+            #...##....##...#
+            ....##....##....
+            ......a.kq......
+            ################
+        """),
+
+        // Downhill all the way with thorns in the seam, and every step you win puts a kill between you and the dark.
+        room(HALL, CHASE, "falling steps", LEFT, RIGHT, """
+            ################
+            #..............#
+            ...............#
+            ...............#
+            ###............#
+            ###..a.........#
+            #######........#
+            #######..qkA...#
+            #######.####....
+            #######.####....
+            #######^########
+            ################
+        """),
+
+        // Three half walls to vault with the dark at your heels, and a shield waiting in the slot before the last.
+        room(HALL, CHASE, "the hurdles", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #..............#
+            #..........q...#
+            .......#..##....
+            ....#.a#.k##....
+            ################
+        """),
+
+        // Gunners on two galleries cover each other, so the way to the high one is through the low ones.
+        room(HALL, FIGHT, "the gun line", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #...q......q...#
+            #..---....---..#
+            #......q.......#
+            #....------....#
+            #..............#
+            ...--......--...
+            .....a....A.....
+            ######%%%%######
+            #######..#######
+        """).door(DOWN, FLARE),
+
+        // Black squares and white squares: you climb from one to the next, and there's a piece on each.
+        room(HALL, FIGHT, "the board", LEFT, RIGHT, """
+            ################
+            #..............#
+            #...............
+            #...............
+            #....q...q..####
+            #....##..##.####
+            #...k..a...#####
+            #..##..##..#####
+            #..........#####
+            .--..--....#####
+            .......A...#####
+            ################
+        """),
+
+        // Three pews and a gallery: everyone here came to watch, until you walked in.
+        room(HALL, FIGHT, "the audience", LEFT, RIGHT, """
+            ################
+            ##............##
+            #..............#
+            #.....q..q.....#
+            #....------....#
+            #..............#
+            #..--......--..#
+            ................
+            ....#.a.#.aA#...
+            ################
+        """),
+
+        // One plank over a bed of thorns with two of them on it, and a gunner over each end.
+        room(HALL, FIGHT, "the plank", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #...q......q...#
+            #..---....---..#
+            #..............#
+            #......--......#
+            .....k..aA......
+            ....--------....
+            ####........####
+            ####........####
+            ####^^^^^^^^####
+            ################
+        """),
+
+        // You fight your way up from the bottom, and whoever you knock off a gallery lands on the one below.
+        room(HALL, FIGHT, "the galleries", LEFT, RIGHT, """
+            ################
+            #...............
+            #.........A.....
+            #........#######
+            #...q...k......#
+            #..------......#
+            #..........q.a.#
+            #........-----.#
+            #..............#
+            .....---.......#
+            ........a......#
+            ################
+        """),
+
+        // Two hanging blocks to fight from and a floor nobody wants, with a gunner sent to every perch you leave.
+        room(HALL, AMBUSH, "the checkpoint", LEFT, RIGHT, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #......--......#
+            #..............#
+            #..##......##..#
+            #..##......##..#
+            ......----......
+            ................
+            ################
+        """).waves("a69 a99 q35/q35 qc5 k79 a59/A79 q73 a39 ac9"),
+
+        // The floor stops short of the middle, thorns fill the rest, and they hold both edges of it.
+        room(HALL, AMBUSH, "under the cap", LEFT, RIGHT, """
+            ##############
+            #............#
+            #............#
+            #............#
+            #..--....--..#
+            #............#
+            #....----....#
+            #............#
+            ..--......--..
+            ..............
+            #####^^^^#####
+            ##############
+        """).waves("a49 a99 q33/q33 qa3 k65/A65 q33 qa3 a39"),
+
+        // The last lamp before him, among candles he has already put out, over a cellar he webbed shut.
+        room(HALL, LAMP, "the last lamp", LEFT, RIGHT, """
+            ##############
+            ##..........##
+            #............#
+            #............#
+            #............#
+            ..............
+            .........L....
+            ###%%#########
+            ###......#####
+            ###--....#####
+            ###......#####
+            #######..#####
+        """).door(DOWN, FLARE),
+
+        // The room the Snuffer waits in, with two lamps he will put out and one he can't.
+        room(HALL, BOSS, "his room", LEFT, NO_SIDE, """
+            ################
+            #..............#
+            #..............#
+            #..............#
+            #.......B......#
+            #..............#
+            #...--....--...#
+            #..............#
+            ..--........--.#
+            ...L...G...L...#
+            ################
+            ################
+        """),
+
+        // Everything he took and couldn't burn, on shelves behind his own webs.
+        room(HALL, TREASURE, "what he kept", UP, NO_SIDE, """
+            #####..#####
+            ###......###
+            ##........##
+            #...----...#
+            #..........#
+            #.--....--.#
+            ####....####
+            #..%.--.%..#
+            #$.%....%.$#
+            ####%%%%####
+            ####..*.####
+            ############
+        """).takes(FLARE),
+    ]
+}
+
+// ---- The Crossing, and the quiet rooms every area shares ----
+//
+// What each `*` is, counted along the rows from the top (from the right in a mirrored room):
+//   burnt candles   1 the shelf of the last eight runs, 2 the mirror that changes outfits
+//   the landing, the long sill   1 and 2 the prizes behind the gates, 3 to 5 the oils, 6 the cabinet of upgrades
+//   chandlers   1 and 2 weapons, 3 the third weapon, 4 health, 5 an oil
+// In rest rooms the `:` gates have no lever: the run opens one for beating the time and one for the streak.
+
+priv fn shared() -> Vec<PoolRoom> {
+    [
+        // Where every candle wakes: the shelf of the burnt ones, a mirror, the well at your feet and the belfry overhead.
+        room(HUB, CROSSING, "burnt candles", RIGHT, DOWN, """
+            #######..#######
+            ####........####
+            ##............##
+            #.....----.....#
+            #..............#
+            #..--......--..#
+            #..............#
+            #.....----......
+            #*.*.........L..
+            #####..#########
+        """).door(UP, 0).one_way_round(),
+
+        // The sealed door hangs over a dais in the middle, and an old candle sits where it can see who comes.
+        room(HUB, CROSSING, "the sealed door", LEFT, RIGHT, """
+            #######..#######
+            #####......#####
+            ###..........###
+            ##....----....##
+            #..............#
+            #...--....--...#
+            #..............#
+            #.--........--.#
+            #..............#
+            ......####......
+            .N...######.....
+            ################
+        """).door(UP, 0).one_way_round(),
+
+        // The far end of the hall, where water has got into the floor and roots have got into the wall.
+        room(HUB, CROSSING, "far end", LEFT, RIGHT, """
+            ##############
+            #............#
+            #............#
+            #............#
+            #.............
+            #.............
+            #.........####
+            .......--#####
+            .........#####
+            #####---.#####
+            #####uu..#####
+            #######..#####
+        """).door(DOWN, 0).one_way_round(),
+
+        // A landing with the way up on one side and the way down on the other, and two small gated niches.
+        room(HUB, REST, "the landing", LEFT, UP, """
+            #######..#######
+            #####......#####
+            ####........####
+            ###...----...###
+            ###..........###
+            ###..--..--..###
+            #.:..........:.#
+            #*:...----...:*#
+            ####........####
+            ....--.........#
+            .L.*.*.*......*#
+            ##########..####
+        """).door(DOWN, 0),
+
+        // A long sill with the lamp at one end, a way on at the other and a way up between.
+        room(HUB, REST, "the long sill", LEFT, RIGHT, """
+            #######..#######
+            #####......#####
+            #..............#
+            #.....----.....#
+            #.:..........:.#
+            #*:...----...:*#
+            ####........####
+            ....--....--....
+            .L..*.*.*....*..
+            ################
+        """).door(UP, 0),
+
+        // The chandler's stall, two storeys of it, because she never throws anything out.
+        room(HUB, CHANDLER, "the chandler", LEFT, RIGHT, """
+            ##############
+            ###........###
+            ##..........##
+            #............#
+            #............#
+            #....*..*....#
+            ....------....
+            ..N.*..*.*....
+            ##############
+        """),
+
+        // The same chandler, found by falling into her stockroom.
+        room(HUB, CHANDLER, "the stockroom", UP, RIGHT, """
+            ####..######
+            ###......###
+            ##........##
+            ##.----...##
+            ##......--##
+            #..........#
+            #....---...#
+            #.*.*......#
+            #----.......
+            #.N.*.*.*...
+            ############
+        """),
+
+        // Her loft, found by climbing in through the floor.
+        room(HUB, CHANDLER, "the loft", DOWN, RIGHT, """
+            ############
+            ###......###
+            #...*..*...#
+            #..------..#
+            #..........#
+            #..--.......
+            #.N...*.*.*.
+            ###..#######
+        """),
+    ]
+}
+
+/// Background props: room, piece, its top left corner in tiles, and how many times it repeats downward. Rock is
+/// drawn over them. In a mirrored room a piece `w` wide moves to `room width - x - w` and is drawn flipped.
+pub const PROPS: [(str, str, u8, u8, u8); 446] = [
+    ("mouth of the well", "husk", 4, 10, 1), ("mouth of the well", "root", 13, 10, 1),
+    ("mouth of the well", "bulb", 25, 2, 1),
+    ("under the stair", "husk", 2, 8, 1), ("under the stair", "root", 11, 2, 1),
+    ("under the stair", "bulb", 8, 2, 1), ("under the stair", "root", 21, 10, 1),
+    ("cracked gallery", "husk", 12, 6, 1), ("cracked gallery", "root", 26, 8, 1),
+    ("cracked gallery", "bulb", 22, 4, 1), ("cracked gallery", "root", 2, 8, 1),
+    ("rotten floor", "husk", 2, 12, 1), ("rotten floor", "root", 17, 2, 1), ("rotten floor", "bulb", 15, 12, 1),
+    ("rotten floor", "root", 8, 2, 1),
+    ("sinkhole", "husk", 10, 2, 1), ("sinkhole", "root", 19, 2, 1), ("sinkhole", "bulb", 3, 2, 1),
+    ("sinkhole", "root", 12, 20, 1),
+    ("chimney", "husk", 4, 16, 1), ("chimney", "root", 11, 2, 1), ("chimney", "bulb", 16, 12, 1),
+    ("the woodpile", "husk", 2, 14, 1), ("the woodpile", "root", 22, 8, 2), ("the woodpile", "bulb", 19, 18, 1),
+    ("the woodpile", "root", 14, 2, 1),
+    ("round the trunk", "husk", 16, 18, 1), ("round the trunk", "root", 12, 2, 1),
+    ("round the trunk", "bulb", 4, 8, 1), ("round the trunk", "root", 20, 2, 2),
+    ("middle of the nest", "root", 25, 4, 1), ("middle of the nest", "root", 4, 4, 1),
+    ("middle of the nest", "bulb", 6, 14, 1), ("middle of the nest", "root", 18, 2, 1),
+    ("low burrow", "root", 18, 2, 1), ("low burrow", "root", 6, 8, 1), ("low burrow", "root", 10, 24, 1),
+    ("low burrow", "bulb", 23, 8, 1),
+    ("the pit", "husk", 12, 10, 1), ("the pit", "root", 6, 2, 1), ("the pit", "bulb", 11, 2, 1),
+    ("the pit", "root", 22, 2, 1),
+    ("bad foundations", "husk", 10, 10, 1), ("bad foundations", "root", 18, 2, 1),
+    ("bad foundations", "bulb", 5, 2, 1), ("bad foundations", "root", 8, 2, 1),
+    ("split root", "root", 18, 2, 1), ("split root", "root", 7, 2, 1), ("split root", "bulb", 13, 2, 1),
+    ("hollow husk", "husk", 20, 12, 1), ("hollow husk", "root", 26, 2, 1), ("hollow husk", "bulb", 5, 2, 1),
+    ("hollow husk", "root", 21, 2, 1),
+    ("quiet hollow", "root", 20, 4, 1), ("quiet hollow", "root", 22, 16, 1), ("quiet hollow", "bulb", 8, 2, 1),
+    ("thorn bed", "husk", 17, 8, 1), ("thorn bed", "root", 26, 2, 1), ("thorn bed", "bulb", 19, 2, 1),
+    ("the larder", "husk", 8, 8, 1), ("the larder", "bulb", 20, 14, 1),
+    ("thorn hurdles", "husk", 16, 6, 1), ("thorn hurdles", "root", 10, 2, 1), ("thorn hurdles", "bulb", 4, 2, 1),
+    ("thorn hurdles", "root", 25, 2, 1),
+    ("under the bells", "rope", 14, 2, 1), ("under the bells", "bell", 9, 3, 1),
+    ("under the bells", "window", 20, 9, 1), ("under the bells", "rope", 2, 6, 2),
+    ("under the bells", "knot", 2, 8, 1), ("under the bells", "window", 8, 14, 1),
+    ("valley of shields", "wheel", 6, 3, 1), ("valley of shields", "bell", 15, 2, 1),
+    ("valley of shields", "rope", 28, 6, 4), ("valley of shields", "knot", 28, 10, 1),
+    ("clock teeth", "wheel", 2, 4, 1), ("clock teeth", "window", 14, 4, 1), ("clock teeth", "rope", 27, 4, 4),
+    ("clock teeth", "knot", 27, 8, 1),
+    ("hanging stair", "rope", 8, 2, 2), ("hanging stair", "bell", 3, 4, 1), ("hanging stair", "wheel", 14, 5, 1),
+    ("hanging stair", "window", 9, 15, 1),
+    ("between the shields", "rope", 9, 2, 1), ("between the shields", "bell", 4, 3, 1),
+    ("between the shields", "wheel", 21, 10, 1), ("between the shields", "rope", 21, 2, 2),
+    ("between the shields", "knot", 21, 4, 1), ("between the shields", "window", 2, 13, 1),
+    ("the counterweight", "wheel", 14, 2, 1), ("the counterweight", "window", 3, 4, 1),
+    ("the counterweight", "rope", 14, 14, 2), ("the counterweight", "knot", 14, 16, 1),
+    ("the counterweight", "window", 19, 10, 1),
+    ("scaffold", "rope", 14, 0, 3), ("scaffold", "bell", 9, 3, 1), ("scaffold", "wheel", 20, 4, 1),
+    ("scaffold", "window", 2, 6, 1), ("scaffold", "rope", 24, 20, 2), ("scaffold", "knot", 24, 22, 1),
+    ("scaffold", "window", 13, 15, 1),
+    ("the hub", "rope", 13, 0, 3), ("the hub", "bell", 8, 3, 1), ("the hub", "wheel", 6, 14, 1),
+    ("the hub", "rope", 22, 4, 4), ("the hub", "knot", 22, 8, 1), ("the hub", "window", 16, 13, 1),
+    ("between two bells", "bell", 10, 2, 1), ("between two bells", "wheel", 21, 3, 1),
+    ("between two bells", "rope", 6, 2, 2), ("between two bells", "knot", 6, 4, 1),
+    ("between two bells", "window", 2, 6, 1),
+    ("broken stair", "rope", 18, 2, 1), ("broken stair", "bell", 13, 3, 1), ("broken stair", "wheel", 3, 4, 1),
+    ("broken stair", "rope", 24, 2, 4), ("broken stair", "knot", 24, 6, 1),
+    ("heart of the tower", "bell", 8, 2, 1), ("heart of the tower", "wheel", 19, 12, 1),
+    ("heart of the tower", "rope", 24, 2, 6), ("heart of the tower", "knot", 24, 8, 1),
+    ("open stairwell", "bell", 10, 2, 1), ("open stairwell", "wheel", 13, 12, 1),
+    ("open stairwell", "rope", 2, 10, 4), ("open stairwell", "knot", 2, 14, 1),
+    ("open stairwell", "window", 5, 13, 1),
+    ("two holes", "rope", 16, 10, 1), ("two holes", "bell", 11, 11, 1), ("two holes", "wheel", 22, 10, 1),
+    ("two holes", "rope", 28, 2, 2), ("two holes", "knot", 28, 4, 1), ("two holes", "window", 2, 10, 1),
+    ("window seat", "rope", 15, 0, 2), ("window seat", "bell", 10, 2, 1), ("window seat", "wheel", 4, 12, 1),
+    ("window seat", "rope", 1, 10, 2), ("window seat", "knot", 1, 12, 1),
+    ("the bell chamber", "window", 21, 2, 1), ("the bell chamber", "wheel", 21, 11, 1),
+    ("the bell chamber", "rope", 8, 2, 4), ("the bell chamber", "knot", 8, 6, 1),
+    ("the bell chamber", "window", 2, 11, 1),
+    ("ringer's loft", "bell", 10, 2, 1), ("ringer's loft", "window", 2, 2, 1), ("ringer's loft", "rope", 22, 2, 2),
+    ("ringer's loft", "knot", 22, 4, 1),
+    ("too high", "bell", 7, 2, 1), ("too high", "wheel", 6, 14, 1), ("too high", "rope", 15, 20, 2),
+    ("too high", "knot", 15, 22, 1),
+    ("the overflow", "fall", 15, 9, 15), ("the overflow", "outfall", 12, 3, 1), ("the overflow", "tap", 4, 16, 1),
+    ("stepping stones", "fall", 5, 9, 5), ("stepping stones", "outfall", 2, 3, 1),
+    ("stepping stones", "pipe", 26, 2, 12), ("stepping stones", "flange", 26, 7, 1),
+    ("the spillway", "tap", 2, 3, 1), ("the spillway", "fall", 14, 8, 6), ("the spillway", "outfall", 11, 2, 1),
+    ("the spillway", "pipe", 22, 2, 6), ("the spillway", "flange", 22, 4, 1),
+    ("the sump", "tap", 2, 18, 1), ("the sump", "fall", 15, 8, 18), ("the sump", "outfall", 12, 2, 1),
+    ("the sump", "pipe", 7, 2, 6), ("the sump", "flange", 7, 4, 1),
+    ("one lever", "fall", 22, 8, 14), ("one lever", "outfall", 19, 2, 1), ("one lever", "tap", 2, 12, 1),
+    ("one lever", "pipe", 2, 2, 6), ("one lever", "flange", 2, 4, 1),
+    ("spilling trays", "tap", 2, 8, 1), ("spilling trays", "fall", 19, 20, 6),
+    ("spilling trays", "outfall", 16, 14, 1), ("spilling trays", "pipe", 5, 20, 6),
+    ("spilling trays", "flange", 5, 22, 1),
+    ("the siphon", "tap", 2, 6, 1), ("the siphon", "fall", 18, 10, 8), ("the siphon", "outfall", 15, 4, 1),
+    ("the tank", "tap", 2, 2, 1), ("the tank", "fall", 21, 9, 11), ("the tank", "outfall", 18, 3, 1),
+    ("the tank", "pipe", 12, 2, 16), ("the tank", "flange", 12, 9, 1),
+    ("the pump block", "tap", 2, 3, 1), ("the pump block", "fall", 14, 8, 8),
+    ("the pump block", "outfall", 11, 2, 1), ("the pump block", "pipe", 22, 2, 14),
+    ("the pump block", "flange", 22, 8, 1),
+    ("dry fountain", "tap", 2, 4, 1), ("dry fountain", "outfall", 16, 4, 1), ("dry fountain", "pipe", 11, 2, 10),
+    ("dry fountain", "flange", 11, 6, 1),
+    ("drowned stair", "tap", 2, 6, 1), ("drowned stair", "fall", 5, 23, 5), ("drowned stair", "outfall", 2, 17, 1),
+    ("drowned stair", "pipe", 22, 12, 16), ("drowned stair", "flange", 22, 19, 1),
+    ("flooded cellar", "tap", 2, 15, 1), ("flooded cellar", "fall", 17, 10, 18),
+    ("flooded cellar", "outfall", 14, 4, 1),
+    ("dry dock", "tap", 4, 14, 1),
+    ("the last drain", "fall", 24, 8, 10), ("the last drain", "outfall", 21, 2, 1),
+    ("the last drain", "tap", 1, 2, 1),
+    ("strongroom", "fall", 9, 8, 14), ("strongroom", "outfall", 6, 2, 1), ("strongroom", "pipe", 19, 2, 6),
+    ("strongroom", "flange", 19, 4, 1),
+    ("dry pipes", "outfall", 7, 20, 1), ("dry pipes", "tap", 2, 2, 1),
+    ("garden gate", "moth", 8, 3, 1), ("garden gate", "bough", 22, 2, 1), ("garden gate", "cocoon", 5, 2, 1),
+    ("the loom", "cobweb", 2, 2, 1), ("the loom", "moth", 19, 3, 1), ("the loom", "cocoon", 16, 2, 1),
+    ("the loom", "bough", 9, 2, 1),
+    ("fallen log", "cobweb", 2, 2, 1), ("fallen log", "moth", 13, 2, 1), ("fallen log", "cocoon", 20, 12, 1),
+    ("fallen log", "bough", 12, 12, 1),
+    ("stump and ditch", "moth", 7, 4, 1), ("stump and ditch", "bough", 19, 2, 1),
+    ("stump and ditch", "cocoon", 28, 8, 1),
+    ("hollow over hollow", "cobweb", 24, 18, 1), ("hollow over hollow", "moth", 6, 2, 1),
+    ("hollow over hollow", "bough", 14, 18, 1), ("hollow over hollow", "cocoon", 21, 2, 1),
+    ("hollow over hollow", "bough", 25, 2, 1),
+    ("bark chimney", "cobweb", 24, 22, 1), ("bark chimney", "moth", 2, 2, 1), ("bark chimney", "bough", 23, 2, 1),
+    ("bark chimney", "cocoon", 17, 12, 1), ("bark chimney", "bough", 10, 22, 1),
+    ("root cellar", "cobweb", 8, 2, 1), ("root cellar", "moth", 15, 2, 1), ("root cellar", "cocoon", 4, 4, 1),
+    ("root cellar", "bough", 12, 12, 1),
+    ("gnawed trunk", "cobweb", 20, 10, 1), ("gnawed trunk", "moth", 9, 10, 1), ("gnawed trunk", "cocoon", 13, 2, 1),
+    ("gnawed trunk", "bough", 5, 2, 1),
+    ("where the path splits", "cobweb", 8, 2, 1), ("where the path splits", "moth", 16, 6, 1),
+    ("where the path splits", "cocoon", 4, 4, 1),
+    ("the teeth", "moth", 19, 6, 1), ("the teeth", "bough", 14, 2, 1), ("the teeth", "cocoon", 4, 6, 1),
+    ("moth's larder", "cobweb", 6, 2, 1), ("moth's larder", "moth", 16, 6, 1), ("moth's larder", "cocoon", 17, 2, 1),
+    ("hollow tree", "moth", 13, 4, 1), ("hollow tree", "bough", 12, 16, 1), ("hollow tree", "cocoon", 9, 4, 1),
+    ("hollow tree", "bough", 2, 2, 1),
+    ("down the roots", "cobweb", 12, 2, 1), ("down the roots", "moth", 18, 16, 1),
+    ("down the roots", "bough", 25, 4, 1), ("down the roots", "cocoon", 3, 2, 1),
+    ("down the roots", "bough", 2, 16, 1),
+    ("thread bridge", "cobweb", 24, 2, 1), ("thread bridge", "moth", 9, 3, 1), ("thread bridge", "cocoon", 3, 10, 1),
+    ("thread bridge", "bough", 25, 12, 1),
+    ("the glade", "cobweb", 20, 2, 1), ("the glade", "bough", 6, 2, 1), ("the glade", "cocoon", 2, 4, 1),
+    ("the glade", "bough", 13, 2, 1),
+    ("the moth's bed", "cobweb", 24, 2, 1), ("the moth's bed", "bough", 6, 2, 1),
+    ("the moth's bed", "cocoon", 18, 2, 1),
+    ("inside the trunk", "bough", 2, 26, 1), ("inside the trunk", "bough", 15, 2, 1),
+    ("inside the trunk", "cocoon", 6, 16, 1), ("inside the trunk", "bough", 2, 2, 1),
+    ("there and back", "cobweb", 2, 14, 1), ("there and back", "moth", 16, 2, 1),
+    ("there and back", "cocoon", 8, 2, 1), ("there and back", "bough", 13, 14, 1),
+    ("the empty stair", "cap", 19, 2, 1), ("the empty stair", "slit", 10, 6, 1),
+    ("the empty stair", "bars", 10, 8, 6), ("the empty stair", "slit", 13, 6, 1),
+    ("the empty stair", "bars", 13, 8, 6), ("the empty stair", "spent", 11, 18, 1),
+    ("the empty stair", "stub", 11, 21, 1), ("the empty stair", "slit", 2, 4, 1),
+    ("the empty stair", "bars", 2, 6, 6), ("the empty stair", "slit", 5, 4, 1), ("the empty stair", "bars", 5, 6, 6),
+    ("gallery of plinths", "figure", 2, 2, 1), ("gallery of plinths", "cap", 19, 2, 1),
+    ("gallery of plinths", "spent", 16, 8, 1), ("gallery of plinths", "stub", 16, 11, 1),
+    ("gallery of plinths", "slit", 11, 3, 1), ("gallery of plinths", "bars", 11, 5, 6),
+    ("gallery of plinths", "slit", 14, 3, 1), ("gallery of plinths", "bars", 14, 5, 6),
+    ("two guillotines", "cap", 12, 2, 1), ("two guillotines", "slit", 26, 3, 1),
+    ("two guillotines", "bars", 26, 5, 6), ("two guillotines", "slit", 29, 3, 1),
+    ("two guillotines", "bars", 29, 5, 6), ("two guillotines", "spent", 5, 11, 1),
+    ("two guillotines", "stub", 5, 14, 1),
+    ("falling steps", "figure", 16, 2, 1), ("falling steps", "cap", 6, 2, 1), ("falling steps", "spent", 24, 17, 1),
+    ("falling steps", "stub", 24, 20, 1), ("falling steps", "slit", 26, 2, 1), ("falling steps", "bars", 26, 4, 6),
+    ("falling steps", "slit", 29, 2, 1), ("falling steps", "bars", 29, 4, 6),
+    ("the hurdles", "cap", 10, 2, 1), ("the hurdles", "slit", 2, 3, 1), ("the hurdles", "bars", 2, 5, 6),
+    ("the hurdles", "slit", 5, 3, 1), ("the hurdles", "bars", 5, 5, 6), ("the hurdles", "spent", 27, 13, 1),
+    ("the hurdles", "stub", 27, 16, 1), ("the hurdles", "slit", 24, 3, 1), ("the hurdles", "bars", 24, 5, 6),
+    ("the hurdles", "slit", 27, 3, 1), ("the hurdles", "bars", 27, 5, 6),
+    ("the gun line", "cap", 14, 2, 1), ("the gun line", "slit", 2, 6, 1), ("the gun line", "bars", 2, 8, 6),
+    ("the gun line", "slit", 5, 6, 1), ("the gun line", "bars", 5, 8, 6), ("the gun line", "spent", 3, 18, 1),
+    ("the gun line", "stub", 3, 21, 1), ("the gun line", "slit", 26, 11, 1), ("the gun line", "bars", 26, 13, 6),
+    ("the gun line", "slit", 29, 11, 1), ("the gun line", "bars", 29, 13, 6),
+    ("the board", "cap", 3, 2, 1), ("the board", "slit", 14, 2, 1), ("the board", "bars", 14, 4, 6),
+    ("the board", "slit", 17, 2, 1), ("the board", "bars", 17, 4, 6), ("the board", "spent", 20, 19, 1),
+    ("the board", "stub", 20, 22, 1), ("the board", "slit", 10, 12, 1), ("the board", "bars", 10, 14, 6),
+    ("the board", "slit", 13, 12, 1), ("the board", "bars", 13, 14, 6),
+    ("the audience", "cap", 20, 2, 1), ("the audience", "slit", 6, 2, 1), ("the audience", "bars", 6, 4, 6),
+    ("the audience", "slit", 9, 2, 1), ("the audience", "bars", 9, 4, 6), ("the audience", "spent", 20, 14, 1),
+    ("the audience", "stub", 20, 17, 1), ("the audience", "slit", 13, 5, 1), ("the audience", "bars", 13, 7, 6),
+    ("the audience", "slit", 16, 5, 1), ("the audience", "bars", 16, 7, 6),
+    ("the plank", "cap", 12, 2, 1), ("the plank", "slit", 2, 3, 1), ("the plank", "bars", 2, 5, 6),
+    ("the plank", "slit", 5, 3, 1), ("the plank", "bars", 5, 5, 6), ("the plank", "spent", 27, 14, 1),
+    ("the plank", "stub", 27, 17, 1), ("the plank", "slit", 26, 2, 1), ("the plank", "bars", 26, 4, 6),
+    ("the plank", "slit", 29, 2, 1), ("the plank", "bars", 29, 4, 6),
+    ("the galleries", "cap", 2, 2, 1), ("the galleries", "slit", 2, 11, 1), ("the galleries", "bars", 2, 13, 6),
+    ("the galleries", "slit", 5, 11, 1), ("the galleries", "bars", 5, 13, 6), ("the galleries", "spent", 28, 18, 1),
+    ("the galleries", "stub", 28, 21, 1), ("the galleries", "slit", 13, 12, 1), ("the galleries", "bars", 13, 14, 6),
+    ("the galleries", "slit", 16, 12, 1), ("the galleries", "bars", 16, 14, 6),
+    ("the checkpoint", "cap", 3, 2, 1), ("the checkpoint", "slit", 22, 2, 1), ("the checkpoint", "bars", 22, 4, 6),
+    ("the checkpoint", "slit", 25, 2, 1), ("the checkpoint", "bars", 25, 4, 6),
+    ("the checkpoint", "spent", 21, 16, 1), ("the checkpoint", "stub", 21, 19, 1),
+    ("the checkpoint", "slit", 17, 2, 1), ("the checkpoint", "bars", 17, 4, 6), ("the checkpoint", "slit", 20, 2, 1),
+    ("the checkpoint", "bars", 20, 4, 6),
+    ("under the cap", "cap", 10, 2, 1), ("under the cap", "slit", 22, 4, 1), ("under the cap", "bars", 22, 6, 6),
+    ("under the cap", "slit", 25, 4, 1), ("under the cap", "bars", 25, 6, 6), ("under the cap", "spent", 25, 16, 1),
+    ("under the cap", "stub", 25, 19, 1), ("under the cap", "slit", 2, 6, 1), ("under the cap", "bars", 2, 8, 6),
+    ("under the cap", "slit", 5, 6, 1), ("under the cap", "bars", 5, 8, 6),
+    ("the last lamp", "cap", 4, 2, 1), ("the last lamp", "slit", 9, 12, 1), ("the last lamp", "bars", 9, 14, 6),
+    ("the last lamp", "slit", 12, 12, 1), ("the last lamp", "bars", 12, 14, 6), ("the last lamp", "spent", 3, 11, 1),
+    ("the last lamp", "stub", 3, 14, 1),
+    ("his room", "cap", 21, 2, 1), ("his room", "slit", 4, 2, 1), ("his room", "bars", 4, 4, 6),
+    ("his room", "slit", 7, 2, 1), ("his room", "bars", 7, 4, 6),
+    ("what he kept", "slit", 8, 8, 1), ("what he kept", "bars", 8, 10, 6), ("what he kept", "slit", 11, 8, 1),
+    ("what he kept", "bars", 11, 10, 6), ("what he kept", "slit", 14, 2, 1), ("what he kept", "bars", 14, 4, 6),
+    ("what he kept", "slit", 17, 2, 1), ("what he kept", "bars", 17, 4, 6), ("what he kept", "spent", 20, 9, 1),
+    ("what he kept", "stub", 20, 12, 1),
+    ("burnt candles", "keyhole", 10, 3, 1), ("burnt candles", "candelabra", 4, 13, 1),
+    ("burnt candles", "chain", 25, 4, 3),
+    ("the sealed door", "keyhole", 12, 8, 1), ("the sealed door", "candelabra", 21, 12, 1),
+    ("the sealed door", "chain", 4, 6, 3),
+    ("far end", "keyhole", 8, 3, 1), ("far end", "candelabra", 8, 15, 1), ("far end", "chain", 2, 2, 2),
+    ("the landing", "keyhole", 8, 4, 1), ("the landing", "candelabra", 13, 14, 1),
+    ("the landing", "chain", 25, 18, 2),
+    ("the long sill", "keyhole", 15, 4, 1), ("the long sill", "chain", 3, 4, 2),
+    ("the chandler", "candelabra", 16, 6, 1), ("the chandler", "chain", 11, 2, 3),
+    ("the stockroom", "keyhole", 9, 2, 1), ("the stockroom", "candelabra", 12, 12, 1),
+    ("the stockroom", "chain", 4, 4, 3),
+    ("the loft", "keyhole", 14, 4, 1), ("the loft", "chain", 2, 4, 2),
+]
+
+/// Rooms with something in them that only an ability reaches: room, ability. The solver proves both halves.
+const BEYOND: [(str, u8); 4] = [
+    ("hollow husk", DASH), // beyond
+    ("heart of the tower", CLING), // beyond
+    ("dry fountain", WINGS), // beyond
+    ("hollow tree", FLARE), // beyond
+]
+
+priv fn add(mut out: Vec<PoolRoom>, move more: Vec<PoolRoom>) { for r in move more { out.push(move r) } }
+
+/// Every room a run can use: the five areas, the rooms they share, then the first run's five from `knight_rooms`.
+pub fn pool() -> Vec<PoolRoom> {
+    let out = rootwell()
+    add(mut out, belfry())
+    add(mut out, cistern())
+    add(mut out, mothwood())
+    add(mut out, hall())
+    add(mut out, shared())
+    for r in pepper.knight_rooms.slice() {
+        let enter = if r.left.is_empty() { NO_SIDE } else { LEFT }
+        let leave = if r.right.is_empty() { NO_SIDE } else { RIGHT }
+        let same = pepper.knight_rooms.Room { left: "", right: "", up: "", down: "", ..r }
+        out.push(PoolRoom { room: same, kind: OPENING, enter: enter, leave: leave, side: NO_SIDE, needs: 0, side_needs: 0, mirror: false })
+    }
+    out
+}
+
+/// The open cells on one edge: how many, the first, and whether they are side by side.
+priv fn doorway(r: pepper.knight_rooms.Room, side: u8, flipped: bool) -> (u64, u64, bool) {
+    let w = r.width()
+    let h = r.height()
+    let (count, first, last) = (0u64, 0u64, 0u64)
+    for i in 0..(if side < UP { h } else { w }) {
+        let x = if side == LEFT { 0 } else if side == RIGHT { w - 1 } else { i }
+        let y = if side == UP { 0 } else if side == DOWN { h - 1 } else { i }
+        let c = r.letter(if flipped { w - 1 - x } else { x }, y)
+        if c != '#' && c != '~' {
+            if count == 0 { first = i }
+            last = i
+            count += 1
+        }
+    }
+    (count, first, count == 0 || last - first + 1 == count)
+}
+
+/// The side a doorway is on once its room is flipped left to right.
+priv fn turned(side: u8, flipped: bool) -> u8 { if flipped && side < UP { side ^ 1 } else { side } }
+
+test "every room has a name of its own and a size a screen can scroll" {
+    let names: Set<str> = Set.new()
+    for p in pool() {
+        assert !names.contains(p.room.name)
+        names.insert(p.room.name.clone())
+        let (w, h) = (p.room.width(), p.room.height())
+        assert w >= 10 && w <= 16 && h >= 8 && h <= 16
+        assert p.room.grid.len() == h * (w + 1) - 1
+        for y in 1..h { assert p.room.grid.byte(y * (w + 1) - 1) == ' ' }
+    }
+}
+
+test "doorways are where the table says, both ways round" {
+    for p in pool() {
+        if p.kind == OPENING { continue }
+        for flipped in [false, true] {
+            if flipped && !p.mirror { continue }
+            for side in 0..4u8 {
+                let wanted = turned(p.enter, flipped) == side || turned(p.leave, flipped) == side || turned(p.side, flipped) == side
+                let (count, first, whole) = doorway(p.room, side, flipped)
+                assert wanted == (count > 0)
+                if !wanted { continue }
+                assert whole && count >= 2 && count <= 3
+                // Never in a corner, and a doorway in a wall has rock under it.
+                assert first > 0
+                if side < UP {
+                    let under = p.room.letter(if (side == LEFT) != flipped { 0 } else { p.room.width() - 1 }, first + count)
+                    assert under == '#' || under == '~'
+                }
+            }
+        }
+    }
+}
+
+test "each area has the rooms its path needs" {
+    // Fights, ambushes, forks, treasures, trials, lamps, entrances, shrines, bosses.
+    let least: [[u64; 9]; 5] = [[9, 2, 1, 1, 0, 1, 1, 1, 1], [8, 2, 1, 1, 1, 1, 1, 1, 1], [7, 2, 1, 1, 1, 1, 1, 1, 1], [9, 2, 1, 1, 1, 1, 1, 1, 1], [5, 2, 0, 1, 0, 1, 1, 0, 1]]
+    let count: [[u64; 14]; 6] = [[0; 14]; 6]
+    for p in pool() { count[p.room.area.to_u64()][p.kind.to_u64()] += 1 }
+    for area in 0..5u64 { for kind in 0..9u64 { assert count[area + 1][kind] >= least[area][kind] } }
+    assert count[5][CHASE.to_u64()] == 4
+    assert count[0][CROSSING.to_u64()] == 3 && count[0][OPENING.to_u64()] == 5
+    assert count[0][REST.to_u64()] == 2 && count[0][CHANDLER.to_u64()] == 3
+}
+
+test "the run can build every area out of these rooms" {
+    let places: Vec<pepper.knight_run.Place> = []
+    for p in pool() {
+        places.push(pepper.knight_run.Place { area: p.room.area, kind: p.kind, enter: p.enter, leave: p.leave, side: p.side, needs: p.needs, side_needs: p.side_needs, mirror: p.mirror })
+    }
+    assert pepper.knight_run.problems(places) == []
+}
+
+test "no room holds more than a baked room can" {
+    for p in pool() {
+        let spawns: u64 = 0
+        for i in 0..p.room.grid.len() { if !"#~=-^v%|:!.ui ".contains(p.room.grid[i..i + 1]) { spawns += 1 } }
+        assert spawns <= pepper.knight_rooms.MAX_SPAWNS
+        assert p.room.wave_count() <= 3
+        assert (p.kind == AMBUSH) == (p.room.wave_count() > 0) || p.kind == OPENING
+    }
+}
+
+test "props and hidden prizes belong to rooms that exist, inside their walls" {
+    let rooms = pool()
+    for (name, _, x, y, times) in PROPS {
+        let found = false
+        for p in rooms { if p.room.name == name { found = x.to_u64() < p.room.width() * 2 && y.to_u64() < p.room.height() * 2 && times > 0 } }
+        assert found
+    }
+    for (name, ability) in BEYOND { assert ability > 0 && rooms.any({ p => p.room.name == name }) }
+}

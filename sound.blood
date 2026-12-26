@@ -1,0 +1,57 @@
+/// Music data: one record per step, ready to copy to the sound registers.
+namespace pepper.sound
+
+/// MIDI note numbers, 0 for a rest.
+const MELODY: [u64; 64] = [
+    76, 0, 79, 76, 0, 72, 74, 0, 76, 0, 79, 84, 0, 79, 76, 0,
+    77, 0, 81, 77, 0, 72, 74, 0, 77, 76, 74, 0, 72, 0, 74, 0,
+    74, 0, 79, 74, 0, 71, 72, 0, 74, 0, 79, 83, 0, 79, 74, 0,
+    72, 76, 79, 84, 0, 79, 76, 0, 74, 72, 71, 74, 72, 0, 0, 0,
+]
+const BASS_ROOTS: [u64; 4] = [48, 41, 43, 48]
+
+/// Middle octave pitches in thousandths of a hertz, from C.
+const OCTAVE: [u64; 12] = [
+    261626, 277183, 293665, 311127, 329628, 349228, 369994, 391995, 415305, 440000, 466164, 493883,
+]
+
+/// `clock` is 131072 for the square channels and 65536 for the wave channel.
+priv fn push_note(mut out: Vec<u8>, note: u64, clock: u64) {
+    if note == 0 {
+        out.push(0)
+        out.push(0)
+    } else {
+        let pitch = (OCTAVE[note % 12] << (note / 12)) >> 5
+        let period = 2048 - clock * 1000 / pitch
+        out.push((period & 0xFF).to_u8())
+        out.push((period >> 8 | 0x80).to_u8())
+    }
+}
+
+/// Low, restless A minor for the well in Wickfall.
+const WELL_MELODY: [u64; 64] = [
+    69, 0, 72, 0, 76, 0, 72, 0, 69, 0, 74, 72, 0, 0, 67, 0,
+    65, 0, 69, 0, 72, 0, 69, 0, 65, 0, 71, 69, 0, 0, 64, 0,
+    62, 0, 65, 0, 69, 0, 74, 0, 72, 0, 69, 65, 0, 0, 62, 0,
+    64, 0, 68, 0, 71, 0, 76, 0, 74, 72, 71, 68, 0, 0, 64, 0,
+]
+const WELL_ROOTS: [u64; 4] = [45, 41, 38, 40]
+
+/// 64 steps of melody low, melody high, bass low, bass high. A zero high byte is a rest.
+priv fn track(melody: [u64], roots: [u64]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for step in 0..64u64 {
+        push_note(mut out, melody[step], 131072)
+        let root = roots[step / 16]
+        let bass: u64 = match step % 4 { 0 => root, 2 => root + 12, _ => 0 }
+        push_note(mut out, bass, 65536)
+    }
+    out
+}
+
+pub fn song() -> Vec<u8> { track(MELODY, BASS_ROOTS) }
+pub fn well_song() -> Vec<u8> { track(WELL_MELODY, WELL_ROOTS) }
+
+test "song is one page long" {
+    assert song().len() == 256
+}
