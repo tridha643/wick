@@ -62,7 +62,7 @@ def pogo_off_enemy():
     assert g.r('bounce'); y=g.r('py'); g.hold('down'); g.step(16); print('   rose',y-g.r('py')); assert y-g.r('py')>=20; eq(g.r('masks'),4)
 @proof
 def pogo_off_spikes():
-    g=G(boot=150); g.goto(PIT,60,90); g.clear(); g.w('masks',4); g.w('inv',0); g.w('px',60); g.w('py',100); g.w('vy',10); hit=0; n=0; g.hold('down')
+    g=G(boot=150); g.goto(PIT,108,90); g.clear(); g.w('masks',4); g.w('inv',0); g.w('px',108); g.w('py',100); g.w('vy',10); hit=0; n=0; g.hold('down')
     for f in range(160):
         g.step(1)
         if g.r('vy')<128 and g.r('py')>112 and not hit: g.hold('down','b'); hit=1
@@ -223,10 +223,11 @@ def layout_is_saved():
 def living(g): return [i for i in range(12) if 0<g.a(i,'kind')<SMOKE and g.a(i,'state') not in(5,6)]
 def fight_it_out(g):
     "kills everyone, wave after wave. How many waves there were, and the most alive at once"
-    seen=set(); most=0; shut=[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]
+    # g.m and g.r read the same end-of-frame snapshot, even while the next frame is opening doors.
+    seen=set(); most=0; shut=[a for a in range(0xC700,0xC7E0) if g.m(a)==0x85]
     for f in range(4000):
         g.w('inv',50); live=living(g); most=max(most,len(live))
-        if g.r('ambush'): seen.add(g.r('waves')); shut=shut or [a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut and all(g.p.memory[a]==0x85 for a in shut),'doors shut'
+        if g.r('ambush'): seen.add(g.r('waves')); shut=shut or [a for a in range(0xC700,0xC7E0) if g.m(a)==0x85]; assert shut and all(g.m(a)==0x85 for a in shut),'doors shut'
         if g.r('rain') and not g.r('ambush'): break
         if f%40==39:
             for i in live: g.a(i,'hits',0)
@@ -288,7 +289,7 @@ def needle_pit_can_be_crossed_by_pogo():
         x,y,vy,gr=g.r('px'),g.r('py'),g.r('vy'),g.r('ground'); best=max(best,x)
         k={'right'}
         if g.r('room')!=PIT or x>=224 and gr: break
-        if gr and (22<=x<=32 or 130<=x<=144): k.add('a')
+        if gr and (66<=x<=80 or 162<=x<=176): k.add('a')
         if not gr:
             k.add('down')
             if vy<128 and y>=116 and not held: k.add('b'); held=8
@@ -567,7 +568,7 @@ def turned(s): return [r[::-1] for r in s[0]],[r[::-1] for r in s[1]],[[c^0x20 f
 def rooms_turn_round_and_so_does_what_changes_in_them():
     for room in (*range(WAKING,GREAT_HALL+1),YARD):
         a,b=G(boot=150),G(boot=150)
-        for flip,g in enumerate((a,b)): g.door(room,flip=flip); g.step(30)
+        for flip,g in enumerate((a,b)): g.door(room,flip=flip,side=flip); g.step(30)
         eq((a.r('room_flip'),b.r('room_flip')),(0,1)); x,y=room_state(a),room_state(b)
         for n,p,q in zip(('cells','tiles','colours'),turned(x),y): eq(q,p,f'room {room} {n}')
         rr=a.r('room_right'); m=a.p.memory; k=b.p.memory
@@ -650,13 +651,13 @@ def nobody_jumps_over_the_shrines_gift():
     eq(missed,[],'left without the dash')
 @proof
 def doors_go_where_the_run_says():
-    # A missing exit keeps its arrival marker and looks like the corner rock.
+    # A missing exit keeps its arrival marker and continues the wall above it.
     g=G(boot=150); g.goto(STANDS,120,144,exits=(255,255,0,0)); c=lambda x,y: g.p.memory[0xC700+y*16+x]
     eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0))
     for page in (0xD000,0xD400):
         for dy in (0,32):
             i=page+dy
-            for y in (8,9): eq(g.p.memory[i+y*64:i+y*64+2],g.p.memory[i:i+2],'plain rock')
+            for y in (8,9): eq(g.p.memory[i+y*64:i+y*64+2],g.p.memory[i+(y-3)*64:i+(y-3)*64+2],'continuous rock')
     g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
     # Only the guardian closes the shrine. Touch the gift without pressing a button.
     g=rootwell(); g.walk(node_of(g,SHRINE)); shut=lambda:[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut()
@@ -730,7 +731,7 @@ def every_pool_room_loads_both_ways_round():
     for i,n in enumerate(names):
         at=poolview.FIRST+i
         for flip in (0,1):
-            g.door(at,flip=flip)
+            g.door(at,flip=flip,side=flip)
             for _ in range(60):
                 g.step(1)
                 if g.r('room')==at and not g.r('leave') and g.r('shade_bg')==3: break
@@ -799,7 +800,7 @@ def the_opening_has_a_way_on():
     g.hold(); g.step(40); eq((g.r('run_area'),g.r('run_node'),g.r('room'),g.r('masks')),(0,0,84,6),'out into the Crossing, and whole again')
 @proof
 def dying_in_the_opening_starts_the_room_again():
-    g=G(boot=150); g.walk(3); eq(g.r('room'),PIT); x,y=g.r('came_x'),g.r('came_y'); g.w('wax',4,3); g.w('blade',1); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.clear(); g.w('px',90); g.w('py',100); n=0
+    g=G(boot=150); g.walk(3); eq(g.r('room'),PIT); x,y=g.r('came_x'),g.r('came_y'); g.w('wax',4,3); g.w('blade',1); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.clear(); g.w('px',108); g.w('py',100); n=0
     while not g.r('asleep') and n<200: g.step(1); n+=1
     assert g.r('asleep') and n<200; n=0
     while not(g.r('masks')==g.r('masks_max') and g.r('shade_bg')==3 and not g.r('asleep')) and n<300: g.step(1); n+=1

@@ -1,5 +1,6 @@
 """Steer between landings in the pool's original orientation. Coordinates in cells."""
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -13,16 +14,11 @@ from bell_hero import BellHero
 from drain_hero import DrainHero
 from fight import MothHero, SnufferHero
 
-# Safe intermediate landings, in unmirrored room coordinates.
+# Preferred approach to obstacles, snapped to actual footing by land().
 STEPS = {
-    4: [(10, 6), (10, 8), (10, 10)],
-    5: [(4, 12)],
-    6: [(6, 2), (6, 7), (6, 11)],
-    1: [(3, 8), (7, 6), (11, 4)],
     18: [(9, 7), (11, 7), (11, 10)],
     19: [(7, 6), (13, 6)],
     20: [(2, 8), (5, 6), (10, 6), (14, 6)],
-    21: [(6, 12), (3, 10), (7, 8), (4, 6), (8, 4), (6, 2)],
     22: [(7, 6), (10, 3)],
     23: [(10, 6), (8, 4)],
     24: [(4, 12), (5, 9), (5, 7), (9, 5), (7, 2)],
@@ -30,9 +26,7 @@ STEPS = {
     30: [(4.5, 5), (4, 7)],
     35: [(10, 11)],
     37: [(6, 6), (11, 4)],
-    39: [(8, 6)],
     40: [(7, 6), (6, 10)],
-    45: [(6, 11), (3, 10), (7, 8), (4, 6), (8, 4), (6, 2)],
     46: [(3, 11), (4, 9), (2, 7), (3, 5), (2, 1)],
     47: [(6, 8), (6, 6)],
     51: [(7, 6), (13, 6)],
@@ -51,6 +45,10 @@ STEPS = {
     76: [(3, 5), (6, 3), (10, 3), (12, 5)],
     78: [(5, 8), (5, 4), (10, 2)],
 }
+
+
+class RouteMiss(AssertionError):
+    """A timed manoeuvre failed. Game assertions must still fail immediately."""
 
 
 class Route:
@@ -81,10 +79,30 @@ class Route:
     def move(self, x, y, attack=True, jump=False):
         """Aim for this footing. Drop through thin shelves and flap near the apex."""
         t = 0
-        for i in range(340):
+        aim = x
+        for i in range(2400):
             px, py = self.pos()
-            d = self.steer(x)
-            if not d and abs(py-y) < 5 and self.r('ground'):
+            if i == 340 and self.r('room') == 18:
+                break
+            if i == 340:
+                self.log('retry landing', x, y, 'from', px, py)
+                if self.r("masks") <= 3 and self.r("glow") >= 6:
+                    self.play("6 da140 8")
+                    continue
+            # An enemy can knock us several shelves below our target. Climb
+            # back up one reachable shelf at a time using the actual grid.
+            # If steering in flight still leaves us below the ledge, hold
+            # one target for an entire jump before picking another.
+            plan = i < 900 or self.r("ground")
+            if plan:
+                aim = x
+            if plan and i >= 340 and py-y > 70:
+                choices = [(16*col, py-16*(row-1)) for row, cells in enumerate(self.grid().g)
+                           for col, cell in enumerate(cells) if cell == '-' and 24 <= py-16*(row-1) <= 60]
+                if choices:
+                    aim, _ = min(choices, key=lambda p: abs(p[0]-px) - p[1])
+            d = self.steer(aim)
+            if aim == x and not d and abs(py-y) < 5 and self.r('ground'):
                 return
             if self.r('leave'):
                 return
@@ -103,10 +121,37 @@ class Route:
                     keys += 'b'
                 t -= 1
             self.step(keys + (self.slash() if attack else ''))
-        raise AssertionError(('missed landing', x, y, self.state()))
+        if self.r('room') == 18 and y == 112 and x == self.target(9) and self.r('masks'):
+            # A short jump can leave us underneath the stone. Go around to
+            # the thin shelf instead and jump through it.
+            self.land(11, 10)
+            self.land(11, 7)
+            return
+        raise RouteMiss(('missed landing', x, y, self.state()))
 
     def land(self, x, y, **kwargs):
-        self.move(self.target(x), y*16, **kwargs)
+        # Aim at the closest supported cell. Allow half-cell targets on wide shelves.
+        grid = self.grid()
+        x = self.target(x)
+        candidates = []
+        for row, (air, below) in enumerate(zip(grid.g, grid.g[1:])):
+            previous = False
+            for col, (a, b) in enumerate(zip(air, below)):
+                if a not in '#~^v' and b in '#~-=|:':
+                    if previous and (col-1)*16 < x < col*16:
+                        candidates.append((x, row*16))
+                    candidates.append((col*16, row*16))
+                    previous = True
+                else:
+                    previous = False
+        self.move(*min(candidates, key=lambda p: abs(x-p[0])+abs(y*16-p[1])), **kwargs)
+
+    def platforms(self):
+        """Horizontal shelves, bottom to top, before mirroring."""
+        grid = self.grid()
+        rows = [row[::-1] if self.r('room_flip') else row for row in grid.g]
+        return [(m.start(), m.end()-1, y-1) for y in reversed(range(len(rows)))
+                for m in re.finditer('-+', rows[y])]
 
     def pit_fight(self):
         """Fight above the thorns. Flap toward the nearest bank on the way down."""
@@ -116,7 +161,7 @@ class Route:
             reach = 24
         else:
             self.play('da130 6' if r('room_flip') else 'da145 6')
-            reach = 12 if r('room_flip') else 20
+            reach = 12 if r('room_flip') else 9
         for i in range(3800):
             living = self.actors(*range(1, k.SMOKE))
             x, y = self.pos()
@@ -147,7 +192,7 @@ class Route:
             if y > 110 and (x < 64 or x > 144) and not r('ground') and r('vy') < 128:
                 d = 'l' if x < 64 else 'r'
             self.step(d + ('a' if i%8 < 4 else ''))
-        raise AssertionError(('pit fight', self.state()))
+        raise RouteMiss(('pit fight', self.state()))
 
     def fight(self):
         if self.r('room') == 80:
@@ -187,7 +232,7 @@ class Route:
             self.step(d+self.slash())
             if not r('masks'):
                 break
-        raise AssertionError(('fight', self.state()))
+        raise RouteMiss(('fight', self.state()))
 
     def take(self, kind):
         _, x, y, _, item = max(self.actors(kind), key=lambda a: a[2])
@@ -278,6 +323,9 @@ class Route:
                 break
             px, py = self.pos()
             d = 'lr'[side] if side < 2 else self.steer(x)
+            if i > 180 and side < 2 and py < y-16 and r('on_ledge'):
+                self.play('2 db3 10')
+                continue
             if side == 3 and r('on_ledge') and not d:
                 self.play('2 db3')
                 continue
@@ -285,6 +333,11 @@ class Route:
                 if i % 49 not in (18, 19, 35, 36):
                     d += 'b'
             self.step(d + (self.slash() if r('run_kind') in (k.FIGHT, k.ENTRANCE) else ''))
+        if room == 12 and r('leave') == 4 and side < 2:
+            # A missed jump at Split Root commits to the lower branch.
+            dest = r('run_exits', 3)
+            assert dest != 255 and not r('run_locks', 3)
+            self.log('fell through fork to node', dest)
         self.step('', 35)
         if r("room") == room and r("leave"):
             self.step("", 30)
@@ -307,7 +360,7 @@ class Route:
         if room == 84:
             return self.exit(3)
         if kind == k.FORK:
-            if room == 41 and r("masks") <= 2:
+            if room == 41 and r("masks") <= 4:
                 self.play("12 da120 8")
             for side in range(4):
                 if r('run_signs', side) == 3:
@@ -325,8 +378,16 @@ class Route:
             self.play("ldb4 l18")
         if room == 42 and r("room_flip"):
             self.play("ldb3 l12 lb18 l2 lb18 l2 lb13 la4 8")
-        if room == 36 and r("room_flip") and r("masks") <= 4:
+        if room == 45:
+            self.step("", 8)
+        if room == 36 and r("room_flip") and r("glow") <= 3:
+            self.play("l12 lb18 l2 ldb4 l24")
+        elif room == 36 and r("room_flip") and r("masks") <= 4:
             self.play("10 ldb4 la7 l10 lba16 l2 lb16 l2 ldb4 la9")
+        if room == 27 and r("masks") <= 3:
+            self.play("6 da145 6")
+        if room in (60, 78):
+            self.step("", 4)
         if room == 19:
             self.step(("l" if r("room_flip") else "r")+"db", 5)
         if room == 59:
@@ -335,6 +396,24 @@ class Route:
             # Stay above both acolytes on the way back to the Hall lamp.
             self.play('l34 lb22 l2 ldb4 l24')
             return self.exit()
+        if room in (21, 45):
+            # Alternate sides of the stair. Stay on the inside of each shelf.
+            for (lo, hi, y), aim in zip(self.platforms(), (6, 3, 7, 4, 8, 6)):
+                self.land(max(lo, min(hi, aim)), y)
+        if room in (3, 5, 6):
+            shelves = self.platforms()
+            if room == 6:
+                for lo, hi, y in reversed(shelves):
+                    if lo <= 6 <= hi:
+                        self.land(6, y)
+            if room == 3:
+                lo, hi, y = max(shelves, key=lambda s: s[1]-s[0])
+                self.land(lo+1, y)
+            self.land({3: 7, 5: 4, 6: 6}[room], self.grid().h-2)
+        if room == 39:
+            # Catch the projecting edge of the middle shelf from below.
+            lo, _, y = self.platforms()[1]
+            self.move(self.target(lo-1), y*16)
         if room in STEPS:
             for x, y in STEPS[room]:
                 if room == 20 and x == 10:
@@ -350,19 +429,15 @@ class Route:
                 self.land(x, 6)
                 self.step(('l' if r('room_flip') else 'r')+'db', 5)
         if room == 0:
-            self.land(10, 6)
+            lo, hi, y = self.platforms()[0]
+            self.land(lo+1, y)
             self.fight()
-        if room == 9:
-            self.land(7.5, 10)
-        if room == 3:
-            self.land(5, 6)
-            self.land(7, 10)
         if kind in (k.AMBUSH, k.SHRINE):
             if r("run_smoke_area") and room in (28, 62):
                 self.step("", 4 if room == 28 else 8)
             if room == 44:
-                if r("masks") == 4 and not r("glow"):
-                    self.step("", 50)
+                if r("masks") == 4:
+                    self.step("", 4 if r("glow") else 50)
                 self.land(4, 11)
                 self.play("a5 9 a6 10 a6 12")
                 self.land(1, 8)
@@ -392,6 +467,8 @@ class Route:
                     self.step('', 8)
                 assert r('abilities') & bit, self.state()
                 self.log('touch gift', bit, 'abilities', r('abilities'))
+            if room in (43, 44) and r("masks") <= 3:
+                self.play("6 da145 6")
         if room == 79:
             self.play("25 da150 5")
         if room == 80:
@@ -439,8 +516,10 @@ class Route:
                 assert r('run_oils') != 255
         self.exit()
 
-    def campaign(self):
+    def campaign(self, delays=None):
         for _ in range(70):
+            if delays and self.r('room') in delays:
+                self.step('', delays[self.r('room')])
             self.room()
             if self.second and self.r('run_kind') == k.REST:
                 assert self.r('lit') & 2 and self.r('layout') == 1
@@ -519,17 +598,31 @@ class Route:
         self.log('continued after death', area)
 
     def death_test(self, area):
+        if area == 2:
+            self.step('', 12)
         self.gate(area)
         assert self.r('run_area') == area
         if area == 5:
             self.room()
-            self.play('ra5 r8 ' * 10)
+            forward = 'l' if self.r('room_flip') else 'r'
+            self.play(f'{forward}a5 {forward}8 ' * 10)
         if area == 3:
             self.land(10, 11)
         self.die()
         if area in (2, 3, 5):
             self.step("", 8 if area == 5 else 1)
-        self.gate(area)
+        if area == 5:
+            # Spend the won cartridge's bank at the Crossing cabinet.
+            self.exit(1)
+            self.move(64, 112, False)
+            self.play('6 u3 18')
+            assert self.page() == 9
+            self.play('a2 18 ' * 4 + 'b2 18')
+            assert self.r('run_up') == 4
+            self.land(5, 2)
+            self.exit(2)
+        else:
+            self.gate(area)
         for _ in range(15):
             recover = self.r('run_smoke_here')
             self.room()

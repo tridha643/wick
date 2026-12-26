@@ -171,7 +171,7 @@ def death(area):
                     break
         assert x is not None and g.r("px") < x and g.t - start <= 120, ("restart", area, g.info())
         assert (g.r("run_seed"), g.r("run_seed", 1)) != old
-        assert (g.wax(), g.wax("run_bank"), g.wax("smoke_wax")) == (0, 7, 43), g.info()
+        assert (g.wax(), g.wax("run_bank"), g.wax("smoke_wax")) == (0, 60, 43), g.info()  # the cabinet tops 7 up to its cheapest step
         assert (g.r("run_smoke_area"), g.r("lit"), g.r("abilities"), g.r("run_shelf")) == (
             area,
             lit,
