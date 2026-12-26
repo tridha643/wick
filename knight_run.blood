@@ -55,8 +55,6 @@ pub struct Place {
 /// `run_exits`: a node number, SHUT, or TO_AREA plus the area the door leads to.
 pub const SHUT: u8 = 0xFF
 pub const TO_AREA: u8 = 0x80
-/// `run_locks`: ability bits still missing, or this when the room's Great Lamp is dark.
-pub const DARK_LAMP: u8 = 0x80
 
 /// `run_area` counts the Crossing as 0, then the five areas. The first run ever starts in this one.
 pub const OPENING_AREA: u8 = 6
@@ -1868,7 +1866,7 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ld a,b
             ld [run_smoke_here],a
             ret
-        ; The next way in the table, on side A. Gates of areas whose lamps are dark are locked.
+        ; An undiscovered shortcut is wall, just like any other unused edge.
         .way:
             ld c,a
             ld a,[hl+]
@@ -1881,7 +1879,7 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ld hl,run_gates
             and [hl]
             jp nz,.open
-            ld e,$DARK_LAMP
+            ld d,$SHUT
         .open:
             ld a,c
             call rx_door
@@ -1961,26 +1959,9 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ld a,[run_kind]
             cp $REST
             jp z,.rest
-            cp $BOSS
-            jp nz,.lit
-            ; Nobody leaves an arena while its Great Lamp is dark.
-            ld a,[run_area]
-            call rx_bit
-            ld hl,lit
-            and [hl]
-            jp nz,.lit
-            ld e,$DARK_LAMP
-        .lit:
+            ; Fights close their doors in the engine. Neither lamps nor gifts are keys.
             ld a,[run_node]
             ld c,a
-            call rx_reward
-            cp $PAYS_ABILITY
-            jp nz,.free
-            ; Nor a shrine without its gift, because the way on may need it.
-            call rx_area_ability
-            ld e,a
-        .free:
-            ld a,c
             inc a
             ld d,a
             ld hl,run_end
@@ -2036,18 +2017,20 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ld a,[run_trial]
             ld d,a
             ld a,[run_lock_r]
-            jp .lock
+            jp .needs
         .treasure:
             ld a,[run_treasure]
             ld d,a
             ld a,[run_lock_t]
-        .lock:
-            ld hl,abilities
-            ld e,a
-            ld a,[hl]
+        .needs:
+            ; Leave both the exit and its sign blank until the move is available.
+            ld b,a
+            ld a,[abilities]
             cpl
-            and e
-            ld e,a
+            and b
+            ld e,0
+            ret z
+            ld d,$SHUT
             ret
         .fork:
             ld a,[run_branch]
@@ -3823,6 +3806,7 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
 
         ; The area's boss is dead. Pays its wax and answers like `run_drop`.
         rx_boss:
+            call rx_record_light
             ld a,$CLEARED
             call rx_mark
             ld a,$WAX_BOSS
@@ -3843,8 +3827,11 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             get run_boss_weapons
             jp rx_drop
 
-        ; The Great Lamp catches. Its arena opens, and so does its door in the Crossing.
+        ; A boss victory opens the shortcut even if the candle never goes near the lamp.
         rx_light:
+            call rx_record_light
+            jp rx_look
+        rx_record_light:
             ld a,[run_area]
             cp $OPENING_AREA
             jp nz,.known
@@ -3854,7 +3841,7 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             ld hl,lit
             or [hl]
             ld [hl],a
-            jp rx_look
+            ret
 
         ; Your smoke is beaten: the wax comes back. What it held can still be read from `smoke_blade` on: number, level, tempers
         ; and kills of the blade, then the same for `run_smoke_ember`.
