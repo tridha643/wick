@@ -6,14 +6,13 @@
 ///
 /// Letters, one per 16x16 cell. Everything knight_rooms.blood knows, plus the ones marked new.
 ///   Ground    `#` rock  `~` slick rock, no clinging  `-` one-way ledge  `=` breakable  `^` spikes  `v` hot wax
-///   Doors     `|` lamp gate, open once the area is lit  `:` lever gate  `%` web, needs Flare  (`:` is new)
+///   Web       `%` web, needs Flare
 ///   Things    `L` lamp  `G` Great Lamp  `$` wax cache  `o` lantern  `.` air
-///             `!` lever (new): opens every `:` and drains every `u` in the room, for good
 ///             `*` pick-up (new): weapon, ability, oil, shard or shop shelf. The run decides, counting them along
 ///                 each row from the top. A mirrored room counts from the right, so stand 1 stays stand 1
 ///             `N` old candle that says one line (new)   `B` where the boss waits (new)
 ///             `b` bell (new): a slash rings it and stuns everything within three cells. Air to walk through
-///             `u` black water (new): air that slows the run and stops shots. Gone once a lever drains it
+///             `u` black water (new): air that slows the run and stops shots.
 ///             `i` web that holds (new): stops whoever touches it for a moment, then lets go. Flare burns it
 ///   Weak      `c` crawler  `f` fly  `h` hopper  `x` charger  `s` spitter  `k` shield bearer  `w` wisp
 ///             `d` diver, hangs under a ceiling  `e` lunger, its cell is black water too  `p` dropper, hangs under
@@ -678,7 +677,7 @@ priv fn belfry() -> Vec<PoolRoom> {
     ]
 }
 
-// ---- Cistern: black water that slows you and stops your shots, and levers that drain it ----
+// ---- Cistern: black water that slows you and stops your shots ----
 
 priv fn cistern() -> Vec<PoolRoom> {
     [
@@ -699,7 +698,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             ##############
         """).door(LEFT, CLING),
 
-        // Three pools between stepping stones, and the lever that empties them is at the bottom of the last.
+        // Three shallow pools. Jump between the stones, or chase the lungers along the bottom.
         room(CISTERN, FIGHT, "stepping stones", LEFT, RIGHT, """
             ################
             #..............#
@@ -708,8 +707,8 @@ priv fn cistern() -> Vec<PoolRoom> {
             #...s.....s....#
             ....--...---....
             .........h......
-            ###uu#uuu#uuu###
-            ###ue#uuu#eu!###
+            ###..#...#...###
+            ###ue#uuu#euu###
             ################
         """),
 
@@ -728,7 +727,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             ################
         """),
 
-        // The lower half is drowned: jump in and wade, or fight up to the lever and drop into an empty tank.
+        // The ledges zigzag down to a dry drain between two lungers.
         room(CISTERN, FIGHT, "the sump", LEFT, DOWN, """
             ############
             #..........#
@@ -738,27 +737,27 @@ priv fn cistern() -> Vec<PoolRoom> {
             #.........K#
             #.......---#
             #..h.......#
-            #.----...!.#
-            #uuuuuuu---#
-            #uuuuuuuuuu#
-            #uuuu---uuu#
-            #euuuuuuuue#
+            #.----.....#
+            #.......---#
+            #..........#
+            #...----...#
+            #euuu..uuue#
             #####..#####
         """),
 
-        // One lever empties the pool and opens the cage beside it, so pull it only when you're ready for both.
-        room(CISTERN, FIGHT, "one lever", LEFT, DOWN, """
+        // A shield on the left bank, spitters on descending shelves, and a dry gap in the middle.
+        room(CISTERN, FIGHT, "two banks", LEFT, DOWN, """
             ################
             #..............#
             ...............#
-            .....!.........#
+            ...............#
             #######--......#
             #...........s..#
             #.......s..---.#
-            #####..---.....#
-            #...:..........#
-            #.K.:uuuuu---uu#
-            #####uuuuuuueue#
+            #......---.....#
+            #..............#
+            #.K.......---..#
+            ####uuu..uuueue#
             #######..#######
         """),
 
@@ -780,28 +779,25 @@ priv fn cistern() -> Vec<PoolRoom> {
             ##############
         """),
 
-        // Step off onto the dry side, or wade into the pool and go down with the water.
+        // Step off to the dry side or drop straight through the middle.
         room(CISTERN, FORK, "the siphon", UP, RIGHT, """
-            ######..######
-            ####......####
-            ##..........##
-            #....----....#
-            #............#
-            #.--......--.#
-            #............#
-            #....----.....
-            #.............
-            ###uuuuuuu####
-            ###uuuuuuu####
-            ####..########
+            ####..####
+            ##......##
+            #........#
+            #..----..#
+            #.........
+            #.--......
+            #......###
+            #uuu..u###
+            ####..####
         """).door(DOWN, 0),
 
-        // Two ponds, a lever on a high shelf, and three waves who would rather you stayed wet.
+        // Three waves. Leap from bank to bank above the lungers or fight on the central island.
         room(CISTERN, AMBUSH, "the tank", LEFT, RIGHT, """
             ################
             #..............#
-            #......!.......#
-            #.....----.....#
+            #..............#
+            #..............#
             #..............#
             #..---....---..#
             #..............#
@@ -811,7 +807,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             ################
         """).waves("e49 eb9 s44/h34 hc4 s76/K78 s44 sb4 h88"),
 
-        // Deep water on both sides of one pump block, with no lever: the block is the only good ground there is.
+        // A dry block between two ponds, just wide enough to stand and fight.
         room(CISTERN, AMBUSH, "the pump block", LEFT, RIGHT, """
             ##############
             #............#
@@ -821,25 +817,25 @@ priv fn cistern() -> Vec<PoolRoom> {
             #............#
             ....--..--....
             ..............
-            ##uuuu##uuuu##
+            ##....##....##
             ##uuuu##uuuu##
             ##############
         """).waves("s45 s95 e39/h23 hb3 e49 e99/K67 s45 s95 e39 ea9"),
 
-        // You have to climb over the fountain to get past it, and what you came for is on top.
+        // Climb over the fountain. The gift waits on the far bank beyond the guard.
         room(CISTERN, SHRINE, "dry fountain", LEFT, RIGHT, """
             ################
             #.........~....~
             #.........~...$~
             #.........~..~~~
             #.........~..~~~
-            #.....*...~..~~~
+            #.........~..~~~
             #....###..~..~~~
             #..--.#......~~~
             #.....#.s....~~~
             .--...#--.######
             ......#.........
-            ###ueu#ueuK.....
+            ###ueu#ueuK...*.
             ################
         """),
 
@@ -863,7 +859,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             ################
         """).door(RIGHT, CLING),
 
-        // You climb out of a flooded cellar past spitters, and the lever at half height empties it behind you.
+        // Rise above two lungers on staggered steps, then climb past the spitter to the top.
         room(CISTERN, FIGHT, "flooded cellar", LEFT, UP, """
             #..###########
             #............#
@@ -874,8 +870,8 @@ priv fn cistern() -> Vec<PoolRoom> {
             #..--###.#####
             #..h.........#
             #---.........#
-            #....K..s.!..#
-            #.---------.##
+            #....K..s....#
+            #.-------...##
             #...........##
             ..--........##
             ....ueuuueuu##
@@ -915,19 +911,17 @@ priv fn cistern() -> Vec<PoolRoom> {
             ################
         """),
 
-        // A flooded strongroom: the lever is at the bottom with something, and the bars are at the top.
+        // Jump across the pond to both prizes, then back over the lunger on the middle shelf.
         room(CISTERN, TREASURE, "strongroom", LEFT, NO_SIDE, """
             ##############
             #............#
+            #............#
+            #............#
+            #.....---....#
             .............#
-            .............#
-            ###.....######
-            ###.....:....#
-            ###--...:.$.*#
-            ###uuu--######
-            ###uuuuu######
-            ###uuu--######
-            ###!uuue######
+            ..........$.*#
+            ###.......####
+            ###uuueuuu####
             ##############
         """),
 
@@ -1703,12 +1697,12 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("the spillway", "pipe", 22, 2, 8), ("the spillway", "flange", 22, 6, 1),
     ("the sump", "tap", 2, 18, 1), ("the sump", "fall", 15, 8, 18), ("the sump", "outfall", 12, 2, 1),
     ("the sump", "pipe", 7, 2, 6), ("the sump", "flange", 7, 4, 1),
-    ("one lever", "fall", 22, 8, 14), ("one lever", "outfall", 19, 2, 1), ("one lever", "tap", 2, 12, 1),
-    ("one lever", "pipe", 2, 2, 6), ("one lever", "flange", 2, 4, 1),
+    ("two banks", "fall", 22, 8, 14), ("two banks", "outfall", 19, 2, 1), ("two banks", "tap", 2, 12, 1),
+    ("two banks", "pipe", 2, 2, 6), ("two banks", "flange", 2, 4, 1),
     ("spilling trays", "tap", 2, 8, 1), ("spilling trays", "fall", 19, 20, 6),
     ("spilling trays", "outfall", 16, 14, 1), ("spilling trays", "pipe", 5, 20, 6),
     ("spilling trays", "flange", 5, 22, 1),
-    ("the siphon", "tap", 2, 6, 1), ("the siphon", "fall", 18, 10, 8), ("the siphon", "outfall", 15, 4, 1),
+    ("the siphon", "tap", 2, 6, 1), ("the siphon", "fall", 12, 10, 6), ("the siphon", "outfall", 9, 4, 1),
     ("the tank", "tap", 2, 2, 1), ("the tank", "fall", 21, 9, 11), ("the tank", "outfall", 18, 3, 1),
     ("the tank", "pipe", 12, 2, 16), ("the tank", "flange", 12, 9, 1),
     ("the pump block", "tap", 2, 3, 1), ("the pump block", "fall", 14, 8, 8),
@@ -1723,7 +1717,7 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("dry dock", "tap", 7, 14, 1),
     ("the last drain", "fall", 24, 8, 10), ("the last drain", "outfall", 21, 2, 1),
     ("the last drain", "tap", 1, 2, 1),
-    ("strongroom", "fall", 9, 8, 14), ("strongroom", "outfall", 6, 2, 1), ("strongroom", "pipe", 19, 2, 6),
+    ("strongroom", "fall", 9, 8, 10), ("strongroom", "outfall", 6, 2, 1), ("strongroom", "pipe", 19, 2, 6),
     ("strongroom", "flange", 19, 4, 1),
     ("dry pipes", "outfall", 7, 20, 1), ("dry pipes", "tap", 2, 2, 1),
     ("garden gate", "moth", 8, 3, 1), ("garden gate", "bough", 22, 2, 1), ("garden gate", "cocoon", 5, 2, 1),

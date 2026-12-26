@@ -65,3 +65,24 @@ The opening and Crossing have a fixed orientation in play. Optional treasure roo
 | The bell chamber | The boss faces you across the floor. | Keep. Victory lights the Great Lamp. |
 | Ringer's loft | A solid floor hid the way to the last jar. | Drop through the thin shelf. |
 | Too high | Three high shelves mark the return trip. | Keep. |
+
+## Cistern
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| The overflow | The right stair drops to the bank. | Keep the optional climb to the left. |
+| Stepping stones | The lever suggested draining three holes before crossing. | Remove it. One row of water under each jump and two lungers to fight. |
+| The spillway | Three pools rise in steps. | Keep. |
+| The sump | A lever stood above four rows of water. | Leave one row on each side of the dry drain. The staggered shelves point down to it. |
+| Two banks | One Lever hid a shield in a cage under the start. | Remove the lever and cage. A shield guards one bank, lungers guard the other. Drop between them. |
+| Spilling trays | Each small pool has a clear drop beside it. | Keep. |
+| The siphon | The bottom choice lay below the screen in deep water. | Show both exits at once. The straight drop stays dry. |
+| The tank | A high switch drew attention away from the waves. | Remove the switch and its perch. Fight across three lower islands. |
+| The pump block | Deep ponds made a missed jump cost a long wade. | Leave a single row of water under each fight. |
+| Dry fountain | The gift stood above the path through the room. | Move it to the bank beyond the guard. Keep the high cache. |
+| Drowned stair | The facing ledges lead to the top. | Keep the optional shaft on the right. |
+| Flooded cellar | A switch sat at the end of the shelf. | Remove it and shorten the shelf. Jump up the left steps or dash right. |
+| Dry dock | The steps climb to the lamp on the right. | Keep the optional dash left. |
+| The last drain | The central island and two high ledges frame the fight. | Keep. Victory lights the Great Lamp. |
+| Strongroom | Dropping to a switch and doubling back opened a barred pocket. | Jump across one shallow pond for both prizes and back over the lunger. |
+| Dry pipes | The spike points up to the first bare wall. | Keep the optional climb. |
