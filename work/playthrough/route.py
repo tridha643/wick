@@ -1,4 +1,5 @@
 """Steer between landings in the pool's original orientation. Coordinates in cells."""
+from itertools import count
 import os
 import re
 from pathlib import Path
@@ -82,6 +83,8 @@ class Route:
         aim = x
         for i in range(2400):
             px, py = self.pos()
+            if i == 340 and self.progress:
+                return self.recover(x, y, attack)
             if i == 340 and self.r('room') == 18:
                 break
             if i == 340:
@@ -160,9 +163,12 @@ class Route:
             self.play('da125 6')
             reach = 24
         else:
-            self.play('da130 6' if r('room_flip') else 'da145 6')
+            heal = 130 if r('room_flip') else 145
+            if not self.progress and r('masks') <= 2:
+                heal = 190  # spend all three heals before the ambush
+            self.play(f'da{heal} 6')
             reach = 12 if r('room_flip') else 9
-        for i in range(3800):
+        for i in count() if self.progress else range(3800):
             living = self.actors(*range(1, k.SMOKE))
             x, y = self.pos()
             if not r('masks'):
@@ -199,7 +205,7 @@ class Route:
             return self.pit_fight()
         r = self.r
         start = self.frames
-        for i in range(3000):
+        for i in count() if self.progress else range(3000):
             living = self.actors(*range(1, k.SMOKE))
             if not living and not r('waves') and not r('ambush'):
                 self.step('', 26)
@@ -210,6 +216,10 @@ class Route:
             x, y = self.pos()
             d = self.steer(r('room_right')//2, 14)
             if living:
+                if self.progress and self.frames-self.progress.last >= 420 and i % 120 == 0:
+                    _, tx, ty, *_ = min(living, key=lambda a: abs(a[1]-x)+abs(a[2]-y))
+                    self.recover(tx, ty, True, chase=True)
+                    continue
                 if i > 1300 and i % 200 == 0:
                     if r("room") == 60 and living[0][2] < 65:
                         self.land(7, 4, attack=False)
@@ -257,13 +267,13 @@ class Route:
             d = self.steer(120)
             for keys, n in [('', 12), ('b', 10), ('', 2), ('db', 3), ('', 25)]:
                 self.step(d+keys, n)
-        for _ in range(100):
+        for _ in count() if self.progress else range(100):
             if r('boss_phase') == 2:
                 break
             self.step(self.steer(120))
         assert r('doors_on') and r('mu_wait')
         hero = [None, WormHero, BellHero, DrainHero, MothHero, SnufferHero][area](self)
-        for i in range(26000):
+        for i in count() if self.progress else range(26000):
             if r('boss_phase') != 2 or not r('masks'):
                 break
             if i % 900 == 0:
@@ -281,7 +291,7 @@ class Route:
             self.step(buttons)
         assert r('boss_phase') == 3 and not r('mu_wait'), self.state()
         if area == 5:
-            for _ in range(3000):
+            for _ in count() if self.progress else range(3000):
                 if self.page() == 14:
                     break
                 self.step()
@@ -318,9 +328,12 @@ class Route:
         cells = self.grid().door(side)
         x = int(sum(x for x, y in cells)*16 / len(cells))
         y = max(y for x, y in cells)*16
-        for i in range(500):
+        for i in count() if self.progress else range(500):
             if r('leave') or r('room') != room:
                 break
+            if self.progress and i and i % 250 == 0:
+                self.recover(x, y, r('run_kind') in (k.FIGHT, k.ENTRANCE), side)
+                continue
             px, py = self.pos()
             d = 'lr'[side] if side < 2 else self.steer(x)
             if i > 180 and side < 2 and py < y-16 and r('on_ledge'):
@@ -440,6 +453,18 @@ class Route:
                     self.step("", 4 if r("glow") else 50)
                 self.land(4, 11)
                 self.play("a5 9 a6 10 a6 12")
+                # The divider reaches the floor. Finish the entry bank before
+                # crossing it, or a lunger can survive below the far lip.
+                for _ in range(0 if self.progress else 600):
+                    near = [a for a in self.actors(*range(1, k.SMOKE))
+                            if (a[1]-self.target(6)) * (self.target(4)-self.target(6)) > 0]
+                    if not near:
+                        break
+                    _, tx, ty, *_ = near[0]
+                    d = self.steer(tx, 14)
+                    if (r('face') == 0) != (tx > r('px')):
+                        d = self.steer(tx, 0)
+                    self.step(d + ('u' if ty < r('py')-18 else '') + self.slash())
                 self.land(1, 8)
                 self.land(3, 6)
                 self.land(6, 5)
@@ -482,21 +507,41 @@ class Route:
             self.land(6, 5)
             self.land(10, 7, jump=True)
         if kind == k.LAMPS and recover:
-            for _ in range(80):
+            for i in count() if self.progress else range(80):
                 if not r("run_smoke_here"):
                     break
-                self.play('ua4 8' if room == 31 else 'a4 9')
+                if i >= 20 and i % 10 == 0 and self.progress and self.actors(k.SMOKE):
+                    _, x, y, *_ = self.actors(k.SMOKE)[0]
+                    self.recover(x, y, True, chase=True)
+                else:
+                    self.play('ua4 8' if room == 31 else 'a4 9')
             assert not r("run_smoke_here") and not r('run_smoke_area'), self.state()
             assert self.wax() >= before + held and self.wax("smoke_wax") == 0
             self.log('smoke returned', held, 'wax')
-            if r('smoke_blade') != 0:
+            if self.progress and self.actors(k.WEAPON):
+                self.step('', 32)
+                self.take(k.WEAPON)
+                self.log('smoke pickup, gear', r('blade'), r('ember'))
+            elif not self.progress and r('smoke_blade') != 0:
                 self.step('', 32)
                 self.take(k.WEAPON)
                 assert self.equipment()[:3] == self.equipment(smoke=True)[:3]
                 self.log('recovered blade, level, tempers', self.equipment()[:3])
         if kind == k.LAMPS:
             self.take(k.LAMP)
-            assert r('resting') and r('masks') == r('masks_max')
+            if self.progress and not r('resting'):
+                # A weapon can intercept Up. Stand at the edge of the lamp's
+                # wider interaction range and leave the swapped weapon behind.
+                _, x, y, *_ = self.actors(k.LAMP)[0]
+                for offset in (-16, 16):
+                    self.move(x+offset, y, False)
+                    self.play('6 u4 18')
+                    if r('resting'):
+                        break
+            if self.progress and not r('resting'):
+                self.warn('missed rest')
+            else:
+                assert r('resting') and (r('masks') == r('masks_max') or r('blade') == 7)
         if kind == k.BOSS:
             if self.cycles and room == 32:
                 self.step("", 14)
@@ -510,14 +555,15 @@ class Route:
             self.take(k.K['gift'])
             self.log('shop, sold mask',r('run_sold'))
         if kind == k.REST:
-            assert r('masks') == r('masks_max') and not self.wax()
+            # The Cap prevents healing even at a lamp (make_whole).
+            assert (r('masks') == r('masks_max') or r('blade') == 7) and not self.wax()
             if r('run_oils',2) == 255:
                 self.take(k.K['gift'])
                 assert r('run_oils') != 255
         self.exit()
 
     def campaign(self, delays=None):
-        for _ in range(70):
+        for _ in count() if self.progress else range(70):
             if delays and self.r('room') in delays:
                 self.step('', delays[self.r('room')])
             self.room()
