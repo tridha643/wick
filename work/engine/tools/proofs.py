@@ -990,6 +990,19 @@ def every_place_has_its_song():
     for chain,want in ((3,1),(4,2),(8,2),(9,3)):
         g.w('power_chain',chain); g.w('frame',15); g.step(2); eq(g.r('mu_heat'),want,f'chain {chain}')
 @proof
+def hits_on_one_frame_share_one_sound():
+    "three shots reach three brutes at once: each is hurt and flashes, and one sound and one burst go with it. The next ones have their own"
+    g=arena(x=40); n={'burst':0,'say_hit':0}
+    for i in range(3): g.put(i,BRUTE,80+i*30,80,200,1,rest=250)
+    g.step(2); hp=[g.a(i,'hits') for i in range(3)]
+    for name in n: g.p.hook_register(BANK[name],SYM[name],lambda _,k=name:n.__setitem__(k,n[k]+1),None)
+    def shoot():
+        for k in range(3): [g.w('shots',v,k*8+j) for j,v in enumerate((9,84+k*30,86,0,0))]
+        g.step(2); return [g.a(i,'flash') for i in range(3)]
+    flash=shoot()
+    lost=[a-g.a(i,'hits') for i,a in enumerate(hp)]; assert all(lost) and all(flash),(lost,flash)
+    eq(n,{'burst':1,'say_hit':1}); g.step(8); shoot(); eq(n,{'burst':2,'say_hit':2})
+@proof
 def the_last_blow_wins_the_run():
     g=G(boot=150); g.crossing(5); g.walk(node_of(g,BOSS)); g.hold('right' if g.r('px')<100 else 'left'); n=0
     while g.r('boss_phase')!=2 and n<90: g.w('inv',99); g.step(1); n+=1

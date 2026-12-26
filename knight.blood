@@ -620,7 +620,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     // What creatures and bosses throw, 16 bytes each.
     p.place("throws", 0xDA80)
     p.vars("throws_n throw_paint throw_does throw_vy part_does part_hit")
-    p.vars("event l_stop l_flash l_fx l_bursts l_shake l_by l_slow l_spare soft shake_by slow_by frozen quiet near_id near_was near_d looks k_loaded aim_d aim_dy aim_up")
+    p.vars("event l_stop l_flash l_fx l_bursts l_shake l_by l_slow l_spare soft shake_by slow_by frozen quiet near_id near_was near_d looks k_loaded aim_d aim_dy aim_up rung")
     p.vars("send_n send_blocks shots_n oam_was front_n back_n turn_1 turn_2")
     // The blade and the ember in hand, copied from their rows.
     p.vars("w_damage w_heavy w_steps w_every w_pause w_active w_near_x w_near_w w_near_y w_near_h w_far_x w_far_w w_far_y w_far_h")
@@ -632,7 +632,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("go new_kind new_x new_y new_hits new_flag lamp_x lamp_y near_lamp burned lighting")
     p.vars("shot_life shot_x shot_y shot_vx shot_vy shot_back waves wave_wait ambush rain had_life")
     p.array("waves_at", 2)
-        p.vars("qx qy q_read q_write rows wide oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first fx_next fx_x fx_y fx_kind count at_x at_y digit")
+        p.vars("qx qy q_read q_write rows wide list_end oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first fx_next fx_x fx_y fx_kind count at_x at_y digit")
     for i in 0..FX_SLOTS { p.array("fx$i", 4) }
     p.vars("drain_page")
 }
@@ -2357,6 +2357,12 @@ pub fn sound_id(name: str) -> u8 {
     0
 }
 
+/// (B, C) in the room becomes a place on the screen. Overwrites A and HL. `cam_y` follows `cam_x`.
+priv fn to_screen(mut p: pepper.sm83.Asm) {
+    p.hl("cam_x")
+    p.op([0x78, 0x96, 0x47, 0x23, 0x79, 0x96, 0x4F])
+}
+
 /// Reads the cell at the candle's corner plus an offset. `.NC` means it is solid.
 priv fn probe_hero(mut p: pepper.sm83.Asm, dx: u8, dy: u8) {
     p.load("px")
@@ -3268,13 +3274,13 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.hl("sparks")
     p.op([0x69])
     p.de("spark_table")
-    p.op([0x0E, 4])
-    p.label("burst_loop")
     p.load("qx")
-    p.op([0x22])
-    p.load("qy")
-    p.op([0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x0D])
-    p.jump_if(.NZ, "burst_loop")
+    p.op([0x4F])
+    for _ in 0..4u64 {
+        p.op([0x79, 0x22])
+        p.load("qy")
+        p.op([0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22, 0x1A, 0x13, 0x22])
+    }
     p.ret()
 
     // A flash at (fx_x, fx_y). fx_kind: 1 a hit, 2 a clash, 3 something gone.
@@ -3359,7 +3365,7 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.hl("ladder_rows")
     p.op([0x19])
     p.de("l_stop")
-    copy(mut p, 8)
+    for _ in 0..8u64 { p.op([0x2A, 0x12, 0x13]) }
     p.load("event")
     p.op([0x47])
     p.load("soft")
@@ -3387,6 +3393,12 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.store("m_flash")
     p.assign("fx_kind", "l_fx")
     p.call("add_fx")
+    // The same step again on one frame: it has been heard, and the sparks only have room for two.
+    p.hl("rung")
+    p.load("event")
+    p.op([0x3C, 0xBE])
+    p.ret_if(.Z)
+    p.op([0x77])
     p.load("fx_x")
     p.add(4)
     p.store("qx")
@@ -7401,15 +7413,26 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.op([0x79, 0xCB, 0x3F, 0xCB, 0x3F, 0x81, 0x4F])
     p.hl("boss_bar")
     p.op([0x06, 20])
-    p.label("bar_tile")
-    p.op([0x79])
-    p.cp(8)
-    p.when(.NC) { p => p.a(8) }
+    // The full tiles, the one it ends in, and the empty ones.
+    p.label("bar_full")
+    p.op([0x79, 0xD6, 8])
+    p.when(.NC) { p =>
+        p.op([0x4F, 0x3E, pepper.knight_art.BOSS_BAR + 8, 0x22, 0x05])
+        p.jump_if(.NZ, "bar_full")
+    }
+    p.op([0x78, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x79, 0xC6, pepper.knight_art.BOSS_BAR])
+        p.label("bar_rest")
+        p.op([0x22, 0x3E, pepper.knight_art.BOSS_BAR, 0x05])
+        p.jump_if(.NZ, "bar_rest")
+    }
     // The middle one has a notch in it while it's full: that's where the boss changes.
-    p.op([0x57, 0xEE, 8, 0x5F, 0x78, 0xEE, 10, 0xB3, 0x3E, pepper.knight_art.BOSS_BAR])
-    p.when(.Z) { p => p.op([0x3C]) }
-    p.op([0x82, 0x22, 0x79, 0x92, 0x4F, 0x05])
-    p.jump_if(.NZ, "bar_tile")
+    p.load_at("boss_bar", 10)
+    p.cp(pepper.knight_art.BOSS_BAR + 8)
+    p.ret_if(.NZ)
+    p.op([0x3C])
+    p.store_at("boss_bar", 10)
     p.ret()
 }
 
@@ -9200,32 +9223,62 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.op([0x36, 0, 0xC6, 4, 0x6F])
     p.jump("hide_loop")
 
-    // Draws the A bytes of sprites at HL.
+    // Draws the A bytes of sprites at HL, four each: x, y, tile, colours. A boss fills most of the screen's forty this way, so
+    // the camera stays in B and C and the next free sprite in DE.
     p.label("draw_list")
     p.test_a()
     p.ret_if(.Z)
-    p.op([0xCB, 0x3F, 0xCB, 0x3F])
-    p.store("rows")
+    p.op([0x85])
+    p.store("list_end")
+    p.load("cam_x")
+    p.op([0xD6, 8, 0x47])
+    p.load("cam_y")
+    p.op([0xD6, 16, 0x4F])
+    p.load("oam_i")
+    p.op([0x5F, 0x16, 0xC0])
     p.label("draw_list_loop")
-    p.op([0x2A, 0x47, 0x2A, 0x4F, 0x2A, 0x57, 0x2A, 0x5F, 0xE5])
-    p.call("to_screen")
-    p.op([0xCB, 0x63])
-    p.when_else(.NZ, { p =>
-        p.op([0xCB, 0xA3])
-        p.call("pair")
-    }, { p => p.call("dot") })
-    p.dec("rows")
-    p.op([0xE1])
+    p.op([0x7B])
+    p.cp(160)
+    p.jump_if(.Z, "draw_list_done")
+    // x goes in second. A spare sprite's x does no harm if this one is off screen.
+    p.op([0x2A, 0x90, 0x1C, 0x12, 0x1D, 0x3D])
+    p.cp(167)
+    p.jump_if(.NC, "draw_list_off_x")
+    p.op([0x2A, 0x91, 0x3D])
+    p.cp(159)
+    p.jump_if(.NC, "draw_list_off_y")
+    p.op([0x3C, 0x12, 0x1C, 0x1C, 0x2A, 0x12, 0x1C, 0x2A, 0xCB, 0x67])
+    p.jump_if(.NZ, "draw_list_pair")
+    p.op([0x12, 0x1C])
+    p.label("draw_list_next")
+    p.load("list_end")
+    p.op([0xBD])
     p.jump_if(.NZ, "draw_list_loop")
+    p.label("draw_list_done")
+    p.op([0x7B])
+    p.store("oam_i")
     p.ret()
+    // Off screen, but the other half of a pair may not be. "pair" sorts that out, from the sprite DE began at.
+    p.label("draw_list_off_x")
+    p.op([0x23])
+    p.label("draw_list_off_y")
+    p.op([0x23, 0x2A, 0xCB, 0x67])
+    p.jump_if(.Z, "draw_list_next")
+    p.op([0x1C, 0x1C, 0x1C])
+    p.label("draw_list_pair")
+    p.op([0x1D, 0x1D, 0x1D, 0x7B])
+    p.store("oam_i")
+    p.op([0xE5, 0xC5, 0x2B, 0x5E, 0xCB, 0xA3, 0x2B, 0x56, 0x2B, 0x4E, 0x2B, 0x46])
+    to_screen(mut p)
+    p.call("pair")
+    p.op([0xC1, 0xE1])
+    p.load("oam_i")
+    p.op([0x5F, 0x16, 0xC0])
+    p.jump("draw_list_next")
 
-    // (B, C) in the room becomes a place on the screen. Overwrites A.
+    // (B, C) in the room becomes a place on the screen. Overwrites A and HL.
     p.label("to_screen")
-    p.op([0xE5, 0x78])
-    p.sub_var("cam_x")
-    p.op([0x47, 0x79])
-    p.sub_var("cam_y")
-    p.op([0x4F, 0xE1])
+    to_screen(mut p)
     p.ret()
 
     // Two 8x16 sprites side by side at screen place (B, C), tile D, colours E. Whatever is off screen is skipped.
@@ -10099,7 +10152,7 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     for name in ["player", "shots_update", "actors_update"] { call_far(mut p, name) }
     for name in ["boss_update", "throws_update"] { call_far(mut p, name) }
     p.call("waves_update")
-    zero(mut p, "press")
+    zero(mut p, "press rung")
     for event in [("lost", "die"), ("burned", "scorch"), ("leave", "change_room"), ("lighting", "light_area"), ("taking", "take_it")] {
         p.load(event.0)
         p.test_a()
