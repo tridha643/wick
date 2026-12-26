@@ -652,6 +652,48 @@ def maps():
     print('Crossing 1/2/3 rooms, five area maps, five flares, two candle frames')
 
 
+def brackets(img, x, y, width=16, height=16, phase=0):
+    """Match every opaque pixel of each corner against the approved shop."""
+    with Image.open(ROOT/'work/art/menus/new/shop.png') as art:
+        ref = art.convert('RGB').point(lambda v:v&248)
+    for dx in range(8):
+        for dy in range(8):
+            if dx>=3 and dy>=3:
+                continue
+            for i in range(4):
+                xx = x+width+2+phase-dx if i&1 else x-3-phase+dx
+                yy = y+height+2+phase-dy if i&2 else y-3-phase+dy
+                a = 58-dx if i&1 else 37+dx
+                b = 66-dy if i&2 else 45+dy
+                assert img.getpixel((xx,yy))==ref.getpixel((a,b)), (x,y,i,xx,yy)
+
+
+def stall():
+    g = shop()
+    g.w('run_offer',3,2)
+    visit(g,2)
+    with Image.open(ROOT/'work/art/menus/new/shop.png') as art:
+        ref = art.convert('RGB').point(lambda v:v&248)
+    for i in range(5):
+        assert read(g,'pg_choice')==i
+        for phase in (0,1):
+            img = g.p.screen.image.convert('RGB')
+            assert img.crop((0,16,160,32)).tobytes()==ref.crop((0,16,160,32)).tobytes()
+            x = 8+32*i
+            brackets(img,x,48,phase=phase)
+            # The unobscured shelf repeats the same plank in columns 1 to 18.
+            for col in range(160):
+                for row in range(64,72):
+                    if x-4<=col<=x+19 and row<68:
+                        continue
+                    src = 8+col%8 if 8<=col<152 else col
+                    assert img.getpixel((col,row))==ref.getpixel((src,row)), (i,col,row)
+            g.step(16)
+        turn(g,'right')
+    tap(g,'b',14)
+    finish(g)
+
+
 def art_match(g, ref):
     # Keep the common ROM heading. Compare the art in RGB555.
     with Image.open(ROOT/'work/art/menus/new'/ref) as art:
@@ -733,6 +775,7 @@ def menus():
     for i in range(16):
         assert read(g,'pg_choice') == read(g,'pg_item') == i
         x,y = 8+24*(i//4),28+20*(i%4)
+        brackets(g.p.screen.image.convert("RGB"),x,y)
         for j in range(4):
             assert g.p.memory[0xfe00+4*j:0xfe04+4*j]==[y+13+6*(j//2),x+5+14*(j%2),128,32*j]
         assert line(g,14).strip() and line(g,16).strip(), i
@@ -1045,6 +1088,7 @@ def stock():
 
 
 def play():
+    stall()
     stock()
     take()
     menus()
