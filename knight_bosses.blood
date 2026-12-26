@@ -36,9 +36,9 @@ pub fn emit(mut p: pepper.sm83.Asm) {
 // ---- how much they take ----
 
 // Health, in plain hits. The engine turns a row's `hits` into quarters itself.
-const WORM_HITS: u64 = 118
-const BELL_HITS: u64 = 165
-const DRAIN_HITS: u64 = 330
+const WORM_HITS: u64 = 108
+const BELL_HITS: u64 = 98
+const DRAIN_HITS: u64 = 230
 /// What a plain hit of one is worth when it gets to a boss's `hit`: damage is in quarters.
 const WHOLE: u8 = 4
 

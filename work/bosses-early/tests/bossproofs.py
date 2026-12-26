@@ -16,13 +16,12 @@ LOOSE=3 if b=='drain' else len(AT)-1
 SIDES={'worm':(30,180),'bell':(60,190),'drain':(60,190)}[b]
 def proof(f): T.append(f); return f
 def fight(flip,x,n,fighting=True,low=False,god=False,hurtable=True,until_dead=True,plan=None):
-    g=B(b,flip,x=x); L=Log(g); h=H(g); h.fight=fighting; h.plan=plan; lost=[]; last=5; g.w('masks',5)
+    g=B(b,flip,x=x); L=Log(g); h=H(g); h.fight=fighting; h.plan=plan; lost=[]; last=g.c('masks')
     for i in range(n):
         if low: g.w('boss_low',1)
         h.frame(); g.step(1); m=g.c('masks')
         if m<last: lost.append((i,g.c('boss_state'),h.x(),g.c('py'),g.c('rig_x_2'),g.c('rig_y_2'),g.c('rig_time')))
         last=m
-        if m<4: g.w('masks',5); last=5
         if until_dead and g.c('boss_phase')!=2: break
     return g,L,h,lost,i
 def hurting(r): return any(q[0]&1 for q in r[2]) or any(t[0] for t in r[3])
@@ -59,7 +58,7 @@ def beaten():
     "a player who dodges and strikes the opening wins, from both sides and turned round"
     for flip in(0,1):
         for x in SIDES:
-            g,L,h,lost,i=fight(flip,x,9000); print('   flip',flip,'from',x,'%.0f s'%(i/60),'hurts',len(lost),'health left',g.hp()); assert g.c('boss_phase')!=2 and i>1200
+            g,L,h,lost,i=fight(flip,x,9000); print('   flip',flip,'from',x,'%.0f s'%(i/60),'hurts',len(lost),'health left',g.hp()); assert g.c('boss_phase')==3 and g.hp()==0 and g.c('masks')>0 and i>1200
 @proof
 def openings():
     "the opening comes round, and lasts"
@@ -125,22 +124,22 @@ def sprites():
 @proof
 def hero_dies_midfight():
     "nothing is left behind and the fight starts afresh"
-    g=B(b,0); g.step(260); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.w('boss_hp',40); g.step(1); n=0
+    g=B(b,0); g.step(260); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); hp_is(g,40*Q); g.step(1); n=0
     while not g.c('lost') and g.c('masks')>0 and n<2500: g.w('inv',0) if g.c('masks')>1 else 0; g.step(1); n+=1
     g.step(260); assert n>0; print('   died after',n,'now in room',g.r('room'),'phase',g.r('boss_phase'),'split',g.r('split'))
-    m=g.p.memory; left=[any(m[0xC4C0+i*8] for i in range(8)),any(m[0xDA80+i*16] for i in range(8)),g.r('split')]; own=any(OWN(m[0xFE02+k*4]) for k in range(40) if 0<m[0xFE00+k*4]<160)
-    if g.r('room')!=g.num: assert not any(left),left; assert not own or 1
-    g.goto(g.num); hx,hy=START[b]; g.w('px',hx); g.w('py',hy); g.w('masks',5); g.step(20); assert g.r('boss_phase')==2 and g.hp()==g.r('boss_most')|g.r('boss_most',1)<<8 and g.r('boss_low')==0,(g.r('boss_phase'),g.hp(),g.r('boss_low'))
+    m=g.p.memory; left=[any(m[0xC4C0+i*8] for i in range(8)),any(m[0xDA80+i*16] for i in range(8)),g.r('split')]
+    assert g.r('run_area')==0 and g.r('room')!=g.num and not any(left),left
+    enter(g,b,0); hx,hy=START[b]; g.w('px',hx); g.w('py',hy); g.w('masks',5); g.step(20); assert g.r('boss_phase')==2 and g.hp()==g.r('boss_most')|g.r('boss_most',1)<<8 and g.r('boss_low')==0,(g.r('boss_phase'),g.hp(),g.r('boss_low'))
 @proof
 def room_restored():
     "after the last blow the room is as it was, but for open doors, whether or not it ever got below half"
-    ref=G(boot=150); num=poolview.number(ROOM[b]); ref.goto(num); rm=ref.p.memory; was=bytes(rm[0xD000:0xD800]); cells=bytes(rm[SYM['cells']:SYM['cells']+176])
+    ref=G(boot=150); enter(ref,b,0); rm=ref.p.memory; was=bytes(rm[0xD000:0xD800]); cells=bytes(rm[SYM['cells']:SYM['cells']+176])
     for low in(0,1):
         g=B(b,0,god=True); h=H(g); m=g.p.memory
         for i in range(400):
             if low: g.w('boss_low',1)
             h.frame(); g.tick()
-        flooded=sum(c==4 for c in m[SYM['cells']:SYM['cells']+176])-sum(c==4 for c in cells); g.w('boss_hp',2); g.w('boss_hp',0,1)
+        flooded=sum(c==4 for c in m[SYM['cells']:SYM['cells']+176])-sum(c==4 for c in cells); hp_is(g,2*Q)
         for i in range(6000):
             h.frame(); g.tick()
             if g.c('boss_phase')==3: break
@@ -191,10 +190,11 @@ if b=='drain':
             for i in range(2,8): m[0xFF68]=slot*8+i; out.append(m[0xFF69])
             return out
         for low in(0,1):
-            g=G(boot=150); g.goto(poolview.number(ROOM[b])); m=g.p.memory; room=cells(m); g=B(b,0,god=True); m=g.p.memory; h=H(g); seen=[]; own=[m[BANK['boss_colours_2'],SYM['boss_colours_2']+24+i] for i in range(2,8)]; dead=0; f=0; left=900
+            g=G(boot=150); enter(g,b,0); m=g.p.memory; room=cells(m); g=B(b,0,god=True); m=g.p.memory; h=H(g); seen=[]; own=[m[BANK['boss_colours_2'],SYM['boss_colours_2']+24+i] for i in range(2,8)]; dead=0; f=0; left=900; finishing=False
             while left:
                 if low and not dead: g.w('boss_low',1)
-                if f==700: g.w('boss_hp',2); g.w('boss_hp',0,1)
+                if f>=700 and not finishing and {'inhale_1','inhale_2','inhale_3'}<=set(seen):
+                    hp_is(g,2*Q); finishing=True
                 if g.c('boss_phase')==3: dead=1
                 if dead: left-=1; g.hold()
                 else: h.frame()
@@ -254,7 +254,7 @@ def timing():
         for i in range(3000):
             if low: g.w('boss_low',1)
             g.w('masks',5)
-            if g.hp()<60: g.w('boss_hp',100)
+            if g.hp()<60*Q: hp_is(g,100*Q)
             mark.clear(); h.frame(); g.step(1)
             if len(mark)==3: solo.append(((mark['parts_loop']-mark[b+'_think'])%154,g.c('boss_state'),g.c('rig_time')))
         solo.sort(reverse=True); print('   below half' if low else '   above half','think and draw: most',solo[:3],'mean %.1f'%(sum(s[0] for s in solo)/len(solo)),'whole frame at most',max(L.late[60:]))
@@ -263,13 +263,13 @@ def timing():
     g=B(b,0,x=SIDES[0]); L=Log(g); g.w('masks',5); g.step(130); L.late.clear(); L0=L.miss; h=H(g); hist=[]
     for i in range(2400):
         if i%40==0:
-            [g.put(k,CRAWLER,70+k*30,START[b][1],30,1,rest=1) for k in range(CROWD)]
+            [g.put(k,CRAWLER,70+k*30,START[b][1],30*Q,1,rest=1) for k in range(CROWD)]
             for k in range(6):
                 for j,v in enumerate((40,90,60+k*8,0,0)): g.w('shots',v,k*8+j)
             for k in range(8):
                 if not g.c('throws',k*16): 
                     for j,v in enumerate((60,60+k*20,0,40+k*8,0,0,0,1,14,6)): g.w('throws',v,k*16+j)
-        g.w('masks',4); g.w('inv',100); g.w('glow',9); g.w('boss_hp',100)
+        g.w('masks',4); g.w('inv',100); g.w('glow',9); hp_is(g,100*Q)
         g.hold(*([('b','right'),('b',),('right',),()][i//6%4])); g.step(1)
     print('   the busiest fight: most',max(L.late),'of 154 lines, missed frames',L.miss-L0); assert L.miss==L0
 def one(n):
@@ -282,6 +282,6 @@ def one(n):
 if __name__=='__main__':
     from multiprocessing import Pool
     names=[f.__name__ for f in T if not sys.argv[2:] or f.__name__ in sys.argv[2:]]; bad=0
-    with Pool(4) as pool:
+    with Pool(int(os.environ.get('JOBS','3'))) as pool:
         for n,r,o in pool.imap(one,names): bad+=r!='PASS'; print(r[:4],n,r[5:]); print(o,end='',flush=True)
-    print('failed:',bad,'of',len(names))
+    print('failed:',bad,'of',len(names)); sys.exit(bool(bad))

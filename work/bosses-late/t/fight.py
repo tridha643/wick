@@ -110,6 +110,8 @@ class SnufferHero(Hero):
             hx=v('rig_x_2'); return s.go(hx,16) if abs(hx-x)>18 else s.slash(hx)
         if end or v('boss_state')==3: return s.go(max(60,min(196,x)),2)
         fl=v('rig_flags'); kind=v('snuf_kind'); cap=v('rig_parts',9); lh=v('rig_parts',25); rh=v('rig_parts',33); A=s.ahead('snuf_think')
+        # A roll ends as soon as he leaves a side ledge. Walk off before the clap.
+        if not s.fight and v("py")<144 and v("ground"): return s.go(128)
         for t in s.things():                                     # an echo on its way: send it back, roll through it, or jump it
             d=t[0]//16+8-x; near=(d<0)==(t[2]>0)
             if near and abs(d)<64:

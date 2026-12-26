@@ -13,9 +13,9 @@ def play(n,keep=True,until=None):
         if until and until(): return
 def health(n): g.w('boss_hp',n&255); g.w('boss_hp',n>>8,1)
 if MOTH:
-    play(760); health(64); play(900,until=lambda:g.c('late_dark') and g.c('boss_state')==1); play(520); health(5); play(2500,until=lambda:g.c('boss_phase')==3); play(330)
+    play(760); health(g.hp()//2); play(900,until=lambda:g.c('late_dark') and g.c('boss_state')==1); play(520); health(5); play(2500,until=lambda:g.c('boss_phase')==3); play(330)
 else:
-    play(1180); health(132); play(1500,False,lambda:g.c('snuf_reach')); play(300); health(30); play(3000,False,lambda:g.c('snuf_end')); play(620,until=lambda:g.c('snuf_end')==3); play(400,until=lambda:g.c('boss_phase')==3); play(460)
+    play(1180); health(g.hp()//2); play(1500,False,lambda:g.c('snuf_reach')); play(300); health(g.c('snuf_tenth')+6*Q); play(3000,False,lambda:g.c('snuf_end')); play(620,until=lambda:g.c('snuf_end')==3); play(400,until=lambda:g.c('boss_phase')==3); play(460)
 # One palette for all of it, so a colour never shimmers from frame to frame.
 seen=Image.new('RGB',(160,144*min(len(F),60)));
 for i in range(min(len(F),60)): seen.paste(F[i*len(F)//min(len(F),60)],(0,144*i))

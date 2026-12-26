@@ -11,9 +11,9 @@ const FLOOR: i64 = 160
 // hit of one.
 const HIT: u8 = 4
 /// One and a half minutes of an ordinary weapon at the openings.
-const MOTH_HITS: u64 = 125
+const MOTH_HITS: u64 = 66
 /// Two minutes.
-const SNUFFER_HITS: u64 = 260
+const SNUFFER_HITS: u64 = 100
 
 pub fn bosses() -> Vec<pepper.knight.Boss> {
     [
@@ -1220,29 +1220,39 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("snuf_think")
-    p.load("boss_phase")
-    p.cp(2)
-    p.ret_if(.NZ)
+    // The engine invokes think only during the fight.
     p.call("snuf_dusk")
-    p.call("snuf_drains")
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p => p.call("snuf_drains") }
     p.tick_down("snuf_echo")
-    p.call("snuf_spare")
-    p.op([0x7C, 0xB5])
-    p.when(.Z) { p => p.call("snuf_holds") }
+    // Compare the high bytes first. Usually he is well above his last tenth.
+    p.load("snuf_tenth_2")
+    p.hl("boss_hp")
+    p.op([0x23, 0xBE])
+    p.when(.NC) { p =>
+        p.call("snuf_spare")
+        p.op([0x7C, 0xB5])
+        p.when(.Z) { p => p.call("snuf_holds") }
+    }
     p.load("snuf_end")
     p.cp(ASKED)
     p.when(.Z) { p => p.call("snuf_last_part") }
-    p.op([0xAF])
-    p.store("rig_cue")
     p.load("boss_state")
     p.cp(AWAY)
-    p.when_else(.Z, { p => p.call("snuf_arrives") }, { p =>
+    p.when_else(.Z, { p =>
+        p.op([0xAF])
+        p.store("rig_cue")
+        p.call("snuf_arrives")
+    }, { p =>
         p.call("snuffer_rig")
         p.load("rig_done")
         p.test_a()
         p.when(.NZ) { p => p.call("snuf_next") }
     })
-    p.call("snuf_cues")
+    p.load("rig_cue")
+    p.test_a()
+    p.when(.NZ) { p => p.call("snuf_cues") }
     p.load("rig_x_2")
     p.sub(8)
     p.store("boss_x")
@@ -1251,7 +1261,7 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     // The cloak.
     p.load("boss_state")
     p.test_a()
-    p.when(.Z) { p => p.jump("snuf_cloak") }
+    p.jump_if(.Z, "snuf_cloak")
     p.op([0xAF])
     p.store_at("parts", CLOAK * 8)
     p.ret()
@@ -1264,14 +1274,14 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p => p.a(CLOAK_RINGS) }
     p.op([0x47])
     p.load("snuf_end")
+    p.op([0x4F])
     p.cp(BLIND)
     p.when(.Z) { p => p.op([0x06, CLOAK_RINGS | pepper.knight.PART_SOFT]) }
     p.op([0x70, 0x2C])
     p.load("rig_x_2")
     p.op([0xD6, 14, 0x22, 0x36, (FLOOR - 60).to_u8(), 0x2C, 0x36, 28, 0x2C, 0x36, 60])
     // While the last part goes on there's nothing to touch.
-    p.load("snuf_end")
-    p.op([0x3D])
+    p.op([0x79, 0x3D])
     p.cp(COMES)
     p.ret_if(.NC)
     p.label("snuf_untouchable")
@@ -1458,9 +1468,6 @@ priv fn snuffer_plans(mut p: pepper.sm83.Asm) {
 
     // A dark half costs the candle a glow now and then.
     p.label("snuf_drains")
-    p.load("boss_low")
-    p.test_a()
-    p.ret_if(.Z)
     p.load("snuf_end")
     p.test_a()
     p.ret_if(.NZ)
@@ -1707,26 +1714,122 @@ priv fn snuffer_looks(mut p: pepper.sm83.Asm) {
     }
     p.load("boss_state")
     p.cp(AWAY)
-    p.when(.NZ) { p => p.call("snuffer_draw_all") }
-    // The lamps' flames.
+    p.when(.NZ) { p => p.call("snuf_body") }
+    // Both flames share a row, and flicker on opposite frames. Append
+    // them together, stopping at the end of the back list just as add_back does.
     p.load("snuf_ready")
     p.test_a()
     p.ret_if(.Z)
+    p.load("snuf_lamps")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("back_n")
+    p.hl("back")
+    p.op([0x85, 0x6F])
+    p.ret_if(.C)
+    p.load("room_flip")
+    p.op([0xCB, 0x37, 0xC6, 53, 0x47])
+    p.load("frame")
+    p.op([0xE6, 8, 0x0F, 0x0F])
+    p.add(pepper.knight_rig.tile(0, SPARK_TILE + 2))
+    p.op([0x4F])
     for bit in 1..3u8 {
         p.load("snuf_lamps")
         p.and(bit)
         p.when(.NZ) { p =>
-            p.a(bit)
-            p.call("snuf_lamp_at")
-            p.op([0xD6, 3, 0x47, 0x0E, (FLOOR - 33).to_u8()])
-            p.load("frame")
-            p.op([0xE6, 8, 0x0F, 0x0F])
-            if bit == 2 { p.xor(2) }
-            p.add(pepper.knight_rig.tile(0, SPARK_TILE + 2))
-            p.op([0x57, 0x1E, 3])
-            p.call("add_back")
+            if bit == 2 { p.op([0xCB, 0xF8, 0x79, 0xEE, 2, 0x4F]) }
+            p.op([0x70, 0x2C, 0x36, (FLOOR - 33).to_u8(), 0x2C, 0x71, 0x2C, 0x36, 3, 0x2C])
+            if bit == 1 { p.jump_if(.Z, "snuf_flames_done") }
         }
     }
+    p.label("snuf_flames_done")
+    p.op([0x7D, 0xD6, 0xA0])
+    p.store("back_n")
+    p.ret()
+    snuffer_body(mut p)
+}
+
+// Same order as the rig. The two rotating parts are just the head and thread.
+// Hands, cap and rim have 4-6 sprites each. When the whole part fits above
+// the floor and in the list we can omit both checks inside the sprite loop.
+priv fn snuffer_body(mut p: pepper.sm83.Asm) {
+    let r = snuffer_rig()
+    p.label("snuf_body")
+    p.dec("rig_last")
+    p.when(.Z) { p => p.set("rig_last", 3) }
+    p.load("rig_last")
+    p.op([0x3D])
+    p.when(.NZ) { p => p.call("snuf_four") }
+    p.load("rig_turn")
+    p.xor(1)
+    p.store("rig_turn")
+    p.when_else(.Z, { p =>
+        p.call("snuffer_draw_0")
+        p.call("snuffer_draw_5")
+    }, { p =>
+        p.call("snuffer_draw_5")
+        p.call("snuffer_draw_0")
+    })
+    p.load("rig_last")
+    p.op([0x3D])
+    p.ret_if(.NZ)
+    p.label("snuf_four")
+    p.load("frame")
+    p.op([0x1F])
+    p.when(.C) { p =>
+        for i in [1u64, 2, 4, 3] { p.call("snuf_part_$i") }
+        p.ret()
+    }
+    for i in [3u64, 4, 2, 1] { p.call("snuf_part_$i") }
+    p.ret()
+
+    for i in 1..5u64 {
+        p.label("snuf_part_$i")
+        p.load_at("rig_shown", i)
+        p.cp(255)
+        p.ret_if(.Z)
+        p.op([0x6F])
+        p.load("back_n")
+        p.cp(73)
+        p.jump_if(.NC, "snuffer_draw_$i")
+        p.op([0xC6, 0xA0, 0x5F, 0x16, 0xDE])
+        // The cap ends at -16, the rim at +1 and the hands at +8.
+        let bottom: u8 = if i == 1 { 176 } else if i == 2 { 159 } else { 152 }
+        p.load_at("rig_parts", i * 8 + 3)
+        p.store("rig_dy")
+        p.sub(41)
+        p.cp(bottom - 41)
+        p.jump_if(.NC, "snuffer_draw_$i")
+        p.load_at("rig_parts", i * 8 + 1)
+        p.op([0x47, 0x0E, pepper.knight_rig.tile(0, r.at[i])])
+        if i <= 2 {
+            p.load("rig_side")
+            p.test_a()
+            p.when(.NZ) { p => p.op([0x0E, pepper.knight_rig.tile(0, r.spare[i - 1])]) }
+        }
+        p.jump("snuf_six")
+    }
+    // HL walks the picture, DE the back list, B is x and C the tile.
+    p.label("snuf_six")
+    p.op([0x26, pepper.knight_rig.page(mut p, "snuffer_looks"), 0x2A, 0x66, 0x6F, 0x23])
+    p.load("boss_flash")
+    p.op([0xFE, 3, 0x7E])
+    p.when(.NC) { p => p.op([0xE6, 0xF8, 0xF6, 2]) }
+    p.store("rig_hue")
+    p.op([0x2B, 0x2A, 0x23])
+    p.cp(5)
+    p.jump_if(.C, "snuf_sprite_4")
+    p.jump_if(.Z, "snuf_sprite_5")
+    for n in [6u64, 5, 4, 3, 2, 1] {
+        p.label("snuf_sprite_$n")
+        p.op([0x2A, 0x80, 0x12, 0x1C])
+        p.load("rig_dy")
+        p.op([0x86, 0x23, 0x12, 0x1C, 0x79, 0x12, 0x1C, 0x0C, 0x0C])
+        p.load("rig_hue")
+        p.op([0x12, 0x1C])
+    }
+    p.op([0x7B, 0xD6, 0xA0])
+    p.store("back_n")
     p.ret()
 }
 
