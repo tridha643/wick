@@ -26,7 +26,7 @@ const CREDITS: u8 = 17
 // Returns A = 0 cancel, 1 done/continue, 2 new, 3 erased, 4 drop B/C/D.
 pub fn player(mut p: pepper.sm83.Asm) {
     let at: u64 = 0xCF80
-    for name in "pg_id pg_arg pg_level pg_bits pg_result pg_choice pg_count pg_hand pg_source pg_index pg_swap pg_hold pg_note pg_next pg_keys pg_first pg_extra pg_item pg_row pg_col pg_mask pg_n pg_x pg_y pg_i pg_cursor_hi pg_k pg_cost pg_cost2 pg_low pg_high pg_rem pg_digit pg_layout_was pg_now pg_cursor pg_color pg_timer pg_max pg_slot pg_temp pg_held pg_code pg_tone pg_film pg_delay pg_frame pg_countdown pg_limit pg_offset pg_saved_split pg_initial".split(" ") {
+    for name in "pg_id pg_arg pg_level pg_bits pg_result pg_choice pg_count pg_hand pg_source pg_index pg_swap pg_hold pg_note pg_next pg_keys pg_first pg_extra pg_item pg_row pg_col pg_mask pg_n pg_x pg_y pg_i pg_cursor_hi pg_k pg_cost pg_cost2 pg_low pg_high pg_rem pg_digit pg_layout_was pg_now pg_cursor pg_color pg_timer pg_max pg_slot pg_temp pg_held pg_code pg_tone pg_film pg_delay pg_frame pg_countdown pg_limit pg_offset pg_saved_split pg_initial pg_unread pg_seen pg_can_wear".split(" ") {
         p.place(name, at)
         at += 1
     }
@@ -34,7 +34,15 @@ pub fn player(mut p: pepper.sm83.Asm) {
     p.place("pg_palette",0xCFC0)
     p.place("pg_objects",0xDEA0)
     p.place("pg_shades",0xDEE0)
-    // Before the power module joins, the book has no saved discoveries.
+    // Bits 1–5 of run_opened record coats seen at the mirror. Bit 0 still
+    // says the opening is over. No new bytes in either battery copy.
+    p.label("pg_unseen")
+    p.load("run_opened")
+    p.op([0x2F])
+    p.hl("run_outfits")
+    p.op([0xA6])
+    p.and(62)
+    p.ret()
     p.place("pg_book_bits",p.labels.get_cloned("power_book") ?? 0xCA10)
     // run_far always restores the engine's home bank. Re-select this caller before returning.
     for n in ["map","quote","upgrade","buy","claim","forge","temper","open_prize","percent","save","power"] {
@@ -348,14 +356,274 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         while p.rom.len()%256!=0 { p.op([0]) }
         p.label("pg_oam_$name")
         for i in 0..p.rom[m].to_u64() {
-            for j in 0..256u64 {
-                let v = if j<size { p.rom[m+2+i*size+j] } else { 0u8 }
+            let start = p.rom.len()
+            if name=="title" || name=="dawn" {
+                // Two sprites over the idle figure, in his BODY palette.
+                let feet = if name=="title" { (80u8,98u8) } else { (46u8,80u8) }
+                let y = feet.1 - 12
+                for x in 0..2u8 { p.op([y,feet.0+3+x*8,64+x*2,8]) }
+            }
+            for j in 0..size {
+                let v = p.rom[m+2+i*size+j]
                 p.op([if j%4==3 { v|8 } else { v }])
             }
+            if name=="mirror" {
+                for y in 0..4u8 { for x in 0..8u8 {
+                    p.op([48+16*y,56+8*x,48+16*y+2*x,9])
+                } }
+            }
+            assert p.rom.len()<=start+160
+            while p.rom.len()<start+256 { p.op([0]) }
         }
     }
     p.label("pg_oam_end")
     assert p.banks.get_cloned("pg_oam_title") == p.banks.get_cloned("pg_oam_end")
+    wardrobe(mut p)
+}
+
+const COATS: [str; 6] = ["BLACK SUIT","PLAIN WAX","BEESWAX","BELL RINGER","MOTH CLOAK","BURNT OUT"]
+const FEATS: [str; 6] = ["","AMBUSH: NO DAMAGE","BANK 500 WAX","BEAT BELFRY BOSS","BEAT MOTHWOOD BOSS","REACH THE SNUFFER"]
+
+// The glass uses one actor's four tiles, already in sprite order.
+const GLASS: str = """
+    .......33.......
+    .....332233.....
+    ....32111123....
+    ...3212331123...
+    ...2133311112...
+    ..321331122123..
+    ..321311222123..
+    ..321112223123..
+    ...2112222312...
+    ...3211223123...
+    ....32111123....
+    .....332233.....
+    .......22.......
+    ......2332......
+    ....23333332....
+    ....11111111....
+    """
+
+// The portrait's clothes sit in front of the painted shoulders. Each mark is
+// two pixels across at mirror scale. The little version follows the idle pose
+// in the title and the dawn picture. 1 edge, 2 trim, 3 cloth, dots transparent.
+fn embroidery(i: u64) -> (u64, str, str) {
+    if i==1 { return (17,"""
+        .......33333333333......
+        ......2333333333332.....
+        ....22333333333333322...
+        ...2333323333333333322..
+        ...2333323333233333332..
+        ....33332333323333333...
+        .....333333332333333....
+        ......3333333333333.....
+        .......33333333333......
+        ........333333333.......
+        .........3333333........
+        ..........33333.........
+        ...........333..........
+        ""","") }
+    if i==2 { return (16,"""
+        ....1111.........1111...
+        ...1122211111111122211..
+        ...1222111222111222111..
+        ...1221112221112221112..
+        ....11112221112221112...
+        ....1211111111111111....
+        ....12221...333.........
+        ...122221...323.........
+        ...111111...333.........
+        ...11111....323.........
+        ....2221....333.........
+        .....121....333.........
+        ......11................
+        ""","""
+        ...11111111.....
+        ...12212212.....
+        ...12122121.....
+        ..11111111......
+        ..1221..........
+        ..1111..........
+        ..1221..........
+        ..111...........
+        """) }
+    if i==3 { return (1,"""
+        ....1111................
+        ...13333111.............
+        ..1333333331............
+        ..13333331..............
+        .13333331...............
+        .1331331................
+        .1331331................
+        .131331.................
+        .133331.................
+        .133331.................
+        .133331.................
+        .133331.................
+        .1333331................
+        ..133331................
+        ..1333331...............
+        ...1333331.......11.....
+        ....1333331111111331....
+        .....133333333333331....
+        ......1133333223331.....
+        ........1113122131......
+        .........33111133.......
+        ..........333333........
+        ..........333233........
+        ...........3333.........
+        ...........3333.........
+        ...........3323.........
+        ...........333..........
+        ...........333..........
+        ""","""
+        ..111...........
+        .13331..........
+        .1333...........
+        .133............
+        .133............
+        .133............
+        ..133...........
+        ..13311111......
+        ...13333321.....
+        ....111111......
+        """) }
+    if i==4 { return (15,"""
+        ...2.................2..
+        ...22.2...........2.22..
+        ..222222.........222222.
+        .22222222222222222222222
+        .22232223222322232223222
+        .22323232323232323232322
+        .22232223222322232223222
+        ..222222222222222222222.
+        ..22.222.2222222.222.22.
+        ..2..22..2222222..22..2.
+        .....2...22.2.22...2....
+        .........2..2..2........
+        ............2...........
+        ""","""
+        ..2..2..2..2....
+        .222222222222...
+        .223223223222...
+        ..2222222222....
+        ..2.22.22.22....
+        .....2..2.......
+        """) }
+    if i==5 { return (1,"""
+        ..........33333.........
+        ......3333333333333.....
+        .....333323333332333....
+        ....33333233333223333...
+        ....33232233233333333...
+        ....32...3.32...3.32....
+        ....3.......3......3....
+        ........................
+        ........................
+        ........................
+        ........................
+        ........................
+        ........................
+        ........................
+        ........................
+        ........................
+        .......33333333333......
+        .......33333333233......
+        ........333333233.......
+        ...2....333332333.......
+        ....2....3333323........
+        ...2.....3333233.....2..
+        ..2.......33233.....2...
+        ...2......32333.....22..
+        ..........32333....2....
+        ..........33233.........
+        ..........32333.........
+        ..........23333.........
+        ""","""
+        ......33333.....
+        .....3332333....
+        .....3223323....
+        .....3..3..3....
+        """) }
+    (0,"","")
+}
+
+fn sprites(mut p: pepper.sm83.Asm, px: [u8], w: u64, h: u64) {
+    assert px.len()==w*h
+    for y in 0..h/16 {
+        for x in 0..w/8 {
+            for t in 0..2u64 { p.op(pepper.art.tile(px,w,x*8,y*16+t*8)) }
+        }
+    }
+}
+
+fn wardrobe(mut p: pepper.sm83.Asm) {
+    assert pepper.knight_hero.OUTFITS==COATS.len()
+    p.bank(p.rom.len()/0x4000+1)
+    p.label("pg_glass")
+    sprites(mut p,pepper.art.pixels(GLASS),16,16)
+    for i in 0..COATS.len() {
+        let trim = embroidery(i)
+        let marks = pepper.art.pixels(trim.1)
+        assert marks.len()%24==0
+        let large = Vec.filled(64*64,0u8)
+        if i!=0 {
+            // The dark jacket and the space outside its shoulders share a colour.
+            // Cut the new cloth to the oval, preserving the glass between tiles.
+            let widths = [15u64,18,21,24,27,29,30,31,32,32,32,32,32,31,30,29,28,27,26,25,23,22,20,19,17,15,13,10]
+            for y in 0..widths.len() {
+                for x in 0..widths[y] {
+                    let edge = (y<10 && x+2>=widths[y]) || (x+y<31 && x>11 && (x+y)%2==0 && (y<7 || x%4==0))
+                    let seam = i!=1 && y>10 && (x==27-y || (y<16 && x==13))
+                    let colour = if edge || seam { 1u8 } else { 3u8 }
+                    let at = (36+y)*64+32
+                    large.items.set(at+x,colour)
+                    large.items.set(at-1-x,colour)
+                }
+            }
+        }
+        for k in 0..marks.len() {
+            if marks[k]==0 { continue }
+            let at = ((trim.0+k/24)*64+k%24)*2+8
+            for off in [0u64,1,64,65] { large.items.set(at+off,marks[k]) }
+        }
+        p.label("pg_trim_$i")
+        sprites(mut p,large,64,64)
+        let detail = pepper.art.pixels(trim.2)
+        let start = if i==2 || i==4 { 7u64*16 } else { 0 }
+        let small = Vec.filled(256,0u8)
+        assert detail.len()%16==0 && start+detail.len()<=small.len()
+        for k in 0..detail.len() { small.items.set(start+k,detail[k]) }
+        p.label("pg_idle_$i")
+        sprites(mut p,small,16,16)
+        let hero = pepper.knight_hero.palettes(i)
+        for page in ["title","dawn","mirror"] {
+            let from = source(p,"ui_${page}_colours")
+            let pal: Vec<u8> = []
+            for k in 0..96u64 { pal.push(p.rom[from+k]) }
+            if page=="mirror" {
+                // Palette five is the jacket, six the face. Leave the gilt and glass lit.
+                for k in 0..8u64 {
+                    if i==5 { pal.items.set(64+k,hero[16+k]) }
+                    pal.items.set(72+k,hero[k])
+                }
+                p.data("pg_mirror_${i}_lit",pal)
+                for off in [40u64,48,64,72] {
+                    for k in 0..4u64 {
+                        let j = off+2*k
+                        let c = pal[j].to_u64()+256*pal[j+1].to_u64()
+                        let dark = ((c & 0x739C)>>2) + 0x0801
+                        pal.items.set(j,(dark&255).to_u8())
+                        pal.items.set(j+1,(dark>>8).to_u8())
+                    }
+                }
+                p.data("pg_mirror_${i}_dim",pal)
+            } else {
+                for k in 0..24u64 { pal.items.set(64+k,hero[k]) }
+                p.data("pg_${page}_$i",pal)
+            }
+        }
+    }
 }
 
 fn dma(mut p: pepper.sm83.Asm, from: u64, to: u64, tiles: u8, beam: bool) {
@@ -696,7 +964,33 @@ fn inputs(mut p: pepper.sm83.Asm) {
             p.when(.Z) { p => p.assign("pg_initial","page_item"); p.jump("pg_ready") }
         }
         p.cp(MIRROR)
-        p.when(.NC) { p => p.set("pg_film",1) }
+        p.when(.NC) { p =>
+            p.set("pg_film",1)
+            // A last deposit can earn beeswax. The run already saved the
+            // first copy before the death scene or sunrise.
+            for end in [DEATH,ENDING] {
+                p.load("pg_id")
+                p.cp(end)
+                p.when(.Z) { p =>
+                    p.call("pg_unseen")
+                    p.and(4)
+                    p.when(.NZ) { p => p.call("pg_save") }
+                }
+            }
+            p.load("pg_id")
+            p.cp(MIRROR)
+            p.when(.Z) { p =>
+                p.assign("pg_initial","outfit")
+                clear(mut p,"pg_seen")
+                p.call("pg_unseen")
+                p.store("pg_unread")
+                for i in 1..COATS.len() {
+                    p.load("pg_unread")
+                    p.and(1u8<<i.to_u8())
+                    p.when(.NZ) { p => p.set("pg_initial",i.to_u8()) }
+                }
+            }
+        }
     }
     p.label("pg_ready")
     p.assign("pg_code","run_reward")
@@ -832,13 +1126,19 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.cp(CONTROLS)
     p.jump_if(.Z,"pg_layout")
     p.cp(MIRROR)
-    p.jump_if(.Z,"pg_idle")
+    p.when(.Z) { p =>
+        p.load("pg_keys")
+        p.and(3)
+        p.jump_if(.Z,"pg_idle")
+        p.jump("pg_step")
+    }
     p.cp(CABINET)
     p.when(.Z) { p =>
         p.load("pg_keys")
         p.and(12)
         p.when(.NZ) { p => p.load("pg_choice"); p.xor(4); p.jump("pg_moved") }
     }
+    p.label("pg_step")
     p.load("pg_count")
     p.op([0x47])
     p.load("pg_choice")
@@ -886,8 +1186,13 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.jump("pg_redraw")
 
     p.label("pg_wear")
-    clear(mut p,"outfit")
-    sound(mut p,"choose")
+    p.load("pg_can_wear")
+    p.test_a()
+    p.when(.Z) { p => sound(mut p,"refuse"); p.jump("pg_idle") }
+    p.assign("outfit","pg_choice")
+    p.set("palette_dirty",1)
+    p.set("anim_shown",255)
+    sound(mut p,"outfit")
     p.jump("pg_done_ok")
 
     p.label("pg_smith")
@@ -1073,6 +1378,23 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.jump("pg_close")
 
     p.label("pg_close")
+    p.load("pg_id")
+    p.cp(MIRROR)
+    p.when(.Z) { p =>
+        // A keeps the coat. B only acknowledges the previews he saw.
+        // Nothing was taken from a stand, so leave his weapons alone.
+        p.load("pg_seen")
+        p.hl("pg_result")
+        p.op([0xB6])
+        p.when(.NZ) { p =>
+            p.load("pg_seen")
+            p.hl("run_opened")
+            p.op([0xB6,0x77])
+            p.call("pg_save")
+            p.call("pg_save")
+            clear(mut p,"pg_result")
+        }
+    }
     clear(mut p,"page_up press cut_wait jump_wait b_hold b_use gun_ok")
     p.set("pg_first",1)
     p.load("pg_film")
@@ -1897,8 +2219,46 @@ fn portraits(mut p: pepper.sm83.Asm) {
 
     p.label("pg_mirror")
     p.call("pg_mirror_picture")
-    center(mut p,14,4,"BLACK SUIT")
-    center(mut p,16,1,"A WEAR    B BACK")
+    p.set("pg_count",COATS.len().to_u8())
+    text(mut p,0,14,4,"<")
+    text(mut p,19,14,4,">")
+    for i in 0..COATS.len() {
+        selected(mut p,i)
+        p.when(.Z) { p =>
+            let mask = 1u8<<i.to_u8()
+            copy(mut p,"pg_trim_$i",0,TOP,64)
+            p.load("run_outfits")
+            p.and(mask)
+            p.store("pg_can_wear")
+            p.when(.Z) { p =>
+                copy(mut p,"pg_mirror_${i}_dim",0,0xDEE0,6)
+                center(mut p,14,3,COATS[i])
+                if i!=0 { center(mut p,16,1,FEATS[i]) }
+                p.ret()
+            }
+            copy(mut p,"pg_mirror_${i}_lit",0,0xDEE0,6)
+            p.load("pg_unread")
+            p.and(mask)
+            p.when_else(.NZ,{ p =>
+                p.hl("pg_seen")
+                p.op([0xB6,0x77])
+                center(mut p,14,4,"NEW ${COATS[i]}")
+            },{ p => center(mut p,14,4,COATS[i]) })
+            center(mut p,16,1,"A WEAR    B BACK")
+            p.ret()
+        }
+    }
+    p.ret()
+
+    // An unseen coat takes the last line until he visits the glass.
+    p.label("pg_notice")
+    p.op([0x47])
+    for j in 1..COATS.len() {
+        let i = COATS.len()-j
+        p.op([0x78])
+        p.and(1u8<<i.to_u8())
+        p.when(.NZ) { p => center(mut p,17,4,"NEW COAT:${COATS[i]}"); p.ret() }
+    }
     p.ret()
 
     p.label("pg_death")
@@ -1939,6 +2299,8 @@ fn portraits(mut p: pepper.sm83.Asm) {
         word(mut p,0x11,pos(0,15))
         p.call("pg_line")
     })
+    p.call("pg_unseen")
+    p.jump_if(.NZ,"pg_notice")
     center(mut p,17,4,"A  LIGHT ANOTHER")
     p.ret()
     p.label("pg_killers")
@@ -1996,6 +2358,8 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.call("pg_number_a")
     p.a(glyph('%'))
     p.call("pg_cell")
+    p.call("pg_unseen")
+    p.jump_if(.NZ,"pg_notice")
     center(mut p,17,4,"A  CREDITS")
     p.ret()
 
@@ -2085,6 +2449,26 @@ fn films(mut p: pepper.sm83.Asm) {
     p.load("pg_first")
     p.test_a()
     p.when(.Z) { p =>
+        // The mirror turns in one VBlank: four text rows, the embroidery
+        // and just the two background and two sprite palettes it uses.
+        p.load("pg_id")
+        p.cp(MIRROR)
+        p.when(.Z) { p =>
+            p.call("pg_wait")
+            p.label("pg_reflect")
+            dma(mut p,0xD1C0,0x9DC0,8,false)
+            p.io(0x4F,1)
+            dma(mut p,0xD4C0,0x9DC0,8,false)
+            dma(mut p,TOP,0x8300,64,false)
+            p.io(0x4F,0)
+            word(mut p,0x21,0xDF08)
+            p.io(0x68,0xA8)
+            p.op([14,0x69])
+            for _ in 0..16u64 { p.op([0x2A,0xE2]) }
+            word(mut p,0x21,0xDF20)
+            palettes(mut p,0x6A,16)
+            p.jump("pg_animate")
+        }
         // On the title only the menu changes. All six rows fit in one blank.
         p.call("pg_wait")
         for i in 0..2u64 {
@@ -2153,7 +2537,19 @@ fn films(mut p: pepper.sm83.Asm) {
             let off = i*64
             if off<objs { rom_dma(mut p,"ui_${name}_cast",off*16,0x8000+off*16,std.num.min(objs-off,64).to_u8(),1) }
         }
-        copy(mut p,"ui_${name}_colours",0,0xDEE0,6)
+        if name=="title" || name=="dawn" {
+            assert objs<=64
+            for i in 0..COATS.len() {
+                p.load("outfit")
+                p.cp(i.to_u8())
+                p.when(.Z) { p =>
+                    copy(mut p,"pg_${name}_$i",0,0xDEE0,6)
+                    copy(mut p,"pg_idle_$i",0,TOP,4)
+                }
+            }
+        } else if name!="mirror" {
+            copy(mut p,"ui_${name}_colours",0,0xDEE0,6)
+        }
         p.set("pg_delay",p.rom[moves+1])
         p.set("pg_limit",p.rom[moves])
         p.hl("pg_oam_$name")
@@ -2169,6 +2565,14 @@ fn films(mut p: pepper.sm83.Asm) {
     p.io(0x4F,0)
     p.call("pg_read")
     p.call("pg_wait")
+    p.label("pg_light")
+    p.io(0x4F,1)
+    for page in [MIRROR,TITLE,ENDING] {
+        p.load("pg_id")
+        p.cp(page)
+        p.when(.Z) { p => dma(mut p,TOP,if page==MIRROR { 0x8300u64 } else { 0x8400u64 },if page==MIRROR { 64u8 } else { 4u8 },false) }
+    }
+    p.io(0x4F,0)
     p.hl("pg_shades")
     palettes(mut p,0x68,64)
     palettes(mut p,0x6A,32)

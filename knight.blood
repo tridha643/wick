@@ -1575,6 +1575,9 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.call("flag_at")
     p.op([0xA6])
     p.store("room_clear")
+    // Allocate before spawning stands, including on Continue. Otherwise
+    // the second stand (the mirror) gets tile 255 on a cold boot.
+    p.set("slot_end", PICTURE_SLOTS * 8)
     p.hl("actors")
     p.op([0x01, ACTOR_SLOTS * 16, 0])
     p.call("memzero")
@@ -1673,8 +1676,6 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.store("bg_on")
     p.store("bg_next")
     // A boss brings its own sprite tiles, and leaves room for a few small creatures.
-    p.a(PICTURE_SLOTS * 8)
-    p.store("slot_end")
     p.load("room_boss")
     p.test_a()
     p.when(.NZ) { p =>
@@ -2074,7 +2075,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.call("song_here")
     p.cp_var("song_area")
     p.when(.NZ) { p => p.call("area_song") }
-    p.call("run_save")
+    p.call("save_room")
     call_far(mut p, "snap_camera")
     p.jump("show_room")
 
@@ -3966,6 +3967,7 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
         p.op([0x16, pepper.knight_art.sprite("select"), 0x1E, 3 | PAIR])
         p.jump("add_back")
     }
+    p.label("up_arrow")
     p.op([0x78, 0xC6, 4, 0x47, 0x16, pepper.knight_art.sprite("arrow")])
     p.jump("add_back")
 
@@ -3984,6 +3986,13 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
         p.ret_if(.NC)
         p.op([0x36, 1])
         own(mut p, OWN_ICON)
+        p.op([0x7E, 0xFE, 255])
+        p.when(.Z) { p =>
+            p.hl("pg_glass")
+            p.op([0x5A, 0x06, 4])
+            p.bank_of("pg_glass")
+            p.jump("send_soon")
+        }
         p.op([0x6E, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29])
         p.addr(0x01, "ui_slots", 0)
         p.op([0x09])
@@ -4003,6 +4012,25 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.load("m_y")
     p.op([0x91, 0x4F, 0x1E, 3])
     p.call("show")
+    own(mut p, OWN_LEVEL)
+    p.op([0x7E])
+    p.cp(PAGE_MIRROR)
+    p.when(.Z) { p =>
+        p.call("pg_unseen")
+        p.when(.NZ) { p =>
+            p.op([0xC5, 0x78, 0xC6, 13, 0x47, 0x79, 0xD6, 8, 0x4F])
+            p.op([0x16, pepper.knight_art.sprite("glint"), 0x1E, 7])
+            p.call("add_front")
+            p.op([0xC1])
+        }
+        p.load("m_i")
+        p.op([0x3C])
+        p.cp_var("near_gift")
+        p.op([0x79])
+        p.when(.NZ) { p => p.add(15) }
+        p.op([0xD6, 32, 0x4F, 0x1E, 3])
+        p.jump("up_arrow")
+    }
     p.load("m_i")
     p.op([0x3C])
     p.cp_var("near_gift")
@@ -4130,9 +4158,19 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
 
     // Layout 2: Up jumps, A slashes, B shoots.
     p.label("decode_two")
+    // Beside the glass, Up works as shown on the stand. Select still works too.
     p.load("press")
     p.and(KEY_UP)
-    p.when(.NZ) { p => p.call("want_jump") }
+    p.when(.NZ) { p =>
+        p.load("near_gift")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x3C, 0x6F, 0x26, 0xDD, 0x7E])
+            p.cp(PAGE_MIRROR)
+            p.jump_if(.Z, "take_mirror")
+        }
+        p.call("want_jump")
+    }
     p.load("press")
     p.and(KEY_A)
     p.when(.NZ) { p => p.call("want_slash") }
@@ -4164,6 +4202,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.store("hold_jump")
     p.load("press")
     p.and(KEY_SELECT)
+    p.label("take_mirror")
     p.store("take")
     p.load("keys")
     p.and(KEY_A)
@@ -7653,7 +7692,9 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
         p.op([0x36, kind_of("great lamp fire")])
         p.call("pick_palette")
         p.call("say_great_lamp")
-        p.call("run_save")
+        p.load("run_new_outfit")
+        p.test_a()
+        p.when(.Z) { p => p.call("run_save") }
     }
     // It stays quiet until he has left.
     p.call("open_doors")
@@ -7667,6 +7708,18 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.set("shake", 14)
     p.call("open_doors")
     p.call("say_open")
+    // The tutorial's waves are an ambush too, but its node kind is OPENING.
+    p.load("run_area")
+    p.cp(pepper.knight_run.OPENING_AREA)
+    p.when(.Z) { p =>
+        p.load("run_hurt_here")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.a(1)
+            p.hl("rx_outfit")
+            p.call("run_far")
+        }
+    }
     p.call("fight_won")
     // The opening's ambush always pays.
     p.load("run_area")
@@ -7690,6 +7743,17 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     }
     p.call("give_purse_back")
     p.jump("lay_out")
+
+    // A new coat belongs in both rotating copies. Finish one before
+    // touching the other so the previous save always survives a power cut.
+    p.label("save_room")
+    p.load("run_new_outfit")
+    p.test_a()
+    p.when(.NZ) { p =>
+        zero(mut p, "run_new_outfit")
+        p.call("run_save")
+    }
+    p.jump("run_save")
 
     // Keeps a copy of the purse, and puts it back.
     p.label("hold_purse")
@@ -7819,6 +7883,20 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.Z) { p =>
         p.set("placed", 1)
+        // Keep the glass on the floor. A second starting gift goes on the shelf.
+        p.load("run_kind")
+        p.cp(pepper.knight_run.CROSSING)
+        p.when(.Z) { p =>
+            p.load("run_reward")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.set("new_x", 24)
+                p.set("new_y", 64)
+                p.set("new_kind", kind_of("stand"))
+                zero(mut p, "new_flag")
+                p.call("add_actor")
+            }
+        }
         p.call("count_stands")
         p.when(.Z) { p =>
             p.load("run_reward")
@@ -7930,20 +8008,21 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.load("run_kind")
     p.cp(pepper.knight_run.REST)
     p.jump_if(.Z, "rest_place")
-    // In the Crossing the starting offers use the mirror stand first.
+    // In the Crossing, places 0 and 2 are offers and place 1 is the mirror.
     p.cp(pepper.knight_run.CROSSING)
     p.when(.Z) { p =>
         p.load("run_node")
         p.test_a()
         p.ret_if(.NZ)
-        p.load("run_reward")
-        p.test_a()
+        p.load("lay_n")
+        p.cp(1)
         p.when(.Z) { p =>
-            p.load("lay_n")
-            p.cp(1)
-            p.ret_if(.NZ)
-            p.op([0x3E, pepper.knight_ui.icon("up_0"), 0x0E, PAGE_MIRROR])
+            p.op([0x3E, 255, 0x0E, PAGE_MIRROR])
             p.jump("gift_is")
+        }
+        p.when(.NC) { p =>
+            p.set("lay_n", 1)
+            p.set("lay_item", 1)
         }
     }
     p.load("run_reward")
@@ -8151,7 +8230,7 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.call("equip")
     p.call("lay_out")
     p.call("set_doors")
-    p.jump("run_save")
+    p.jump("save_room") // A spare shard can put wax in the bank.
 }
 
 // ---- camera ----
@@ -9953,6 +10032,11 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     zero(mut p, "press")
     p.label("main_loop")
     p.call("wait_frame")
+    // Opening the doors fills the last wave's frame. Commit a fight's
+    // new coat at the next blank, before handling even a pause.
+    p.load("run_new_outfit")
+    p.test_a()
+    p.when(.NZ) { p => call_far(mut p, "save_room") }
     p.tick_down("shake")
     p.load("shake")
     p.test_a()
