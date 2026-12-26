@@ -1046,8 +1046,8 @@ priv fn place_of(mut p: pepper.sm83.Asm, name: str) -> u64 {
 
 // ---- the Snuffer ----
 //
-// He stands in one of three places, attacks three times, sinks into the floor and comes up somewhere else. His cloak only
-// rings. The cap slams down where the candle stood and lies there: hit it, or climb and hit his bare head for double. His hands
+// He stands in one of three places, attacks three times, sinks into the floor and comes up somewhere else. Even his cloak
+// takes a blow. The cap slams down where the candle stood and lies there: hit it, or climb and hit his bare head for double. His hands
 // clap shut on the candle and stick. The third is an echo of the blade in the candle's own hand: a slash sends it back.
 //
 // Half health: he pinches out the room's two lamps, one at a time. Hitting the hand that reaches saves the lamp. A half of the
@@ -1074,7 +1074,6 @@ const MIDDLE: u8 = 128
 const SPARK_TILE: u8 = 50
 /// Where the cloak's part goes: after the rig's own.
 const CLOAK: u64 = 6
-const CLOAK_RINGS: u8 = 0x10
 
 // Cues of our own, after the art's: the second of two.
 const SLAMS_AGAIN: u8 = 20
@@ -1129,11 +1128,11 @@ priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
     let same = ["enter", "leave", "come", "snuff_you", "blind", "death"]
     for name in same { pepper.knight_rig.move_table(mut p, r, name, fair_move(SNUFFER, name, 0)) }
 
-    // The cap: 52 frames over his head, then down. It lies there for 72.
+    // The cap: 52 frames over his head, then down. It lies there for 84.
     let slam = fair_move(SNUFFER, "slam", 0)
     for i in 7..13u64 {
         let s = slam[i].clone()
-        s.frames = 12
+        s.frames = 14
         slam.items.set(i, s)
     }
     pepper.knight_rig.move_table(mut p, r, "slam", slam)
@@ -1150,6 +1149,11 @@ priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
     for i in 0..2u64 {
         let s = clap[i].clone()
         s.pose = WIDE + i
+        clap.items.set(i, s)
+    }
+    for i in 4..14u64 {
+        let s = clap[i].clone()
+        s.frames = 8
         clap.items.set(i, s)
     }
     pepper.knight_rig.move_table(mut p, r, "clap", clap)
@@ -1195,11 +1199,19 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     snuffer_moves(mut p)
     pepper.knight_rig.rig_code(mut p, r)
 
+    p.label("snuf_cloak_size")
+    // The cloak moves sideways only. Leave its height and dimensions in the slot.
+    p.addr(0x21, "parts", CLOAK * 8 + 2)
+    p.op([0x36, (FLOOR - 60).to_u8(), 0x2C, 0x36, 28, 0x2C, 0x36, 60])
+    p.ret()
+
     p.label("snuf_start")
     p.op([0x06, MIDDLE, 0x0E, FLOOR.to_u8()])
     p.call("snuffer_begin")
     p.set("rig_min", 8)
     p.set("rig_max", 248)
+    p.set("boss_y", (FLOOR - 40).to_u8())
+    p.call("snuf_cloak_size")
     p.set("snuf_first", 1)
     p.set("snuf_goal", MIDDLE)
     p.set("snuf_lamps", 3)
@@ -1271,7 +1283,6 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     p.load("rig_x_2")
     p.sub(8)
     p.store("boss_x")
-    p.set("boss_y", (FLOOR - 40).to_u8())
     p.call("snuffer_parts")
     // The cloak.
     p.load("boss_state")
@@ -1282,29 +1293,18 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     p.ret()
     p.label("snuf_cloak")
     p.addr(0x21, "parts", CLOAK * 8)
-    // It rings under a blade, and only shots get into it.
-    p.load("hit_on")
-    p.test_a()
-    p.a(CLOAK_RINGS | pepper.knight.PART_SOFT)
-    p.when(.NZ) { p => p.a(CLOAK_RINGS) }
-    p.op([0x47])
+    p.op([0x36, pepper.knight.PART_SOFT | pepper.knight.PART_BOUNCES, 0x2C])
     p.load("snuf_end")
     p.op([0x4F])
-    p.cp(BLIND)
-    p.when(.Z) { p => p.op([0x06, CLOAK_RINGS | pepper.knight.PART_SOFT]) }
-    p.op([0x70, 0x2C])
     p.load("rig_x_2")
-    p.op([0xD6, 14, 0x22, 0x36, (FLOOR - 60).to_u8(), 0x2C, 0x36, 28, 0x2C, 0x36, 60])
+    p.op([0xD6, 14, 0x77])
     // While the last part goes on there's nothing to touch.
     p.op([0x79, 0x3D])
     p.cp(COMES)
     p.ret_if(.NC)
     p.label("snuf_untouchable")
-    p.hl("parts")
-    p.op([0xAF, 0x06, 56])
-    p.label("snuf_no_parts")
-    p.op([0x22, 0x05])
-    p.jump_if(.NZ, "snuf_no_parts")
+    p.op([0xAF])
+    for i in 0..7u64 { p.store_at("parts", i * 8) }
     p.ret()
 
     snuffer_plans(mut p)
@@ -1617,8 +1617,13 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
     p.load("part_hit")
     p.cp(CLOAK.to_u8())
     p.when(.Z) { p =>
-        p.op([0x7B, 0xB7, 0x06, 0])
-        p.ret_if(.Z)
+        p.op([0x7B, 0xB7])
+        p.when(.Z) { p =>
+            // A blade cuts through cloth for half, rounded up. The fallen cap and hands reward a direct hit.
+            p.op([0xCB, 0x38])
+            p.when(.C) { p => p.op([0x04]) }
+            p.jump("snuf_landed")
+        }
         p.op([0x06, HIT])
         p.load("snuf_echo")
         p.test_a()
@@ -1631,6 +1636,8 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
     }
     p.test_a()
     p.when(.Z) { p => p.op([0xCB, 0x20]) }
+    p.cp(3)
+    p.jump_if(.NZ, "snuf_landed")
     p.load("snuf_reach")
     p.test_a()
     p.when(.NZ) { p =>
@@ -1643,6 +1650,7 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.say(mut p, "stagger")
         p.op([0xC1])
     }
+    p.label("snuf_landed")
     // The last of a chain, or a critical: the lamp behind the candle catches again.
     p.op([0x7B, 0xB7])
     p.jump_if(.NZ, "snuf_not_dead")
@@ -2264,6 +2272,8 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.set("snuf_lamps", 3)
     p.set("snuf_shown", 3)
     p.set("snuf_row", 0xFF)
+    // Even a blow that made the engine clear every part must leave a target for the last strike.
+    p.call("snuf_cloak_size")
     p.set("snuf_end", BLIND)
     p.assign("glow", "run_glow_max")
     p.set("split", 1)
