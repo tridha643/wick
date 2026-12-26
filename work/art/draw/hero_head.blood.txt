@@ -39,7 +39,8 @@ pub const BODY: u8 = 0
 pub const HEAD: u8 = 1
 pub const FIRE: u8 = 2
 pub const STEEL: u8 = 3
-pub const OUTFITS: u64 = 1
+/// 0 the black suit, 1 plain wax, 2 beeswax, 3 the bell ringer, 4 the moth cloak, 5 burnt out.
+pub const OUTFITS: u64 = 6
 /// Nothing in this hand, no arc, no mood.
 pub const NONE: u8 = 255
 /// Added to a `hero_guns` row when a hand holds the gun.
