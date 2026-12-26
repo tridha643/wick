@@ -47,15 +47,12 @@ def right(s, x, y, t, pal=VALUE):
 
 
 def middle(s, y, t, pal=VALUE):
-    """Centred to the pixel: an odd length would sit half a cell off, so its letters are shifted 4 pixels."""
+    """Centred. An odd word sits half a cell off, so it needs tiles of its own."""
     w = len(t)
-    x = (20 - w) // 2
     if w % 2 == 0:
-        s.text(x, y, t, pal, True)
-        return
-    strip = np.ones((8, (w + 1) * 8), np.uint8)
-    strip[:, 4:4 + w * 8] = np.hstack([small(c) if c != ' ' else EMPTY for c in t])
-    s.tiles(x, y, strip, pal, True)
+        s.text((20 - w) // 2, y, t, pal, True)
+    else:
+        s.tiles((19 - w) // 2, y, between(word_strip(t)), pal, True)
 
 
 # ---- the map: a house seen in section ----
@@ -108,7 +105,7 @@ def map_new(area, nodes, here, **now):
     return s
 
 
-def readout(s, health, glow, wax, points=0, chain=0, flare_now=None, bank=None):
+def readout(s, health, glow, wax, points=0, chain=0, flare_now=None, bank=None, night=None):
     """What he has, in three columns: left edge, middle, right edge. A picture says what each number is."""
     s.tiles(1, 14, HUD['flame'], FIRE)
     s.text(2, 14, '%d/%d' % health, VALUE, True)
@@ -122,8 +119,11 @@ def readout(s, health, glow, wax, points=0, chain=0, flare_now=None, bank=None):
     right(s, 18, 16, '%06d' % points if bank is None else '%04d' % bank)
     if flare_now:
         n, left = flare_now
-        s.spr += [(54 + i * 8, 124, flare(n, 0)[:, i * 8:i * 8 + 8], FLARE_PALS[n]) for i in range(2)]
+        s.spr += [(54 + i * 8, 122, flare(n, 0)[:, i * 8:i * 8 + 8], FLARE_PALS[n]) for i in range(2)]
         s.text(9, 16, '%d' % left, VALUE, True)
+    if night:
+        s.text(1, 12, 'COLDER NIGHT %d' % night, VALUE, True)
+        s.tiles(18, 12, KEY['A'], FIRE)
 
 
 # ---- the weapons ----
@@ -153,13 +153,203 @@ def weapons_new(found, held, at, level=0, temps=()):
     return s
 
 
+# ---- the controls ----
+
+# Feet on the left, hands on the right. `hold` after a key: keep it pressed. `wall` and `shelf`: where it works.
+MOVES = [('JUMP', 'jump', 'SLASH', 'A'), ('HIGHER', 'jump jump', 'SHOOT', 'shoot'), ('BOUNCE', 'down A', 'HEAL', 'down A hold'), ('ROLL', 'down B', 'TAKE', 'take'),
+         ('DASH', 'side side', 'LOOK', 'START'), ('SLIDE', 'wall side hold', 'DROP', 'shelf down B'), ('KICK', 'wall jump', 'HOLD', 'hold')]
+SCHEMES = [dict(jump='B', shoot='A hold', take='up'), dict(jump='up', shoot='B', take='SELECT')]
+
+
+def keys(s, right_edge, names):
+    """Keys that end in one column."""
+    tiles_ = []
+    for n in names.split():
+        if n in BAR_KEYS:
+            tiles_ += [(BAR_KEYS[n][:, i * 8:i * 8 + 8], STEEL) for i in range(BAR_KEYS[n].shape[1] // 8)]
+        else:
+            tiles_.append((KEY[n], KEY_PAL.get(n, GOLD if n == 'shelf' else GREY if n == 'wall' else STEEL)))
+    for i, (a, pal) in enumerate(tiles_):
+        s.tiles(right_edge + 1 - len(tiles_) + i, s.at_row, a, pal, True)
+
+
+def controls_new(scheme):
+    s = page('CONTROLS', 4)
+    s.tiles(15, 1, KEY['A'], FIRE)
+    right(s, 18, 1, '%d/2' % (scheme + 1))
+    for i, (left_word, left_keys, right_word, right_keys) in enumerate(MOVES):
+        s.at_row = 3 + i * 2
+        for x, edge, move_, names in ((1, 9, left_word, left_keys), (11, 18, right_word, right_keys)):
+            s.text(x, s.at_row, move_, LABEL if move_ == 'HOLD' else VALUE)
+            keys(s, edge, ' '.join(SCHEMES[scheme].get(n, n) for n in names.split()))
+    return s
+
+
+# ---- the combos ----
+
+def combos_new(done, leaf, fresh=()):
+    """Three to a leaf, five rows each: the name with what it pays, its moves right under it, then clear air. Eight leaves."""
+    s = page('COMBOS', 3)
+    s.tiles(15, 1, KEY['down'], STEEL)
+    right(s, 18, 1, '%d/8' % (leaf + 1))
+    for r, (name_, pays, moves) in enumerate(CB.BOOK[leaf * 3:leaf * 3 + 3]):
+        y, known = 3 + r * 5, leaf * 3 + r in done
+        s.text(1, y, name_ if known else '???', FIRE if leaf * 3 + r in fresh else VALUE if known else GREY, True)
+        if pays:
+            right(s, 18, y, '+%d' % pays, GOLD if known else GREY)
+        for i, m in enumerate(moves.split()):
+            shown_ = known or i == 0
+            s.tiles(1 + i * 3, y + 1, lowered(CB.move_slot(CB.M[m]) if shown_ else SLOPE), CB.MOVE_PAL[CB.M[m]] if known else GREY, True)
+    return s
+
+
+# ---- comparing ----
+
+def compare_new(held, floor, take='up'):
+    """What he holds on the left, what lies there on the right, both blades or both embers, each (weapon, level, tempers, power). Labels between, values on the edges."""
+    s = Page()
+    for side, (n, level, temps, power) in enumerate((held, floor)):
+        x, pal = 1 + side * 12, STEEL if n < 8 else FIRE
+
+        def edge(y, word_, colour):
+            s.text(19 - len(word_) if side else 1, y, word_, colour, True)
+
+        s.tiles(x, 1, small_board(), pal, True)
+        s.tiles(x + 1, 2, big_icon('arm_%d' % n)[0], pal, True)
+        for i, t in enumerate(temps):
+            s.tiles(x + (4 - i * 4 if side else i * 4), 7, MENU_ART['tempers_low'][t], ICONS['temper_%d' % t][1], True)
+        for i, w in enumerate((BLADES + EMBERS)[n].upper().split()):
+            edge(10 + i * 2, w, GOLD)
+        edge(14, ('I', 'II', 'III', 'IV', 'V')[level - 1], VALUE)
+        bar = power_bar(power)
+        s.tiles(x, 16, bar[:, ::-1] if side else bar, GREEN if power > (floor, held)[side][3] else VALUE, True)
+    s.spr.append((48, 46, LIT, CURSOR))
+    middle(s, 14, 'LEVEL', LABEL)
+    middle(s, 16, 'POWER', LABEL)
+    if take == 'up':
+        s.tiles(9, 2, between(KEY['up']), STEEL, True)
+    else:
+        s.tiles(8, 2, between(BAR_KEYS['SELECT']), STEEL, True)
+    middle(s, 4, 'TAKE', VALUE)
+    s.tiles(8, 6, SWAP, GOLD, True)
+    return s
+
+
+# ---- the stall ----
+
+def shop_new(goods, at, wax):
+    """Goods stand on one shelf with their prices under it. (icon, price, can he pay) or None for a bare spot."""
+    s = page('CHANDLER')
+    aw = shop_page().a[24:40]
+    s.tiles(0, 2, aw, GOLD)
+    s.tiles(1, 8, np.tile(plank(), (1, 18)), GOLD)
+    for i, g in enumerate(goods):
+        if g is None:
+            continue
+        n, cost, can = g
+        a, pal = ICONS[n]
+        x = 1 + i * 4
+        s.tiles(x, 6, solid(a), pal if can else GREY, True)
+        s.text(x, 10, '%2d' % cost, GOLD if can else GREY, True)
+        if i == at:
+            select(s, x * 8, 48, 16, 16)
+    n = goods[at][0]
+    name_, line_ = said_of(n)
+    s.text(1, 12, name_, GOLD if goods[at][2] else GREY, True)
+    s.text(1, 14, line_, VALUE, True)
+    s.tiles(14, 16, HUD['wax'], GOLD)
+    right(s, 18, 16, '%04d' % wax)
+    return s
+
+
+def said_of(n):
+    kind, i = n.split('_') if '_' in n else (n, 0)
+    i = int(i)
+    return {'arm': lambda: ((BLADES + EMBERS)[i].upper(), arms.SAYS[i]), 'oil': lambda: OILS[i][:2], 'health': lambda: ('HEAL', 'RESTORE ONE HEALTH'), 'up': lambda: UP[i][:2]}[kind]()
+
+
+# ---- the cabinet ----
+
+def cabinet_new(have, at, cost, bank, shards=None):
+    """A real cupboard, two shelves of four. Bought steps burn under each thing."""
+    s = page('CABINET')
+    s.tiles(1, 3, cupboard(), GOLD)
+    for i in range(8):
+        x, y = 3 + i % 4 * 4, 4 + i // 4 * 4
+        icon(s, x, y, 'up_%d' % i, UP[i][2] if have[i] else GREY)
+        s.tiles(x, y + 2, low_steps(MAX[i], have[i]), GOLD, True)
+        if i == at:
+            select(s, x * 8, y * 8, 16, 16)
+    name_, line_ = UP[at][:2]
+    s.text(1, 13, name_, GOLD, True)
+    right(s, 18, 13, str(cost), GOLD if cost <= bank else GREY)
+    s.tiles(14, 1, PURSE, GOLD)
+    right(s, 18, 1, '%04d' % bank)
+    if shards is not None:
+        for i in range(4):
+            s.tiles(1 + i, 1, SHARD[i < shards], GOLD, True)
+    s.text(1, 15, line_, VALUE, True)
+    return s
+
+
+# ---- death and the title: one picture, one thing to do ----
+
+def painted(name_):
+    pg = PX.made(name_)[1]
+    s = Page()
+    s.a, s.p, s.pals = pg.a.copy(), pg.p.copy(), pg.pals
+    s.cast = PX.PICTURES[name_][1]
+    return s
+
+
+def death_new(candle_, killer, banked):
+    """The picture says he's out. Under it: by whom, what he kept, and the one button that matters."""
+    s = painted('death')
+    s.a[88:], s.p[11:] = 1, STEEL
+    if len(killer) <= 10:
+        s.text(1, 12, 'FELL TO', GREY, True)
+        right(s, 18, 12, killer)
+    else:
+        s.text(1, 12, killer, VALUE, True)
+    s.text(1, 14, 'BANKED', GREY, True)
+    s.tiles(14, 14, PURSE, GOLD)
+    right(s, 18, 14, '%04d' % banked, GOLD)
+    s.text(1, 16, 'LIGHT CANDLE %d' % (candle_ + 1), FIRE)
+    s.tiles(18, 16, KEY['A'], FIRE)
+    return s
+
+
+BURNING = 5             # the title's own palette 5: its light is a deep orange
+FLAMES_AT = [(40, 112), (14, 50), (86, 138)]        # each side of CONTINUE, NEW and ERASE
+
+
+def title_new(at, saved=True, hold=0):
+    """What nearly everyone wants is big. Holding A burns the word letter by letter."""
+    s = painted('title')
+    s.a[101:], s.p[13:] = 1, STEEL
+    if at == 0:
+        s.big(6, 13, 'CONTINUE' if saved else 'NEW GAME', GOLD, True)
+    else:
+        s.text(6, 14, 'CONTINUE', GREY, True)
+    if saved:
+        for i, (x, w) in enumerate(((3, 'NEW'), (12, 'ERASE')), 1):
+            for k, c in enumerate(w):
+                s.text(x + k, 16, c, BURNING if at == i and k < hold else VALUE if at == i else GREY, True)
+    for x in FLAMES_AT[at]:
+        s.spr.append((x, 107 if at == 0 else 127, LIT, CURSOR))
+    return s
+
+
 # ---- checks ----
 
 STORED = {v[i:i + 16] for k, v in B.items() if len(v) % 16 == 0 and k not in MENU_BLOCKS for i in range(0, len(v), 16)} | {v[i:i + 16] for _, _, _, v, _ in WORKS for i in range(0, len(v), 16)}
 FLIPS = (lambda t: t, lambda t: t[:, ::-1], lambda t: t[::-1], lambda t: t[::-1, ::-1])
 
 
-def measure(name, s, wide=()):
+WIDE = {'shop': 4, 'death': 11, 'title': 13}     # the rows a full-width picture may fill
+
+
+def measure(name, s):
     """New tiles, palettes, sprites; and the frame: columns 1 to 18, nothing below row 16."""
     known = {small(c).tobytes() for c in CHARS} | {v.tobytes() for v in HUD.values()} | {EMPTY.tobytes()}
     seen, total = [], 0
@@ -168,7 +358,7 @@ def measure(name, s, wide=()):
             t = s.a[y * 8:y * 8 + 8, x * 8:x * 8 + 8]
             if t.tobytes() not in known:
                 cut(t, seen)
-            if y > 2 and (t != 1).any() and (x in (0, 19) or y > 16) and name not in wide:
+            if y >= WIDE.get(name.split()[0], 3) and (t != 1).any() and (x in (0, 19) or y > 16):
                 raise AssertionError((name, 'outside the frame', x, y))
     lines = Counter(q for x, y, a, _ in s.spr for q in range(y, y + 16))
     assert len(s.spr) <= 40 and max(lines.values(), default=0) <= 10, (name, len(s.spr), lines.most_common(1))
@@ -190,10 +380,33 @@ def designs():
     return {
         'map': map_new('rootwell', ROOTWELL, (5, 1), **HAS),
         'map full': map_new('mothwood', MOTHWOOD, (8, 1), **{**HAS, 'flare_now': (3, 9)}),
-        'map crossing': map_new('crossing', [(0, 1, 'entrance', 1), (1, 1, 'room', 1), (2, 1, 'room', 0)], (1, 1), health=(5, 5), glow=4, wax=0, bank=60),
+        'map crossing': map_new('crossing', [(0, 1, 'entrance', 1), (1, 1, 'room', 1), (2, 1, 'room', 0)], (1, 1), health=(5, 5), glow=4, wax=0, bank=60, night=2),
         'weapons': weapons_new({0, 1, 2, 4, 5, 6, 8, 9, 11, 13}, {2, 11}, 2, 3, (0, 5)),
         'weapons 2': weapons_new({0, 1, 2, 4, 5, 6, 8, 9, 11, 13}, {2, 11}, 1),
+        'combos': combos_new({0, 1, 2}, 0),
+        'combos 2': combos_new({12, 14}, 4, {14}),
+        'combos 3': combos_new({15, 17}, 5),
+        'compare': compare_new((2, 3, (0, 5), 4), (7, 1, (), 6)),
+        'compare 2': compare_new((9, 2, (), 3), (12, 2, (3,), 3), 'select'),
+        'shop': shop_new([('arm_4', 25, True), ('arm_13', 40, True), None, ('health', 15, True), ('oil_7', 50, False)], 1, 47),
+        'cabinet': cabinet_new([2, 1, 1, 0, 0, 0, 0, 0], 0, 240, 940, 2),
+        'death': death_new(14, 'CRAWLER', 148),
+        'death 2': death_new(9, 'TOUGH SHIELD GUARD', 1480),
+        'title': title_new(0),
+        'title 2': title_new(2, hold=3),
+        'title 3': title_new(0, saved=False),
+        'controls': controls_new(0),
+        'controls 2': controls_new(1),
     }
+
+
+def picture_of(s):
+    """The page, and over a painting its own sprites as well."""
+    im = s.image()
+    if getattr(s, 'cast', None):
+        from gb import Screen
+        im = Image.fromarray(Screen(160, 144).show(np.array(im), np.zeros((144, 160), bool), *s.cast(0)))
+    return im
 
 
 def sheet(names, path, scale=3):
@@ -213,5 +426,6 @@ def sheet(names, path, scale=3):
 if __name__ == '__main__':
     for n, s in designs().items():
         measure(n, s)
-        s.image().save(HERE / 'new' / (n.replace(' ', '_') + '.png'))
-    sheet([('map', 'Pause map'), ('weapons', 'Weapons')], HERE / 'sample.png')
+        picture_of(s).save(HERE / 'new' / (n.replace(' ', '_') + '.png'))
+    sheet([('map', 'Pause map'), ('weapons', 'Weapons'), ('compare', 'Compare'), ('shop', 'Shop'), ('cabinet', 'Cabinet'), ('combos', 'Combos'),
+           ('controls', 'Controls'), ('death', 'Death'), ('title', 'Title')], HERE / 'sheet.png')
