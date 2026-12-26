@@ -11875,6 +11875,13 @@ fn animations() -> Vec<Animation> {
         Animation { name: "fist_down", mood: "plunge", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("air_a1", 2), ("down_2", 12)] },
         Animation { name: "fist_floor", mood: "splash", loops: false, arc: NONE, strike: 0, kick: 15, steps: [("slam_3", 10)] },
         Animation { name: "fist_rocket", mood: "streak", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("dash_3", 2), ("dash_4", 2)] },
+        // A stance for each gun, in their order. knight_shots starts one again at every shot and puts the gun in his hand.
+        Animation { name: "aim_spark", mood: "spit", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("fire_1", 3), ("fire_2", 8)] },
+        Animation { name: "aim_scatter", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("fire_1", 8), ("fire_2", 6), ("quick_2", 6), ("fire_1", 6)] },
+        Animation { name: "aim_gob", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("fire_2", 7), ("fire_1", 7), ("quick_2", 7)] },
+        Animation { name: "aim_needle", mood: "spit", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("fire_2", 2), ("fire_1", 10), ("quick_2", 6), ("fire_1", 8)] },
+        Animation { name: "aim_halo", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("fire_2", 3), ("quick_2", 2), ("fire_1", 12)] },
+        Animation { name: "aim_jet", mood: "streak", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("fire_1", 6), ("fire_2", 6)] },
         // The seven blades', drawn by work/art/draw/blade_moves.py, to the end.
         Animation { name: "pin_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("pin_a1", 3), ("pin_a2", 9)] },
         Animation { name: "pin_air_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("pin_air_a", 12)] },

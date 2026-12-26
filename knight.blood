@@ -240,7 +240,7 @@ pub const SPECIAL: u8 = 7
 /// A colour for things the background already draws.
 const HIDDEN: u8 = 0xFF
 
-const ACTOR_SLOTS: u8 = 12
+pub const ACTOR_SLOTS: u8 = 12
 /// Own bytes of a weapon and a gift: the offer it is, from one, or 0 for a loose one; its icon; its level, or the gift's
 /// page; its tempers, or what the page is about; whether its icon has been sent; and its place in the room, from one.
 const OWN_OFFER: u8 = 0
@@ -433,7 +433,7 @@ const WEAPONS: u8 = pepper.knight_rack.WEAPONS.to_u8()
 /// Those with rows here, a bit each. Nothing else is ever offered.
 const READY_WEAPONS: u64 = (1 << pepper.knight_rack.WEAPONS) - 1
 /// A row is 64 bytes: 0 for a blade or 1 for an ember, then the bytes copied to `w_` or `e_`.
-const PICTURE_BYTES: u64 = 6
+pub const PICTURE_BYTES: u64 = 6
 const BLADE_BYTES: u64 = 40
 const EMBER_BYTES: u64 = 9
 
@@ -546,7 +546,7 @@ const M_FRESH: u8 = 7
 const M_SEEN: u8 = 8
 const M_HITS: u8 = 9
 const M_X: u8 = 10
-const M_ATTR: u8 = 13
+pub const M_ATTR: u8 = 13
 const M_BURNS: u8 = 14
 const M_SLASHED: u8 = 15
 /// Bit 4 of a sprite's colours means nothing to this console, so here it says two rows high.
@@ -1367,13 +1367,6 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
         p.jump_if(.C, "send_palettes")
         p.ret()
     }
-    p.load("wax_left")
-    p.test_a()
-    p.when(.NZ) { p =>
-        p.call("wax_vblank")
-        own_bank(mut p)
-        p.ret()
-    }
     p.load("send_map")
     p.test_a()
     p.jump_if(.NZ, "send_map_half")
@@ -1405,6 +1398,9 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.load("smoke_due")
     p.test_a()
     p.jump_if(.NZ, "send_smoke")
+    p.load("gun_left")
+    p.test_a()
+    p.when(.NZ) { p => p.call("gun_vblank") }
 
     // Whole rows of the map at once: a boss's background changes between two frames.
     p.load("send_rows")
@@ -10272,6 +10268,8 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
 
     // What he leaves behind, last of all: a full line drops that, and never him or who he's fighting.
     p.label("hero_kick")
+    pepper.knight_shots.flashing(mut p)
+    p.ret_if(.NZ)
     p.load("kick_flags")
     p.and(2)
     p.when_else(.NZ, { p =>
@@ -10414,6 +10412,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
 
     // Steps the animation, or cuts to a new one at once.
     p.label("animate")
+    pepper.knight_shots.step(mut p)
     p.call("pick_animation")
     p.op([0x47])
     // The first frame of a swing or a roll restarts it, even straight after the same move.
@@ -10436,6 +10435,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("anim_now")
     p.op([0xB8])
     p.jump_if(.NZ, "start_animation")
+    pepper.knight_shots.restarts(mut p)
     p.dec("anim_left")
     p.ret_if(.NZ)
     p.load("anim_at")
@@ -10799,6 +10799,7 @@ priv fn emit_pick(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("not_cutting")
+    pepper.knight_shots.follows(mut p)
     p.load("want_gun")
     p.test_a()
     p.when(.NZ) { p =>
@@ -10813,6 +10814,7 @@ priv fn emit_pick(mut p: pepper.sm83.Asm) {
         p.load("speed")
         p.cp(12)
         show_if(mut p, .NC, "run_fire")
+        pepper.knight_shots.stance(mut p)
         p.a(animation("fire"))
         p.ret()
     }
@@ -11227,6 +11229,14 @@ priv fn emit_sprite_parts(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("draw_fx")
+    // A gun's blast goes before the stars, and the words before both.
+    p.load("gun_busy")
+    p.op([0x07])
+    p.when(.C) { p =>
+        p.assign("pips_from", "oam_i")
+        p.call("power_draw")
+        call_far(mut p, "gun_blasts")
+    }
     for i in 0..FX_SLOTS {
         let fx = "fx$i"
         p.load(fx)
@@ -11247,6 +11257,8 @@ priv fn emit_sprite_parts(mut p: pepper.sm83.Asm) {
             p.load_at(fx, 1)
             p.op([0xCB, 0x7F])
             p.jump_if(.NZ, "behind_$i")
+            p.cp(pepper.knight_shots.HIT)
+            p.jump_if(.NC, "next_fx_$i")
             p.cp(4)
             p.jump_if(.Z, "draw_big_star_$i")
             p.cp(3)
@@ -11337,6 +11349,13 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     pepper.knight_wax.front(mut p)
     call_far(mut p, "hero_draw")
     call_far(mut p, "draw_marks")
+    p.load("shots_n")
+    p.hl("gun_awake")
+    p.op([0xB6])
+    p.when(.NZ) { p =>
+        pepper.knight_shots.ours(mut p)
+        p.when(.NZ) { p => call_far(mut p, "gun_front") }
+    }
     // The bow's arrows come after everything that can be hurt or hurts.
     p.load("ember")
     p.cp(pepper.knight_bow.BOW)
@@ -11421,10 +11440,28 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     })
     p.call("draw_fists")
     call_far(mut p, "match_floor")
+    // A gun's flash and hits go before the sparks, and the words before both.
+    p.load("gun_busy")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x07])
+        p.when(.NC) { p =>
+            p.assign("pips_from", "oam_i")
+            p.call("power_draw")
+        }
+        call_far(mut p, "gun_flashes")
+    }
     p.call("draw_beads")
     p.call("draw_sparks")
-    p.assign("pips_from", "oam_i")
-    p.call("power_draw")
+    p.load("gun_busy")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.assign("pips_from", "oam_i")
+        p.call("power_draw")
+    }
+    p.load("shots_n")
+    p.test_a()
+    p.when(.NZ) { p => call_far(mut p, "gun_trails") }
     p.label("drawn_all")
     p.load("run_node")
     p.test_a()
@@ -11630,6 +11667,11 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     // The candle's own shots.
     p.label("draw_cut")
     p.label("draw_shots")
+    pepper.knight_shots.ours(mut p)
+    p.when(.NZ) { p =>
+        call_far(mut p, "gun_draw")
+        p.ret()
+    }
     pepper.knight_wax.draw(mut p)
     p.load("shots_n")
     p.test_a()
@@ -12607,6 +12649,7 @@ pub fn program() -> pepper.sm83.Asm {
     emit_main(mut p)
     pepper.knight_pages.hints(mut p, rooms, baked)
     pepper.knight_arms.fixed(mut p)
+    pepper.knight_shots.fixed(mut p)
     emit_pictures(mut p)
     emit_shared(mut p)
     emit_video(mut p)
@@ -12734,6 +12777,10 @@ pub fn program() -> pepper.sm83.Asm {
     // The hero: pictures, then tables and everything that moves him.
     let wb = next_bank(mut p)
     p.bank(wb + pepper.knight_weapons.art(mut p, wb))
+    pepper.knight_shots.art(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_shots.code(mut p)
+    p.bank(next_bank(mut p))
     let bank = next_bank(mut p)
     p.bank(bank + pepper.knight_hero.art(mut p, bank))
     let start = p.rom.len()
@@ -12859,12 +12906,12 @@ test "it builds, and the parts that must stay visible fit in bank 0" {
     let p = program()
     assert (p.labels.get_cloned("code_end") ?? 0xFFFF) < pepper.sm83.BANK_SIZE
     assert (p.labels.get_cloned("mu_row") ?? 0) >= pepper.sm83.BANK_SIZE
-    // Variables stop short of the fists' and the bow's, and those of the fixed tables at 0xC400.
+    // Variables stop short of the guns', the fists' and the bow's, and those of the fixed tables at 0xC400.
     assert p.banks.get_cloned("home_end") == .Some(1)
     assert p.banks.get_cloned("held_end") == p.banks.get_cloned("weapon_held")
     // A stroke and a kick take turns at one place in `pictures`, which only knows them by address.
     assert (p.labels.get_cloned("hero_kicks_end") ?? 0xFFFF) <= (p.labels.get_cloned("weapon_arcs") ?? 0)
-    for name in ["fx5", "mu_notes", "mu_stride", "noise"] { assert (p.labels.get_cloned(name) ?? 0xFFFF) < (p.labels.get_cloned("fi_tiles") ?? 0) }
+    for name in ["fx5", "mu_notes", "mu_stride", "noise"] { assert (p.labels.get_cloned(name) ?? 0xFFFF) < (p.labels.get_cloned("gun_age") ?? 0) }
     assert p.finish("WICK")?.len() >= pepper.sm83.ROM_SIZE
 }
 

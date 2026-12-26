@@ -1,0 +1,1931 @@
+/// What six of the guns look like, all but the Wax mines and the Moth swarm: the gun in his hand, his stance, the muzzle, each shot on its way and what it leaves.
+/// Nothing in here changes a rule. It reads the shots and never writes them.
+///
+/// One gun's 18 sprites are in video memory at a time, in OBJ tiles 82 to 117 of bank one. The muzzle borrows the place of a
+/// blade's stroke, and the gun itself that of the blade in his hand, a drawing at a time.
+/// `gun_age` counts the frames since the last shot, and everything about him goes by it. A shot goes by what is left of its life.
+/// The art is drawn by work/art/draw/guns.py, which writes the end of this file.
+namespace pepper.knight_shots
+
+const GUNS: u64 = 6
+/// Which ember each is. The others are drawn as they ever were, by knight_arms, and so are those at 0xFF for now.
+const EMBERS: [u8; 6] = [8, 0xFF, 0xFF, 0xFF, 0xFF, 14]
+const NEEDLE: u8 = 3
+const HALO: u8 = 4
+const JET: u8 = 5
+/// The first of a gun's own OBJ tiles in bank one, and how many bytes they are.
+const TILES: u8 = 82
+const SHEET: u64 = 576
+/// Pictures of each gun in his hand, for each way he can point it, and of its muzzle.
+const HOLDS: u64 = 8
+const FLASHES: u64 = 4
+/// How long his stance outlasts the button, and the kick and the flash the shot.
+const FOLLOWS: u8 = 12
+const KICKS: u8 = 16
+const FLASH: u8 = 8
+/// Frames it goes on looking for something to draw after the last there was. Longer than anything lasts.
+const AWAKE: u8 = 24
+/// `add_fx` kinds of ours: what a shot does to whatever it meets, and a blast, which burns out in this many frames.
+pub const HIT: u8 = 5
+const BLAST: u8 = 6
+const BLAST_LASTS: u8 = 18
+/// Trails give way to time as well: none is drawn from this line of the frame on.
+const TRAIL_BY: u8 = 104
+const FLASH_BY: u8 = 83
+
+/// How a gun's shots pick their picture. FLIES has one for each axis and a trail that joins on. The rest look the same whichever
+/// way they go and leave their trail where they were: FALLS goes by how fast it falls.
+const FLIES: u8 = 0
+const FALLS: u8 = 1
+const TURNS: u8 = 2
+
+struct Spot { x: i64, y: i64, at: Vec<(i64, i64)> }
+/// Letters are a gun's sprites, lower case in the white palette, a dot for none.
+struct Look {
+    shots: str, mode: u8,
+    // 64 letters each, by what is left of a shot's life.
+    side: str, up: str, tail: str, tail_up: str,
+    // By what is left of the hit, and `hot` for a white first one: its left half, and its right one turned over. A `tall` one is
+    // that and, below, the same turned round. A `thin` one is a sprite wide and as tall, the same both ways. `on` is how far past
+    // the shot it sits, `lift` how far above, `sink` how much further down when the shot came from above. It's in front of the
+    // creature for as long as it has `front` frames left. A blast is four sprites a picture, its left half: above and below,
+    // the inner one first.
+    hit: str, hit_right: str, hot: u8, tall: bool, thin: bool, lift: u8, sink: u8, on: u8, front: u8, blast: str, blast_at: str,
+    // By age: which picture, 0 for none.
+    flash: str, flash_at: str, flashes: Vec<Spot>,
+    held: [str; 3], held_at: str, holds: Vec<Spot>,
+}
+
+/// His stance on the ground, in the order of the guns. See the end of `animations` in knight_hero.
+const STANCE: str = "aim_spark"
+/// Poses of theirs that have no gun: which, and where his hand is. None of a stance's is wider than the old one's, or a full
+/// line would lose a creature.
+const GRIPS: [(str, u8, u8); 1] = [("quick_2", 9, 239)]
+/// How far a shot drives him back, by age. Under 0 is forward.
+const PUSH: [[i64; 16]; 6] = [
+    [1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [3,4,4,4,3,3,3,2,2,2,1,1,1,0,0,0],
+    [-1,-2,-2,-2,-1,-1,-1,0,0,0,0,0,0,0,0,0],
+    [2,3,3,3,3,2,2,2,2,1,1,1,1,0,0,0],
+    [-2,-3,-3,-2,-2,-1,-1,-1,0,0,0,0,0,0,0,0],
+    [1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0],
+]
+
+// ---- the art ----
+
+/// The pictures of a sheet, side by side with a space between them. 1 to 3 as ever, 4 to 6 for a to c.
+struct Picture { w: u64, px: Vec<u8> }
+fn pictures(text: str) -> Vec<Picture> {
+    let out: Vec<Picture> = []
+    let n: u64 = 0
+    let row: u64 = 0
+    let on = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '\n' {
+            if on { row += 1 }
+            on = false
+            n = 0
+            continue
+        }
+        if c == ' ' {
+            if on { n += 1 }
+            continue
+        }
+        on = true
+        if row == 0 && n == out.len() { out.push(Picture { w: 0, px: [] }) }
+        if row == 0 { out[n].w += 1 }
+        out[n].px.push(if c == '.' { 0 } else if c >= 'a' { c - 'a' + 4 } else { c - '0' })
+    }
+    out
+}
+
+/// The 32 bytes of the sprite at (x, y) of a picture, and whether it's fire. Dots an earlier one shows are left out.
+fn sprite(q: Picture, s: Spot, n: u64) -> (Vec<u8>, bool) {
+    let out: Vec<u8> = []
+    let fire = false
+    let rows = q.px.len() / q.w
+    for v in 0..16i64 {
+        let low: u8 = 0
+        let high: u8 = 0
+        for u in 0..8i64 {
+            let x = s.at[n].0 + u
+            let y = s.at[n].1 + v
+            let c: u8 = 0
+            if x >= s.x && y >= s.y && x < s.x + q.w.to_i64() && y < s.y + rows.to_i64() { c = q.px[(y - s.y).to_u64() * q.w + (x - s.x).to_u64()] }
+            for before in 0..n {
+                let b = s.at[before]
+                if x >= b.0 && x < b.0 + 8 && y >= b.1 && y < b.1 + 16 { c = 0 }
+            }
+            if c > 3 {
+                fire = true
+                c -= 3
+            }
+            low = low << 1 | c & 1
+            high = high << 1 | c >> 1
+        }
+        out.push(low)
+        out.push(high)
+    }
+    (move out, fire)
+}
+
+fn byte(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
+
+/// Names the tiles of one picture, which are only stored once however many use them.
+fn store(mut p: pepper.sm83.Asm, mut known: Vec<(Vec<u8>, str)>, name: str, bytes: Vec<u8>) {
+    for k in known {
+        if k.0 == bytes {
+            p.labels.insert(name.clone(), p.labels.get_cloned(k.1) ?? 0)
+            p.banks.insert(name.clone(), p.banks.get_cloned(k.1) ?? 0)
+            return
+        }
+    }
+    let n = p.rom.len() / pepper.sm83.BANK_SIZE
+    if p.rom.len() + bytes.len() > (n + 1) * pepper.sm83.BANK_SIZE { p.bank(n + 1) }
+    p.data(name, bytes)
+    known.push((bytes.clone(), name.clone()))
+}
+
+/// From the start of a bank: every gun's own tiles, then the drawings that are sent one at a time.
+pub fn art(mut p: pepper.sm83.Asm) {
+    let all = looks()
+    p.label("gun_tiles")
+    for look in all {
+        let start = p.rom.len()
+        for q in pictures(look.shots) { p.op(sprite(q, Spot { x: 0, y: 0, at: [(0, 0)] }, 0).0) }
+        assert p.rom.len() - start <= SHEET
+        while p.rom.len() - start < SHEET { p.op([0]) }
+    }
+    let known: Vec<(Vec<u8>, str)> = []
+    for g in 0..GUNS {
+        let sheets = [pictures(all[g].flash), pictures(all[g].held[0]), pictures(all[g].held[1]), pictures(all[g].held[2])]
+        for n in 0..4u64 {
+            for i in 0..sheets[n].len() {
+                let s = if n == 0 { all[g].flashes[i].clone() } else { all[g].holds[(n - 1) * HOLDS + i].clone() }
+                let bytes: Vec<u8> = []
+                for k in 0..s.at.len() { for b in sprite(sheets[n][i], s, k).0 { bytes.push(b) } }
+                store(mut p, mut known, if n == 0 { "gun_flash_tiles${g}_$i" } else { "gun_held_tiles${g}_${(n - 1) * HOLDS + i}" }, bytes)
+            }
+        }
+    }
+}
+
+/// A row as `show_picture` reads it.
+fn row(mut p: pepper.sm83.Asm, tiles: str, list: str, count: u64) {
+    let at = p.labels.get_cloned(tiles) ?? 0
+    assert at != 0
+    p.op([(p.banks.get_cloned(tiles) ?? 0).to_u8(), (at & 255).to_u8(), (at >> 8).to_u8()])
+    p.addr(count.to_u8(), list, 0)
+    p.op([0, 0])
+}
+
+/// A sprite list: y, x, tile and palette for each.
+fn list(mut p: pepper.sm83.Asm, name: str, q: Picture, s: Spot, over: bool, fire: bool) {
+    p.label(name)
+    for n in 0..s.at.len() {
+        let paint = if fire || sprite(q, s, n).1 { pepper.knight_art.HERO_PALETTES[2] } else { pepper.knight_art.HERO_PALETTES[3] }
+        // Turned over, the end of the barrel is as far below his hand as it was above.
+        if over { p.op([byte(-s.at[n].1 - 16), byte(s.at[n].0), (n * 2).to_u8(), paint | 0x40]) } else { p.op([byte(s.at[n].1), byte(s.at[n].0), (n * 2).to_u8(), paint]) }
+    }
+}
+
+// ---- what the engine calls ----
+
+/// In bank 0: memory, and the tiles on their way to video memory.
+pub fn fixed(mut p: pepper.sm83.Asm) {
+    let at: u64 = MEMORY
+    for name in ["gun_age", "gun_seen", "gun_new", "gun_aimed", "gun_left", "gun_page", "gun_n", "gun_busy", "gun_awake"] {
+        p.place(name, at)
+        at += 1
+    }
+    // What was left of each shot when it was last drawn, with bit 7 for a blast.
+    p.place("gun_was", at)
+    p.place("gun_room", at + 6)
+    // Whom a shot that goes on has struck so far.
+    p.place("gun_past", at + 7)
+    p.place("gun_over", at + 13)
+
+    // A third of the gun's tiles in each blank after it's taken in hand, when nothing big goes. The mines and the
+    // swarm have theirs in knight_wax, and the bow sends its own. Any other's are in the sheet all of video memory starts with.
+    p.label("gun_vblank")
+    p.dec("gun_left")
+    p.load("gun_left")
+    p.op([0x47])
+    // HL = its first byte: 192 for each third.
+    ours(mut p)
+    p.when_else(.Z, { p =>
+        p.op([0x68, 0x26, 0])
+        times_192(mut p)
+        p.load("ember")
+        p.cp(pepper.knight_weapons.MINES)
+        p.when(.NZ) { p => p.cp(pepper.knight_weapons.MOTHS) }
+        p.when_else(.Z, { p =>
+            p.de("wax_tiles")
+            p.select_bank("wax_tiles")
+        }, { p =>
+            p.addr(0x11, "arc_data", pepper.knight_arms.SHOT_TILES)
+            p.select_bank("arc_data")
+        })
+        p.op([0x19])
+    }, { p =>
+        p.op([0x3D, 0x4F, 0x87, 0x81, 0x80, 0x6F, 0x26, 0])
+        times_192(mut p)
+        p.de("gun_tiles")
+        p.op([0x19])
+        p.select_bank("gun_tiles")
+    })
+    p.op([0x7C, 0xE0, 0x51, 0x7D, 0xE0, 0x52])
+    // Where to, B thirds on.
+    p.op([0x21, ((0x8000 + TILES.to_u64() * 16) % 256).to_u8(), ((0x8000 + TILES.to_u64() * 16) / 256).to_u8(), 0x11, 192, 0, 0x78, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x19, 0x3D])
+        p.when(.NZ) { p => p.op([0x19]) }
+    }
+    p.io(0x4F, 1)
+    p.op([0x7C, 0xE6, 0x1F, 0xE0, 0x53, 0x7D, 0xE0, 0x54])
+    p.io(0x55, 11)
+    p.io(0x4F, 0)
+    pepper.knight.own_bank(mut p)
+    p.ret()
+}
+fn times_192(mut p: pepper.sm83.Asm) { p.op([0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x54, 0x5D, 0x29, 0x19]) }
+/// Z when the gun in hand isn't one of these. A = which one, from 1.
+pub fn ours(mut p: pepper.sm83.Asm) {
+    p.load("gun_n")
+    p.op([0x3C])
+}
+/// Below the bow's, 22 bytes.
+const MEMORY: u64 = 0xC3A8
+
+/// Gun B is taken in hand: its tiles are on their way, and it hasn't fired yet. The bow sends its own.
+pub fn taken(mut p: pepper.sm83.Asm) {
+    p.set("gun_n", 0xFF)
+    p.op([0x78])
+    for g in 0..GUNS {
+        p.cp(EMBERS[g] - pepper.knight_weapons.SPARK_EMBER)
+        p.when(.Z) { p => p.set("gun_n", g.to_u8()) }
+        p.op([0x78])
+    }
+    p.cp(pepper.knight_bow.BOW - pepper.knight_weapons.SPARK_EMBER)
+    p.a(3)
+    p.when(.Z) { p => p.a(0) }
+    p.store("gun_left")
+    p.set("gun_room", 0xFF)
+    p.set("gun_age", 0xFF)
+}
+
+/// Every frame the world moves, before his animation: a new shot starts everything again.
+pub fn step(mut p: pepper.sm83.Asm) {
+    // Not across a door, or with another gun.
+    p.load("room")
+    p.cp_var("gun_room")
+    p.when(.NZ) { p =>
+        p.store("gun_room")
+        ours(mut p)
+        p.when(.NZ) { p => p.set("gun_left", 3) }
+        for i in 0..6u64 {
+            p.a(0)
+            p.store_at("gun_was", i)
+            p.store_at("gun_past", i)
+        }
+    }
+    p.load("pw_trigger")
+    p.cp_var("gun_seen")
+    p.when_else(.NZ, { p =>
+        p.store("gun_seen")
+        p.assign("gun_aimed", "gun_aim")
+        p.set("gun_new", 1)
+        p.set("gun_awake", AWAKE)
+        p.a(0)
+        p.store("gun_age")
+        // His flame starts over too, but the jet's is one long shot.
+        ours(mut p)
+        p.when(.NZ) { p =>
+            p.cp(JET + 1)
+            p.when(.NZ) { p => p.set("mood_now", 0xFF) }
+        }
+    }, { p =>
+        p.a(0)
+        p.store("gun_new")
+        p.load("gun_age")
+        p.op([0x3C])
+        p.when(.NZ) { p => p.store("gun_age") }
+    })
+}
+
+/// B = the animation picked. A shot starts a stance from its kick, and between two shots he holds the aim. Keeps B.
+pub fn restarts(mut p: pepper.sm83.Asm) {
+    let same = p.fresh()
+    ours(mut p)
+    p.jump_if(.Z, same)
+    p.cp(JET + 1)
+    p.jump_if(.Z, same)
+    p.load("gun_new")
+    p.test_a()
+    p.when_else(.NZ, { p =>
+        p.op([0x78])
+        for name in ["fire_up", "fire_air", "fire_down"] {
+            p.cp(pepper.knight_hero.animation_id(name))
+            p.jump_if(.Z, "start_animation")
+        }
+        p.sub(pepper.knight_hero.animation_id(STANCE))
+        p.cp(GUNS.to_u8())
+        p.jump_if(.C, "start_animation")
+    }, { p =>
+        p.load("anim_steps")
+        p.cp(1)
+        p.when(.Z) { p =>
+            p.load("anim_now")
+            for name in ["fire_up", "fire_air", "fire_down"] {
+                p.cp(pepper.knight_hero.animation_id(name))
+                p.when(.Z) { p => p.set("anim_left", 2) }
+            }
+        }
+    })
+    p.label(same)
+}
+
+/// Returns with his stance on the ground in A, or goes on.
+pub fn stance(mut p: pepper.sm83.Asm) {
+    ours(mut p)
+    p.when(.NZ) { p =>
+        p.add(pepper.knight_hero.animation_id(STANCE) - 1)
+        p.ret()
+    }
+}
+
+/// Standing still he sees a shot through, though the button is up already. Returns with the animation in A, or goes on.
+pub fn follows(mut p: pepper.sm83.Asm) {
+    p.load("want_gun")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("gun_age")
+        p.cp(FOLLOWS)
+        p.when(.C) { p =>
+            p.load("ground")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.load("speed")
+                p.test_a()
+                p.when(.Z) { p =>
+                    let others = p.fresh()
+                    ours(mut p)
+                    p.jump_if(.Z, others)
+                    p.load("gun_aimed")
+                    p.test_a()
+                    p.a(pepper.knight_hero.animation_id("fire_up"))
+                    p.ret_if(.NZ)
+                    stance(mut p)
+                    p.label(others)
+                }
+            }
+        }
+    }
+}
+
+/// In the bank of what he holds, before anything of him is drawn: puts the gun into a pose that has none, and the kick into
+/// his whole body.
+pub fn carry(mut p: pepper.sm83.Asm) {
+    let found = p.fresh()
+    let none = p.fresh()
+    let next = p.fresh()
+    p.load("anim_now")
+    p.sub(pepper.knight_hero.animation_id(STANCE))
+    p.cp(GUNS.to_u8())
+    p.when(.C) { p =>
+        p.load("anim_shown")
+        p.op([0x47])
+        p.hl("gun_grips")
+        p.label(next)
+        p.op([0x2A, 0xB8])
+        p.jump_if(.Z, found)
+        p.op([0x23, 0x23, 0x3C])
+        p.jump_if(.NZ, next)
+        p.jump(none)
+        p.label(found)
+        p.op([0x2A])
+        p.store_at("body", 8)
+        p.op([0x7E])
+        p.store_at("body", 9)
+        p.a(32)
+        p.store_at("body", 10)
+        p.a(255)
+        p.store_at("body", 13)
+        p.label(none)
+    }
+    armed(mut p)
+    p.when(.NZ) { p =>
+        p.load("gun_age")
+        p.cp(KICKS)
+        p.when(.C) { p =>
+            p.op([0x4F])
+            p.load("gun_n")
+            p.op([0xCB, 0x37, 0xB1, 0x5F, 0x16, 0])
+            p.hl("gun_push")
+            p.op([0x19, 0x4E])
+            p.load_at("body", 10)
+            p.and(31)
+            p.when_else(.Z, { p =>
+                p.load("face")
+                p.test_a()
+                p.op([0x79])
+                p.when(.Z) { p => p.op([0x2F, 0x3C]) }
+                p.add_var("feet_x")
+                p.store("feet_x")
+            }, { p =>
+                // Half as far up or down, but never into the floor.
+                p.op([0x3D])
+                p.op([0x79])
+                p.when_else(.Z, { p =>
+                    p.load("ground")
+                    p.test_a()
+                    p.op([0x79])
+                    p.when(.NZ) { p => p.a(0) }
+                    p.op([0xCB, 0x2F])
+                }, { p => p.op([0xCB, 0x2F, 0x2F, 0x3C]) })
+                p.add_var("feet_y")
+                p.store("feet_y")
+            })
+        }
+    }
+}
+
+/// NZ when there's a gun of these in his hand. Overwrites A.
+fn armed(mut p: pepper.sm83.Asm) {
+    p.load_at("body", 10)
+    p.op([0x3C])
+    p.when(.NZ) { p => p.and(32) }
+    p.when(.NZ) { p => ours(mut p) }
+}
+
+/// NZ while the muzzle flashes, which has the place of what he kicked up. Overwrites A.
+pub fn flashing(mut p: pepper.sm83.Asm) {
+    p.load("gun_age")
+    p.cp(FLASH)
+    p.a(0)
+    p.when(.C) { p => armed(mut p) }
+    p.test_a()
+}
+
+/// B = the way his gun points, a row of `hero_guns`. HL = its drawing, for `show_picture`.
+pub fn hand(mut p: pepper.sm83.Asm) {
+    p.op([0x78])
+    p.and(31)
+    p.op([0x47])
+    drawing(mut p)
+    p.op([0x87, 0x87, 0x87, 0x4F])
+    p.load("gun_n")
+    p.op([0xCB, 0x37, 0x87, 0x47])
+    p.load("gun_age")
+    p.cp(32)
+    p.when(.NC) { p =>
+        p.load("frame")
+        p.and(0x38)
+        p.a(31)
+        p.when(.Z) { p => p.a(30) }
+    }
+    p.op([0xB0, 0x5F, 0x16, 0])
+    p.hl("gun_held_at")
+    p.op([0x19, 0x7E, 0xB1, 0x6F, 0x26, 0, 0x29, 0x29, 0x29])
+    p.de("gun_held")
+    p.op([0x19])
+}
+
+/// A = which of a gun's sets of drawings is for the way B he points it, three to a gun.
+fn drawing(mut p: pepper.sm83.Asm) {
+    p.load("gun_n")
+    p.op([0x4F, 0x87, 0x81, 0x80])
+}
+
+/// The tables `carry` and `hand` read, in the same bank.
+pub fn tables(mut p: pepper.sm83.Asm) {
+    let all = looks()
+    // `show_picture` knows a row by its address alone, whatever its bank, and these share a place with the blades' strokes.
+    assert (p.labels.get_cloned("hero_kicks_end") ?? 0xFFFF) <= (p.labels.get_cloned("gun_flash_rows") ?? 0)
+    assert (p.labels.get_cloned("gun_tables_end") ?? 0xFFFF) <= (p.labels.get_cloned("weapon_arcs") ?? 0)
+    p.label("gun_grips")
+    // The low half of a pose's number is enough among the few of a stance.
+    for g in GRIPS { p.op([(pepper.knight_hero.frame_id(g.0) & 255).to_u8(), g.1, g.2]) }
+    p.op([255, 0, 0])
+    p.label("gun_push")
+    for q in PUSH { for n in q { p.op([byte(n)]) } }
+    p.label("gun_held_at")
+    for look in all {
+        assert look.held_at.len() == 32
+        for i in 0..32u64 { p.op([look.held_at.byte(i) - '0']) }
+    }
+    for g in 0..GUNS {
+        for n in 0..3u64 {
+            let sheet = pictures(all[g].held[n])
+            assert sheet.len() == HOLDS
+            for i in 0..HOLDS {
+                let s = all[g].holds[n * HOLDS + i].clone()
+                assert s.at.len() <= pepper.knight_hero.MOST_HELD
+                list(mut p, "gun_held_list${g}_${n * HOLDS + i}", sheet[i], s, false, false)
+            }
+        }
+    }
+    p.label("gun_held")
+    for g in 0..GUNS { for i in 0..3 * HOLDS { row(mut p, "gun_held_tiles${g}_$i", "gun_held_list${g}_$i", all[g].holds[i].at.len()) } }
+}
+
+/// The sprite a letter stands for: its tile and its colours. A dot is tile 0, which isn't one of ours.
+fn letter(c: u8, hot: bool) -> (u8, u8) {
+    if c == '.' { return (0, 0) }
+    let low = c >= 'a'
+    let n = if low { c - 'a' } else { c - 'A' }
+    assert n < 18
+    (TILES + n * 2, if low || hot { 10 } else { 11 })
+}
+
+/// Everything that's drawn after the creatures, in a bank of its own.
+pub fn code(mut p: pepper.sm83.Asm) {
+    let all = looks()
+    // Two pages a gun, tiles and then colours: the side's 64, up and down, and the trail of each.
+    p.align_page()
+    p.label("gun_looks")
+    for look in all {
+        for half in 0..2u64 {
+            for lane in [look.side.clone(), look.up.clone(), look.tail.clone(), look.tail_up.clone()] {
+                assert lane.len() == 64
+                for i in 0..64u64 {
+                    let q = letter(lane.byte(i), false)
+                    p.op([if half == 0 { q.0 } else { q.1 }])
+                }
+            }
+        }
+    }
+    p.label("gun_hits")
+    for look in all { for i in 0..16u64 {
+        for half in [look.hit.clone(), look.hit_right.clone()] {
+            let q = if i < half.len() { letter(half.byte(half.len() - 1 - i), look.hot > 0 && i + 1 == half.len()) } else { (0u8, 0u8) }
+            p.op([q.0, q.1])
+        }
+    } }
+    for g in 0..GUNS {
+        let look = all[g].clone()
+        if look.blast.len() == 0 { continue }
+        p.label("gun_blast_at$g")
+        assert look.blast_at.len() == BLAST_LASTS.to_u64()
+        for i in 0..look.blast_at.len() { p.op([(look.blast_at.byte(i) - '0') * 4]) }
+        p.label("gun_blasts$g")
+        for i in 0..look.blast.len() { p.op([letter(look.blast.byte(i), false).0]) }
+    }
+    p.label("gun_sinks")
+    for look in all { p.op([look.sink]) }
+    p.label("gun_ons")
+    for look in all { p.op([look.on]) }
+    p.label("gun_fronts")
+    for look in all { p.op([look.front]) }
+    p.label("gun_flash_at")
+    for look in all { for i in 0..FLASH.to_u64() { p.op([look.flash_at.byte(i) - '0']) } }
+    for g in 0..GUNS {
+        let sheet = pictures(all[g].flash)
+        let n = sheet.len() / 2
+        for i in 0..n * 2 {
+            list(mut p, "gun_flash_list${g}_$i", sheet[i], all[g].flashes[i], false, true)
+            if i >= n { list(mut p, "gun_flash_list${g}_${i + n}", sheet[i], all[g].flashes[i], true, true) }
+        }
+    }
+    p.label("gun_flash_rows")
+    for g in 0..GUNS {
+        let n = all[g].flashes.len() / 2
+        for way in 0..3u64 { for k in 0..FLASHES {
+            let i = if k < n { k } else { n - 1 }
+            let from = if way == 0 { i } else { n + i }
+            row(mut p, "gun_flash_tiles${g}_$from", "gun_flash_list${g}_${way * n + i}", all[g].flashes[from].at.len())
+        } }
+    }
+    p.label("gun_tables_end")
+
+    // Before the creatures are drawn, and right after him: what's new to flash.
+    p.label("gun_front")
+    p.load("gun_awake")
+    p.test_a()
+    p.when(.NZ) { p => p.dec("gun_awake") }
+    p.load("shots_n")
+    p.test_a()
+    p.when(.NZ) { p => p.set("gun_awake", AWAKE) }
+    marks(mut p)
+    // Anything to flash?
+    p.load("gun_age")
+    p.cp(FLASH)
+    p.a(0)
+    p.op([0x17, 0x4F])
+    for i in 0..pepper.knight.FX_SLOTS {
+        let next = p.fresh()
+        p.hl("fx$i")
+        p.op([0x2A, 0xB7])
+        p.jump_if(.Z, next)
+        p.op([0x7E, 0xFE, HIT])
+        p.when(.NC) { p =>
+            p.op([0x0C, 0xFE, BLAST])
+            p.when(.Z) { p => p.op([0xCB, 0xF9]) }
+        }
+        p.label(next)
+    }
+    p.load("boss_phase")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0xCB, 0xB9]) }
+    p.op([0x79])
+    p.store("gun_busy")
+    p.test_a()
+    p.ret_if(.Z)
+    p.set("gun_awake", AWAKE)
+    // With one creature about there's room on its lines for a hit in front of it. With more, or a boss, the hits come after.
+    p.op([0x1E, 0xFF])
+    let after = p.fresh()
+    p.load("boss_phase")
+    p.test_a()
+    p.jump_if(.NZ, after)
+    // Not how many were drawn the last time: one that's new has to be seen as well.
+    let more = p.fresh()
+    let gone = p.fresh()
+    p.op([0x06, 2])
+    p.hl("actors")
+    p.label(more)
+    p.op([0x7E, 0xB7])
+    p.jump_if(.Z, gone)
+    p.op([0x26, 0xDC, 0x7D, 0xC6, pepper.knight.M_ATTR, 0x6F, 0x7E, 0x3C])
+    p.when(.NZ) { p =>
+        p.op([0x05])
+        p.jump_if(.Z, after)
+    }
+    p.op([0x7D, 0xD6, pepper.knight.M_ATTR, 0x6F, 0x26, 0xC4])
+    p.label(gone)
+    p.op([0x7D, 0xC6, 16, 0x6F])
+    p.cp(pepper.knight.ACTOR_SLOTS * 16)
+    p.jump_if(.NZ, more)
+    p.load("gun_n")
+    p.hl("gun_fronts")
+    at_a(mut p)
+    p.op([0x5E])
+    p.label(after)
+    p.op([0x7B])
+    p.store("gun_over")
+    p.op([0x3C])
+    p.ret_if(.Z)
+    hits(mut p, FRONT)
+    p.ret()
+
+    // The shots themselves, one sprite each as ever.
+    p.label("gun_draw")
+    p.load("shots_n")
+    p.test_a()
+    p.when(.NZ) { p => p.call("gun_heads") }
+    p.ret()
+
+    // Blasts come before the stars, which are for later on a full line.
+    p.label("gun_blasts")
+    hits(mut p, BLASTS)
+    p.ret()
+
+    // HL = the place of a shot that has struck something: a flash there, on the side it came from. C = how many so far.
+    p.label("gun_struck")
+    p.op([0x0C, 0x2A])
+    p.sub(4)
+    p.op([0x47, 0x2A, 0x57, 0x2A, 0xB7])
+    p.when_else(.NZ, { p =>
+        // As far on as the gun's hits go.
+        p.op([0x07, 0x9F, 0x5F])
+        p.load("gun_n")
+        p.hl("gun_ons")
+        at_a(mut p)
+        p.op([0x7E, 0xAB, 0x93, 0x80, 0x47])
+    }, { p =>
+        p.op([0xCB, 0x7E])
+        p.when(.Z) { p =>
+            p.load("gun_n")
+            p.hl("gun_sinks")
+            at_a(mut p)
+            p.op([0x7E, 0x82, 0x57])
+        }
+    })
+    // One that left by a door hasn't.
+    p.load("cam_x")
+    p.op([0x5F, 0x78, 0x93])
+    p.cp(146)
+    p.ret_if(.NC)
+    p.op([0x78])
+    p.store("fx_x")
+    p.op([0x7A])
+    p.store("fx_y")
+    p.set("fx_kind", HIT)
+    p.jump("add_fx")
+    p.label("gun_blast")
+    p.op([0x2A])
+    p.store("fx_x")
+    p.op([0x7E])
+    p.store("fx_y")
+    p.set("fx_kind", BLAST)
+    p.call("add_fx")
+    p.op([0x2B, 0x2B, 0x2B, 0x2B, 0x36, BLAST_LASTS, 0xC9])
+
+    // The hits and the muzzle, when there are any: after the creatures and the shots, so they're what gives way on a full line,
+    // and after the words and the glow over his head.
+    p.label("gun_flashes")
+    hits(mut p, BEHIND)
+    // The trails have begun by the time it fades.
+    p.call("gun_tails")
+    p.jump("gun_flash")
+
+    // Without any, the trails are last of all.
+    p.label("gun_trails")
+    ours(mut p)
+    p.ret_if(.Z)
+    p.load("gun_busy")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.label("gun_tails")
+    p.load("shots_n")
+    p.test_a()
+    p.ret_if(.Z)
+    // Next to two creatures a line has no room for one, and `arm_lines` needs the time.
+    p.load("arm_count")
+    p.cp(2)
+    p.ret_if(.Z)
+    p.op([0xF0, 0x44])
+    p.cp(TRAIL_BY)
+    p.ret_if(.NC)
+    for part in ["trail", "heads"] {
+        if part == "heads" { p.label("gun_heads") }
+        p.load("gun_n")
+        p.op([0x4F, 0x87])
+        p.hl("gun_looks")
+        p.op([0x84])
+        p.store("gun_page")
+        p.op([0x79])
+        for mode in [FALLS, TURNS] { for g in 0..GUNS { if all[g].mode == mode {
+            p.cp(g.to_u8())
+            p.jump_if(.Z, "gun_${part}_$mode")
+        } } }
+        for mode in [FLIES, FALLS, TURNS] {
+            p.label("gun_${part}_$mode")
+            for i in 0..6u64 { shot(mut p, i, mode, part == "trail") }
+            p.ret()
+        }
+    }
+
+    // At the end of the barrel, as long as he holds it.
+    p.label("gun_flash")
+    p.load("gun_age")
+    p.cp(FLASH)
+    p.ret_if(.NC)
+    p.op([0x4F])
+    // Next to two creatures only as long as `arm_lines` will still have the time it needs.
+    p.load("arm_count")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.op([0xF0, 0x44])
+        p.cp(FLASH_BY)
+        p.ret_if(.NC)
+    }
+    armed(mut p)
+    p.ret_if(.Z)
+    p.load("gun_n")
+    p.op([0x87, 0x87, 0x87, 0xB1, 0x5F, 0x16, 0])
+    p.hl("gun_flash_at")
+    p.op([0x19, 0x7E, 0xB7])
+    p.ret_if(.Z)
+    p.op([0x3D, 0x5F])
+    p.load_at("body", 10)
+    p.and(31)
+    p.op([0x47])
+    drawing(mut p)
+    p.op([0x87, 0x87, 0xB3, 0xF5])
+    p.load("face")
+    p.call("face_by")
+    p.load_at("body", 8)
+    p.op([0x57])
+    p.load_at("body", 9)
+    p.op([0x5F])
+    p.call("attach")
+    p.a(0)
+    p.store("p_paint")
+    p.set("p_tile", pepper.knight_art.HERO_TILES[2])
+    p.op([0xF1, 0x6F, 0x26, 0, 0x29, 0x29, 0x29])
+    p.de("gun_flash_rows")
+    p.op([0x19])
+    p.addr(0x01, "pictures", 2 * pepper.knight.PICTURE_BYTES)
+    p.jump("show_picture")
+
+    // Flash C with B frames left, at the corner (s_x, s_y) of whoever was hit, or of the shot that went off.
+    p.label("gun_fx")
+    p.op([0x79])
+    p.cp(BLAST)
+    p.jump_if(.Z, "gun_burst")
+    p.load("gun_n")
+    p.op([0xCB, 0x37, 0xB0, 0x6F, 0x26, 0, 0x29, 0x29])
+    p.de("gun_hits")
+    p.op([0x19, 0x7E, 0xB7])
+    p.ret_if(.Z)
+    for g in 0..GUNS { if all[g].lift > 0 {
+        p.load("gun_n")
+        p.cp(g.to_u8())
+        p.when(.Z) { p =>
+            p.load("s_y")
+            p.sub(all[g].lift)
+            p.store("s_y")
+        }
+    } }
+    p.load("gun_n")
+    for g in 0..GUNS { if all[g].tall || all[g].thin {
+        p.cp(g.to_u8())
+        p.jump_if(.Z, if all[g].thin { "gun_thin" } else { "gun_tall" })
+    } }
+    p.jump("gun_wide")
+    // One sprite wide, in the middle: the shot goes on through it, and a line has room for both.
+    p.label("gun_thin")
+    p.load("s_y")
+    p.sub(8)
+    p.store("s_y")
+    p.op([0x2A, 0x57, 0x5E, 0xD5])
+    p.a(4)
+    p.call("gun_half")
+    p.load("s_y")
+    p.add(16)
+    p.store("s_y")
+    p.op([0xD1, 0xCB, 0xF3])
+    p.a(4)
+    p.jump("gun_half")
+    // HL = its four bytes. The left half, then the right.
+    p.label("gun_wide")
+    p.op([0x2A, 0x57, 0x2A, 0x5F, 0xE5])
+    p.a(0)
+    p.call("gun_half")
+    p.op([0xE1, 0x2A, 0x57, 0x7E, 0xEE, 0x20, 0x5F])
+    p.a(8)
+    // Tile D, colours E, A to the right of the corner.
+    p.label("gun_half")
+    p.op([0x47])
+    p.load("s_x")
+    p.op([0x80, 0x47])
+    p.load("s_y")
+    p.op([0x4F])
+    p.jump("gun_dot")
+    p.label("gun_tall")
+    p.load("s_y")
+    p.sub(8)
+    p.store("s_y")
+    p.op([0xE5])
+    p.call("gun_wide")
+    p.load("s_y")
+    p.add(16)
+    p.store("s_y")
+    p.op([0xE1, 0x2A, 0x57, 0x2A, 0xEE, 0x60, 0x5F, 0xE5])
+    p.a(8)
+    p.call("gun_half")
+    p.op([0xE1, 0x2A, 0x57, 0x7E, 0xEE, 0x40, 0x5F])
+    p.a(0)
+    p.jump("gun_half")
+
+    p.label("gun_burst")
+    p.load("gun_n")
+    for g in 0..GUNS { if all[g].blast.len() > 0 {
+        p.cp(g.to_u8())
+        p.when(.Z) { p =>
+            p.hl("gun_blast_at$g")
+            p.de("gun_blasts$g")
+            p.jump("gun_bursts")
+        }
+    } }
+    p.ret()
+    p.label("gun_bursts")
+    p.op([0x78, 0x85, 0x6F, 0x8C, 0x95, 0x67, 0x7E, 0x83, 0x6F, 0x8A, 0x95, 0x67])
+    for n in 0..4u8 {
+        let next = p.fresh()
+        p.op([0x2A, 0xB7])
+        p.jump_if(.Z, next)
+        p.op([0xE5, 0x57, 0x1E, 11])
+        for side in 0..2u8 {
+            if side == 1 { p.op([0xCB, 0xEB]) }
+            p.load("s_x")
+            // The middle is four dots into the shot. Inner ones either side of it, then the outer.
+            p.op([0xC6, byte((if n % 2 == 0 { 4i64 } else { 12 }) * (side.to_i64() * 2 - 1)), 0x47])
+            p.load("s_y")
+            if n < 2 { p.sub(16) }
+            p.op([0x4F])
+            p.call("gun_dot")
+        }
+        p.op([0xE1])
+        p.label(next)
+    }
+    p.ret()
+
+    // One sprite at (B, C) in the room, as below.
+    p.label("gun_spot")
+    p.op([0x78])
+    p.sub_var("cam_x")
+    p.op([0x47, 0x79])
+    p.sub_var("cam_y")
+    p.op([0x4F])
+    // One sprite at (B, C) on the screen, tile D, colours E, which it keeps. Skipped off screen or in a full list.
+    p.label("gun_dot")
+    p.op([0x79, 0xC6, 16, 0x4F, 0x3D])
+    p.cp(159)
+    p.ret_if(.NC)
+    p.op([0x78, 0xC6, 8, 0x47, 0x3D])
+    p.cp(167)
+    p.ret_if(.NC)
+    p.load("oam_i")
+    p.cp(160)
+    p.ret_if(.Z)
+    p.op([0x6F, 0x26, 0xC0, 0x71, 0x2C, 0x70, 0x2C, 0x72, 0x2C, 0x73, 0x2C, 0x7D])
+    p.store("oam_i")
+    p.ret()
+    p.label("gun_end")
+}
+
+/// HL on by A.
+fn at_a(mut p: pepper.sm83.Asm) {
+    p.op([0x85, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+}
+
+/// Draws every hit or blast of one of these kinds. FRONT and BLASTS come before `draw_fx` has counted this frame, BEHIND after.
+/// A hit is in FRONT for as long as `gun_over` allows, and a boss has it all BEHIND.
+const FRONT: u8 = 0
+const BLASTS: u8 = 1
+const BEHIND: u8 = 2
+fn hits(mut p: pepper.sm83.Asm, part: u8) {
+    for i in 0..pepper.knight.FX_SLOTS {
+        let next = p.fresh()
+        let draw = p.fresh()
+        p.load("fx$i")
+        p.test_a()
+        p.jump_if(.Z, next)
+        p.op([0x47])
+        p.load_at("fx$i", 1)
+        p.op([0x4F])
+        p.cp(if part == BLASTS { BLAST } else { HIT })
+        p.jump_if(if part == BEHIND { .C } else { .NZ }, next)
+        if part != BEHIND {
+            p.op([0x05])
+            p.jump_if(.Z, next)
+        } else {
+            p.when(.NZ) { p =>
+                p.load("boss_phase")
+                p.test_a()
+                p.jump_if(.Z, next)
+                p.jump(draw)
+            }
+        }
+        if part != BLASTS {
+            p.load("gun_over")
+            p.op([0x3D, 0xB8])
+            p.jump_if(if part == FRONT { .NC } else { .C }, next)
+        }
+        p.label(draw)
+        p.load_at("fx$i", 2)
+        p.sub_var("cam_x")
+        p.store("s_x")
+        p.load_at("fx$i", 3)
+        p.sub_var("cam_y")
+        p.store("s_y")
+        p.call("gun_fx")
+        p.label(next)
+    }
+}
+
+/// Finds what the shots struck since they were last drawn, by what's gone from their slots. It's done here and not where a
+/// hit is dealt because the engine puts a hit off when a frame is full, so not a line may be added there.
+fn marks(mut p: pepper.sm83.Asm) {
+    p.op([0x0E, 0])
+    for i in 0..6u64 {
+        p.load_at("shots", i * 8)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x47])
+            p.load_at("shots", i * 8 + 7)
+            p.and(128)
+            p.op([0xB0])
+        }
+        p.addr(0x21, "gun_was", i)
+        p.op([0x46, 0x77, 0xA8, 0xE6, 128])
+        p.when_else(.NZ, { p =>
+            p.op([0x7E, 0xB7])
+            p.addr(0x21, "shots", i * 8 + 1)
+            p.when(.NZ) { p => p.call("gun_blast") }
+        }, { p =>
+            // Gone, with more than a frame left.
+            p.op([0x7E, 0xB7])
+            p.when(.Z) { p =>
+                p.op([0x78])
+                p.cp(2)
+                p.addr(0x21, "shots", i * 8 + 1)
+                p.when(.NC) { p => p.call("gun_struck") }
+            }
+        })
+    }
+    // The needle and the halo go on, and mark whom they've struck.
+    let ends = p.fresh()
+    let goes = p.fresh()
+    p.load("gun_n")
+    p.cp(NEEDLE)
+    p.jump_if(.Z, goes)
+    p.cp(HALO)
+    p.jump_if(.NZ, ends)
+    p.label(goes)
+    for i in 0..6u64 {
+        let next = p.fresh()
+        p.load_at("shots", i * 8 + 7)
+        p.op([0xE6, 31, 0x47])
+        p.load_at("shots", i * 8 + 6)
+        p.op([0xA8, 0x47])
+        p.load_at("shots", i * 8)
+        p.test_a()
+        p.when(.Z) { p => p.op([0x47]) }
+        p.addr(0x21, "gun_past", i)
+        p.op([0x7E, 0x70, 0xB8])
+        p.jump_if(.Z, next)
+        p.op([0x78, 0xB7])
+        p.addr(0x21, "shots", i * 8 + 1)
+        p.when(.NZ) { p => p.call("gun_struck") }
+        p.label(next)
+    }
+    p.label(ends)
+    // A star on whoever was struck becomes one of those, or goes where there's one already.
+    let theirs = p.fresh()
+    let struck = p.fresh()
+    p.load("blow")
+    p.and(127)
+    p.cp(pepper.knight.BLOW_SHOT)
+    p.jump_if(.Z, struck)
+    p.cp(pepper.knight.BLOW_BACK)
+    p.jump_if(.NZ, theirs)
+    p.label(struck)
+    for i in 0..pepper.knight.FX_SLOTS {
+        let next = p.fresh()
+        p.hl("fx$i")
+        p.op([0x2A, 0xFE, 6])
+        p.jump_if(.NZ, next)
+        p.op([0x7E, 0xFE, 1])
+        p.jump_if(.NZ, next)
+        p.op([0x36, HIT, 0x2B, 0x36, 9, 0x79, 0xB7])
+        p.when(.NZ) { p => p.op([0x0D, 0x36, 0]) }
+        p.label(next)
+    }
+    p.label(theirs)
+}
+
+/// One slot's shot, or its trail.
+fn shot(mut p: pepper.sm83.Asm, i: u64, mode: u8, tail: bool) {
+    let at = i * 8
+    let done = p.fresh()
+    p.load_at("shots", at)
+    p.test_a()
+    p.jump_if(.Z, done)
+    p.op([0x4F])
+    // A blast has a picture of its own.
+    p.load_at("shots", at + 7)
+    p.op([0xCB, 0x7F])
+    p.jump_if(.NZ, done)
+    if mode == FALLS {
+        p.op([0x79, 0xE6, 2, 0x87, 0x87, 0x87, 0x4F])
+        p.load_at("shots", at + 4)
+        p.op([0xC6, 8, 0xE6, 15, 0xB1, 0x6F])
+    } else {
+        p.op([0x79])
+        p.cp(64)
+        p.when(.NC) { p => p.op([0xE6, 31, 0xF6, 32]) }
+        p.op([0x6F])
+    }
+    // E = which way round it goes.
+    p.op([0x1E, 0])
+    p.load_at("shots", at + 3)
+    p.op([0x47])
+    if mode == FLIES {
+        p.op([0xB7])
+        p.when_else(.Z, { p =>
+            p.op([0xCB, 0xF5])
+            p.load_at("shots", at + 4)
+            p.op([0xCB, 0x7F])
+            p.when(.Z) { p => p.op([0x1E, 0x40]) }
+        }, { p =>
+            p.op([0xCB, 0x7F])
+            p.when(.NZ) { p => p.op([0x1E, 0x20]) }
+        })
+    } else {
+        p.op([0xCB, 0x7F])
+        p.when(.NZ) { p => p.op([0x1E, 0x20]) }
+    }
+    if tail { p.op([0xCB, 0xFD]) }
+    p.load("gun_page")
+    p.op([0x67, 0x7E, 0xB7])
+    p.jump_if(.Z, done)
+    p.op([0x57, 0x24, 0x7E, 0xAB, 0x5F])
+    if !tail {
+        p.load_at("shots", at + 1)
+        p.op([0x47])
+        p.load_at("shots", at + 2)
+        p.op([0x4F])
+    } else if mode == FLIES {
+        // It joins on behind.
+        p.load_at("shots", at + 1)
+        p.op([0x47])
+        p.load_at("shots", at + 2)
+        p.op([0x4F, 0xCB, 0x75])
+        p.when_else(.NZ, { p =>
+            p.op([0xCB, 0x73, 0x79])
+            p.when_else(.Z, { p => p.add(16) }, { p => p.sub(16) })
+            p.op([0x4F])
+        }, { p =>
+            p.op([0xCB, 0x6B, 0x78])
+            p.when_else(.Z, { p => p.sub(8) }, { p => p.add(8) })
+            p.op([0x47])
+        })
+    } else {
+        // Where it was two frames ago.
+        p.op([0x78, 0x87, 0x47])
+        p.load_at("shots", at + 1)
+        p.op([0x90, 0x47])
+        p.load_at("shots", at + 4)
+        p.op([0x87, 0x4F])
+        p.load_at("shots", at + 2)
+        p.op([0x91, 0x4F])
+    }
+    p.call("gun_spot")
+    p.label(done)
+}
+
+test "every gun has everything" {
+    let all = looks()
+    assert all.len() == GUNS
+    for look in all {
+        assert pictures(look.shots).len() <= 18
+        assert look.flash_at.len() == FLASH.to_u64()
+        assert pictures(look.flash).len() == look.flashes.len()
+        assert look.holds.len() == 3 * HOLDS
+        // The place of a stroke has 22 tiles.
+        for s in look.flashes { assert s.at.len() <= pepper.knight_hero.MOST_ARC }
+    }
+}
+
+test "a gun in his hand is never wider than it was" {
+    // Creatures come after it in the list, so another sprite on a line would cost them one.
+    for look in looks() { for n in 0..3u64 { for i in 0..HOLDS {
+        let s = look.holds[n * HOLDS + i].clone()
+        assert s.at.len() <= look.holds[n * HOLDS].at.len()
+    } } }
+}
+
+// ---- drawn by work/art/draw/guns.py ----
+
+const SPARK_SHOTS: str = """
+    ..2..... .1...... ......2. ...131.. ...131.. ...131.. ..1..... ........ ..131... ....131. ........ ....232. ...232.. ........ ........ ........ ........ ........
+    ....1... .1...... ........ ..1313.. ...3131. ..1313.. .....1.. ........ .131.... ....131. ........ ....232. ..232... ........ ........ ....2... ........ ........
+    ....31.. .31..... ....1... .1313... ....3131 ..133... 1....31. ..1..... 1331.... .....131 ........ ...232.. ..232... ........ ........ ........ ........ .....1..
+    ...1331. 133..... ...1311. 1331.... .....133 .131.... 3...1331 .131.... ..1331.. ...1331. ........ ...232.. ..232... ........ ...3.... ........ ...2.... ........
+    1..31131 3131..31 1..31331 ..1331.. ...1331. ..1331.. 31..3113 .3131... ....1331 ..131... ........ ..2332.. ...232.. ........ ....3... .....1.. ....2... ........
+    3.13.313 3.13.313 3.13.313 ....1331 .1331... ....131. 13.13..1 13.13.11 .....133 .131.... ........ ...2232. ....232. ........ .....3.. ........ .....2.. ........
+    3131..31 1..31131 3131..31 .....133 1331.... .....131 .3131... 31..3133 ...1331. ..1331.. ........ .....232 .....232 ........ ......3. ........ ........ ........
+    133..... ...1331. 131..... ...1331. ..1331.. ...1331. .133.... 1...1311 .1331... ....131. .......2 .....233 ....232. 2....... .....3.. ........ ........ ........
+    .31..... ....31.. .1...... .1331... ....1331 ..131... ..31.... .....1.. ........ ........ ........ ....2322 ...232.. 322..... ....3... 22...... ........ 1.......
+    .1...... ....1... ........ 1331.... .....133 .131.... ..1..... ........ ........ ........ 222..... ...232.. ..2332.. 2332.... ....3... ..2..... ........ .1......
+    .....1.. ....2... 2....... ..1331.. ...1331. ..1331.. ........ .....1.. ........ ........ 3332.... ..232... ...2232. .2232... ........ ...2.... .......1 ..1.....
+    ........ ........ ........ ....1331 .1331... ....131. ........ ........ ........ ........ 22232222 ...23222 .....232 ..232... ........ ...2.... ........ ........
+    ........ ........ ........ .....133 1331.... .....131 ........ ........ ........ ........ ..232333 22..2333 ......23 ..232..2 ........ ...2.... ........ ........
+    ........ ........ ........ ...1331. ..1331.. ...1331. ........ ........ ........ ........ ...23333 33223333 22222233 ..232.33 2......1 ........ .2...... ........
+    ........ ........ ........ .1331... ....1331 ..131... ........ ........ ........ ........ ...23333 22323333 33333333 ..233333 .2...... ......2. ........ ........
+    ........ ........ ........ 1331.... .....133 .131.... ........ ........ ........ ........ ...23333 ..233333 22222333 ...22333 ..2..... ........ ........ ........
+    """
+
+const SPARK_FLASH: str = """
+    ...........2222.. ..........3 .......1.. ........1.......... 3.....................3 .........2...........
+    ........1..2..... ........33. .......1.. ........1.......... .3....................3 ..............1......
+    .11....11.2...... .......3... .....11... 2.......1.......... .3...................3. 11...................
+    .12...22122...... .......3... ...11..... 2......121.......22 ..3333............3333. ..1.................1
+    .13132322........ 2......3... .......... 2......121.....22.. ......3..........3..... ..1................1.
+    .1333331......... 2......3... .2........ 22.....131.....2... ......3.........3...... ...1..............1..
+    .3333333......... .2...33.... .......... ..22...131.....2... ..........222.......... ...1.................
+    .3333333221111... .2......... .......... ...2...232.....2... .........23332......... .................2...
+    33333333333322111 ........... .......... .1112..232...221... .........23332......... .....2...............
+    .3333333221111... .222....... .........2 ..1221333331221.... ......22.23332.22...... ...........1.........
+    .3333333......... 23332...... .......... ...23333333332..... ....22....222....22.... .....................
+    .1333331......... 23332...... 1......... ....233333332...... ....................... .....................
+    .1313232......... 23332...... .......... ....333333333...... ....................... .....................
+    .12...222........ .222....... .......... ....133333331...... ....................... .....................
+    .11....12........ ........... ........1. ..1233333333321.... ....................... .....................
+    ........12222.... .2......... .......... ..1111333331111.... ....................... .....................
+    ............2.... .2...3..... .......... ........3.......... ....................... .....................
+    .............2... 2.....3.... ..2....... ................... ....................... .....................
+    .............2... 2......3... ....1..... ................... ....................... .....................
+    ................. .......3... .....1.... ................... ....................... .....................
+    ................. .......3... ......1... ................... ....................... .....................
+    ................. .......33.. .......... ................... ....................... .....................
+    ................. .........33 .......... ................... ....................... .....................
+    """
+
+const SPARK_HELD_RIGHT: str = """
+    .333333. .cccccc. .333333. .333333. .333333. .333333. .333333. .333333.
+    12222221 abbbbbba 12222221 12222221 12222221 13222221 13222221 12222221
+    11111111 aaaaaaaa 11111111 11111111 11111111 11111111 11111111 11111111
+    121..... aba..... 121..... 121..... 121..... 121..... 121..... 121.....
+    11...... aa...... 11...... 11...... 11...... 11...... 11...... 11......
+    """
+
+const SPARK_HELD_UP: str = """
+    .11.. .aa.. .11.. .11.. .11.. .11.. .11.. .11..
+    321.. cba.. 321.. 321.. 321.. 321.. 321.. 321..
+    321.. cba.. 321.. 321.. 321.. 321.. 321.. 321..
+    321.. cba.. 321.. 321.. 321.. 321.. 321.. 321..
+    321.. cba.. 321.. 321.. 321.. 321.. 321.. 321..
+    3211. cbaa. 3211. 3211. 3211. 3211. 3211. 3211.
+    32121 cbaba 32121 32121 32121 32121 32121 32121
+    .1111 .aaaa .1111 .1111 .1111 .1111 .1111 .1111
+    """
+
+const SPARK_HELD_DOWN: str = """
+    1111. aaaa. 1111. 1111. 1111. 1111. 1111. 1111.
+    12123 ababc 12123 12123 12123 12123 12123 12123
+    .1123 .aabc .1123 .1123 .1123 .1123 .1123 .1123
+    ..123 ..abc ..123 ..123 ..123 ..133 ..123 ..123
+    ..123 ..abc ..123 ..123 ..123 ..133 ..133 ..123
+    ..123 ..abc ..123 ..123 ..123 ..133 ..133 ..133
+    ..123 ..abc ..123 ..123 ..123 ..123 ..133 ..133
+    ..11. ..aa. ..11. ..11. ..11. ..11. ..11. ..13.
+    """
+
+const SCATTER_SHOTS: str = """
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .1222221 ..12221. .......2 ....11.1 ..2..... ........
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .1122211 ...222.. .22....3 ....2212 .232.1.2 .....1..
+    ...222.. ...222.. ........ ........ ........ ........ ........ ........ ........ ........ ........ ..12221. ...222.. ..332.23 11..2322 23332..3 .12.....
+    ..22332. ..22332. ..22222. ..22222. ...1111. ..1111.. ....11.. ...11... ........ .2....11 ........ ..122212 ...121.. ..233223 .2221333 .232.... ........
+    .2333332 .2333332 .2233312 .2133332 .1122211 .1122211 ..11221. ..12211. ....11.. ...11112 ..1....1 ..12221. ....2... ...33323 .1232333 ..2..... ........
+    22333333 22333333 .2333333 22313333 .1223322 .1213321 .1122221 .1112221 ...1121. 11122222 ....1222 ...121.. ..1.1... ...23333 ..133333 .1...1.. ........
+    22333333 22333333 22333333 22333333 .1233332 .1233332 .1223321 .1223321 ..11221. 12222222 ..122222 .2.121.. ........ .2222333 22223333 ........ .1......
+    22333333 22333333 22313333 .2333333 .1213321 .1223322 .1112221 .1122221 ..1121.. 11122222 1...1222 ...111.1 .....1.. 33333333 22333333 .32..... ........
+    .2333332 .2333332 .2133332 .2233312 .1122211 .1122211 ..12211. ..11221. ...11... ...11112 .......1 ........ ........ 33333333 22333333 .32..... ........
+    ..22332. ..22332. ..22222. ..22222. ..1111.. ...1111. ...11... ....11.. ........ 1...2.11 ........ ........ ........ .2222333 22223333 ........ .1......
+    ...222.. ...222.. ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ...23333 ..133333 .1...1.. ........
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ...33323 .1232333 ..2..... ........
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ..233223 .2221333 .232.... ........
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ..332.23 11..2322 23332..3 .12.....
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .22....3 ....2212 .232.1.2 .....1..
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .......2 ....11.1 ..2..... ........
+    """
+
+const SCATTER_FLASH: str = """
+    ...............11............ ................2........ ...........1.....1111. ............1...... .........1......... ..........1.......... .........1......... ...............1
+    .............111............. ....................111.. ..............122221.. ..11111............ .........1......... ..........1...3...... 1........2........1 ................
+    ...........11211...111111.... ................111211... ............222222.... .111111............ ........111........ .1...2....1........1. 11......121......11 ................
+    .........112221111122211..... ............111222221.... ...........122221..... 11................. ........111........ .11......121......11. 12......121......21 .........1......
+    ....1111333332222222211...... ........11112233321...... ..11111....12221...... 11................. ..1.....121.....1.. .111.....121.....111. 122.....222.....221 ................
+    ..11113333333333322211....... ......112223333221....2.. .1111111....11........ 11................. ..11....121....11.. ..22.....121.....22.. .221....222....122. ................
+    .1122333333333332211......... .....22233333321......... .11...12.............. 11................. ..111..11211..111.. ..121....222....121.2 .2221...222...1222. 1...............
+    .1223333333333333111111...... ..2222233333211.......... 11.....11.....1....... 11................. ..1211.12221.1121.. ..1221...232...1221.. .1222..12221..2221. ................
+    112233333333333332222211111.. .2233333332211111........ 11.....11....2222211.. .111............... ..1221.12221.1221.. 2.1232..12321..2321.. ..2221..222..1222.. ................
+    11233333333333333333222221111 .233333333333222222111... 11.....11...1222222221 ..11...........1... ..122211232112221.. ...2321.12321.1232... ..2221...1...12222. ................
+    112233333333333332222211111.. 2233333333333333332222111 11.....11....2222211.. ................... ...1221123211221... ...133211232112331... 1..11.........11... .............1..
+    .1223333333333333111111...... .233333333333222222111... 11.....11.....1....... ................... ...1222123212221... ...123311232113321... ................... ................
+    .1122333333333332211......... .2233333332211111........ .11...11.............. ................... 1..1232333332321..1 ...123321333123321... ................... .11.............
+    ..11113333333333322211....... ..2222233333211.......... .1111111....11........ ........1.......... 1111233333333321111 ....1333233323331.... .......11111....... .11.............
+    ....1111333332222222211...... .....22233333321.......3. ..11111....12221...... ................... .11123333333332111. ....1233233323321.... .....121111111..... .11.............
+    .........112221111122211..... ......112223333221....... ...........122221..... ..................1 .12223333333332221. ....1233333333321.... ....111.....111.... .11.....11......
+    ...........11211...111111.... ........11112233321...... ............222222.... ................... ..123333333333321.. ....1233333333321.... ....11.......11.... .11.....11......
+    .............111............. ............111222221.... ............2.122221.. ................... ..123333333333321.. .....12333333321..... ....11.......11.... ..1111111.......
+    ...............11............ ................111211... .................1111. ................... ...1333333333331... .....12233333221..... ....11.......11.... ...11111........
+    ............................. ....................111.. ...................... ................... ...1333333333331... ......223333322...... ....111.....111.... ................
+    ............................. ..................2...... ...................... ................... ....33333333333.... .......2333332....... .....111111111..... ................
+    ............................. ......................... ...................... ................... ....13333333331.... .......2333332....... .......11111....... ................
+    ............................. ......................... ...................... ................... ....13333333331.... .......2233322....... ................... ................
+    ............................. ......................... ...................... ................... ....11333333311.... ........22222........ ................... ................
+    ............................. ......................... ...................... ................... ....11233333211.... ..........2.......... ................... ................
+    ............................. ......................... ...................... ................... .....122232221..... ..................... ................... ................
+    ............................. ......................... ...................... ................... .....112222211..... ..................... ................... ................
+    ............................. ......................... ...................... ................... ......1111111...... ..................... ................... ................
+    ............................. ......................... ...................... ................... ........111........ ..................... ................... ................
+    """
+
+const SCATTER_HELD_RIGHT: str = """
+    .........11 .........aa .........aa .........aa .........11 .........11 .........11 .........11
+    ......11131 ......11aca ......11aca ......11aca ......11131 ......11131 ......11131 ......11131
+    .1111112231 .1111112bca .1111112bca .1111112bca .1111112231 .1111112231 .1111112231 .1111112231
+    13333322231 13333322bca 13333322bca 13333322bca 13333322231 13333322231 13333323331 13333333231
+    12222222231 12222222bca 12222222bca 12222222bca 12222222231 12222222231 12222222231 12222222231
+    12111111121 12111111aba 12111111aba 12111111aba 12111111121 12111111121 12111111121 12111111121
+    121......11 121......aa 121......aa 121......aa 121......11 121......11 121......11 121......11
+    11......... 11......... 11......... 11......... 11......... 11......... 11......... 11.........
+    """
+
+const SCATTER_HELD_UP: str = """
+    1111111. aaaaaaa. aaaaaaa. 1111111. 1111111. 1111111. 1111111. 1111111.
+    1333321. accccba. accccba. 1333321. 1333321. 1333321. 1333321. 1333321.
+    .12221.. .abbba.. .abbba.. .12221.. .12221.. .12221.. .12221.. .12221..
+    .12221.. .abbba.. .abbba.. .12221.. .12221.. .12321.. .12221.. .12221..
+    .11221.. .aabba.. .aabba.. .11221.. .11221.. .11321.. .11221.. .11221..
+    ..1321.. ..acba.. ..acba.. ..1321.. ..1321.. ..1321.. ..1321.. ..1321..
+    ..1321.. ..acba.. ..acba.. ..1321.. ..1321.. ..1321.. ..1321.. ..1321..
+    ..1321.. ..acba.. ..acba.. ..1321.. ..1321.. ..1321.. ..1321.. ..1321..
+    ..13211. ..acbaa. ..acbaa. ..13211. ..13211. ..13211. ..13211. ..13211.
+    ..132221 ..acbbba ..acbbba ..132221 ..132221 ..132221 ..132221 ..132221
+    ...11111 ...aaaaa ...aaaaa ...11111 ...11111 ...11111 ...11111 ...11111
+    """
+
+const SCATTER_HELD_DOWN: str = """
+    11111... aaaaa... aaaaa... 11111... 11111... 11111... 11111... 11111...
+    122231.. abbbca.. abbbca.. 122231.. 122231.. 122231.. 122231.. 122231..
+    .11231.. .aabca.. .aabca.. .11231.. .11231.. .11231.. .11231.. .11231..
+    ..1231.. ..abca.. ..abca.. ..1231.. ..1231.. ..1331.. ..1231.. ..1231..
+    ..1231.. ..abca.. ..abca.. ..1231.. ..1231.. ..1331.. ..1231.. ..1231..
+    ..1231.. ..abca.. ..abca.. ..1231.. ..1231.. ..1331.. ..1231.. ..1331..
+    ..12211. ..abbaa. ..abbaa. ..12211. ..12211. ..12211. ..12211. ..13211.
+    ..12221. ..abbba. ..abbba. ..12221. ..12221. ..12221. ..13221. ..13221.
+    ..12221. ..abbba. ..abbba. ..12221. ..12221. ..12221. ..13221. ..12221.
+    .1233331 .abcccca .abcccca .1233331 .1233331 .1233331 .1233331 .1233331
+    .1111111 .aaaaaaa .aaaaaaa .1111111 .1111111 .1111111 .1111111 .1111111
+    """
+
+const GOB_SHOTS: str = """
+    ........ ........ ........ ........ ........ ........ ........ ........ .......1 ......11 .......1 ........ 23221233 ..31...1 ........ ........ ...121.. ......1.
+    ........ ........ ........ ........ ........ ....11.. ........ ........ 1......2 ......12 ......12 ........ 12321233 ........ ......11 ........ ...131.. .111....
+    ........ ........ ........ ........ ........ ....21.. ........ ........ 21....12 ......12 ......12 ........ 12322233 ........ .....122 ........ ...121.. .121....
+    ........ ........ ........ ........ ...11... ...121.. ........ ........ 221...12 ......12 ......12 ........ .1232233 ........ .....123 ........ ....1... .232....
+    ........ ........ ........ ..111... ...22... ...222.. ........ ........ 331..123 .1....12 .......1 ........ .1232333 ........ .....122 ........ ........ .121....
+    ........ ..1111.. ..1111.. ..2211.. ..1221.. ..12221. ........ .....2.. 33311133 .121..12 ........ ........ 12333333 .......1 ......11 ........ ........ .111....
+    .112211. .122221. .122221. .12221.. ..1221.. ..12221. ........ .....1.. 33332233 .1221.12 .......1 ........ 23333333 ......11 ........ ........ ........ ........
+    12322221 .232222. 12322221 .122221. .122221. ..22221. ...2.... ........ 33333333 ..233112 ......11 ........ 23333333 .....112 ........ ........ ........ ........
+    12233221 12233321 12233321 12322221 .122221. .122221. ...32... ........ 33333333 ..133333 ......11 ........ 33333333 .....122 111..... ........ ........ ........
+    12333321 12333321 12333321 12233321 .232222. .132321. ...22... ........ 33333333 ..133333 ......12 .....1.. 23333333 .....122 222..... ........ ...11111 ........
+    12333331 12333321 12333331 12333321 12233321 .223332. ........ ...21... 33333333 ...33333 .....112 ...11211 22333333 .....112 2321.... .......1 11222222 ........
+    12333321 .233332. 12333321 12333321 12333321 12333321 ........ ........ 33333333 ...13333 11...112 ..122222 22233333 ......11 222..... ........ 12223333 .......1
+    .112211. .123321. .123321. 12333321 12333321 .233332. ........ ........ 33333333 ....1333 211..122 .1223332 12222222 .......1 111..... ......1. 11222222 ........
+    ........ ..1111.. ..1111.. .123321. .233332. .123331. ........ ........ 23333333 .....112 221.1123 12232223 .1112222 ........ ........ .....121 ...11111 ........
+    ........ ........ ........ ..1111.. .123321. .123321. ........ ........ 12222222 .......1 32211123 12322112 ....1111 ........ ........ .....131 ........ ........
+    ........ ........ ........ ........ ..1111.. ..1221.. ........ ........ ..111111 ........ 32211223 .1321.11 ........ ........ ....1... .....121 ........ ........
+    """
+
+const GOB_FLASH: str = """
+    ........1111...... ...............3 ..........1 2...... ...1.......... 32............ 1........ ......1
+    .....1111222111... ...............2 ........... 2...... ..11.......... ..2........... ......... .......
+    ...11122223322211. ..............2. 2.......... 1...... ..11.......... ...2.......... .....1... .......
+    .11122233332221111 ..222.......22.. 2.......... ....... .1211....2.... ...2......2... ....2.... .......
+    .12223333221111... .22222.....2.... 1......2... ....... .1221......... ....21........ ......... .......
+    112333332211...... 2222222..221.... ........1.. ....... .1221......... .....21....... ......... .......
+    1223333321........ .2222222211..... ........... ......1 123211........ .....21....... ........1 221....
+    1223333222........ ..2221111....... ........... ....... 123321........ ......21...... ......... .......
+    .12222222......... ................ ....1...... ....... 12232212....21 ......21...... ......... .......
+    .1122222......2... ................ ........... ....... 112332222..... .....221....21 ......... .......
+    ...112............ ............2... ........... ....... .123333222.... ....2221...... ..221.... .......
+    .................. ................ ........... ....... .122333322.... ...22222...... ......... .......
+    .........2........ ......2......... ........... ....... .1123333222... ...22222...... ......... .......
+    .........1........ ......1......... ........... ....... ..122333221... ...22222...... ......... .......
+    .................. ................ ........... ....... ..112333221... ....222....... ......... .......
+    .................. ................ ........... ....... ...1222221.... .....2........ ......... .......
+    .................. ................ ........... ....... ...1112211.... .............. ......... .......
+    .................. ................ ........... ....... .....111...... .............. ......... .......
+    """
+
+const GOB_HELD_RIGHT: str = """
+    ...1111... ...1111... ...1111... ...1111... ...1111... ...1111... ...1111... ...1111...
+    .1133311.. .1133311.. .1133311.. .1133311.. .1133311.. .1133311.. .1133311.. .1133311..
+    1333222211 1111111111 1311111211 1311111211 1333222211 1333222211 1333222211 1333222211
+    1322222231 1111111131 1322222231 1322222231 1322222231 1322222231 1322222231 1322222231
+    1222222211 1222222211 1222222211 1222222211 1222222211 1222222211 1222222211 1222222211
+    .11222211. .11222211. .11222211. .11222211. .11222211. .11222211. .11222211. .11222211.
+    12111111.. 12111111.. 12111111.. 12111111.. 12111111.. 12111111.. 12111111.. 12111111..
+    11........ 11........ 11........ 11........ 11........ 11........ 11........ 11........
+    """
+
+const GOB_HELD_UP: str = """
+    ..111... ..111... ..111... ..111... ..111... ..111... ..111... ..111...
+    ..1311.. ..1311.. ..1311.. ..1311.. ..1311.. ..1311.. ..1311.. ..1311..
+    .122211. .122211. .122211. .122211. .122211. .122211. .122211. .122211.
+    1122221. 1122221. 1122221. 1122221. 1122221. 1122221. 1122221. 1122221.
+    1322221. 1322221. 1322221. 1322221. 1322221. 1322221. 1322221. 1322221.
+    1322221. 1322221. 1322221. 1322221. 1322221. 1322221. 1322221. 1322221.
+    1332221. 1332221. 1332221. 1332221. 1332221. 1332221. 1332221. 1332221.
+    .132211. .132211. .132211. .132211. .132211. .132211. .132211. .132211.
+    .1332121 .1332121 .1332121 .1332121 .1332121 .1332121 .1332121 .1332121
+    ..111.11 ..111.11 ..111.11 ..111.11 ..111.11 ..111.11 ..111.11 ..111.11
+    """
+
+const GOB_HELD_DOWN: str = """
+    11.111.. 11.111.. 11.111.. 11.111.. 11.111.. 11.111.. 11.111.. 11.111..
+    1212331. 1212331. 1212331. 1212331. 1212331. 1212331. 1212331. 1212331.
+    .112231. .112231. .112231. .112231. .112231. .112231. .112231. .112231.
+    .1222331 .1222331 .1222331 .1222331 .1222331 .1222331 .1222331 .1222331
+    .1222231 .1222231 .1222231 .1222231 .1222231 .1222231 .1222231 .1222231
+    .1222231 .1222231 .1222231 .1222231 .1222231 .1222231 .1222231 .1222231
+    .1222211 .1222211 .1222211 .1222211 .1222211 .1222211 .1222211 .1222211
+    .112221. .112221. .112221. .112221. .112221. .112221. .112221. .112221.
+    ..1131.. ..1131.. ..1131.. ..1131.. ..1131.. ..1131.. ..1131.. ..1131..
+    ...111.. ...111.. ...111.. ...111.. ...111.. ...111.. ...111.. ...111..
+    """
+
+const NEEDLE_SHOTS: str = """
+    ........ ........ ........ ........ ........ ........ ....3... ....3... ....3... ...232.. ...232.. ..1111.. ...11... ........ ........
+    1....... ........ ........ ........ ...1.... ........ ...232.. ...232.. ...232.. ...232.. ...232.. ..1111.. ...13... ...2.... ....1...
+    2....... ........ ........ ........ ...2.... ........ ...232.. ...232.. ...232.. ....3... ....3... ..1221.. ..1231.. ...23... ....1...
+    322..... 222..... 222..... .2222222 .2232222 .2222222 ...333.. ...333.. ...333.. ....31.. ....31.. .112211. ..1231.. ...232.. ....2...
+    3333322. 3333322. 3333322. 22233333 22233333 22233333 ...333.. ...333.. ...333.. ...13... ...13... .122221. ..1231.. ...232.. ....2...
+    33333333 33333333 33333333 33333333 33333333 33333333 ..23332. ..23332. ..23332. ....3... ....3... .122221. ..1231.. ...232.. ....1...
+    3333322. 3333322. 3333322. 22233333 22233333 22233333 ..23332. ..23332. ..23332. ....2... ....2... 11233211 ..1331.. ...232.1 ....1...
+    322..... 222..... 222..... .2222222 .2232222 .2222222 12333332 ..23332. ..23332. ....2... ....2... 11233211 ..2332.. .1.232.. ........
+    2....... ........ ........ ........ ...2.... ........ ..23332. ..23332. ..23332. ........ ........ 12233221 .1233211 ...232.. ........
+    1....... ........ ........ ........ ...1.... ........ ..23332. ..23332. ..23332. ........ ........ 12233221 .123321. ...232.. .1......
+    ........ ........ ........ ........ ........ ........ ..23332. ..23332. ..23332. ........ ........ 12333321 .123321. ...2.2.. ........
+    ........ ........ ........ ........ ........ ........ ..23332. ..23332. ..23332. ........ ........ 12333321 .123321. ...2.... .......1
+    ........ ........ ........ ........ ........ ........ ..23332. 12333332 ..23332. ........ ........ 22333322 .133331. ...2.... ........
+    ........ ........ ........ ........ ........ ........ ..22322. ..22322. ..22322. ........ ........ 22333322 .133331. .2.....2 ..1.....
+    ........ ........ ........ ........ ........ ........ ..22322. ..22322. ..22322. ........ ........ 22333322 11333311 ........ ........
+    ........ ........ ........ ........ ........ ........ ...232.. ...232.. ...232.. ........ ........ 23333332 12333321 ........ ........
+    """
+
+const NEEDLE_FLASH: str = """
+    ....2......................... .2........................... 1........................ 1.................... ...........3........... ........2........ .........1......... ..........1..........
+    ....2......................... .2........................... .1....................... ..................... ...........3........... ........2........ .........1......... .....................
+    ....2......................... 1.2.......................... .1....................... ..................... ...........3........... ........2........ .........1......... .....................
+    ....2......................... .12.......................... ..1...................... ..................... ...........3........... ........2........ .........1......... .....................
+    ....3......................... .1.2......................... ..1...................... ..................... ...........3........... ........2........ .........2......... .....................
+    ....3......................... ..12......................... ...1..................... ..................... ...........3........... ........2........ .........1......... ..........1..........
+    ...232........................ ..12......................... ......................... ..................... ...........3........... ........2........ .........1......... .....................
+    ...232........................ ...12........................ ......................... ..................... ...........3........... ........2........ .........1......... .....................
+    ...232........................ ...12222233333333333222222222 ......................... ..................... ...........3........... ........2........ .........1......... .....................
+    ...111111..................... ...12........................ ........11111121111121111 ..................... ...........3........... ........3........ .........1......... .....................
+    ..22322222222222222........... ..12......................... ......................... ..........1....1....1 ...........3........... ........3........ .........2......... ..........1..........
+    333232333333333333333333333333 ..12......................... ......................... ..................... ..........232.......... ........3........ .........1......... .....................
+    ..22322222222222222........... .1.2......................... ......................... ..................... ..........232.......... ........3........ .........1......... .....................
+    ...111111..................... .12.......................... ...1..................... ..................... ..........232.......... ........3........ .........1......... .....................
+    ...232........................ 1.2.......................... ..1...................... ..................... ..........232.......... ........3........ .........1......... .....................
+    ...232........................ .2........................... ..1...................... ..................... ..........232.......... ........3........ .........1......... .....................
+    ...232........................ .2........................... .1....................... ..................... ..........232.......... ........3........ .........1......... .....................
+    ....3......................... ............................. .1....................... ..................... ..........232.......... ........3........ ................... .....................
+    ....3......................... ............................. 1........................ ..................... ..........232.......... ........3........ ................... .....................
+    ....2......................... ............................. ......................... ..................... ..........232.......... ........3........ ................... .....................
+    ....2......................... ............................. ......................... 1.................... ..........232.......... ........2........ ................... 1...................1
+    ....2......................... ............................. ......................... ..................... .........12321......... ........2........ .....1.......1..... .....................
+    ....2......................... ............................. ......................... ..................... .........12321......... ........2........ ...11.........11... .....................
+    .............................. ............................. ......................... ..................... .........12321......... ........2........ .11.............11. .....................
+    .............................. ............................. ......................... ..................... ......22212221222...... .......222....... 1.................1 .....................
+    .............................. ............................. ......................... ..................... 22223333313331333332222 ....222111222.... ................... .....................
+    .............................. ............................. ......................... ..................... ......22212221222...... ..22.11...11.22.. ................... .....................
+    .............................. ............................. ......................... ..................... ..........232.......... 22.11.......11.22 ................... .....................
+    .............................. ............................. ......................... ..................... ...........3........... ..1...........1.. ................... .....................
+    .............................. ............................. ......................... ..................... ...........3........... ................. ................... .....................
+    """
+
+const NEEDLE_HELD_RIGHT: str = """
+    .11........... .11........... .11........... .11........... .11........... .11........... .11........... .11...........
+    1331111111111. 13311111aaaaa. 13311111aaaaa. 13311111aaaaa. 1331111111111. 1331111111111. 1331111111111. 1331111111111.
+    12233333333331 12233333ccccca 12233333ccccca 12233333ccccca 12233333333331 12233333333331 12233333333331 12233333333331
+    1221111111111. 12211111aaaaa. 12211111aaaaa. 12211111aaaaa. 1221111111111. 1221111111111. 1221111111111. 1221111111111.
+    121........... 121........... 121........... 121........... 121........... 121........... 121........... 121...........
+    11............ 11............ 11............ 11............ 11............ 11............ 11............ 11............
+    """
+
+const NEEDLE_HELD_UP: str = """
+    ..1... ..a... ..a... ..1... ..1... ..1... ..1... ..1...
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    .131.. .aca.. .aca.. .131.. .131.. .131.. .131.. .131..
+    13221. acbba. acbba. 13221. 13221. 13221. 13321. 13221.
+    132221 acbbba acbbba 132221 132221 132221 133221 132221
+    .11111 .aaaaa .aaaaa .11111 .11111 .11111 .11111 .11111
+    """
+
+const NEEDLE_HELD_DOWN: str = """
+    11111. aaaaa. aaaaa. 11111. 11111. 11111. 11111. 11111.
+    122231 abbbca abbbca 122231 122231 122231 122231 122231
+    .12231 .abbca .abbca .12231 .12231 .12231 .12231 .12231
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ..131. ..aca. ..aca. ..131. ..131. ..131. ..131. ..131.
+    ...1.. ...a.. ...a.. ...1.. ...1.. ...1.. ...1.. ...1..
+    """
+
+const HALO_SHOTS: str = """
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .....222 .....11.
+    ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ....2222 .....11.
+    ...22... ...22... ...33... ...22... ...22... ........ ........ ........ ........ .....233 ...2222. ........
+    ..2233.. ..2233.. ...33... ..3322.. ..3322.. ...2.... ........ ........ ........ ....3333 ....22.. ........
+    .112333. .112333. ..2332.. .333211. .333211. ..222... ........ ........ ........ ...23332 ..2..... ........
+    112..333 .112333. ..2332.. .333211. 333..211 ..22.... ..1..... ........ ........ ..2332.. .222.111 .11.....
+    112..333 .11..33. ..2332.. .33..11. 333..211 ..2..... ..11.... ........ .....233 ..332... .222111. .11.....
+    112..333 .12..33. ..2332.. .33..21. 333..211 ..2..... ..1..... ..1..... ...23333 .233.... .22.11.. .1......
+    12....33 .12..33. ..2332.. .33..21. 33....21 .22..... .11..... .11..... ..233333 .332.... 22211... 11......
+    12....33 .12..33. ..2332.. .33..21. 33....21 .22..... .11..... .11..... ..333333 2332..11 22211... 11......
+    12....33 .12..33. ..2332.. .33..21. 33....21 .22..... .11..... .11..... .233333. 333..11. 2221.... ........
+    112..333 .12..33. ..2332.. .33..21. 333..211 ..2..... ..1..... ..1..... .33333.. 332.11.. 2211.... ........
+    112..333 .11..33. ..2332.. .33..11. 333..211 ..2..... ..11.... ........ 23333... 332.11.. .211.... ........
+    112..333 .112333. ..2332.. .333211. 333..211 ..22.... ..1..... ........ 23333... 332.1... ........ ........
+    .112333. .112333. ..2332.. .333211. .333211. ..222... ........ ........ 23332... 332.1... ........ ........
+    ..2233.. ..2233.. ...33... ..3322.. ..3322.. ...2.... ........ ........ 23332... 332.1... ........ ........
+    """
+
+const HALO_FLASH: str = """
+    1112..... .....222.... 11.... .....3333333..... ......3333333...... ....11...........11....
+    112222... ......222... 111... ...33333333333... ....23333333332.... ..1111...........1111..
+    1122233.. .......222.. ..111. ..3333222223333.. ..2222.......2222.. ..11...............11..
+    ..112333. 11......22.. ...11. .233321111123332. .222...........222. .11.................11.
+    ...11333. 111......22. ....11 .22211.....11222. 222.............222 11...................11
+    ....12333 ..11.....23. ....11 22211.......11222 22...............22 11......1......1.....11
+    .....1233 ..11......33 ...... 1221.........1221 2.................2 .......................
+    .....1233 ...11.....33 ...... 111...........111 .......11111....... .......................
+    .....1233 ...11.....33 1..... 111...........111 .....111111111..... .......................
+    .....1233 ...11.....33 ...... ................. ....111.....111.... .......................
+    .....1233 ...11.....33 ...... ................. ...11.........11... .......................
+    ....12333 ...11.....33 ...... ................. ...11.........11... .......................
+    ...11333. ..11......33 ...... ................. ................... .......................
+    ..112333. ..11.....23. ...... ................. ................... .......................
+    1122233.. 111......22. ...... ................. ................... .......................
+    112222... 11......22.. 1..... ................. ................... .......................
+    1112..... .......222.. ...... ................. ................... .......................
+    ......... ......222... ....11 ................. ................... .......................
+    ......... .....222.... ....11 ................. ................... .......................
+    ......... ............ ...11. ................. ................... .......................
+    ......... ............ ..111. ................. ................... .......................
+    ......... ............ 111... ................. ................... .......................
+    ......... ............ 11.... ................. ................... .......................
+    """
+
+const HALO_HELD_RIGHT: str = """
+    ..11111.. ......... ......... ......... ......... ..11111.. ..11111.. ..11111..
+    .1333331. ......... ......... ......... ......... .1333331. .1333331. .1333331.
+    133111331 .1....... .1....... .1....... .1....... 133111331 133111331 133111331
+    131...131 131...... 131...... 131...... 131...... 131...131 131...131 131...131
+    133111331 1331..... 1331..... 1331..... 1331..... 133111331 133111331 133111331
+    .1333331. .1331.... .1331.... .1331.... .1331.... .1333331. .1333331. .1333331.
+    12111111. 12111.... 12111.... 12111.... 12111.... 12111111. 12111111. 12111111.
+    121...... 121...... 121...... 121...... 121...... 121...... 121...... 121......
+    11....... 11....... 11....... 11....... 11....... 11....... 11....... 11.......
+    """
+
+const HALO_HELD_UP: str = """
+    ..111.... ......... ......... ......... ......... ..111.... ..111.... ..111....
+    .133311.. ......... ......... ......... ......... .133311.. .133311.. .133311..
+    1331331.. ......... ......... ......... ......... 1331331.. 1331331.. 1331331..
+    131.131.. ......... ......... ......... ......... 131.131.. 131.131.. 131.131..
+    131.131.. .11...... .11...... .11...... .11...... 131.131.. 131.131.. 131.131..
+    131.131.. 1331..... 1331..... 1331..... 1331..... 131.131.. 131.131.. 131.131..
+    13313311. .13311... .13311... .13311... .13311... 13313311. 13313311. 13313311.
+    .13331221 ..1331221 ..1331221 ..1331221 ..1331221 .13331221 .13331221 .13331221
+    ..111.111 ..111.111 ..111.111 ..111.111 ..111.111 ..111.111 ..111.111 ..111.111
+    """
+
+const HALO_HELD_DOWN: str = """
+    111.111.. 111.111.. 111.111.. 111.111.. 111.111.. 111.111.. 111.111.. 111.111..
+    12213331. 12213331. 12213331. 12213331. 12213331. 12213331. 12213331. 12213331.
+    .11331331 .1133.11. .1133.11. .1133.11. .1133.11. .11331331 .11331331 .11331331
+    ..131.131 ..131.... ..131.... ..131.... ..131.... ..131.131 ..131.131 ..131.131
+    ..131.131 ..11..... ..11..... ..11..... ..11..... ..131.131 ..131.131 ..131.131
+    ..131.131 ......... ......... ......... ......... ..131.131 ..131.131 ..131.131
+    ..1331331 ......... ......... ......... ......... ..1331331 ..1331331 ..1331331
+    ..113331. ......... ......... ......... ......... ..113331. ..113331. ..113331.
+    ....111.. ......... ......... ......... ......... ....111.. ....111.. ....111..
+    """
+
+const JET_SHOTS: str = """
+    ........ ........ ....1... 1....... ...121.. 21...... .1.111.. ...1331. ...13331 ...13332 ...1333. ........ ........ ........ ...11... ........ ..1..... ........
+    ........ ........ ...121.. 21...... ..12321. 321...11 ..12222. ..13331. .1233321 12333332 22333332 ........ 1....... ........ ..111... ........ ..1..... ...1....
+    ...111.. 11...... ..12321. 321...11 .123332. 3321.122 .123.32. .123321. 1233321. 23333321 23333321 ........ 211....1 ........ ..121... ........ .121.... ...21...
+    1112221. 22111111 1123332. 33211123 1233333. 33321233 1233333. .123321. 2333321. 3333321. 2.33321. 111...11 3321.113 ........ .1121... .....1.. .221.... ..121..1
+    22333331 33322233 22333331 33322233 23333331 33332333 23333331 .123321. 1233321. 23333321 23333321 33211113 33321233 ........ .12221.. ....11.. 1221.... ..132...
+    33333333 33333333 33333333 33333333 33333333 33333333 ..333333 ..13331. .1233321 12333332 12333312 33333333 33333333 ...11... .12321.. ...121.. 1221.... ..1321..
+    33322233 22333331 33322233 22333331 33332333 23333331 .3332333 ..123321 ..123332 .1233333 .123.333 11133321 12333332 ..121... 1123211. ...121.. 1321.... 1.13321.
+    22111111 1112221. 33211123 1123332. 33321233 1233333. 33121233 ..123321 ..123333 ..123333 ..12..33 ..11111. .1133321 ..121... 11333211 ..1221.. 13321... 2.12332.
+    11...... ...111.. 321...11 ..12321. 3321.122 .123332. 3321.12. ...1331. ..123332 ..123333 ..123332 ........ ...1211. .12321.1 11333321 ..1331.. 13321... 2..2332.
+    ........ ........ 21...... ...121.. 321...11 ..12321. 221...1. ..13331. ..13331. .1233321 .1233321 ........ ....1... .1233111 11333332 1.1331.. 133321.. 2..1221.
+    ........ ........ 1....... ....1... 21...... ...121.. 11...... ..1331.. .13331.. 123331.. .13331.. ........ ........ 11233233 11233333 1.13321. 1233321. 21......
+    ........ ........ ........ ........ 1..2.... .1..1.2. ........ ..131... .1331... 13331... .1331... ........ ........ 21233333 .1333333 2.133311 12333211 221....1
+    ........ ........ ........ ........ ........ ........ ........ ...11... ..131... .1331... ..131... ........ ........ 32233333 13333333 31123321 11333321 221.....
+    ........ ........ ........ ........ ........ ........ ........ ....1... ...131.. ...131.. ...131.. ........ ........ 33333333 13333333 32123332 .1233332 11......
+    ........ ........ ........ ........ ........ ........ ........ ....11.. .....1.. .....11. .....1.. ........ ........ 23323333 .1333333 33223333 .1233333 .....1..
+    ........ ........ ........ ........ .1..1.2. 1..2.... ........ ........ .....1.. ......1. .....1.. ........ ........ 12212233 ..113333 23312333 ..233333 ..2.....
+    """
+
+const JET_FLASH: str = """
+    ....1...... .......2... 2... ...1............. ...............1 ......1
+    ........... ........... 2... ................. ................ ..1....
+    .....2222.. .....2..... ..1. ..2.............. ..............2. ...1...
+    ....2.....1 ....2...... .1.. ..2.............1 2............2.. 22.....
+    ..12....... ..12....... .... ..2.............. ............2... .......
+    .121....... 11211...... .... ..2.....3......2. ..2....3....2... .......
+    12221...... 12221...... ...1 1..2..11311..22.. ...2.11311.2..1. .......
+    12221...... 133333..... .... ....212232212.... ....212321.2.... .......
+    133333..... 12221...... .... ....122232221.... ....1223221..... .......
+    12221...... 11211...... .... .....1223221..... .....12321...... .......
+    12221...... ..1........ .... ......11111...... .....11111...... .......
+    .121....... ...22...... .... ................. ................ .......
+    ..12....... .....22.... .... ................. ................ .......
+    ....2...... .......2... .... ................. ................ .......
+    ....2...... ....1...2.. .... ................. ................ .......
+    .....2..... ..........1 .... ................. ................ .......
+    .......1... ........... .... ................. ................ .......
+    """
+
+const JET_HELD_RIGHT: str = """
+    ..11111... ..11111... ..11111... ...111.... ....1..... ..11111... ..11111... ...111....
+    ..13331... ..13331... ..12321... ...131.... ....1..... ..13331... ..13331... ...131....
+    ...121.... ...121.... ...121.... ...121.... ...121.... ...121.... ...121.... ...121....
+    1111211111 1111211111 1111211111 1111211111 1111211111 1111211111 1111211111 1111211111
+    1333333331 1333333331 1333333331 1333333331 1333333331 1333333331 1333333331 1333333331
+    1222222221 1222222221 1222222221 1222222221 1222222221 1222222221 1222222221 1222222221
+    1211111221 1211111221 1211111221 1211111221 1211111221 1211111221 1211111221 1211111221
+    121...1331 121...1331 121...1331 121...1331 121...1331 121...1331 121...1331 121...1331
+    11....1111 11....1111 11....1111 11....1111 11....1111 11....1111 11....1111 11....1111
+    """
+
+const JET_HELD_UP: str = """
+    ...111111 ...111111 ...111111 ...111111 ...111111 ...111111 ...111111 ...111111
+    ...132231 ...132231 ...132231 ...132231 ...132231 ...132231 ...132231 ...132231
+    ...132231 ...132231 ...132231 ...132231 ...132231 ...132231 ...132231 ...132231
+    11.132111 11.132111 11.132111 11.132111 11.132111 11.132111 11.132111 11.132111
+    1311321.. 1311321.. 1311321.. 1311321.. 1311321.. 1311321.. 1311321.. 1311321..
+    1322321.. 1322321.. 1322321.. 1322321.. 1322321.. 1322321.. 1322321.. 1322321..
+    1311321.. 1311321.. 1311321.. 1311321.. 1311321.. 1311321.. 1311321.. 1311321..
+    11.13211. 11.13211. 11.13211. 11.13211. 11.13211. 11.13211. 11.13211. 11.13211.
+    ...132221 ...132221 ...132221 ...132221 ...132221 ...132221 ...132221 ...132221
+    ...111111 ...111111 ...111111 ...111111 ...111111 ...111111 ...111111 ...111111
+    """
+
+const JET_HELD_DOWN: str = """
+    111111... 111111... 111111... 111111... 111111... 111111... 111111... 111111...
+    122231... 122231... 122231... 122231... 122231... 122231... 122231... 122231...
+    .11231.11 .11231.11 .11231.11 .11231.11 .11231.11 .11231.11 .11231.11 .11231.11
+    ..1231131 ..1231131 ..1231131 ..1231131 ..1231131 ..1231131 ..1231131 ..1231131
+    ..1232231 ..1232231 ..1232231 ..1232231 ..1232231 ..1232231 ..1232231 ..1232231
+    ..1231131 ..1231131 ..1231131 ..1231131 ..1231131 ..1231131 ..1231131 ..1231131
+    111231.11 111231.11 111231.11 111231.11 111231.11 111231.11 111231.11 111231.11
+    132231... 132231... 132231... 132231... 132231... 132231... 132231... 132231...
+    132231... 132231... 132231... 132231... 132231... 132231... 132231... 132231...
+    111111... 111111... 111111... 111111... 111111... 111111... 111111... 111111...
+    """
+
+fn looks() -> Vec<Look> {
+    [
+        Look {
+            shots: SPARK_SHOTS, mode: FLIES,
+            side: "AACCBBAACCBBAACCBBAACCBBAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            up: "DDFFEEDDFFEEDDFFEEDDFFEEDddddddddddddddddddddddddddddddddddddddd",
+            tail: "GGHHGGHHGGHHGGHHGGHHGGHHG.......................................",
+            tail_up: "IIJJIIJJIIJJIIJJIIJJIIJ.........................................",
+            hit: "KKMMMOOQQ", hit_right: "LLNNNPPRR", hot: 1, tall: true, thin: false, lift: 0, sink: 252, on: 8, front: 2, blast: "", blast_at: "",
+            flash: SPARK_FLASH, flash_at: "11223300", flashes: [
+                Spot { x: 5, y: -10, at: [(5, -8), (13, -10), (13, 6), (21, -2)] },
+                Spot { x: 6, y: -13, at: [(5, -9), (13, -13), (13, 5)] },
+                Spot { x: 11, y: -13, at: [(11, -13), (11, 4), (19, -4)] },
+                Spot { x: -12, y: -20, at: [(-12, -18), (-4, -20), (-4, -4), (4, -17)] },
+                Spot { x: -15, y: -15, at: [(-15, -15), (-7, -9), (1, -15)] },
+                Spot { x: -15, y: -19, at: [(-15, -17), (-7, -19), (1, -16)] },
+            ],
+            held: [SPARK_HELD_RIGHT, SPARK_HELD_UP, SPARK_HELD_DOWN], held_at: "11223456444444440000000000000000", holds: [
+                Spot { x: 0, y: -3, at: [(0, -3)] },
+                Spot { x: -2, y: -4, at: [(-2, -4)] },
+                Spot { x: -2, y: -4, at: [(-2, -4)] },
+                Spot { x: -1, y: -3, at: [(-1, -3)] },
+                Spot { x: 0, y: -3, at: [(0, -3)] },
+                Spot { x: 0, y: -3, at: [(0, -3)] },
+                Spot { x: -1, y: -3, at: [(-1, -3)] },
+                Spot { x: 0, y: -3, at: [(0, -3)] },
+                Spot { x: -5, y: -7, at: [(-5, -7)] },
+                Spot { x: -7, y: -7, at: [(-7, -7)] },
+                Spot { x: -7, y: -7, at: [(-7, -7)] },
+                Spot { x: -6, y: -7, at: [(-6, -7)] },
+                Spot { x: -5, y: -7, at: [(-5, -7)] },
+                Spot { x: -5, y: -7, at: [(-5, -7)] },
+                Spot { x: -6, y: -7, at: [(-6, -7)] },
+                Spot { x: -5, y: -7, at: [(-5, -7)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: -2, at: [(-3, -2)] },
+                Spot { x: -3, y: -2, at: [(-3, -2)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+            ],
+        },
+        Look {
+            shots: SCATTER_SHOTS, mode: FLIES,
+            side: "IIGEDCBa........................................................",
+            up: "IIGEDCBa........................................................",
+            tail: "..KKKJJJ........................................................",
+            tail_up: "..MMMLLL........................................................",
+            hit: "NNOOPPPQQ", hit_right: "NNOOPPPQQ", hot: 1, tall: false, thin: false, lift: 0, sink: 6, on: 4, front: 255, blast: "", blast_at: "",
+            flash: SCATTER_FLASH, flash_at: "11223344", flashes: [
+                Spot { x: 6, y: -11, at: [(3, -7), (11, -9), (19, -11), (19, 5), (27, -9)] },
+                Spot { x: 9, y: -12, at: [(9, -7), (17, -9), (25, -12), (25, 4), (33, -2)] },
+                Spot { x: 10, y: -11, at: [(10, -7), (18, -11), (18, 5), (26, -11), (26, 5)] },
+                Spot { x: 12, y: -10, at: [(12, -9), (20, -10), (28, 5)] },
+                Spot { x: -13, y: -33, at: [(-13, -29), (-13, -13), (-5, -33), (-5, -17), (3, -29)] },
+                Spot { x: -14, y: -32, at: [(-14, -30), (-14, -14), (-6, -32), (-6, -16), (2, -30)] },
+                Spot { x: -13, y: -30, at: [(-13, -29), (-13, -13), (-5, -30), (-5, -14), (3, -29)] },
+                Spot { x: -12, y: -29, at: [(-12, -23), (-4, -29), (-4, -13)] },
+            ],
+            held: [SCATTER_HELD_RIGHT, SCATTER_HELD_UP, SCATTER_HELD_DOWN], held_at: "11122233334444440000556600000000", holds: [
+                Spot { x: 0, y: -6, at: [(0, -6), (8, -6)] },
+                Spot { x: -4, y: -8, at: [(-4, -8), (4, -8)] },
+                Spot { x: -4, y: -9, at: [(-4, -9), (4, -9)] },
+                Spot { x: -3, y: -8, at: [(-3, -8), (5, -8)] },
+                Spot { x: -1, y: -6, at: [(-1, -6), (7, -6)] },
+                Spot { x: 0, y: -6, at: [(0, -6), (8, -6)] },
+                Spot { x: -1, y: -6, at: [(-1, -6), (7, -6)] },
+                Spot { x: 0, y: -6, at: [(0, -6), (8, -6)] },
+                Spot { x: -8, y: -10, at: [(-8, -10)] },
+                Spot { x: -12, y: -10, at: [(-12, -10)] },
+                Spot { x: -12, y: -10, at: [(-12, -10)] },
+                Spot { x: -11, y: -10, at: [(-11, -10)] },
+                Spot { x: -9, y: -10, at: [(-9, -10)] },
+                Spot { x: -8, y: -10, at: [(-8, -10)] },
+                Spot { x: -9, y: -10, at: [(-9, -10)] },
+                Spot { x: -8, y: -10, at: [(-8, -10)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: -4, at: [(-3, -4)] },
+                Spot { x: -3, y: -4, at: [(-3, -4)] },
+                Spot { x: -3, y: -3, at: [(-3, -3)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+            ],
+        },
+        Look {
+            shots: GOB_SHOTS, mode: FALLS,
+            side: "AAAAAABABCDDEEFFBBBBBABACCDDEEFFAAAAAABABCDDEEFFBBBBBABACCDDEEFF",
+            up: "AAAAAABABCDDEEFFBBBBBABACCDDEEFFAAAAAABABCDDEEFFBBBBBABACCDDEEFF",
+            tail: "......GGH.GGGGGG......HHG.HHHHHH......GGH.GGGGGG......HHG.HHHHHH",
+            tail_up: "......GGH.GGGGGG......HHG.HHHHHH......GGH.GGGGGG......HHG.HHHHHH",
+            hit: "IIOOPPQQQ", hit_right: "IIOOPPQQQ", hot: 0, tall: false, thin: false, lift: 0, sink: 0, on: 1, front: 255, blast: "..IJKLMNOPQR..QR", blast_at: "333222221111111100",
+            flash: GOB_FLASH, flash_at: "11223344", flashes: [
+                Spot { x: 4, y: -9, at: [(4, -8), (12, -9), (20, -7)] },
+                Spot { x: 6, y: -7, at: [(6, -4), (14, -7)] },
+                Spot { x: 10, y: -2, at: [(10, 0), (18, -2)] },
+                Spot { x: 10, y: 2, at: [(10, 2)] },
+                Spot { x: -11, y: -20, at: [(-11, -20), (-11, -4), (-3, -17)] },
+                Spot { x: -9, y: -20, at: [(-9, -20), (-1, -17)] },
+                Spot { x: -4, y: -19, at: [(-4, -19), (4, -13)] },
+                Spot { x: 0, y: -15, at: [(0, -15)] },
+            ],
+            held: [GOB_HELD_RIGHT, GOB_HELD_UP, GOB_HELD_DOWN], held_at: "11122333444400005566000000000000", holds: [
+                Spot { x: 0, y: -6, at: [(0, -6), (8, -6)] },
+                Spot { x: 3, y: -9, at: [(3, -9), (11, -9)] },
+                Spot { x: 2, y: -8, at: [(2, -8), (10, -6)] },
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -6)] },
+                Spot { x: -1, y: -6, at: [(-1, -6), (7, -6)] },
+                Spot { x: -1, y: -5, at: [(-1, -6), (7, -6)] },
+                Spot { x: -2, y: -4, at: [(-2, -6), (6, -6)] },
+                Spot { x: 0, y: -6, at: [(0, -6), (8, -6)] },
+                Spot { x: -8, y: -9, at: [(-8, -9)] },
+                Spot { x: -5, y: -9, at: [(-5, -9)] },
+                Spot { x: -6, y: -9, at: [(-6, -9)] },
+                Spot { x: -8, y: -9, at: [(-8, -9)] },
+                Spot { x: -9, y: -9, at: [(-9, -9)] },
+                Spot { x: -9, y: -9, at: [(-9, -9)] },
+                Spot { x: -10, y: -9, at: [(-10, -9)] },
+                Spot { x: -8, y: -9, at: [(-8, -9)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: 3, at: [(-3, 0)] },
+                Spot { x: -3, y: 2, at: [(-3, 0)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: -2, at: [(-3, -2)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+            ],
+        },
+        Look {
+            shots: NEEDLE_SHOTS, mode: FLIES,
+            side: "CCBBAACCBBAACCBBAACCBBAACCBBAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            up: "IIHHGGIIHHGGIIHHGGIIHHGGIIHHGggggggggggggggggggggggggggggggggggg",
+            tail: "FFEEDDFFEEDDFFEEDDFFEEDDFFEED...................................",
+            tail_up: "JJKKJJKKJJKKJJKKJJKKJJKKJJKK....................................",
+            hit: "LLMMMNNOO", hit_right: "LLMMMNNOO", hot: 1, tall: false, thin: true, lift: 0, sink: 8, on: 6, front: 1, blast: "", blast_at: "",
+            flash: NEEDLE_FLASH, flash_at: "11223344", flashes: [
+                Spot { x: 12, y: -13, at: [(12, -13), (12, 3), (20, -4), (28, -3), (36, -2)] },
+                Spot { x: 15, y: -10, at: [(15, -10), (15, 6), (23, -2), (31, -2), (39, -2)] },
+                Spot { x: 18, y: -11, at: [(18, -11), (18, 5), (26, -2), (34, -2), (42, -2)] },
+                Spot { x: 20, y: -12, at: [(20, -12), (20, 8), (28, -2), (36, -2)] },
+                Spot { x: -15, y: -40, at: [(-15, -16), (-7, -40), (-7, -24), (1, -16)] },
+                Spot { x: -12, y: -42, at: [(-12, -18), (-4, -42), (-4, -26), (4, -15)] },
+                Spot { x: -13, y: -41, at: [(-13, -20), (-5, -41), (-5, -25), (3, -18)] },
+                Spot { x: -14, y: -39, at: [(-14, -19), (-6, -39), (2, -19)] },
+            ],
+            held: [NEEDLE_HELD_RIGHT, NEEDLE_HELD_UP, NEEDLE_HELD_DOWN], held_at: "11122233334444400000555660000000", holds: [
+                Spot { x: 0, y: -4, at: [(0, -4), (8, -4)] },
+                Spot { x: -4, y: -5, at: [(-4, -5), (4, -4)] },
+                Spot { x: -3, y: -5, at: [(-3, -5), (5, -4)] },
+                Spot { x: -2, y: -4, at: [(-2, -4), (6, -4)] },
+                Spot { x: -1, y: -4, at: [(-1, -4), (7, -4)] },
+                Spot { x: 0, y: -4, at: [(0, -4), (8, -4)] },
+                Spot { x: -1, y: -4, at: [(-1, -4), (7, -4)] },
+                Spot { x: 0, y: -4, at: [(0, -4), (8, -4)] },
+                Spot { x: -6, y: -13, at: [(-6, -13)] },
+                Spot { x: -10, y: -13, at: [(-10, -13)] },
+                Spot { x: -9, y: -13, at: [(-9, -13)] },
+                Spot { x: -8, y: -13, at: [(-8, -13)] },
+                Spot { x: -7, y: -13, at: [(-7, -13)] },
+                Spot { x: -6, y: -13, at: [(-6, -13)] },
+                Spot { x: -7, y: -13, at: [(-7, -13)] },
+                Spot { x: -6, y: -13, at: [(-6, -13)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: -4, at: [(-3, -4)] },
+                Spot { x: -3, y: -3, at: [(-3, -3)] },
+                Spot { x: -3, y: -2, at: [(-3, -2)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: 0, at: [(-3, 0)] },
+            ],
+        },
+        Look {
+            shots: HALO_SHOTS, mode: TURNS,
+            side: "CCBBAABBCCDDEEDDCCBBAABBCCDDEEDDCCBBAaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            up: "CCBBAABBCCDDEEDDCCBBAABBCCDDEEDDCCBBAaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            tail: "GFHGFHGFHGFHGFHGFHGFHGFHGFHGFHGFHGFH............................",
+            tail_up: "GFHGFHGFHGFHGFHGFHGFHGFHGFHGFHGFHGFH............................",
+            hit: "IIJJJKKLL", hit_right: "IIJJJKKLL", hot: 1, tall: true, thin: false, lift: 0, sink: 8, on: 4, front: 1, blast: "", blast_at: "",
+            flash: HALO_FLASH, flash_at: "11223300", flashes: [
+                Spot { x: 8, y: -12, at: [(8, -12), (8, 4), (16, -7)] },
+                Spot { x: 9, y: -13, at: [(6, -10), (14, -13), (14, 3)] },
+                Spot { x: 16, y: -15, at: [(16, -15), (16, 2)] },
+                Spot { x: -14, y: -16, at: [(-14, -16), (-6, -16), (2, -11)] },
+                Spot { x: -15, y: -20, at: [(-15, -20), (-7, -20), (1, -18)] },
+                Spot { x: -17, y: -21, at: [(-17, -21), (-9, -16), (-1, -21)] },
+            ],
+            held: [HALO_HELD_RIGHT, HALO_HELD_UP, HALO_HELD_DOWN], held_at: "11223334444444456600000000000000", holds: [
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
+                Spot { x: 4, y: -8, at: [(4, -7), (12, -8)] },
+                Spot { x: 3, y: -7, at: [(3, -7), (11, -7)] },
+                Spot { x: 1, y: -7, at: [(1, -7), (9, -7)] },
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
+                Spot { x: -1, y: -7, at: [(-1, -7), (7, -7)] },
+                Spot { x: -2, y: -6, at: [(-2, -7), (6, -7)] },
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
+                Spot { x: -9, y: -8, at: [(-9, -17), (-8, -1)] },
+                Spot { x: -5, y: -8, at: [(-5, -17), (-4, -1)] },
+                Spot { x: -6, y: -8, at: [(-6, -17), (-5, -1)] },
+                Spot { x: -8, y: -8, at: [(-8, -17), (-7, -1)] },
+                Spot { x: -9, y: -8, at: [(-9, -17), (-8, -1)] },
+                Spot { x: -10, y: -8, at: [(-10, -17), (-9, -1)] },
+                Spot { x: -11, y: -8, at: [(-11, -17), (-10, -1)] },
+                Spot { x: -9, y: -8, at: [(-9, -17), (-8, -1)] },
+                Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
+                Spot { x: -3, y: 4, at: [(-3, 0), (5, 4)] },
+                Spot { x: -3, y: 3, at: [(-3, 0), (5, 3)] },
+                Spot { x: -3, y: 1, at: [(-3, 0), (5, 1)] },
+                Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
+                Spot { x: -3, y: -1, at: [(-3, -1), (5, 0)] },
+                Spot { x: -3, y: -2, at: [(-3, -2), (5, 0)] },
+                Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
+            ],
+        },
+        Look {
+            shots: JET_SHOTS, mode: FLIES,
+            side: "GGGFFEEDDCCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            up: "KKKJJIIJJIIHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH",
+            tail: ".MMMMMMMMLLL....................................................",
+            tail_up: "................................................................",
+            hit: "NNPPPRRRR", hit_right: "OOQQQRRRR", hot: 1, tall: false, thin: false, lift: 5, sink: 9, on: 3, front: 6, blast: "", blast_at: "",
+            flash: JET_FLASH, flash_at: "11223000", flashes: [
+                Spot { x: 9, y: -10, at: [(8, -10), (16, -8)] },
+                Spot { x: 9, y: -9, at: [(9, -9), (17, 5)] },
+                Spot { x: 11, y: -2, at: [(11, -2)] },
+                Spot { x: -10, y: -18, at: [(-10, -18), (-2, -13), (6, -15)] },
+                Spot { x: -9, y: -18, at: [(-9, -15), (-1, -18)] },
+                Spot { x: -2, y: -13, at: [(-2, -13)] },
+            ],
+            held: [JET_HELD_RIGHT, JET_HELD_UP, JET_HELD_DOWN], held_at: "12344444000000000000000000000000", holds: [
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
+                Spot { x: -1, y: -7, at: [(-1, -7), (7, -7)] },
+                Spot { x: -2, y: -7, at: [(-2, -7), (6, -7)] },
+                Spot { x: -1, y: -7, at: [(-1, -7), (7, -7)] },
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
+                Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
+                Spot { x: -9, y: -9, at: [(-9, -9), (-1, -9)] },
+                Spot { x: -10, y: -9, at: [(-10, -9), (-2, -9)] },
+                Spot { x: -11, y: -9, at: [(-11, -9), (-3, -9)] },
+                Spot { x: -10, y: -9, at: [(-10, -9), (-2, -9)] },
+                Spot { x: -9, y: -9, at: [(-9, -9), (-1, -9)] },
+                Spot { x: -9, y: -9, at: [(-9, -9), (-1, -9)] },
+                Spot { x: -9, y: -9, at: [(-9, -9), (-1, -9)] },
+                Spot { x: -9, y: -9, at: [(-9, -9), (-1, -9)] },
+                Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
+                Spot { x: -3, y: -1, at: [(-3, -1), (5, 0)] },
+                Spot { x: -3, y: -2, at: [(-3, -2), (5, 0)] },
+                Spot { x: -3, y: -1, at: [(-3, -1), (5, 0)] },
+                Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
+                Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
+                Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
+                Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
+            ],
+        },
+    ]
+}

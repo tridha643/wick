@@ -13,22 +13,12 @@ const WHITE: u8 = 10
 pub fn memory(mut p: pepper.sm83.Asm) {
     p.array("swarm_locks",6)
     p.vars("swarm_hits swarm_turn swarm_phase swarm_recent swarm_last")
-    p.vars("wax_page wax_left wax_x wax_y wax_first wax_pass")
+    p.vars("wax_x wax_y wax_first wax_pass")
 }
 
 fn slot(mut p: pepper.sm83.Asm) {
     p.load("arm_slot")
     p.op([0x6F,0x26,0xC6])
-}
-
-pub fn equip(mut p: pepper.sm83.Asm) {
-    p.op([0x79])
-    p.cp(MINE)
-    p.when(.NZ) { p => p.cp(MOTHS) }
-    p.a(0)
-    p.when(.Z) { p => p.a(1) }
-    p.cp_var("wax_page")
-    p.when(.NZ) { p => p.store("wax_page"); p.set("wax_left",3) }
 }
 
 pub fn fixed(mut p: pepper.sm83.Asm) {
@@ -62,36 +52,6 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.load("arm_slot")
     p.op([0xF6,7,0x6F,0x26,0xC6,0x7E])
     p.and(BAT)
-    p.ret()
-
-    // Change only the projectile sheet. Divide the transfer across three blanks.
-    p.label("wax_vblank")
-    p.op([0xF0,0x44,0xD6,144,0xFE,7])
-    p.ret_if(.NC)
-    p.dec("wax_left")
-    p.op([0x7E])
-    for i in 0..3u64 {
-        p.cp(i.to_u8())
-        p.when(.Z) { p =>
-            let dest = 82*16 + i*192
-            p.load("wax_page")
-            p.test_a()
-            p.when_else(.Z,{ p =>
-                p.select_bank("arc_data")
-                p.addr(0x21,"arc_data",dest)
-            },{ p =>
-                p.select_bank("wax_tiles")
-                p.addr(0x21,"wax_tiles",i*192)
-            })
-            p.op([0x7C,0xE0,0x51,0x7D,0xE0,0x52])
-            p.io(0x53,(dest>>8).to_u8())
-            p.io(0x54,(dest&255).to_u8())
-            p.io(0x4F,1)
-            p.io(0x55,11)
-            p.io(0x4F,0)
-            p.ret()
-        }
-    }
     p.ret()
 
     // BCDE hold the victim expanded by a shot. Grow by another 26 across

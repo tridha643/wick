@@ -5,6 +5,8 @@ namespace pepper.knight_arms
 
 /// Power uses the first eighteen OBJ tiles of bank one for pops.
 pub const ICON: u8 = 18
+/// Where the shots of every ember are in `arc_data`, a sprite each.
+pub const SHOT_TILES: u64 = 18 * 16 + 1024
 
 // Bank one's last ten OBJ tiles are the blade's own: the Match's flames, two big, two smaller, one going out, or the marks another
 // blade leaves on whoever it hits.
@@ -265,7 +267,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.sub(pepper.knight_weapons.SPARK_EMBER)
     p.op([0x47,0x87,0x80])
     p.store("arm_gun")
-    pepper.knight_wax.equip(mut p)
+    pepper.knight_shots.taken(mut p)
     p.op([0xAF])
     p.store("arm_blast")
     p.store("arm_halo")
@@ -444,11 +446,13 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         for picture in stroke.pictures { for _ in 0..picture.1 { p.op([picture.0]); left -= 1 } }
         for _ in 0..left { p.op([255]) }
     }
+    pepper.knight_shots.tables(mut p)
     p.label("arm_pose")
     p.set("arm_gives",0)
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_pose"); p.ret() }
+    pepper.knight_shots.carry(mut p)
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
     p.when(.NC) { p =>
@@ -705,10 +709,13 @@ pub fn hand(mut p: pepper.sm83.Asm) {
         p.load("pin_flash")
         p.and(2)
         p.store("p_paint")
-        p.op([0x78])
-        p.and(31)
-        p.add_var("arm_gun")
-        picture(mut p,"weapon_guns")
+        pepper.knight_shots.ours(mut p)
+        p.when_else(.NZ,{ p => pepper.knight_shots.hand(mut p) },{ p =>
+            p.op([0x78])
+            p.and(31)
+            p.add_var("arm_gun")
+            picture(mut p,"weapon_guns")
+        })
     })
 }
 
@@ -1785,7 +1792,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
         p.ret_if(.NC)
         p.load("ember")
         p.cp(pepper.knight_weapons.MOTHS)
-        p.ret_if(.NZ)
+        p.when(.NZ) { p => pepper.knight_shots.ours(mut p); p.ret_if(.Z) }
     }
     p.load("oam_i")
     p.cp(41)
