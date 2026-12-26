@@ -64,6 +64,7 @@ class G:
     def put(s,i,kind,x,y,hits=4,dir=0,rest=200):
         for f in F: s.a(i,f,0)
         for b in range(32): s.q.append((0xDC00+(b&16)*16+i*16+(b&15),0))
+        if 'why' in SYM: s.q.append((SYM['why']+i,0))
         for b,v in ((0,255),(3,255),(4,i*8 if i<7 else 255),(7,1),(8,1),(13,255)): s.q.append((0xDC00+i*16+b,v))
         for f,v in dict(kind=kind,x=x,y=y,hits=hits,dir=dir,rest=rest).items(): s.a(i,f,v)
     def door(s,room,flip=0,side=0,kind=0,reward=0,exits=(0,0,0,0),area=None,state=0,offer=(255,)*4,signs=(0,)*4):

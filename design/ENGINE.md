@@ -450,7 +450,7 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 `lay_out` fills a room's stands from `run_reward` and `run_offer`: after loading a room with nothing to win, when a fight is won, and after every claim or page. What hasn't changed stays as it was, and what has gone leaves a puff. **Call it whenever you change an offer.** Weapons lie there themselves. Everything else is a `gift`, which wears an icon from `ui_slots`. Up takes a weapon, ability, shard or wax there and then, and opens a page for the rest. A fight or ambush room without a `*` pays on two spots that `Room.spots` picks, and `spots.py` proves he can get to them.
 
 ## Hooks for other files
-`HOOKS` in `knight.blood` sends 13 moments (a blow, a kill, a move, a page, a swing...) to a routine in your own bank. What each gives is in STEPB.md. `BLOW_`, `MOVE_` and `PAGE_` numbers sit just above it. `more` byte 6, `M_WHY`, says what stunned a creature: 5 a bell, 6 a wall.
+`HOOKS` in `knight.blood` sends 13 moments (a blow, a kill, a move, a page, a swing...) to a routine in your own bank. What each gives is in STEPB.md. `BLOW_`, `MOVE_` and `PAGE_` numbers sit just above it. `why`, a byte a slot, says what stunned a creature: `BLOW_BELL` or `BLOW_WALL`. It lasts until the creature recovers or its slot is used again, so a kill in the meantime counts as a bell or wall kill.
 
 ## 10. Memory
 | Where | What |
@@ -475,7 +475,13 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 ## 11. Time
 A frame is 154 lines, 228 machine cycles each. The picture has to be ready before it ends. The packed ambush (hero, six creatures, four shots, eight wax) takes 132 in `proofs.py speed`, and up to 138 with another weapon in hand (`arms.py speed`). The proof fails at 150.
 
-The heaviest play is six creatures round him, six weapons on the floor and a swing that meets everyone: `work/final/speed.py` tries every pair of weapons there, and the fullest rooms both ways round. It allows no late frame. What keeps it there:
+`work/final/speed.py` looks for the longest frame, in about 45 seconds. It allows no late one. Every fullest room, both ways round, is fought from twelve moments, with other seeds, weapons, flares and oils, once plain and once with the most a frame can hold, no more than play can make:
+- **Six creatures and weapons together.** Only creatures with a `drops` leave a weapon, when they die, never in an ambush. So each weapon on the floor takes a creature's place. The smoke's two lie in lamp rooms, where nobody else is.
+- **As many shots as the gun can have in the air**, all inside them at once: 3, 4 for ember 12, 1 for 13. With the fast flare twice that, up to the 6 slots, and 5 for ember 10.
+- **Everybody burning.** Nothing sets `m_timer` back, so creatures that came in together burn on frames of their own, unless the smoke of a chase held one up.
+- A cut on that frame too, and from none to all of them on their last hit.
+
+The longest is 132 lines. What keeps it there:
 - the freeze takes what a big swing, shots through several creatures or thrown bodies would add (section 6).
 - a creature whose blow waits gets its picture once, in the freeze.
 - a weapon lying more than 14 px from him is only looked at every other frame, and not at all once 80 lines are gone (`IDLE_BY`).
