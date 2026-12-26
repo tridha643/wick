@@ -237,12 +237,16 @@ def compare_new(held, floor, take='up'):
 
 # ---- the stall ----
 
+def shelf_at(s, y):
+    s.tiles(1, y, np.tile(plank(), (1, 18)), GOLD)
+
+
 def shop_new(goods, at, wax):
     """Goods stand on one shelf with their prices under it. (icon, price, can he pay) or None for a bare spot."""
     s = page('CHANDLER')
     aw = shop_page().a[24:40]
     s.tiles(0, 2, aw, GOLD)
-    s.tiles(1, 8, np.tile(plank(), (1, 18)), GOLD)
+    shelf_at(s, 8)
     for i, g in enumerate(goods):
         if g is None:
             continue
@@ -340,13 +344,91 @@ def title_new(at, saved=True, hold=0):
     return s
 
 
+# ---- a few big things on a shelf: oils, forge, tempers, an old friend ----
+
+def shelf_new(title, names, at, name_, line_, level=None, new_one=None, tab_at=None):
+    """Two or three big pictures standing on the shop's shelf; None is an empty place."""
+    s = page(title, tab_at)
+    shelf_at(s, 9)
+    for i, n in enumerate(names):
+        x = 2 + i * 6 if len(names) == 3 else 4 + i * 8
+        if n:
+            a, pal = big_icon(n)
+            s.tiles(x, 5, solid(a), pal, True)
+        else:
+            s.tiles(x, 5, slope(48, 48)[8:40, 8:40], GREY, True)
+        if i == at:
+            select(s, x * 8, 40, 32, 32)
+    s.text(1, 12, name_, GOLD, True)
+    if level:
+        s.text(1, 14, 'LEVEL', VALUE)
+        s.text(19 - len(level), 14, level, GOLD)
+    else:
+        s.text(1, 14, line_, VALUE, True)
+    if new_one:
+        s.text(1, 16, 'TAKE', GREY)
+        right(s, 18, 16, new_one)
+    return s
+
+
+def prizes_new(open_, at):
+    """The two doors, on the same shelf. One he has earned is lit, the other dark."""
+    s = page('PRIZES')
+    shelf_at(s, 11)
+    for i, n in enumerate(('clock', 'skull')):
+        x = 3 + i * 8
+        a, sign = door(open_[i]), scale2x(ICONS[n][0])
+        inside = a[16:48, 8:40]
+        inside[sign > 0] = sign[sign > 0]
+        s.tiles(x, 3, a, GOLD if open_[i] else GREY)
+        if i == at:
+            select(s, x * 8, 26, 48, 62)
+    name_, line_ = (('IN TIME', 'BEAT THE AREA TIME'), ('NO HITS', '15 IN A ROW UNHURT'))[at]
+    s.text(1, 13, name_, GOLD if open_[at] else GREY, True)
+    s.text(1, 15, line_, VALUE, True)
+    return s
+
+
+# ---- the mirror and the dawn: a picture and what it's about ----
+
+def mirror_new(coat, how=None, state='can wear'):
+    """state: 'worn', 'can wear', 'new' or 'locked'."""
+    s = painted('mirror')
+    s.a[104:], s.p[13:] = 1, STEEL
+    s.text(1, 6, '<', GOLD)
+    s.text(18, 6, '>', GOLD)
+    s.text(1, 14, coat, {'locked': GREY, 'new': FIRE}.get(state, VALUE), True)
+    if state == 'locked':
+        s.text(1, 16, how, VALUE, True)
+    elif state != 'worn':
+        s.tiles(18, 14, KEY['A'], FIRE)
+    return s
+
+
+def dawn_new(points, time, complete, coat=None):
+    s = painted('dawn')
+    s.a[92:], s.p[12:] = 1, STEEL
+    s.tiles(1, 12, CROWN, GOLD)
+    s.text(2, 12, '%06d' % points, VALUE)
+    right(s, 18, 12, time)
+    if coat:
+        s.text(1, 14, 'NEW', GREY)
+        right(s, 18, 14, coat)
+    else:
+        s.text(1, 14, 'COMPLETE', GREY)
+        right(s, 18, 14, '%d%%' % complete)
+    s.text(1, 16, 'CREDITS', FIRE)
+    s.tiles(18, 16, KEY['A'], FIRE)
+    return s
+
+
 # ---- checks ----
 
 STORED = {v[i:i + 16] for k, v in B.items() if len(v) % 16 == 0 and k not in MENU_BLOCKS for i in range(0, len(v), 16)} | {v[i:i + 16] for _, _, _, v, _ in WORKS for i in range(0, len(v), 16)}
 FLIPS = (lambda t: t, lambda t: t[:, ::-1], lambda t: t[::-1], lambda t: t[::-1, ::-1])
 
 
-WIDE = {'shop': 4, 'death': 11, 'title': 13}     # the rows a full-width picture may fill
+WIDE = {'shop': 4, 'death': 11, 'title': 13, 'mirror': 13, 'dawn': 12}     # the rows a full-width picture may fill
 
 
 def measure(name, s):
@@ -395,6 +477,16 @@ def designs():
         'title': title_new(0),
         'title 2': title_new(2, hold=3),
         'title 3': title_new(0, saved=False),
+        'oils': shelf_new('OILS', ['oil_0', 'oil_1', None], 1, *OILS[1][:2], tab_at=2),
+        'choose': shelf_new('CHOOSE OIL', ['oil_0', 'oil_1', 'oil_2'], 1, *OILS[1][:2]),
+        'replace': shelf_new('GIVE UP ONE', ['oil_6', 'oil_7', 'oil_4'], 0, *OILS[6][:2], new_one=OILS[0][0]),
+        'forge': shelf_new('FORGE', ['arm_0', 'arm_8'], 0, 'PIN', None, level='II>III'),
+        'temper': shelf_new('TEMPER', ['temper_6', 'temper_5'], 0, *TEMPERS[6][:2]),
+        'prizes': prizes_new((True, False), 0),
+        'mirror': mirror_new('BLACK SUIT'),
+        'mirror 2': mirror_new('BEESWAX', 'BANK 500 WAX', 'locked'),
+        'dawn': dawn_new(531000, '12:40', 31),
+        'dawn 2': dawn_new(531000, '12:40', 31, 'BURNT OUT'),
         'controls': controls_new(0),
         'controls 2': controls_new(1),
     }
@@ -429,3 +521,5 @@ if __name__ == '__main__':
         picture_of(s).save(HERE / 'new' / (n.replace(' ', '_') + '.png'))
     sheet([('map', 'Pause map'), ('weapons', 'Weapons'), ('compare', 'Compare'), ('shop', 'Shop'), ('cabinet', 'Cabinet'), ('combos', 'Combos'),
            ('controls', 'Controls'), ('death', 'Death'), ('title', 'Title')], HERE / 'sheet.png')
+    sheet([('oils', 'Oils'), ('choose', 'Choose an oil'), ('replace', 'Replace an oil'), ('forge', 'Forge'), ('temper', 'Temper'), ('prizes', 'Prize doors'),
+           ('mirror', 'Mirror'), ('dawn', 'Dawn')], HERE / 'sheet_2.png')
