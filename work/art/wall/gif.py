@@ -1,7 +1,7 @@
 """The wall moves one after another, from a film by film.py. python gif.py FILM.npz OUT.gif SIZE [slow]. At size 1 it's what the console shows, at its own speed."""
 import sys,numpy as np; from PIL import Image
 D=np.load(sys.argv[1]); Z=int(sys.argv[3]); SLOW=len(sys.argv)>4; fr=[]; ms=[]
-for k,a in (('slide',14),('climb',8),('up',30)):
+for k,a in (('slide',8),('climb',2),('up',30)):
     for f in range(a,len(D[k]),1 if SLOW else 2):                                  # a GIF's shortest delay is 20 ms: every other frame keeps the console's time
         fr.append(Image.fromarray(D[k][f]).resize((160*Z,144*Z),0)); ms.append(70 if SLOW else (30,30,40)[len(ms)%3])
     ms[-1]=400

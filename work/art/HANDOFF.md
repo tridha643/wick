@@ -35,7 +35,7 @@ draw/check_all.sh rebuild    # first writes every knight_*.blood again from the 
 
 If a rebuild differs from the committed Blood files, a different numpy or Pillow may have moved a pixel: trust the committed files and look at the diff.
 
-Pictures compared: hero 2263, weapons 343, creatures 333, bosses 221 and 17 backgrounds, toys 101, UI 808, effects 206. Scenery has no verifier of its own; `mock.py` draws its contact sheet from compiled bytes.
+Pictures compared: hero 2066, weapons 343, creatures 333, bosses 221 and 17 backgrounds, toys 101, UI 808, effects 206. Scenery has no verifier of its own; `mock.py` draws its contact sheet from compiled bytes.
 
 **After a change:** run the exporter, then the verifier, look at the picture, copy the one Blood file into the project, and run `blood check` and `blood test` there. `hero_make.sh` and `ui_make.sh` do the first half for hero plus weapons and for the UI.
 
@@ -161,7 +161,7 @@ Area background palettes run BACK, PROP, ROCK, SLICK, DANGER, LAMP, GLOW, HUD. G
 
 ## To do
 
-**Room for outfits.** The hero's bank (1a) has about 4,700 bytes left, now that what he holds has a bank of its own. Count the empty banks again before planning whole outfits.
+**Room for outfits.** The hero's bank (1b) has about 3,100 bytes left, now that what he holds has a bank of its own. Count the empty banks again before planning whole outfits.
 
 | Way | Tiles, in any bank | In the hero's bank | Fits |
 |---|---|---|---|

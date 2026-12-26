@@ -9,7 +9,7 @@ JUMP=('jump and fall',['take_off_2','drive','rise','top','fall_1'])
 ROWS,H,SHAPES=dict(
     dash=([('On the ground, side let go: launch, travel, skid. One picture a frame of the game','dash',18,22,88),('On the ground, side held: straight into the run','dash_run',18,20,88),('In the air','dash_air',33,13,60)],48,
         [('launch',['bolt_1','bolt_2']),('travel',['bolt_3','bolt_4','bolt_5','bolt_6']),('skid',['skid_1','skid_2','skid_3']),('air dash',['dash_1','dash_2','dash_3','dash_4','dash_5']),('run',['run_1','run_2','run_3','run_4','run_5']),('roll',[n for n,_ in A['roll'][2]][:5]),JUMP]),
-    wall=([('The catch, then the slide. One picture a frame of the game','slide',27,30,None),('The kick','slide',61,18,None),('Up onto a ledge','up',62,18,None)],60,
+    wall=([('The catch, then the slide. One picture a frame of the game','slide',25,30,None),('The kick','slide',55,18,None),('Up onto a ledge','up',62,18,None)],60,
         [('catch',['grip_1','grip_2','grip_3']),('slide',['cling_1','cling_3','cling_5']),('kick',['push_1','push_2','push_3','push_4']),('pull up',['pull_1','pull_2','pull_3','pull_4']),JUMP,('dash',['dash_1','dash_2','dash_3','dash_4'])]))[MOVE]
 def shape(n):
     "him and his flame in black, his feet on row 44"

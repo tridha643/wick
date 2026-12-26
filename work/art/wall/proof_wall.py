@@ -1,6 +1,9 @@
 """The wall moves' drawings on the real ROM. WORK=<repo root> python proof_wall.py"""
 from film import *
 from collections import Counter
+# two bare walls, so that every move can be played both ways round
+SHAFT={y:'#..............#' for y in range(1,12)}
+BARE=dict(slide=(196,70,0,[(R,60),(RA,14),(L,40)]),climb=(34,90,2,[(L,30),(LA,14),(L,22),(LA,14),(L,22)]))
 ROW=int(re.search(r'name: "scrape", first: (\d+)',open(os.environ['WORK']+'/knight_hero.blood').read())[1])
 def play(g,keys,look=lambda g: None):
     out=[]
@@ -18,9 +21,9 @@ def most_on_a_line(g):
 def no_picture_stays():
     "a new drawing at least every three frames, whichever way he goes"
     for left in (0,1):
-        for m in ('slide','climb'):
-            rows,x,y,gifts,keys=MOVES[m]; turn=lambda k: tuple({'left':'right','right':'left'}.get(b,b) for b in k)
-            log=play(room(rows,240-x if left else x,y,gifts),[(turn(k) if left else k,n) for k,n in keys]); run=Counter(); last=None; n=0; seen={}
+        for m,(x,y,gifts,keys) in BARE.items():
+            turn=lambda k: tuple({'left':'right','right':'left'}.get(b,b) for b in k)
+            log=play(room(SHAFT,240-x if left else x,y,gifts),[(turn(k) if left else k,n) for k,n in keys]); run=Counter(); last=None; n=0; seen={}
             for a,at,_ in log:
                 n=n+1 if at==last else 1; last=at
                 if a in ('grip','cling','kick_off','pull_up'): run[a]=max(run[a],n); seen.setdefault(a,set()).add(at)
