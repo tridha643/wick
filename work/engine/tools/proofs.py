@@ -1284,6 +1284,28 @@ def a_wall_never_slows_a_jump_onto_a_ledge():
                             if g.r('ground') and g.r('py')==176-cells*16: n[slick]=f; break
                     assert n[1] is None or n[0] is not None and n[0]<=n[1],(left,cells,gap,first,second,n)
 @proof
+def a_big_swing_ends_in_the_freeze():
+    "six under one swing: the first is hurt on the same frame as one alone, with the same freeze, and the rest before the world moves on"
+    def swing(n,hits):
+        g=arena(); [g.put(i,CRAWLER,80+i*4,80,hits,1,rest=250) for i in range(n)]
+        g.w('blade',6); g.w('face',0); g.w('dir',0); g.w('inv',250); g.step(2); by=[]; g.p.hook_register(BANK['pw_kill'],SYM['pw_kill'],lambda _:by.append(g.p.memory[SYM['blow']]),None); l,t=g.logic,g.t; film=[]; g.hold('b')
+        for f in range(40): g.step(1); g.hold(); film.append(([g.a(i,'hits') if g.a(i,'state')!=5 else 0 for i in range(n)],g.r('stop'),[g.a(i,'x') for i in range(n)],g.r('owing')))
+        eq(g.logic-l,g.t-t,'no frame lost'); first=next(f for f,(h,*_) in enumerate(film) if h[0]!=hits); return film,first,by
+    for hits in (200,1):
+        one,at,_=swing(1,hits); six,first,kills=swing(6,hits); freeze=lambda film,f:next(i for i in range(f+1,40) if not film[i][1] and not film[i][3])
+        eq(first,at,'on the same frame'); eq(six[first][0].count(hits)>0,True,'some wait'); late=max(f for f in range(1,40) if six[f][0]!=six[f-1][0]); end=freeze(six,first)
+        print('   first on',first,'last on',late,'the freeze ends',end,'alone',freeze(one,at)); assert six[first][1] and late<=end==freeze(one,at),(late,end)
+        eq(six[late][0],[one[-1][0][0]]*6,'each once'); eq(six[late][2] if hits>1 else 0,six[first][2] if hits>1 else 0,'nobody moved'); eq(kills,[] if hits>1 else [0]*6,'six kills, each by the slash')
+@proof
+def six_on_one_line_take_turns():
+    "a line shows ten sprites. Two creatures go first each frame, so none of six is gone for more than two"
+    g=arena(); [g.put(i,CRAWLER,70+i*10,80,200,1,rest=250) for i in range(6)]; g.put(7,WEAPON,72,80); g.w('blade',6); g.w('inv',250); g.step(8); gone=[0]*6; worst=0
+    for f in range(120):
+        g.hold(*(['b'] if f%30<3 else [])); g.w('inv',250); [g.a(i,'x',70+i*10) for i in range(6)]; g.step(1); oam=[bytes(g.p.memory[0xFE00+i*4:0xFE04+i*4]) for i in range(40)]
+        turns=[]; [turns.append(t//8) for y,x,t,c in oam if 0<y<160 and t<48 and not c&8 and t//8 not in turns]
+        gone=[0 if i in turns[:2] else n+1 for i,n in enumerate(gone)]; worst=max(worst,*gone)
+    eq(worst,2)
+@proof
 def a_crowd_at_the_wall_keeps_time():
     g=shaft(y=60); worst=[0]; bad=0
     g.p.hook_register(BANK['wait_frame'],SYM['wait_frame'],lambda _: worst.__setitem__(0,max(worst[0],(g.p.memory[0xFF44]-144)%154)),None)
