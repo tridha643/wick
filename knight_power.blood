@@ -178,6 +178,14 @@ priv fn modifiers(mut p: pepper.sm83.Asm) {
     p.set("pw_shop",255)
     p.assign("pw_seen_hp","masks")
     p.set("pw_match",255)
+    // The run has already paid the cache. Share the ordinary pickup notice.
+    p.load("run_cache")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.store("pw_coins")
+        p.set("pw_settle",5)
+        clear(mut p,"run_cache")
+    }
     p.label("pw_change")
     p.assign("power_blade","run_blade_temper")
     p.assign("power_ember","run_ember_temper")

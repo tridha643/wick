@@ -412,7 +412,8 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 - **Flare**, bit 8 of `abilities`, burns both kinds of web on touch.
 
 ## 9. Rooms and the run
-- Room letters are in the headers of `knight_rooms.blood` and `knight_pool.blood`. All of them work, except that the old candle `N` stands there unseen until it has a picture and something to say.
+- Room letters are in the headers of `knight_rooms.blood` and `knight_pool.blood`. The old candle `N` stands and talks only in the Crossing. In the shops he's still unseen.
+- **What the old candle says** is in `ELDER_LINES`: by the area the last candle went out in, by the boss that beat it, or for one that came home. Two rows of at most 14 letters go up on the wall while someone is within `HEARS` pixels, and come off again after. They take the spare background tiles, 93 to 122, and his drawing takes sprite tiles 0 to 11, so nothing else in that room may have tiles of its own.
 - A creature's letter works in every room once `creatures()` has a row with it. Until then the rooms and waves leave it out.
 - **The smoke in a `CHASE` room** (`emit_smoke`) is background, so it costs no sprites. It stands at the door he came by for `SMOKE_BEAT` frames, harmless, then creeps after him at `SMOKE_PACE`. Touching it costs a flame and shoves him on, and that or a kill sends it back `SMOKE_RECOIL` pixels. Creatures it covers stand still inside. It draws off for good once nobody is left, he has gone through, or it's `SMOKE_SHORT` from the far wall, and never blocks a door. Going back the way he came brings it back. A chase room is 16 cells wide and at most 13 high, goes from side to side, and has nothing in it that changes the map or is `remembered`: the smoke keeps its bit, `SMOKED`, in the same byte.
 - **A fork's ways out show what they pay**: `hang_signs` draws `run_signs` into the map while the room loads. The build finds the place for each board (`Room.sign_cells`): over the doorway, or on the nearest four cells of air. The five pictures are in `SIGN_PICTURES` and take tiles 236 to 255 of every area, so a sixth needs room there.
@@ -459,7 +460,7 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 | CF00-CF7F | weapons |
 | **CD00-CEFF** | the boss rig, boss fights only |
 | CB00-CBFF | colours a boss wears, full and dimmed |
-| CC00-CCFF | the room under a boss's background. In a chase room, the three columns the smoke is changing |
+| CC00-CCFF | the room under a boss's background. In a chase room, the three columns the smoke is changing. In the Crossing, the old candle's words and the wall behind them |
 | D000-D7FF | the room's tiles and colours |
 | DA80 | throws, 8 of 16 bytes |
 | DB00 | `m_`. DB20 `k_`. DB40 the boss's row |

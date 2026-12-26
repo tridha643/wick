@@ -159,7 +159,8 @@ def visit(g, hook, index=0):
 def rest(full=False):
     g = game(1)
     n = node_of(g,REST)
-    g.w('run_bank',1)
+    for i, digit in enumerate((1, 0, 0, 0)):
+        g.w('run_bank', digit, i)
     g.w('run_prize',3)
     if full:
         for i in range(3):

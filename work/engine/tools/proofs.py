@@ -1420,6 +1420,47 @@ def the_smoke_drops_no_frame():
                 if g.logic==b: late.append((i,g.r('smoke_x')))
             print('   ',name,flip,'late',len(late),late[:4]); most=max(most,len(late))
     eq(most,0)
+def words(g):
+    "what's written on the wall over the old candle, read off the screen's own tiles"
+    m=g.p.memory; rom=open(ROOT+'.gbc','rb').read(); base=BANK['ui_base']*0x4000+SYM['ui_base']-0x4000; out=[]
+    font={bytes(rom[base+(i+1)*16+b*2+1] for b in range(8)):c for i,c in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ,.'!?")}
+    for y in (7,8):
+        row=''
+        for x in range(2,18):
+            t=m[0,0x9800+y*32+x]
+            if m[1,0x9800+y*32+x]&8 or not 93<=t<127: row+=' '; continue
+            ink=bytes(m[0,0x9000+t*16+b*2+1] for b in range(8)); row+=font[ink if y==7 else ink[1:]+ink[:1]]
+        out.append(row.strip())
+    return tuple(out)
+def old_candle(g):
+    "to where he stands in the Crossing, past the door that opens with the third lamp or the fourth"
+    g.w('lit',63); g.walk(0); g.walk(1,wait=40); assert g.find(K['old_candle']); g.w('px',24)
+@proof
+def the_old_candle_says_how_it_ended():
+    "a line for each way a run can end, and he picks the right one"
+    src=open(os.path.join(os.environ['WORK'],'knight_rooms.blood')).read(); lines=re.findall(r'\("([^"]*)", "([^"]*)"\)',src[src.index('pub const ELDER_LINES'):src.index('pub const ELDER_LETTERS')]); eq(len(set(lines)),13)
+    g=G(); g.walk(0x80); g.step(30)
+    ends=[(0,0,0)]+[(a,1,a) for a in range(1,6)]+[(6,1,0)]+[(max(1,b),0x41+b,6+b) for b in range(6)]+[(5,0xFE,12)]
+    for area,killer,n in ends:
+        g.w('run_shelf',area*16+3); g.w('run_shelf',killer,1); old_candle(g); g.step(90); eq(words(g),lines[n],f'{area} {killer:x}')
+@proof
+def the_old_candle_and_a_real_end():
+    "after a real death, and after the power went"
+    g=rootwell(); die(g); g.step(30); old_candle(g); g.step(90); said=words(g); m=ram(g); print('   ',said); assert said[0] in ('LOST TO ROOTS?','THAT WORM IS'),said
+    h=G(ram=m,boot=200); old_candle(h); h.step(90); eq(words(h),said)
+@proof
+def the_old_candles_words_come_and_go():
+    "nothing to press, no frame lost, and the wall is as it was"
+    g=G(); g.walk(0x80); old_candle(g); g.w('px',130); g.step(60); m=g.p.memory; wall=lambda:bytes(m[b,0x9800+i] for b in (0,1) for i in range(18*32)); plain=wall(); eq(words(g),('',''),'far off he says nothing')
+    l=g.logic; t=g.t; seen=[]
+    for _ in range(3):
+        g.w('px',24); g.step(5); assert words(g)!=('',''); g.step(80); seen.append(words(g)); g.w('px',130); g.step(90); eq(wall()==plain,True,'the wall is as it was')
+        g.w('px',24); g.step(20); g.w('px',130); g.step(50); eq(wall()==plain,True,'cut short')
+    eq(len(set(seen)),1); eq(g.logic-l,g.t-t,'no frame lost'); oam=[g.p.memory[0xFE00+i*4] for i in range(40)]; assert max(sum(y-16<=l<y for y in oam) for l in range(144))<=10
+    # a page takes the tiles, and gives them back
+    g.w('px',24); g.step(90); said=words(g); art=lambda:bytes(m[0,0x8000+i] for i in range(192)); rom=lambda n:bytes(m[BANK['elder_tiles'],SYM['elder_tiles']+n*192+i] for i in range(192))
+    for key in ('start','select'):
+        g.p.button(key,4); g.step(40); g.p.button(key,4); g.step(30); eq(words(g),said,key); assert art() in (rom(0),rom(1)),key
 def one(n):
     import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')
