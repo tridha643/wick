@@ -51,7 +51,12 @@ def slope(h, w, top=.85, end=.05):
     """Dithered from the shade at the upper left to black at the lower right."""
     y, x = np.mgrid[0:h, 0:w]; v = top + (end - top) * (x / max(1, w - 1) + y / max(1, h - 1)) / 2; return np.where(v > bay(h, w), 0, 1).astype(np.uint8)
 SLOPE = slope(16, 16)
-def plinth_icon(name): a, p = ICONS[name]; return np.where(a > 0, a, SLOPE), p
+def plinth_icon(name):
+    a, p = ICONS[name]
+    # Loose gifts use these tiles as sprites. The slab's dots would show through as fire.
+    if name.startswith('oil_') or name in ('bottle', 'anvil', 'wings', 'shard', 'health'):
+        return a, p
+    return np.where(a > 0, a, SLOPE), p
 def backdrop(s, y0=0, y1=18, deep=1.0):
     """Layer one: black at the top falling to deep blue, in BACK."""
     h = (y1 - y0) * 8; y = np.mgrid[0:h, 0:s.w * 8][0]; v = (y / h) ** 1.2 * 1.9 * deep; b = bay(h, s.w * 8); a = np.where(v > 1, np.where(v - 1 > b, 2, 0), np.where(v > b, 0, 1)); s.tiles(0, y0, a.astype(np.uint8), BACK)
@@ -81,9 +86,18 @@ def grid(s, x, y, cols, rws, pal_of):
 def scale2x(a):
     a = np.pad(a, 1); n, w, e, d, c = a[:-2, 1:-1], a[1:-1, :-2], a[1:-1, 2:], a[2:, 1:-1], a[1:-1, 1:-1]; o = np.zeros((32, 32), np.uint8); k = (n != d) & (w != e)
     o[::2, ::2] = np.where(k & (w == n), w, c); o[::2, 1::2] = np.where(k & (n == e), e, c); o[1::2, ::2] = np.where(k & (w == d), w, c); o[1::2, 1::2] = np.where(k & (d == e), e, c); return o
+WAX_BOMB = rows("""
+    .........................131.... ........................1331.... .......................133321... ...............11111..1333321...
+    ..............1222221133333221.. .............13322222123333221.. ............13321111222233221... ..........11132111..11112221....
+    .........1333333321.....111..... .......11132222222111........... ......1333333333322221.......... .....133333333333322221.........
+    ....13333333333333322221........ ...1333322333333333322221....... ..133332222333333333222221...... ..133222222233223333222221......
+    .13322222222332223322222221..... .13322222222332223322222221..... .13222222222222222222222221..... .13222222222222222222222221.....
+    .13222222222222222222222221..... .12222222222222222222222221..... .12222222222222222222222221..... ..122222222222222222222221......
+    ..122222222222222222222221...... ...1222222222222222222221....... ....12222222222222222221........ .....122222222222222221.........
+    ......1122222222222211.......... ........112222222211............ ..........11111111.............. ................................""")
 def big_icon(name, on=None):
     """32x32 for a plinth 48x48 at that same place: the slope behind it is cut from the plinth's."""
-    a, p = ICONS[name]; b = scale2x(a); return np.where(b > 0, b, slope(48, 48)[8:40, 8:40]), p
+    a, p = ICONS[name]; b = WAX_BOMB if name == "arm_12" else scale2x(a); return np.where(b > 0, b, slope(48, 48)[8:40, 8:40]), p
 def bracket():
     """The corner of the yellow selection frame, one sprite; flips give the other three."""
     a = np.zeros((16, 8), np.uint8); a[0:3, :] = 1; a[0:8, 0:3] = 1; a[1, 1:7] = 3; a[1:7, 1] = 3; return a
