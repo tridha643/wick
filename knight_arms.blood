@@ -115,7 +115,7 @@ const MARKS: [[u8; 5]; 8] = [
     [CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_FLIP, CUT_MARK],
     [0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0],
+    [CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK],
     [0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0],
     [CUT_MARK, CUT_MARK, CUT_MARK | MARK_LEVEL, CUT_MARK, CUT_MARK],
@@ -124,6 +124,7 @@ const MARKS: [[u8; 5]; 8] = [
 const CUT_MARK: u8 = 0x80
 const MARK_FLIP: u8 = 0x20
 const MARK_LEVEL: u8 = 1
+const BACK_SNIP: u8 = CUT_MARK | MARK_LEVEL | 2
 
 /// The first of the animations that go with those blades' pictures; whatever comes after it is one of them too.
 const FIRST_LOOK: str = "pin_a"
@@ -167,7 +168,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         pepper.knight.Blade {
             id: pepper.knight_weapons.SCISSORS, name: "Scissors", says: "STAB THEM BEHIND", crit: "arm_ready",
             damage: 2, heavy: 3, every: 10, pause: 17, active: 4, knock: 1, shove: 4,
-            near: box(15,28,23,28), far: box(18,40,24,40), moves: ["slash_a","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(15,28,23,28), far: box(18,40,24,40), moves: looks("scissors"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.HOOK, name: "Fishhook", says: "HOOK, THEN HIT", crit: "arm_ready",
@@ -1033,6 +1034,14 @@ fn marks(mut p: pepper.sm83.Asm) {
     p.op([0x79])
     // One of them, at (`s_x`, `s_y`): A = which, B = how many frames it has left. It's whole for five, then it breaks up.
     p.label("draw_mark")
+    // The split cross flashes above its back, clear of the white blades.
+    p.cp(BACK_SNIP)
+    p.when(.Z) { p =>
+        p.load("s_y")
+        p.sub(30)
+        p.store("s_y")
+        p.a(BACK_SNIP)
+    }
     p.op([0x4F,0xE6,MARK_FLIP,0xF6,MARKED,0x5F,0xCB,0x41])
     p.when(.Z) { p =>
         p.op([0x16,FLAMES,0x78])
@@ -1409,6 +1418,18 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z, "arm_felt")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.NZ) { p =>
+        // A snip from behind leaves a split cross, its two halves flying apart.
+        p.cp(pepper.knight_weapons.SCISSORS)
+        p.when(.Z) { p =>
+            p.load("cut_crit")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.load("blow")
+                p.and(127)
+                p.cp(pepper.knight.BLOW_DOWN+1)
+                p.when(.C) { p => p.set("l_fx",BACK_SNIP); p.ret() }
+            }
+        }
         // A plain hit of any other shows the cut instead of a star.
         p.load("l_fx")
         p.cp(1)

@@ -204,3 +204,87 @@ MOVES['hammer'] = dict(
     heavy=Stroke(7, run(ham_big, range(10), (2, 2, 2, 1, 3, 2, 1, 2, 2, 2)), [('ham_w2', 2), ('ham_w3', 4), ('ham_c1', 7), ('ham_c2', 9)], 'flare', [('ham_air_c', 14)], lambda: ham_big(10)),
     up=Stroke(0, run(ham_up, range(4), (3, 3, 2, 2)), [('ham_up', 10), ('up_3', 6)], 'rise'),
     down=Stroke(0, run(ham_down, range(5), (1, 2, 3, 2, 2)), [('ham_down', 12)], 'fall'))
+
+# ==== Scissors: the loops move apart, the edges pass one another at the rivet ====
+pose('snip_a1', torso=24, near=(-46, -55), far=(79, 3), arm=(64, 111), off=(-105, -152), x=1, tail=((-94, 4), (-110, 4), (-120, 4)), look='mean')
+pose('snip_a2', torso=38, near=(-63, -72), far=(96, -2), arm=(52, 83), off=(-104, -121), x=2, tail=((-84, 4), (-76, 4), (-58, 4)), look='shut')
+pose('snip_b1', torso=6, near=(-54, -65), far=(70, 3), arm=(35, 80), off=(-84, -26), x=2, tail=((-56, 4), (-44, 4), (-28, 4)), look='mean')
+pose('snip_b2', torso=-9, near=(-27, -44), far=(41, 13), arm=(75, 115), off=(-72, -48), x=1, tail=((-24, 4), (-12, 4), (6, 4)), head=-6, look='mean')
+pose('snip_w1', torso=-20, near=(-25, -44), far=(56, 8), arm=(48, 156), off=(68, 114), x=-2, tail=((14, 4), (32, 4), (44, 4)), look='mean')
+pose('snip_w2', torso=-6, near=(-52, -82), far=(86, 6), arm=(12, 132), off=(28, 88), x=-3, tail=((36, 4), (52, 4), (72, 4)), look='shut')
+pose('snip_c1', torso=54, near=(-68, -75), far=(99, 4), arm=(106, 131), off=(83, 108), x=2, tail=((-118, 4), (-139, 4), (-154, 4)), look='mean')
+pose('snip_c2', torso=65, near=(-56, -82), far=(104, -2), arm=(100, 118), off=(82, 110), x=3, tail=((-110, 4), (-96, 4), (-84, 4)), look='shut')
+pose('snip_up', torso=-8, near=(-34, -49), far=(51, 6), arm=(150, 172), off=(-99, -60), tail=((-26, 5), (-16, 4), (4, 4)), head=-8, look='mean')
+pose('snip_down', torso=18, near=(64, -98), far=(96, -40), arm=(-16, 12), off=(-140, -132), y=13, tail=((-122, 4), (-149, 4), (-166, 4)), foot=(24, 37), look='mean')
+airborne('snip_air_a', 'snip_a1'); airborne('snip_air_b', 'snip_b1'); airborne('snip_air_c', 'snip_c1')
+
+def shears(length, spread):
+    """Two finger bows, a bright pin and a honed inside edge on each blade."""
+    def shape(u, v):
+        a = np.zeros(u.shape, np.uint8); x = u - 5; y = np.abs(v)
+        r = np.hypot(u, y - 2.5 - spread / 22)
+        a[(r < 2.7) & (r > 1.15)] = 2
+        a[(x < 0) & (x > -4) & (np.abs(y + x * .58) < .85)] = 3
+        t = x / length; d = y - (.8 + spread * t); m = (t >= 0) & (t <= 1) & (abs(d) < 2.25 - 1.62 * t)
+        a[m] = np.where((d[m] < 0) | (t[m] > .81), 3, 2)
+        a[x*x + v*v < 5] = 1; a[x*x + v*v <= 1] = 3
+        return a
+    return shape
+
+def snip_wind(k):
+    p = Pic(); h = hand('snip_w1' if k < 2 else 'snip_w2')
+    angle = (-58, -34, -21, -17)[k]; width = (2, 6, 12, 18)[k]
+    p.thing(shears(15, width), h, angle)
+    if k >= 2: p.glint(*at(at(h, angle, 20), angle - 90, width), 3 if k == 2 else 5)
+    return p
+
+def snip(k, name, grip, tip, bend):
+    """Two broad sweeps cross at the white bite. The last blow squeezes the two halves of a whole disc together."""
+    p = Pic(); big = name == 'heavy'; vertical = name in ('up', 'down')
+    h = hand('snip_' + grip + ('' if vertical else '1' if k < 2 else '2'))
+    x, y = tip; a = math.degrees(math.atan2(y - h[1], x - h[0])); length = math.hypot(y - h[1], x - h[0]) - 5
+    if k < 3:
+        reach = (23 if big else 17) - (0, 2, 7)[k]
+        for side in (-1, 1):
+            start = at(at(tip, a, -length - (9 if big else 4) + 4*k), a + side*90, reach)
+            end = at(at(tip, a, (4, 6, 8)[k]), a - side*90, (3, 5, 8)[k])
+            if big:
+                start = (10 + 5*k, -20 + side * (26, 23, 14)[k])
+                end = (45 + k, -20 - side * (5, 8, 10)[k])
+            p.leaf(start, end, ((15 if big else 9.5) + side*bend) * (1, .88, .63)[k], -side*(3-k), peak=.62, core=.67)
+        p.leaf(at(h, a, 6), tip, (13 if big else 8) - 2*k, core=.8)
+    if big and k >= 3:
+        for side in (-1, 1):
+            ray = a + side*38
+            p.leaf(at(tip, ray, (k-3)*9), at(tip, ray, 14 + (k-3)*6), (7-k)*1.4, side*2, faint=True)
+        if k == 3: p.glint(*at(tip, a, 5), 4)
+    elif k == 3:
+        p.glint(*at(tip, a, -4), 3)
+        p.dots((*at(tip, a+32, 3), 3), (*at(tip, a-32, 3), 3))
+    elif k == 4:
+        p.dots((*at(tip, a+38, 3), 2), (*at(tip, a-38, 3), 3))
+    width = (12 if big else 9, 4, 0, 0, 2, 5)[k]
+    p.thing(shears(length - (0, 0, 0, 4, 6, 8)[k], width), h, a + (0, 0, 0, 6, 10, 15)[k] * bend, sharp=True)
+    if k < 3: p.glint(*at(tip, a, 2), 6 if big else 4, False)
+    # Only the bite hurts. The handles and the ends of the arcs give way first.
+    l, r, t, b = boxes()[30 + 2*NAMES.index(name) + (k >= 2)]
+    outside = (X < l) | (X > r+1) | (Y < t) | (Y > b+1)
+    p.steel_faint[outside] = np.maximum(p.steel_faint[outside], p.steel[outside]); p.steel[outside] = 0
+    return p
+
+def snip_marks(p, k, a, b):
+    """Two cuts through the same point. The longer one splits apart on a backstab."""
+    if a[1] == b[1]:
+        for y in (0, 15): p.path([(0, y), (7, 7.5)], 3, (.55, 2.4))
+    elif not k:
+        p.leaf(a, b, 4, core=1); p.leaf((2, 12), (13, 3), 3, core=1)
+    else:
+        for x, y in ((0, 0), (13, 1), (15, 15), (1, 14)): p.line((x, y), (x*.55+3, y*.55+3), 3, .95)
+    p.edge()
+MARKS['scissors'] = snip_marks
+MOVES['scissors'] = dict(
+    first=Stroke(0, run(snip, (0, 1, 2, 3, 5), (2, 1, 2, 3, 2), 'first', 'a', (37, -12), 1), [('snip_a1', 3), ('snip_a2', 7)], 'swing', [('snip_air_a', 10)]),
+    second=Stroke(0, run(snip, (0, 1, 2, 3, 5), (2, 1, 2, 3, 2), 'second', 'b', (37, -17), -1), [('snip_b1', 3), ('snip_b2', 7)], 'swing', [('snip_air_b', 10)]),
+    heavy=Stroke(7, run(snip_wind, range(4), (2, 2, 2, 1)) + run(snip, range(6), (2, 1, 2, 2, 2, 3), 'heavy', 'c', (41, -20), 0), [('snip_w1', 4), ('snip_w2', 3), ('snip_c1', 3), ('snip_c2', 9)], 'flare', [('snip_air_c', 12)]),
+    up=Stroke(0, run(snip, range(5), (2, 1, 2, 2, 2), 'up', 'up', (0, -55), 1), [('snip_up', 9), ('up_3', 5)], 'rise'),
+    down=Stroke(0, run(snip, range(5), (2, 1, 2, 2, 2), 'down', 'down', (2, 15), -1), [('snip_down', 12)], 'fall'))
