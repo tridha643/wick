@@ -48,6 +48,7 @@ for folder in [
         if src.suffix in (".py", ".c"):
             shutil.copy(src, dest)
 shutil.copy(root / "work/package.blood", work / "work")
+shutil.copytree(root / "work/wickfall", work / "work/wickfall", ignore=shutil.ignore_patterns("draw", "sound"))
 paths = ["tools", "work/engine/tools", "work/pages", "work/playthrough"]
 os.environ.update(
     WORK=str(work),
@@ -187,6 +188,8 @@ single(
     "doors_go_where_the_run_says",
 )
 add("3", "glance", py, "work/rooms/glance.py")
+# Wickfall may look and sound new, but its rules must match the old game on every frame of the tapes.
+add("7", "tapes", py, "work/wickfall/tapes.py", "check")
 cpu = []
 if not quick and "1" in args.points:
     # Blood cancels an earlier owner when two commands use the same package.
@@ -207,7 +210,7 @@ if (logs / "replay.log").exists():
             print("FAIL 5", line)
             results.append(("5", "replay-gap", False))
 for name, digest in [
-    ("wickfall", "8233acfa2c29f8a98079835bfe922a4a08bfaf6973cd693bae4fa3ab64f74ca1"),
+    ("wickfall", "5a304c3596c88ba9dfc813fa00d7017bfc117dec1ff0c2ffe641aee7f4a06be0"),
     ("pepper-pop", "27615d001982d95a878a96c6059644bd4c92b0dd75cf349e974f57176baae18f"),
 ]:
     results.append(("7", name, digests.get(name) == digest))
