@@ -49,10 +49,10 @@ const AREA_BANK: u8 = 8
 
 pub fn slice() -> Vec<Room> {
     [
-        Room { name: "waking", area: 0, map_x: 0, map_y: 0, left: "", right: "small lamp", up: "", down: "", grid: "################ #..............# #..............# #......$.......# ###...---......# #.=............. #$=.....#.c.c.c. ################ ################" },
+        Room { name: "waking", area: 0, map_x: 0, map_y: 0, left: "", right: "small lamp", up: "", down: "", grid: "################ #..............# #..............# #......$..c.c.c# ###...---.-----# #.=............. #$=.....#....... ################ ################" },
         Room { name: "small lamp", area: 0, map_x: 1, map_y: 0, left: "waking", right: "broken hall", up: "", down: "", grid: "########## #........# #........# #........# .......... .....L.... ########## ##########" },
-        Room { name: "broken hall", area: 0, map_x: 2, map_y: 0, left: "small lamp", right: "needle pit", up: "", down: "", grid: "################ ##............## #..............# #.....$..f.....# #...#####...F..# #..............# #.f.......---..# #............... ......---....... .......C..c..c.. ################ ################" },
-        Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# ...........f...# .......f........ ....o--......... ###....###.##### ###^^^^###^#####" },
+        Room { name: "broken hall", area: 0, map_x: 2, map_y: 0, left: "small lamp", right: "needle pit", up: "", down: "", grid: "################ ##............## #..............# #.....$........# #...#####......# #..............# #.........---..# #............... ......---....... ................ ################ ################", waves: "c69 c99/f73 F93 c89" },
+        Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# ...........f...# ................ .......o........ ######...###.### ######^^^###^###" },
         Room { name: "great hall", area: 0, map_x: 4, map_y: 0, left: "needle pit", right: "area 0", up: "", down: "", grid: "################ #..............# #..............# #..............# #..............# #......G.......# #....#####.....# #..............# ####.......##### #............### .....----....... ..............$. ################ ################", waves: "c7b c9b/fa7 f59 cbb/Cbb c3b f59 fa9" },
     ]
 }
@@ -75,11 +75,11 @@ priv fn boss_yard(name: str, area: u8) -> Room {
 }
 
 /// Background props: room, prop, and its top left corner in tiles. Rock is drawn over them.
-const DECOR: [(str, str, u64, u64); 11] = [
+const DECOR: [(str, str, u64, u64); 10] = [
     ("waking", "candelabra", 20, 4),
     ("small lamp", "pillar", 2, 2), ("small lamp", "pillar", 15, 2),
     ("broken hall", "candelabra", 2, 10), ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
-    ("needle pit", "candelabra", 20, 4), ("needle pit", "night", 12, 3),
+    ("needle pit", "candelabra", 20, 4),
     ("great hall", "candelabra", 20, 2), ("great hall", "pillar", 26, 12), ("great hall", "night", 3, 3),
 ]
 

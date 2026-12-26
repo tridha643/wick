@@ -62,7 +62,7 @@ def pogo_off_enemy():
     assert g.r('bounce'); y=g.r('py'); g.hold('down'); g.step(16); print('   rose',y-g.r('py')); assert y-g.r('py')>=20; eq(g.r('masks'),4)
 @proof
 def pogo_off_spikes():
-    g=G(boot=150); g.goto(PIT,60,90); g.clear(); g.w('masks',4); g.w('inv',0); g.w('px',60); g.w('py',100); g.w('vy',10); hit=0; n=0; g.hold('down')
+    g=G(boot=150); g.goto(PIT,108,90); g.clear(); g.w('masks',4); g.w('inv',0); g.w('px',108); g.w('py',100); g.w('vy',10); hit=0; n=0; g.hold('down')
     for f in range(160):
         g.step(1)
         if g.r('vy')<128 and g.r('py')>112 and not hit: g.hold('down','b'); hit=1
@@ -289,7 +289,7 @@ def needle_pit_can_be_crossed_by_pogo():
         x,y,vy,gr=g.r('px'),g.r('py'),g.r('vy'),g.r('ground'); best=max(best,x)
         k={'right'}
         if g.r('room')!=PIT or x>=224 and gr: break
-        if gr and (22<=x<=32 or 130<=x<=144): k.add('a')
+        if gr and (66<=x<=80 or 162<=x<=176): k.add('a')
         if not gr:
             k.add('down')
             if vy<128 and y>=116 and not held: k.add('b'); held=8
@@ -800,7 +800,7 @@ def the_opening_has_a_way_on():
     g.hold(); g.step(40); eq((g.r('run_area'),g.r('run_node'),g.r('room'),g.r('masks')),(0,0,84,6),'out into the Crossing, and whole again')
 @proof
 def dying_in_the_opening_starts_the_room_again():
-    g=G(boot=150); g.walk(3); eq(g.r('room'),PIT); x,y=g.r('came_x'),g.r('came_y'); g.w('wax',4,3); g.w('blade',1); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.clear(); g.w('px',90); g.w('py',100); n=0
+    g=G(boot=150); g.walk(3); eq(g.r('room'),PIT); x,y=g.r('came_x'),g.r('came_y'); g.w('wax',4,3); g.w('blade',1); g.w('masks',1); g.w('inv',0); g.w('smoulder',0); g.clear(); g.w('px',108); g.w('py',100); n=0
     while not g.r('asleep') and n<200: g.step(1); n+=1
     assert g.r('asleep') and n<200; n=0
     while not(g.r('masks')==g.r('masks_max') and g.r('shade_bg')==3 and not g.r('asleep')) and n<300: g.step(1); n+=1
