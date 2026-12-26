@@ -569,7 +569,28 @@ def camera():
     print("dash right, fastest view", max(map(abs, steps)), "beyond his own steps", max(map(abs, pan), default=0))
 
 
-PARTS = [movement, combat, enemies, death, freeze_presses, stutter, camera]
+def early_presses():
+    """Fix 4. When a second A counts, in frames after the first, and what a held A or a move does with it."""
+
+    def starts(blade, keys):
+        reset(blade, glow=9, inv=250)
+        g.step(2)
+        ids = [row[0] for row in play([*keys, *[keys[-1] if keys[-1] == "A" else ""] * 60], "cut_id")]
+        return [i for i, (a, b) in enumerate(itertools.pairwise([ids[0] - 1, *ids])) if a != b]
+
+    for name, blade, every in (("Pin", 0, 12), ("needles", 1, 5), ("hammer", 6, 22)):
+        taken = {}
+        for t in range(2, every + 1):
+            begun = starts(blade, ["A", *[""] * (t - 1), "A", ""])
+            if len(begun) > 1:
+                taken[t] = begun[1] - begun[0]
+        first = min(taken)
+        held = starts(blade, ["A", *[""] * (first - 1), "A"])
+        jump = starts(blade, ["A", *[""] * (first - 1), "A", "", "B", ""])
+        print(name, "earliest second press", first, "swing starts", taken[first], "| held on:", len(held), "swings | then a jump:", len(jump), "swings")
+
+
+PARTS = [movement, combat, enemies, death, freeze_presses, stutter, camera, early_presses]
 
 if __name__ == "__main__":
     try:

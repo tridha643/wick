@@ -1772,6 +1772,39 @@ def the_view_looks_ahead_and_never_jumps():
             if was and abs(x-was[0])<=8: assert abs(l-was[2])<=1 and abs(c-was[1])<=abs(x-was[0])+1,(seed,f,was,(x,c,l))
             was=x,c,l
         eq(look(),tiles,'nothing of the room is sent while he runs')
+@proof
+def an_early_slash_waits_its_turn():
+    "The Pin remembers a press for 8 frames, the hammer for 10, the needles for 6: one at most, and never sooner than the swing before allows"
+    def new(blade,two=0,**k):
+        g=bare()
+        if blade: g.put(0,WEAPON,96,176,blade); g.q.append((0xDD02,1)); g.step(3); g.press('up',n=2); g.step(12); eq(g.r('blade'),blade); g.clear()
+        g.w('layout',two); g.w('inv',250); g.w('glow',9); [g.w(n,v) for n,v in k.items()]; g.step(2); return g
+    def swings(g,keys,frames=60):
+        "the frame each swing starts on, for {frame: buttons}, held till the next entry"
+        out=[]; was=g.r('cut_id')
+        for f in range(frames):
+            if f in keys: g.hold(*keys[f])
+            g.step(1)
+            if g.r('cut_id')!=was: was=g.r('cut_id'); out.append(f)
+        return out
+    for blade,every,keeps in ((0,12,8),(6,22,10),(1,5,6)):
+        for two in (0,1):
+            a='a' if two else 'b'; first=swings(new(blade,two),{0:(a,),2:()})[0]; soonest=max(3,every-keeps+1)
+            for t in range(3,every+3):
+                got=swings(new(blade,two),{0:(a,),2:(),t:(a,),t+2:()}); want=[first]+([first+max(t,every)] if t>=soonest else [])
+                eq(got,want,f'blade {blade}, second press at {t}')
+        # However often he taps, one waits. Held down, a press is one swing, and then he shoots.
+        t=soonest; taps={0:('b',)}; taps.update({t+i:(('b',) if i%2 else ()) for i in range(-1,5)}); taps[t+5]=(); got=swings(new(blade),taps); assert len(got)<=2+(blade==1),(blade,got)
+        g=new(blade); got=swings(g,{0:('b',),2:(),t:('b',)},70); eq(len(got),2,f'blade {blade} held'); assert g.r('glow')<9,'and it shoots'
+        # A roll, a jump or a dash asked for after it takes its place. A slash pressed after the move, or with it, stays.
+        t=every-4 if blade!=1 else 3
+        for what,keys in (('jump',('a',)),('roll',('down','a')),('dash',None)):
+            g=new(blade)
+            if keys: got=swings(g,{0:('b',),1:(),t-1:('b',),t:(),t+1:keys,t+3:()})
+            else: got=swings(g,{0:('b',),1:(),t-2:('right',),t-1:('b',),t:(),t+1:('right',),t+3:()})
+            eq(len(got),1,f'blade {blade}, {what} clears it'); eq(g.r('cut_wait'),0)
+        got=swings(new(blade),{0:('b',),1:(),t-1:('a',),t:(),t+1:('b',),t+2:()}); eq(len(got),2,f'blade {blade}, jump and then slash')
+        got=swings(new(blade),{0:('b',),1:(),t:('a','b'),t+2:()}); eq(len(got),2,f'blade {blade}, both at once')
 def one(n):
     import contextlib,signal
     # 25 seconds of its own work, as the machine may be busy. The clock on the wall is for one that hangs without working.

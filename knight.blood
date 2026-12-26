@@ -46,8 +46,9 @@ const DASH_LIFT: u8 = 6
 const SLIP: u8 = 4
 const POGO: u8 = 0xCE
 
-/// Presses of B are kept this long, and a swing this long after the last still belongs to its chain.
-const CUT_BUFFER: u8 = 6
+/// Frames a press of the slash button is kept, by blade: the slow ones remember longer. A swing this long after the last
+/// still belongs to its chain.
+const CUT_BUFFER: [u8; 8] = [8, 6, 6, 6, 6, 6, 10, 6]
 const CHAIN_WAIT: u8 = 30
 const CLASH_STOP: u8 = 7
 const FLASH: u8 = 8
@@ -627,6 +628,8 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("a_with b_with")
     // Until the needles may stop the world again.
     p.vars("quick_wait")
+    // Not 0 when another button went down after the slash that waits.
+    p.vars("cut_old")
     p.vars("shade_bg shade_obj shade_to shade_wait palette_page palette_dirty tiles_area tile_set send_map send_tiles send_row send_rows")
     p.vars("room room_bank")
     p.array("room_at", 2)
@@ -4559,6 +4562,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("press")
     p.test_a()
     p.when(.NZ) { p => zero(mut p, "pulled braking") }
+    p.load("press")
+    p.and(0xFF - KEY_A)
+    p.when(.NZ) { p => p.assign("cut_old", "cut_wait") }
     // In both layouts, the same side twice in a row is the dash.
     p.load("press")
     p.and(KEY_LEFT | KEY_RIGHT)
@@ -4783,8 +4789,8 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
 
     // Every press swings. What a longer hold becomes is settled by how the press began.
     p.label("want_slash")
-    p.set("cut_wait", CUT_BUFFER)
-    zero(mut p, "b_hold")
+    p.call("keep_cut")
+    zero(mut p, "b_hold cut_old")
     p.call("a_keys")
     p.and(KEY_UP | KEY_DOWN)
     p.when(.NZ) { p =>
@@ -4820,12 +4826,28 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     zero(mut p, "cut_wait")
     p.ret()
 
+    p.label("keep_cut")
+    p.load("blade")
+    p.hl("cut_buffer")
+    p.op([0x85, 0x6F, 0x8C, 0x95, 0x67, 0x7E])
+    p.store("cut_wait")
+    p.ret()
+    p.data("cut_buffer", CUT_BUFFER)
+
+    // A move he asked for after a slash that still waits takes its place. A roll always does.
+    p.label("drop_cut")
+    p.load("cut_old")
+    p.test_a()
+    p.ret_if(.Z)
+    zero(mut p, "cut_wait cut_old")
+    p.ret()
+
     // NZ while the slash button is down. Down with it, held on, heals.
     p.label("hold_slash")
     p.when(.Z) { p =>
         p.load("b_use")
         p.cp(B_EITHER)
-        p.when(.Z) { p => p.set("cut_wait", CUT_BUFFER) }
+        p.when(.Z) { p => p.call("keep_cut") }
         zero(mut p, "b_hold b_use")
         p.ret()
     }
@@ -5510,6 +5532,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.inc("dash_n") }
     p.set("dash_held", 1)
     zero(mut p, "dash_wait vy vfrac bounce kick_time dash_long leaping flow slip braking")
+    p.call("drop_cut")
     p.jump("say_dash")
     // By the frames left: it bursts away and eases into his run. 42 pixels in all. Then what follows the first DASH_HELD of
     // them when he holds on: 34 and 56 make 90.
@@ -5847,6 +5870,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.load("leaping")
         p.test_a()
         p.when(.NZ) { p => p.set("leaping", 2) }
+        p.call("drop_cut")
         p.op([0x0E, MOVE_JUMP])
         p.call("power_move")
         p.jump("say_wings")
@@ -5880,6 +5904,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         }
     }
     zero(mut p, "jump_wait coyote ground vfrac dash_time dash_long")
+    p.call("drop_cut")
     p.op([0x0E, MOVE_JUMP])
     p.call("power_move")
     p.jump("say_jump")
@@ -5899,6 +5924,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.inc("winged")
     p.set("vy", JUMP)
     zero(mut p, "jump_wait bounce vfrac hfrac grip wall_grace leaping")
+    p.call("drop_cut")
     p.set("kick_time", KICK_FRAMES)
     p.set("speed", RUN_TOP)
     p.load("wall_dir")

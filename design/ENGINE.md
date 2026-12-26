@@ -137,6 +137,8 @@ Read `px`, `py` (his cell corner), `face`, `ground`, `vy`, `roll_time`, `masks` 
 ### His buttons
 `decode` turns buttons into moves. `press` gathers what goes down during a freeze or slow frames, and is empty again after the first frame he can act, a page, a death or a door. `a_with` and `b_with` are what was held as A and B last went down. They only count while `press` has that button, so ask `a_keys`, `b_keys` or `sides` about a press, and `keys` about what's held now.
 
+A slash that comes too early waits in `cut_wait`, by blade as `CUT_BUFFER` says: 8 frames for the Pin, 10 for the hammer, 6 for the rest. There's only ever one. A roll, a jump or a dash asked for after it takes its place (`drop_cut`).
+
 ### On a wall
 Falling, or rising slower than a pixel a frame, and holding towards rock at his chest and his feet, he grips it. `wall` runs before `jump`:
 - `grip` is 0 off the wall and counts his sliding frames up to 56. His fall is 5 + 3/16 of it, in sixteenths of a pixel: a third of a pixel a frame at first, one at most.
