@@ -417,7 +417,7 @@ def effects_leave_the_music_alone():
 @proof
 def boss_fight_from_door_to_door():
     # in Rootwell, with every weapon ready, so its boss has one to leave
-    g=G(boot=150); g.crossing(1); [g.p.memory.__setitem__((BANK['run_ready'],SYM['run_ready']+i),255) for i in (0,1)]; g.goto(YARD,20,144); g.w('run_novice',0); g.w('masks',4); st=lambda:g.r('boss_state')
+    g=G(boot=150); g.crossing(1); [g.p.memory.__setitem__((BANK['run_ready'],SYM['run_ready']+i),255) for i in (0,1)]; g.goto(YARD,20,144); g.w('run_novice',0); g.w('masks',4); g.w('glow',0); st=lambda:g.r('boss_state')
     eq((g.r('boss_phase'),g.r('cells',9*16)),(1,0),'waits with the door open'); g.w('px',60); g.w('py',144); g.step(4)
     eq((g.r('boss_phase'),g.r('cells',9*16),g.r('split'),g.r('boss_hp')),(2,0x85,1,60*Q),'doors shut, bar up')
     bar=lambda:sum(min(8,g.p.memory[SYM['boss_bar']+i]-64) for i in range(20)); notch=lambda:g.p.memory[SYM['boss_bar']+10]==73

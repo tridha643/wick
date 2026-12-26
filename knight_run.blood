@@ -2532,6 +2532,12 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             ld hl,run_gates
             and [hl]
             ret z
+            ld a,b
+            cp 2
+            jp c,.go
+            push bc
+            call rx_supplies
+            pop bc
         .go:
             ld a,b
             ld [run_area],a
@@ -2552,6 +2558,49 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             call rx_arrive
             scf
             ret
+
+        ; The first oil slot may already hold the player's choice.
+        ; Keep it and the weapons he picked. Never award wax or points.
+        rx_supplies:
+            ld hl,run_met
+            ld a,[hl]
+            or $MET_OILS
+            ld [hl],a
+            ld hl,run_oils
+            ld a,[hl]
+            ld c,a
+            cp $NOTHING
+            jp z,.free
+            inc hl
+        .free:
+            ld a,b
+            cp 4
+            jp c,.early
+            ld de,run_blade_level
+            ld a,[de]
+            cp 2
+            jp nc,.guard
+            ld a,2
+            ld [de],a
+        .guard:
+            ld a,b
+            cp 5
+            ld a,$FIRST_HIT
+            jp nz,.pour
+            cp c
+            jp nz,.shield
+            ld a,$PIERCING
+        .shield:
+            ld [hl+],a
+        .early:
+            ld a,$ROLL_BURNS
+        .pour:
+            cp c
+            jp nz,.keep
+            ld a,$FIFTH_KILL
+        .keep:
+            ld [hl],a
+            jp rx_vessels
 
         ; The second and third areas ever entered bring something new.
         rx_meet:
