@@ -41,6 +41,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         // doesn't keep testing the remaining coils every tick.
         p.op([0x36,0])
         p.inc("swarm_hits")
+        // `arm_accepted` reads the shot's course next and wants its page in H.
+        p.op([0x26,0xC6])
         p.ret()
     }
     p.load("arm_second")
