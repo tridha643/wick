@@ -24,6 +24,8 @@ def still(rom):
     for was, now, n in ((b'\xC6\x2F\x47\xF0\x04\xA8', b'\xC6\x2F\x47\xAF\x00\xA8', 1), (b'\xF0\x04\x57\xFA', b'\xAF\x00\x57\xFA', 1), (b'\xF0\x44\xD6\x90', b'\x3E\x98\xD6\x90', None)):
         assert rom.count(was) == (n or rom.count(was)) > 0, (was, rom.count(was)); rom = rom.replace(was, now)
     rom, n = re.subn(rb'\xF0\x44(\xFE\x60\xD2..)\xFA..(\xFE\x40\xD2)', lambda m: b'\xAF\x00' + m[1] + b'\xAF\x00\x00' + m[2], rom, flags=re.S); assert n == 1, n
+    # Nor does it wait to be drawn: until then it counts as unseen, and comes back.
+    rom, n = re.subn(rb'\xF0\x44(\xFE\x68\xD0)\xFA..(\xFE\x40\xD0)', lambda m: b'\xAF\x00' + m[1] + b'\xAF\x00\x00' + m[2], rom, flags=re.S); assert n == 1, n
     rom = rom.replace(b'\xF0\x44\xFE\x76\xD2', b'\xAF\x00\xFE\x76\xD2')
     return bytearray(rom)
 def symbols(root):
