@@ -4,7 +4,7 @@ import traceback
 def arena(boot=150,room=1,x=60,y=80,**k):
     g=G(boot=boot,**k); g.goto(room,x,y); g.clear(); g.w('masks',4); g.w('inv',0); g.w('smoulder',0); g.step(2); return g
 def eq(a,b,m=''): assert a==b,f'{m}: got {a!r}, wanted {b!r}'
-T=[]; LEDGE=1; YARD=5; STANDS=6
+T=[]; LEDGE=1; YARD=5; STANDS=6; LAST=4
 def proof(f): T.append(f); return f
 @proof
 def swing_hits_each_creature_once():
@@ -781,6 +781,28 @@ def other_files_may_change_a_blow():
         return g
     g=with_hook('power_hit',(0x3E,5,0x37,0xC9)); g.put(0,CRAWLER,84,80,40,1); g.step(1); g.press('b',n=2); g.step(12); eq(g.a(0,'hits'),30,'5, doubled')
     g=with_hook('power_hit',(0x3E,200,0x37,0xC9)); g.put(0,CRAWLER,84,80,250,1); g.step(1); g.press('b',n=2); g.step(2); assert g.a(0,'state')==5 or g.a(0,'hits')==0,'doubling stops at 255'
+@proof
+def every_spawn_pays_once():
+    "crowds thrown into each other: one kill for each creature, whatever flies into its body afterwards"
+    import random; rnd=random.Random(7); g=arena(room=LAST,x=100,y=176); g.w('waves',0); g.step(1); paid={}; wax=[0]; f=g.p.register_file; spawned=0; hits=[0]
+    g.p.hook_register(BANK['power_kill'],SYM['power_kill'],lambda _: paid.__setitem__(f.E>>4,paid.get(f.E>>4,0)+1),None)
+    g.p.hook_register(BANK['body_hits'],SYM['body_hits'],lambda _: (hits.__setitem__(0,hits[0]+1),bad.append(g.p.memory[f.HL]) if g.p.memory[f.HL] in(5,6) else None),None); bad=[]
+    for wave in range(12):
+        g.clear(); g.w('inv',255); g.w('glow',9); g.w('px',100); g.w('py',176); g.step(2); paid.clear()
+        for i in range(5): g.put(i,(CRAWLER,FLY)[i%2],116+rnd.randrange(0,34),176-(0 if i%2==0 else rnd.randrange(4,14)),rnd.choice((1,2,4)),1,rest=250); g.a(i,'open',200)
+        if wave%3==2:
+            for j,v in enumerate((40,112,170,1,0)): g.w('shots',v,j)
+        g.step(1); spawned+=5
+        for t in range(160):
+            g.w('inv',255); g.w('px',100); g.w('dir',0); g.w('face',0); g.hold(*(['b'] if t%14<3 else [])); g.step(1)
+            for i in range(5):
+                if g.a(i,'state')==0 and g.a(i,'kind') and t%14==13: g.a(i,'x',116+i*5)
+        eq({k:v for k,v in paid.items() if v!=1},{},f'wave {wave}'); eq(len(paid),5-len([i for i in range(5) if g.a(i,'kind')]),f'wave {wave}: as many kills as dead')
+    eq(bad,[],'a body never meets a body'); print('   creatures',spawned,'bodies that hit someone',hits[0]); assert hits[0]>=10
+    # a slash and a shot on the same frame
+    g=arena(); log=listen(g); g.put(0,CRAWLER,84,80,1,1); g.step(1); g.w('shots',40); g.w('shots',84,1); g.w('shots',78,2); g.w('shots',0,3); g.w('shots',0,4); g.hold('b'); g.step(4); g.hold(); g.step(30); eq(len(calls(log,'power_kill')),1,'killed twice at once')
+    # one that hides (SPECIAL) is alive: aimed at, hit, and counted
+    g=arena(room=LAST,x=60,y=100); g.w('waves',0); g.w('hang',250); g.put(0,FLY,84,100,1,1); g.put(1,FLY,144,76,30,1,rest=250); g.a(1,'open',120); g.a(1,'state',7); log=listen(g); g.step(1); y=g.r('py'); g.a(0,'y',y); g.a(1,'y',y-24); g.press('b',n=3); g.step(4); eq(calls(log,'power_kill',1),[(0,)],'not the last one'); g.step(56); assert g.a(1,'hits')<30,'the body found it'
 def one(n):
     import io,contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')

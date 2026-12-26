@@ -5131,6 +5131,12 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
 
 // ---- things that live in rooms ----
 
+/// `.C` when state A is a dead creature's: FLUNG or BURST. SPECIAL comes after those two and is alive. Overwrites A.
+priv fn dead_state(mut p: pepper.sm83.Asm) {
+    p.sub(FLUNG)
+    p.cp(BURST - FLUNG + 1)
+}
+
 priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.label("actors_update")
     zero(mut p, "m_i k_loaded near_lamp near_weapon ready_ember back_n front_n")
@@ -5261,8 +5267,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
                 p.a(1)
                 p.store("soft")
                 p.call("wound")
-                p.load("m_state")
-                p.cp(FLUNG)
+                p.call("gone")
                 p.ret_if(.Z)
             }
         }
@@ -5319,7 +5324,12 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.and(SOFT)
         p.when(.NZ) { p =>
             p.call("overlaps_hit")
-            p.when(.C) { p => p.call("strike") }
+            p.when(.C) { p =>
+                p.call("strike")
+                // A shot may be inside it too, and it only dies once.
+                p.call("gone")
+                p.ret_if(.Z)
+            }
         }
     }
     p.load("k_traits")
@@ -5329,11 +5339,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.test_a()
         p.when(.NZ) { p => p.call("meet_shots") }
     }
-    p.load("m_kind")
-    p.test_a()
-    p.ret_if(.Z)
-    p.load("m_state")
-    p.cp(FLUNG)
+    p.call("gone")
     p.ret_if(.Z)
     p.load("k_traits")
     p.and(HURTS)
@@ -5423,13 +5429,18 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     })
     p.op([0xD1, 0xC1, 0xE1])
     // Nothing more can happen to it once it's gone.
-    p.load("m_state")
-    p.cp(FLUNG)
+    p.call("gone")
     p.ret_if(.Z)
+    p.jump("next_shot")
+
+    // Z once it's dead: gone, or a body in the air.
+    p.label("gone")
     p.load("m_kind")
     p.test_a()
     p.ret_if(.Z)
-    p.jump("next_shot")
+    p.load("m_state")
+    p.cp(FLUNG)
+    p.ret()
 
     // A body in flight: up a little, then down, until it hits a wall, the floor or another creature.
     p.label("fling")
@@ -5495,8 +5506,8 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.cp(27)
             p.when(.C) { p =>
                 p.op([0xE1, 0xE5, 0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
-                p.cp(FLUNG)
-                p.jump_if(.NZ, "body_hits")
+                dead_state(mut p)
+                p.jump_if(.NC, "body_hits")
             }
         }
     }
@@ -6110,8 +6121,8 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.cp(kind_of("smoke") - 1)
     p.jump_if(.NC, "aim_next")
     p.op([0x46, 0x23, 0x4E, 0x7D, 0xC6, F_STATE - 2, 0x6F, 0x7E])
-    p.cp(FLUNG)
-    p.jump_if(.Z, "aim_next")
+    dead_state(mut p)
+    p.jump_if(.C, "aim_next")
     // D = how far ahead, E = how far down or up.
     p.load("m_knock_dir")
     p.test_a()
@@ -7066,8 +7077,8 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.cp(kind_of("smoke") - 1)
     p.when(.C) { p =>
         p.op([0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
-        p.cp(FLUNG)
-        p.when(.C) { p => p.op([0x0C]) }
+        dead_state(mut p)
+        p.when(.NC) { p => p.op([0x0C]) }
         p.op([0x7D, 0xD6, F_STATE, 0x6F])
     }
     p.op([0x7D, 0xC6, 16, 0x6F, 0x05])
