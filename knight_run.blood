@@ -3500,9 +3500,10 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
     let weapons = pepper.knight_rack.WEAPONS
     p.data("run_grades", [0, 0, 0, 0, 3, 3, 6, 6, 10, 15])
     code(mut p, "
-        ; The bit that keeps row A: 23 to 26 have the top half of `run_version`, 27 the bit `power_book` had left, and 28 the
+        ; A = the bit that keeps row B: 23 to 26 have the top half of `run_version`, 27 the bit `power_book` had left, and 28 the
         ; one below that half.
         rx_combo_bit:
+            ld a,b
             cp 23
             ret c
             add 5
@@ -3517,6 +3518,7 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
         rx_combo:
             cp 29
             jp nc,rx_no
+            ld b,a
             call rx_combo_bit
             ld b,a
             call rx_bit

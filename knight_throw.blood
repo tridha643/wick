@@ -23,6 +23,8 @@ const CARRY: u8 = 90
 pub const SCOOP: u8 = 8
 const LETS_GO: u8 = 6
 const THROW_ENDS: u8 = 18
+/// So many frames of it come before any shot.
+pub const ARMS_DOWN: u8 = 12
 /// Nothing can knock it out of his hands for so many frames.
 const GRACE: u8 = 24
 /// A throw to the side goes level for so many frames, then sinks so much a frame until it's just over a floor.
@@ -901,6 +903,10 @@ priv fn flight(mut p: pepper.sm83.Asm) {
     p.load("hurl_over")
     p.test_a()
     p.ret_if(.NZ)
+    // Like a blow of the blade, it waits for the next frame when this one is nearly over.
+    p.call("lines_gone")
+    p.cp(pepper.knight.PART_BY)
+    p.when(.NC) { p => p.set("part_late", 1); p.ret() }
     p.set("hurl_over", 1)
     p.inc("hurl_n")
     p.op([0x7A, 0xD6, 14])

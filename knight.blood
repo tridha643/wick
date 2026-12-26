@@ -206,7 +206,7 @@ const STAGGER: u8 = 14
 const STRIKE_BY: u8 = 40
 const SETTLE_BY: u8 = 80
 /// After this many lines leave the rest of the boss contacts for the freeze.
-const PART_BY: u8 = 64
+pub const PART_BY: u8 = 64
 /// A shot that meets a second victim waits from here on, and 8 lines later for each slot, up to SETTLE_BY: fewer are still
 /// to come.
 const SHOT_BY: u8 = 34
@@ -6355,9 +6355,14 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
 
     // Shooting, or healing: held still on the ground, three glow become a mask.
     p.label("holding")
-    p.load("carry")
-    p.test_a()
-    p.when(.NZ) { p => zero(mut p, "want_gun want_heal kindle"); p.ret() }
+    // Not with somebody over his head, nor until his arms are down. A bow half drawn comes to rest. A beam goes on.
+    p.load("throw_time")
+    p.op([0x3D])
+    p.cp(pepper.knight_throw.ARMS_DOWN)
+    p.op([0x9F])
+    p.hl("carry")
+    p.op([0xB6])
+    p.when(.NZ) { p => zero(mut p, "want_gun want_heal bow_draw bow_pose") }
     p.load("ember")
     p.cp(pepper.knight_bow.BOW)
     p.jump_if(.Z, "bow_in_hand")
@@ -10615,12 +10620,14 @@ priv fn emit_pick(mut p: pepper.sm83.Asm) {
     p.load("throw_time")
     p.test_a()
     p.jump_if(.Z, "not_throwing")
-    // Once it has left his hands, a stroke or a new dash comes first.
+    // Once it has left his hands, a stroke, a new dash or a shot comes first.
     p.load("carry")
     p.test_a()
     p.when(.Z) { p =>
         p.load("cut")
         p.hl("dash_time")
+        p.op([0xB6])
+        p.hl("want_gun")
         p.op([0xB6])
         p.jump_if(.NZ, "not_throwing")
     }

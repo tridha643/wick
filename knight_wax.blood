@@ -836,6 +836,9 @@ fn moths(mut p: pepper.sm83.Asm) {
         p.jump_if(.Z,"swarm_release")
         p.op([0x2A,0xC6,4,0x57,0x7E,0x5F,0x2C,0x2C,0x2C,0x2C,0x7E,0xD6,5,0xFE,2])
         p.jump_if(.C,"swarm_release")
+        // Somebody he holds up or has thrown is no prey either.
+        p.op([0xD6,3,0xFE,2])
+        p.jump_if(.C,"swarm_release")
     },{ p =>
         p.op([0x2A,0xE6,2])
         p.jump_if(.Z,"swarm_release")
@@ -908,6 +911,8 @@ fn moths(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight.kind_of("smoke"))
     p.jump_if(.NC,"swarm_next")
     p.op([0x7D,0xF6,6,0x6F,0x7E,0xD6,5,0xFE,2])
+    p.jump_if(.C,"swarm_next")
+    p.op([0xD6,3,0xFE,2])
     p.jump_if(.C,"swarm_next")
     p.op([0x7D,0xE6,240,0x6F,0x2C])
     p.load("wax_x")

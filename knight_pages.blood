@@ -3309,6 +3309,7 @@ fn book(mut p: pepper.sm83.Asm) {
     p.load("pg_i")
     p.cp(29)
     p.ret_if(.NC)
+    p.op([0x47])
     pepper.knight.call_far(mut p,"rx_combo_bit")
     p.op([0x47,0xE6,7])
     get(mut p,"pg_masks")
