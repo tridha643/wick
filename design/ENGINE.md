@@ -371,7 +371,9 @@ One routine, one table, for every creature, boss and weapon. You rarely call it:
 
 Several on one frame share the longest freeze. A swing freezes once, whatever it hits. The same event twice on one frame makes its sound and its sparks once, but everything hit flashes and has its picture. Sparks and stars go on through a freeze, and buttons pressed in it are kept. Points and the number that pops up come in Step B; the last byte of each row is kept for them.
 
-**A swing that meets many** hurts the first at once, with its sound, sparks and freeze on that frame. Once 45 lines are gone (`STRIKE_BY`), the rest of them wait: `owe` puts them on a list, and `settle` hurts them in the next frame or two, in the freeze. The freeze is no longer for it, and nothing moves before the list is empty. A kill is seen and heard on its own frame too, but its bookkeeping (wax, combo, glow, its weapon) is done in the freeze by `pay_kill`. So `tell_kill` comes a frame after the body flies. A creature with its own `dies` still does everything at once. Something that runs out of hits without a blow, like the one a body is thrown at, dies in a freeze of its own a frame later.
+**A frame with many blows** hurts the first creature at once, with its sound, sparks and freeze on that frame. After that they wait when the frame is getting long: a swing's next victim or a thrown body once 40 lines are gone (`STRIKE_BY`), a shot's next hit from line 34 on, 8 later for each slot (`SHOT_BY`). `owe_for` puts them on a list, and `settle` takes them in the next frame or two, in the freeze: the blows first, in the order they'd have had, then the deaths. The freeze is no longer for it, and nothing moves before the list is empty, so damage, hits, score and combo are what they'd be with time for everyone. Two things differ: a hit without a freeze (a burn or shot) holds the world for a frame when others had to wait, and whoever a waiting body strikes reacts a turn later, just as when the body has the higher slot. A shot that waits stays inside whom it met. Code that accepts a shot's hit must call `shot_waits` first (`arm_touch` and `power_touch` do) and refuse the hit on `.C`.
+
+A kill is seen and heard on its own frame too, but its bookkeeping (wax, combo, glow, its weapon) is done in the freeze by `pay_kill`. So `tell_kill` comes a frame after the body flies. A creature with its own `dies` still does everything at once. Something that runs out of hits without a blow, like the one a body is thrown at, dies in a freeze of its own a frame later. Burns hurt every 32 frames, each slot four frames after the one before.
 
 ## 7. A weapon
 All 16 are in `knight_arms.blood`, with their art in the hand, their shots and their rules. `work/engine/tools/arms.py` proves every one. A weapon is:
@@ -473,8 +475,9 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 ## 11. Time
 A frame is 154 lines, 228 machine cycles each. The picture has to be ready before it ends. The packed ambush (hero, six creatures, four shots, eight wax) takes 132 in `proofs.py speed`, and up to 138 with another weapon in hand (`arms.py speed`). The proof fails at 150.
 
-The heaviest play is six creatures round him, six weapons on the floor and a swing that meets everyone: `work/final/speed.py` tries every pair of weapons there, and the fullest rooms both ways round. It allows no late frame. Its longest is 142 lines. What keeps it there:
-- the freeze takes what a big swing would add (section 6).
-- a weapon lying more than 14 px from him is only looked at every other frame.
+The heaviest play is six creatures round him, six weapons on the floor and a swing that meets everyone: `work/final/speed.py` tries every pair of weapons there, and the fullest rooms both ways round. It allows no late frame. What keeps it there:
+- the freeze takes what a big swing, shots through several creatures or thrown bodies would add (section 6).
+- a creature whose blow waits gets its picture once, in the freeze.
+- a weapon lying more than 14 px from him is only looked at every other frame, and not at all once 80 lines are gone (`IDLE_BY`).
 
 **Ten sprites a line:** `draw_actors` draws two creatures first and the next two on the frame after, so none of six is gone for more than 2 frames, whatever he swings. Weapons on the floor, lamps and the rest come after them. A creature that's off the screen doesn't use up a turn.
