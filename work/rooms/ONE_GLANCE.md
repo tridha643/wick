@@ -109,3 +109,25 @@ The opening and Crossing have a fixed orientation in play. Optional treasure roo
 | The moth's bed | Two ledges frame the boss and lead over the spikes. | Keep. Victory lights the Great Lamp. |
 | Inside the trunk | The narrow central shaft leads to the pots. | Keep the optional climb. |
 | There and back | Two stretches of wax lead to a high return ledge. | Keep the optional return trip. |
+
+## Snuffer's Hall
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| The empty stair | The steps climb past the candle to the right. | Keep. |
+| Gallery of plinths | The dark pushes you over three short hurdles. | Keep. |
+| Two guillotines | The blades looked like two walls until you rolled. | Raise both one cell so you can run under them. |
+| Falling steps | The first landing and the lip of the spike gap are in view. | Keep. |
+| The hurdles | A row of low hurdles leads to a gunner. | Keep. |
+| The gun line | The hard web floor looked breakable and hid the side route. | Put the two acolytes on the lower shelves. A thin shelf covers the optional drop. |
+| The board | A flight of small steps leads up towards the gunners. | Keep. |
+| The audience | The ground fight continues beneath the gallery. | Keep. |
+| The plank | The first ledge crosses the spikes. | Keep. |
+| The galleries | Each gallery points to the next on the way up. | Keep. |
+| The checkpoint | The low road is open under the blocks. | Keep. |
+| Under the cap | A central shelf clears the spike gap. | Keep. |
+| The last lamp | A web covered a winding cellar underneath the lamp. | Shorten the cellar to one drop through a shelf. |
+| His room | The lamps frame the final fight. | Keep. |
+| What he kept | Hard webs blocked both pots and the reward. | Open both sides. Drop through the middle shelf for the prize. |
+
+The Hall's side room still requires Flare in the run graph. Its entrance and prize need no special movement once it appears. The pool now rejects levers, lamp gates, lever gates and solid webs, including in the opening.

@@ -6,7 +6,6 @@
 ///
 /// Letters, one per 16x16 cell. Everything knight_rooms.blood knows, plus the ones marked new.
 ///   Ground    `#` rock  `~` slick rock, no clinging  `-` one-way ledge  `=` breakable  `^` spikes  `v` hot wax
-///   Web       `%` web, needs Flare
 ///   Things    `L` lamp  `G` Great Lamp  `$` wax cache  `o` lantern  `.` air
 ///             `*` pick-up (new): weapon, ability, oil, shard or shop shelf. The run decides, counting them along
 ///                 each row from the top. A mirrored room counts from the right, so stand 1 stays stand 1
@@ -1282,14 +1281,14 @@ priv fn hall() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Two great blades hang a hand's breadth off the floor, so you go under them rolling or not at all.
+        // Two blades leave just enough room to run under them, past three guards.
         room(HALL, CHASE, "two guillotines", LEFT, RIGHT, """
             ################
             #...##....##...#
             #...##....##...#
             #...##....##...#
             #...##....##...#
-            ....##....##....
+            ................
             ......a.kq......
             ################
         """),
@@ -1325,7 +1324,8 @@ priv fn hall() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Gunners on two galleries cover each other, so the way to the high one is through the low ones.
+        // The run shows the Hall treasure door only with Flare. The room itself needs no move.
+        // Gunners cover the galleries above the floor. Drop through the middle shelf for the side room.
         room(HALL, FIGHT, "the gun line", LEFT, RIGHT, """
             ################
             #..............#
@@ -1335,12 +1335,12 @@ priv fn hall() -> Vec<PoolRoom> {
             #..---....---..#
             #......q.......#
             #....------....#
-            #..............#
+            #...a......A...#
             ...--......--...
-            .....a....A.....
-            ######%%%%######
+            ................
+            ######----######
             #######..#######
-        """).door(DOWN, FLARE),
+        """).door(DOWN, 0),
 
         // Black squares and white squares: you climb from one to the next, and there's a piece on each.
         room(HALL, FIGHT, "the board", LEFT, RIGHT, """
@@ -1436,7 +1436,7 @@ priv fn hall() -> Vec<PoolRoom> {
             ##############
         """).waves("a49 a99 q33/q33 qa3 k65/A65 q33 qa3 a39"),
 
-        // The last lamp before him, among candles he has already put out, over a cellar he webbed shut.
+        // The lamp stands on the far side of the shelf. Drop straight through it to the side room.
         room(HALL, LAMP, "the last lamp", LEFT, RIGHT, """
             ##############
             ##..........##
@@ -1444,13 +1444,10 @@ priv fn hall() -> Vec<PoolRoom> {
             #............#
             #............#
             ..............
-            .........L....
-            ###%%#########
-            ###......#####
-            ###--....#####
-            ###......#####
+            ..........L...
+            ######----####
             #######..#####
-        """).door(DOWN, FLARE),
+        """).door(DOWN, 0),
 
         // The room the Snuffer waits in, with two lamps he will put out and one he can't.
         room(HALL, BOSS, "his room", LEFT, NO_SIDE, """
@@ -1468,7 +1465,7 @@ priv fn hall() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Everything he took and couldn't burn, on shelves behind his own webs.
+        // Two pots flank the central drop. The lowest shelf leads straight up again.
         room(HALL, TREASURE, "what he kept", UP, NO_SIDE, """
             #####..#####
             ###......###
@@ -1477,12 +1474,12 @@ priv fn hall() -> Vec<PoolRoom> {
             #..........#
             #.--....--.#
             ####....####
-            #..%.--.%..#
-            #$.%....%.$#
-            ####%%%%####
+            #....--....#
+            #$........$#
+            ####----####
             ####..*.####
             ############
-        """).takes(FLARE),
+        """),
     ]
 }
 
@@ -1801,8 +1798,8 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("under the cap", "slit", 25, 4, 1), ("under the cap", "bars", 25, 6, 6), ("under the cap", "spent", 25, 16, 1),
     ("under the cap", "stub", 25, 19, 1), ("under the cap", "slit", 2, 6, 1), ("under the cap", "bars", 2, 8, 6),
     ("under the cap", "slit", 5, 6, 1), ("under the cap", "bars", 5, 8, 6),
-    ("the last lamp", "cap", 4, 2, 1), ("the last lamp", "slit", 9, 12, 1), ("the last lamp", "bars", 9, 14, 6),
-    ("the last lamp", "slit", 12, 12, 1), ("the last lamp", "bars", 12, 14, 6), ("the last lamp", "spent", 3, 11, 1),
+    ("the last lamp", "cap", 4, 2, 1), ("the last lamp", "slit", 9, 3, 1), ("the last lamp", "bars", 9, 5, 6),
+    ("the last lamp", "slit", 12, 3, 1), ("the last lamp", "bars", 12, 5, 6), ("the last lamp", "spent", 3, 11, 1),
     ("the last lamp", "stub", 3, 14, 1),
     ("his room", "cap", 21, 2, 1), ("his room", "slit", 4, 2, 1), ("his room", "bars", 4, 4, 6),
     ("his room", "slit", 7, 2, 1), ("his room", "bars", 7, 4, 6),
@@ -1876,6 +1873,7 @@ test "every room has a name of its own and a size a screen can scroll" {
     for p in pool() {
         assert !names.contains(p.room.name)
         names.insert(p.room.name.clone())
+        for mark in ["!", ":", "|", "%"] { assert !p.room.grid.contains(mark) }
         let (w, h) = (p.room.width(), p.room.height())
         assert w >= 10 && w <= 16 && h >= 8 && h <= 16
         assert p.room.grid.len() == h * (w + 1) - 1
@@ -1927,7 +1925,7 @@ test "the run can build every area out of these rooms" {
 test "no room holds more than a baked room can" {
     for p in pool() {
         let spawns: u64 = 0
-        for i in 0..p.room.grid.len() { if !"#~=-^v%|:!.ui ".contains(p.room.grid[i..i + 1]) { spawns += 1 } }
+        for i in 0..p.room.grid.len() { if !"#~=-^v.ui ".contains(p.room.grid[i..i + 1]) { spawns += 1 } }
         assert spawns <= pepper.knight_rooms.MAX_SPAWNS
         assert p.room.wave_count() <= 3
         assert (p.kind == AMBUSH) == (p.room.wave_count() > 0) || p.kind == OPENING
