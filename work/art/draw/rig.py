@@ -130,7 +130,7 @@ def tailored(g, f, P, up, fwd, neck, fl, nl, fa, na, tail, behind, cross=False):
         m = np.zeros_like(f.a, bool)
         for k in (0, 1):
             q = [P - fwd * (1.5 if k else .3) + up * 1.8]
-            for n, (a, L) in enumerate(tail): q.append(q[-1] + down(max(-108, a * .85) + (-4 if k else 14), L * (.6 if k else .5)))
+            for n, (a, L) in enumerate(tail): q.append(q[-1] + down((a if a < -130 else max(-108, a * .85)) + (-4 if k else 14), L * (.6 if k else .5)))
             m |= f.limb([np.array(p) for p in smooth([tuple(p) for p in q], 5)], 1.7, .75)
         f.put(m, 3)
     f.put(f.limb(nl[:3], 1.6, 1.0) | f.limb(nl[2:], 1.0, .85), 3)

@@ -9,7 +9,7 @@ Every picture is drawn by a Python script in `draw/`. An exporter writes the Blo
 | File | What | State |
 |---|---|---|
 | `knight_scenery.blood` | six areas, dark and lit | finished, in the project |
-| `knight_hero.blood` | hero, 103 frames, 41 animations, flames | finished, in the project, with the new finisher poses |
+| `knight_hero.blood` | hero: @F frames, @A animations, flames, and the kicks (dust, ring, wings) | finished, in the project, with the air and landings redrawn |
 | `knight_creatures.blood` | 13 creatures and tough versions | finished, in the project |
 | `knight_weapons.blood` | 16 weapons, slashes redrawn to FEEL.md | finished, in the project |
 | `knight_boss_art.blood` | five bosses and their rigs | finished, in the project; worm gaps and folded moth redrawn |
@@ -41,6 +41,23 @@ Pictures compared: hero 1582, weapons 343, creatures 333, bosses 221 and 17 back
 
 **This folder is its own Blood package.** Its `package.blood` is named `pepper`, like the game, so that `dump.blood` can use the art. Keep it out of the game's own package, or every name is defined twice.
 
+## The jump
+
+The picker in `knight.blood` (`pick_animation`) chooses every pose in the air by how fast he moves, so a hop and a whole jump pass through the same poses in the time they have. In a jump no pose comes back.
+
+| When | Animations |
+|---|---|
+| going up | `take_off`, `drive`, `rise`, `tuck` |
+| the turn, then down | `top`, `over`, `open`, `fall`, and `plunge` after 14 frames at full speed |
+| second jump | `flip` (four quarter turns of 4 frames), then `unfurl` until he falls |
+| third, with the wings | `wings`, then `unfurl` |
+| landing | `skim` at a run, `land` standing, `slam` after 28 frames at full speed, `steady` if he stops out of a `skim` |
+
+- **His flame lags.** `LAG` in `fighter.py` draws it along a line (`tongue`): dragged back and down going up, catching up at the top, streaming on the way down, round with his head in the somersault. `splash` squashes it on landing and lets it spring back.
+- **Kicks** (`kicks.py`) stay in the world where he left them, or ride with him (the wings). They use the slash's tiles, so a slash ends them at once. `hero_kick_of` says which animation sets off which.
+- **Prove it:** `WORK=<repo root> $PY jump/proof_jump.py [ROM from before, without .gbc]`. With an older ROM it also plays random buttons on both and compares the physics after every frame.
+- **Look at it:** `film.py` on each ROM, then `gif.py` for `art/jump.gif`; `sheet.py` for `art/jump_frames.png`.
+
 ## Which script makes what
 
 Run scripts from inside `draw/`.
@@ -48,7 +65,7 @@ Run scripts from inside `draw/`.
 | Blood file | Drawings | Exporter, with its text halves | Verifier |
 |---|---|---|---|
 | scenery | `crossing rootwell belfry cistern mothwood snuffer .py`, `common.py`, `kit.py` | `export.py`, `head/tail` | none |
-| hero | `fighter.py` on `rig.py`, `flames.py`, `hero_round.py` | `export_hero.py`, `hero_head/tail` | `verify_hero.py` |
+| hero | `fighter.py` on `rig.py`, `kicks.py`, `flames.py`, `hero_round.py` | `export_hero.py`, `hero_head/tail` | `verify_hero.py` |
 | weapons | `arms.py`, `cuts.py`, `weapons.py`, packed by `arm_pack.py` | `export_arms.py`, `arm_head/tail` | `verify_arms.py` |
 | creatures | `bugs.py`, `bug_moves.py` | `export_bugs.py`, `bug_head/tail` | `verify_bugs.py` |
 | boss_art | `boss_worm bell drain moth snuffer .py` on `big.py` and `boss_rig.py`, packed by `boss_pack.py` | `export_boss.py`, `boss_head/tail` | `verify_boss.py` |
