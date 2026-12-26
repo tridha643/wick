@@ -263,6 +263,21 @@ pub fn toys() -> Toys {
     out
 }
 
+/// The tiles of a picture in `knight_toys`, row by row, each as it's drawn.
+priv fn drawn(p: pepper.sm83.Asm, name: str) -> Vec<Vec<u8>> {
+    let n = pepper.knight_toys.picture(name).to_u64()
+    let from = place(p, "toy_tiles_$n")
+    let map = place(p, "toy_map_$n")
+    let row = place(p, "toy_pictures") + n * 8
+    let out: Vec<Vec<u8>> = []
+    for i in 0..p.rom[row + 6].to_u64() * p.rom[row + 7].to_u64() {
+        let tile = p.rom[map + i * 2].to_u64()
+        let art = if tile == 255 { Vec.filled(16, 0u8) } else { [p.rom[from + tile * 16 + b] for b in 0..16u64] }
+        out.push(turned(art, (p.rom[map + i * 2 + 1] >> 5 & 3).to_u64()))
+    }
+    out
+}
+
 /// The edge of the dark in the Hall's chase rooms: eight steps of `SMOKE_TILES`, two across and four down, then the one behind it.
 pub const SMOKE_TILES: u64 = 9
 pub fn smoke() -> Vec<u8> {
@@ -270,16 +285,76 @@ pub fn smoke() -> Vec<u8> {
     pepper.knight_toys.art(mut p, 1)
     let out: Vec<u8> = []
     for step in 1..9u64 {
-        let n = pepper.knight_toys.picture("smoke_$step").to_u64()
-        let from = place(p, "toy_tiles_$n")
-        let map = place(p, "toy_map_$n")
-        for i in 0..8u64 {
-            let tile = p.rom[map + i * 2].to_u64()
-            let art = if tile == 255 { Vec.filled(16, 0u8) } else { [p.rom[from + tile * 16 + b] for b in 0..16u64] }
-            for b in turned(art, (p.rom[map + i * 2 + 1] >> 5 & 3).to_u64()) { out.push(b) }
+        for tile in drawn(p, "smoke_$step") { for b in tile { out.push(b) } }
+        for b in drawn(p, "smoke_dark")[0] { out.push(b) }
+    }
+    out
+}
+
+/// The old candle's three drawings as sprites: two rows of three, each two tiles high.
+pub const ELDER_TILES: u64 = 12
+pub fn elder() -> Vec<u8> {
+    let p = pepper.sm83.Asm.new()
+    pepper.knight_toys.art(mut p, 1)
+    let out: Vec<u8> = []
+    for step in 1..4u64 {
+        let tiles = drawn(p, "elder_$step")
+        for i in [0u64, 3, 1, 4, 2, 5, 6, 9, 7, 10, 8, 11] {
+            // Flame, rim and wax are 1, 2 and 3 on a wall, and 3, 1 and 2 in the sprites' colours.
+            for b in 0..8u64 {
+                let low = tiles[i][b * 2]
+                let high = tiles[i][b * 2 + 1]
+                out.push(low ^ high)
+                out.push(low)
+            }
         }
-        let dark = place(p, "toy_tiles_${pepper.knight_toys.picture("smoke_dark")}")
-        for b in 0..16u64 { out.push(p.rom[dark + b]) }
+    }
+    out
+}
+
+/// What he says of how the last run ended. First of nobody's, then by the area a candle went out in, by the boss that beat
+/// it, and of one that came home. They go between two ledges, so 14 letters are the most.
+pub const ELDER_LINES: [(str, str); 13] = [
+    ("NEW HERE?", "KEEP MOVING."),
+    ("LOST TO ROOTS?", "IT HAPPENS."), ("A LONG WAY UP.", "A QUICK FALL."), ("WICKS HATE", "COLD WATER."),
+    ("MOTHS LOVE", "A FLAME."), ("SO FAR UP.", "FEW GET THERE."),
+    ("WATCH THE HUSK", "IT WARNS YOU."), ("THAT WORM IS", "OLDER THAN ME."), ("I HEARD A BELL", "THEN NOTHING."),
+    ("THE DRAIN WON.", "IT OFTEN DOES."), ("THE MOTH ONLY", "WANTED LIGHT."), ("THE DARK WON.", "NOT FOR GOOD."),
+    ("YOU LIT IT ALL", "REST A MOMENT."),
+]
+/// Each line in 512 bytes: `ELDER_LETTERS` tiles, one row's letters after the other's, then which of them goes where in two
+/// rows of 16, from 1. 0 is a space.
+pub const ELDER_LETTERS: u64 = 30
+pub fn elder_lines() -> Vec<u8> {
+    let p = pepper.sm83.Asm.new()
+    pepper.knight_ui.art(mut p, 1)
+    let base = place(p, "ui_base")
+    let out: Vec<u8> = []
+    for line in ELDER_LINES {
+        let text: Vec<u8> = []
+        let tiles: Vec<u8> = []
+        for row in [line.0, line.1] {
+            assert row.len() <= 14
+            let start = (16 - row.len()) / 2
+            for x in 0..16u64 {
+                if x < start || x >= start + row.len() || row.byte(x - start) == ' ' {
+                    text.push(0)
+                } else {
+                    let from = base + pepper.knight_ui.glyph(row.byte(x - start)).to_u64() * 16
+                    // The ink is colour 3 on 1 there, and on the wall it's 3 on 0. The second row sits a pixel lower.
+                    let ink = [p.rom[from + b * 2 + 1] for b in 0..8u64]
+                    for b in 0..8u64 {
+                        let v = if text.len() < 16 { ink[b] } else { ink[(b + 7) % 8] }
+                        tiles.push(v)
+                        tiles.push(v)
+                    }
+                    text.push((tiles.len() / 16).to_u8())
+                }
+            }
+        }
+        while tiles.len() < ELDER_LETTERS * 16 { tiles.push(0) }
+        for b in tiles { out.push(b) }
+        for b in text { out.push(b) }
     }
     out
 }

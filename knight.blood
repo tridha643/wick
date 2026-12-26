@@ -206,6 +206,15 @@ const OWN_LEVEL: u8 = 2
 const OWN_TEMPER: u8 = 3
 const OWN_SENT: u8 = 4
 const OWN_PLACE: u8 = 5
+/// An old candle's own bytes: whether his line has been picked, which drawing he has, and whether he's talking.
+const OWN_PICKED: u8 = 0
+const OWN_DRAWN: u8 = 1
+const OWN_TALKS: u8 = 2
+/// How near he has to come, and where on the wall the words go, in tiles.
+const HEARS: u8 = 56
+const WORDS_X: u8 = 2
+const WORDS_Y: u8 = 7
+const WORDS: u8 = 32
 /// A gift that's taken there and then.
 const NO_PAGE: u8 = 0xFF
 /// What `run_die` is told: a creature's number, this and a boss's, or 0 for spikes and wax.
@@ -307,8 +316,7 @@ pub fn creatures() -> Vec<Creature> {
         Creature { letter: '$', name: "wax cache", hits: 6, wax: 4, look: "look_cache", dies: "die_cache", body: Body { x: 0, w: 16, y: 2, h: 14 }, traits: SOFT | HEAVY | PAYS, remembered: true },
         Creature { letter: 'b', name: "bell", think: "think_bell", struck: "struck_bell", body: Body { x: 0xFA, w: 28, y: 0, h: 36 }, traits: SOFT | HEAVY },
         Creature { letter: '!', name: "lever", struck: "struck_lever", body: Body { x: 0, w: 16, y: 0, h: 16 }, traits: SOFT | HEAVY, remembered: true },
-        // It says a line once there's text to say it with.
-        Creature { letter: 'N', name: "old candle" },
+        Creature { letter: 'N', name: "old candle", think: "think_old_candle", look: "look_old_candle" },
         Creature { letter: 'o', name: "lantern", body: Body { x: 2, w: 12, y: 1, h: 14 }, traits: SOFT | HEAVY | STURDY | LANTERN },
     ] { all.push(c.clone()) }
     all
@@ -676,6 +684,9 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.array("smoke_src", 2)
     // Three columns of the map, 32 bytes each: their tiles, then their colours. No boss is about.
     p.place("smoke_map", 0xCC00)
+    // The old candle's words, how many are up, and the wall behind each: its tile, then its colours.
+    p.vars("words")
+    p.place("words_say", 0xCC00)
 }
 
 /// A boss's own colours and its background: "wear", "unwear", "bg_place", "bg_show", "bg_stamp", "bg_wipe".
@@ -4080,6 +4091,8 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.cp_var("near_gift")
     p.jump_if(.Z, "arrow_over")
     p.ret()
+
+    emit_old_candle(mut p)
 
     // ---- endings ----
 
@@ -7533,6 +7546,131 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
+// ---- the old candle in the Crossing ----
+
+/// He says how the last run ended while someone stands by him: letter by letter on the wall, and off it again after.
+priv fn emit_old_candle(mut p: pepper.sm83.Asm) {
+    let lines = pepper.knight_rooms.ELDER_LINES.len().to_u8()
+    p.label("think_old_candle")
+    p.load("run_kind")
+    p.cp(pepper.knight_run.CROSSING)
+    p.ret_if(.NZ)
+    own(mut p, OWN_PICKED)
+    p.op([0x7E, 0xB7])
+    p.when(.Z) { p =>
+        p.op([0x36, 1])
+        zero(mut p, "words")
+        // By the area, or by the boss after those, and the last for one that came home.
+        p.load("run_shelf")
+        p.op([0xCB, 0x37, 0xE6, 15])
+        p.cp(pepper.knight_run.OPENING_AREA)
+        p.when(.NC) { p => p.a(0) }
+        p.op([0x4F])
+        p.load_at("run_shelf", 1)
+        p.sub(KILLED_BY_BOSS + 1)
+        p.when(.NC) { p =>
+            p.add(pepper.knight_run.OPENING_AREA)
+            p.cp(lines)
+            p.when(.NC) { p => p.a(lines - 1) }
+            p.op([0x4F])
+        }
+        // 512 bytes each: the tiles go to the screen, and the text after them to `words_say`.
+        p.op([0x79, 0x87, 0x67, 0x2E, 0])
+        p.addr(0x11, "elder_lines", 0)
+        p.op([0x19, 0x7D])
+        p.store("bgq_src")
+        p.op([0x7C])
+        p.store("bgq_src_2")
+        let to = 0x9000 + SPARE_TILES.to_u64() * 16
+        p.set("bgq_dst", (to & 255).to_u8())
+        p.set("bgq_dst_2", (to >> 8).to_u8())
+        p.set("bgq_side", 0)
+        p.set("bgq_n", pepper.knight_rooms.ELDER_LETTERS.to_u8())
+        p.op([0x11, 0xE0, 1, 0x19, 0x11, 0x00, 0xCC, 0x0E, WORDS])
+        p.bank_of("elder_lines")
+        p.store("bgq_bank")
+        p.jump("fetch")
+    }
+    own(mut p, OWN_TALKS)
+    p.op([0x36, 0])
+    p.load("px")
+    p.cp(HEARS)
+    p.jump_if(.NC, "words_go")
+    p.load("words")
+    p.cp(WORDS)
+    p.ret_if(.Z)
+    p.op([0x36, 1])
+    p.load("frame")
+    p.op([0x0F])
+    p.ret_if(.C)
+    // The next letter goes up. A space takes no time.
+    p.label("words_next")
+    p.hl("words")
+    p.op([0x7E, 0x5F])
+    p.cp(WORDS)
+    p.ret_if(.Z)
+    p.op([0x34, 0x16, 0xCC, 0x1A, 0xB7])
+    p.jump_if(.Z, "words_next")
+    p.op([0xC6, SPARE_TILES - 1, 0x4F])
+    p.call("words_place")
+    p.op([0x7B, 0xC6, WORDS, 0x5F, 0x7E, 0x12, 0x71, 0xCB, 0xD4, 0x7B, 0xC6, WORDS, 0x5F, 0x7E, 0x12, 0x36, pepper.knight_scenery.SLICK])
+    p.jump("words_send")
+
+    // And the last one comes off.
+    p.label("words_go")
+    p.hl("words")
+    p.op([0x7E, 0xB7])
+    p.ret_if(.Z)
+    p.op([0x35, 0x5E, 0x16, 0xCC, 0x1A, 0xB7])
+    p.jump_if(.Z, "words_go")
+    p.call("words_place")
+    p.op([0x7B, 0xC6, WORDS, 0x5F, 0x1A, 0x77, 0xCB, 0xD4, 0x7B, 0xC6, WORDS, 0x5F, 0x1A, 0x77])
+    p.label("words_send")
+    p.op([0x7B, 0xE6, 16, 0x47, 0x7B, 0xE6, 15, 0xC6, WORDS_X, 0xCB, 0x3F, 0x80, 0xC6, WORDS_Y / 2 * 16, 0x4F])
+    call_far(mut p, "queue_cell")
+    p.ret()
+
+    // HL = the tile of letter E in the map copy.
+    p.label("words_place")
+    p.op([0x7B, 0xE6, 16, 0x87, 0xC6, WORDS_Y * 32 + WORDS_X, 0x6F, 0x3E, 0xD0, 0xCE, 0, 0x67, 0x7B, 0xE6, 15, 0x85, 0x6F])
+    p.ret()
+
+    p.label("look_old_candle")
+    p.load("run_kind")
+    p.cp(pepper.knight_run.CROSSING)
+    p.ret_if(.NZ)
+    // C = his drawing: he flickers, and while he talks his mouth goes.
+    own(mut p, OWN_TALKS)
+    p.op([0x7E, 0xB7])
+    p.load("frame")
+    p.when_else(.Z, { p => p.op([0xCB, 0x37, 0xCB, 0x3F, 0xE6, 1]) }, { p => p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xE6, 2]) })
+    p.op([0x4F])
+    own(mut p, OWN_DRAWN)
+    p.op([0x0C, 0x7E, 0xB9])
+    p.when(.NZ) { p =>
+        p.op([0xC5, 0xE5, 0x79, 0x3D, 0x87, 0x87, 0x47, 0x87, 0x80, 0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29])
+        p.addr(0x11, "elder_tiles", 0)
+        p.op([0x19, 0x1E, 0, 0x06, pepper.knight_rooms.ELDER_TILES.to_u8()])
+        p.bank_of("elder_tiles")
+        p.call("send_soon")
+        p.op([0xE1, 0xC1])
+        p.when(.C) { p => p.op([0x71]) }
+    }
+    p.op([0x7E, 0xB7])
+    p.ret_if(.Z)
+    // Two rows of three. Nobody else in here has tiles of his own.
+    p.load("m_x")
+    p.op([0x47])
+    p.load("m_y")
+    p.op([0xD6, 16, 0x4F])
+    for part in [(0u8, 0u8, 0u8, PAIR), (4, 16, 0, 0), (6, 0, 16, PAIR), (10, 16, 16, 0)] {
+        p.op([0xC5, 0x78, 0xC6, part.1, 0x47, 0x79, 0xC6, part.2, 0x4F, 0x16, part.0, 0x1E, 7 | part.3])
+        p.call("add_back")
+        p.op([0xC1])
+    }
+    p.ret()
+}
+
 // ---- the smoke in a chase room ----
 
 /// It comes in by the door behind him and creeps after him. A kill sends it back and so does touching him, which costs a
@@ -10816,6 +10954,8 @@ pub fn program() -> pepper.sm83.Asm {
     p.data("arc_data", pepper.knight_art.arcs())
     while p.rom.len() % 16 != 0 { p.op([0]) }
     p.data("smoke_tiles", pepper.knight_rooms.smoke())
+    p.data("elder_tiles", pepper.knight_rooms.elder())
+    p.data("elder_lines", pepper.knight_rooms.elder_lines())
 
     // The hero: pictures, then tables and everything that moves him.
     let wb = next_bank(mut p)

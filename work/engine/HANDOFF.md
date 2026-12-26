@@ -16,6 +16,7 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | The wall: grip, slide and kick | done, seven proofs. ENGINE.md, On a wall |
 | Select opens the map; a fork's two pictures (`forks.png`) | done, a proof each |
 | The smoke in the Hall's chase rooms | done, seven proofs. ENGINE.md, Rooms and the run |
+| The old candle's line in the Crossing | done, three proofs. ENGINE.md, Rooms and the run |
 | Music | joined: 19 songs by `work/music/HANDOFF.md`. Not used: `music_duck`, `music_ping` and the hooks. They were for new effects, and the current ones stay |
 | B1b Flare, B1c flood, B1d a scripted run | not started |
 
@@ -93,4 +94,4 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `a_boss_background_changes_all_at_once`, `a_boss_streams_its_pictures` | gone: the late bosses' own proofs cover both |
 
 # Nobody owns these yet
-The old candle's line.
+The old candles in the shops (`N`, and `puddle` in `knight_toys`) have no picture or line.
