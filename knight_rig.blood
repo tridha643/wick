@@ -87,7 +87,7 @@ struct Rig {
     acts: u8,
     /// Which part goes in each of the engine's places, if not in order: a swing counts for the first it meets, so weak ones first.
     rank: Vec<u64> = [],
-    /// Up to three parts, 8 sprites each at most, that take turns to be drawn before the candle and everything else. For a weak
+    /// Three groups, 8 sprites each at most, that take turns to be drawn before the candle and everything else. For a weak
     /// spot, or whatever small creatures crowd out: a line has room for ten sprites, and creatures are drawn before a boss.
     ahead: Vec<u64> = [],
     /// Pictures that never leave video memory: name and first tile.
@@ -977,7 +977,8 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
         for k in 0..r.ahead.len() {
             if r.ahead[k] == i {
                 p.load("rig_last")
-                p.cp((k + 1).to_u8())
+                // Mutually exclusive poses can share a turn, e.g. the Drain’s eyes and emerging head.
+                p.cp((k % 3 + 1).to_u8())
                 p.when(.Z) { p =>
                     // Unless somebody is there already.
                     p.load("front_n")

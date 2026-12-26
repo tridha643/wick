@@ -38,7 +38,7 @@ pub fn emit(mut p: pepper.sm83.Asm) {
 // Health, in plain hits. The engine turns a row's `hits` into quarters itself.
 const WORM_HITS: u64 = 132
 const BELL_HITS: u64 = 156
-const DRAIN_HITS: u64 = 230
+const DRAIN_HITS: u64 = 202
 /// What a plain hit of one is worth when it gets to a boss's `hit`: damage is in quarters.
 const WHOLE: u8 = 4
 
@@ -1085,7 +1085,7 @@ const LEAVES: u8 = 14
 const HAND_MIN: u8 = 24
 const HAND_MAX: u8 = 232
 /// What the stuck hand takes before the head comes out.
-const YIELDS: u8 = 8 * WHOLE
+const YIELDS: u8 = 6 * WHOLE
 
 // Its poses: the art's, then our own. A hand in these counts from `rig_spot`, which the brain moves along.
 const DP_WATCH: u64 = 0
@@ -1111,6 +1111,7 @@ const D_ROW: u64 = 40
 const PART_STUCK: u8 = 1
 
 const DB_HEAD: u8 = 1
+const DB_EYES: u8 = 2
 const DB_LEFT: u8 = 4
 const DB_RIGHT: u8 = 8
 const DB_HANDS: u8 = 12
@@ -1152,7 +1153,7 @@ const D_WATER: u64 = 8
 fn drain_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
         boss: 2, name: "drain", floor: DRAIN_FLOOR, crowd: 0, at: [56, 0, 6, 20, 40, 40, 40, 34, 34, 34],
-        acts: DB_HEAD | DB_HANDS, rank: [0, 2, 3], more: drain_poses(), stay: [("suck_1", 46), ("suck_2", 50)],
+        acts: DB_HEAD | DB_EYES | DB_HANDS, rank: [0, 2, 3, 1], ahead: [1, 2, 3, 0], more: drain_poses(), stay: [("suck_1", 46), ("suck_2", 50)],
     }
 }
 
@@ -1182,8 +1183,8 @@ priv fn drain_poses() -> Vec<Vec<i64>> {
         drain_pose(in_, ahead, [-2, 37, 10, 3], right), drain_pose(in_, ahead, [-2, 44, 10, 3], right),
         drain_pose(in_, [0, -4, 6, 0], left, [0, 41, 10, 2]), drain_pose(in_, [0, -4, 6, 0], left, [0, 51, 10, 2]),
         drain_pose(in_, [0, -4, 6, 0], left, [0, 14, 7, 2]),
-        drain_pose([0, 24, 2, 2], [0, 0, 255, 0], [-6, 18, 7, 1], [8, -20, 7, 0]),
-        drain_pose([3, 27, 2, 2], [0, 0, 255, 0], [-10, 22, 7, 1], [10, -16, 7, 0]),
+        drain_pose([0, 32, 2, 2], [0, 0, 255, 0], [-6, -7, 7, 1], [8, -24, 7, 0]),
+        drain_pose([3, 35, 2, 2], [0, 0, 255, 0], [-10, -4, 7, 1], [10, -21, 7, 0]),
     ]
 }
 
@@ -1196,8 +1197,8 @@ priv fn drain_step(pose: u64, frames: u8, low: u8, soft: u8, cue: u8) -> pepper.
 priv fn drain_strike(deep: u64) -> Vec<pepper.knight_rig.Step> {
     let out: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: DP_STUCK + deep, frames: 9, flags: pepper.knight_rig.SHAKE, hurts: DB_LEFT, soft: DB_RIGHT, cue: DC_SLAM }]
     for _ in 0..5u64 {
-        out.push(pepper.knight_rig.Step { pose: DP_TUG + deep, frames: 7, flags: pepper.knight_rig.OPEN, soft: DB_HANDS, cue: DC_TUG })
-        out.push(pepper.knight_rig.Step { pose: DP_STUCK + deep, frames: 7, flags: pepper.knight_rig.OPEN, soft: DB_HANDS })
+        out.push(pepper.knight_rig.Step { pose: DP_TUG + deep, frames: 9, flags: pepper.knight_rig.OPEN, soft: DB_HANDS, cue: DC_TUG })
+        out.push(pepper.knight_rig.Step { pose: DP_STUCK + deep, frames: 9, flags: pepper.knight_rig.OPEN, soft: DB_HANDS })
     }
     out
 }
@@ -1217,17 +1218,17 @@ priv fn drain(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.Step { pose: DP_SCRAPE, frames: 120, hurts: DB_RIGHT, soft: DB_LEFT, clash: DB_RIGHT },
     ])
     pepper.knight_rig.move_table(mut p, r, "aim", [
-        drain_step(DP_RAISE, 16, 14, DB_RIGHT, DC_CREAK), drain_step(DP_FIST, 20, 16, DB_RIGHT, 0), drain_step(DP_FIST, 13, 12, DB_RIGHT, DC_LOCK),
+        drain_step(DP_RAISE, 16, 14, DB_RIGHT, DC_CREAK), drain_step(DP_FIST, 16, 14, DB_RIGHT, 0), drain_step(DP_FIST, 17, 14, DB_RIGHT, DC_LOCK),
     ])
     for deep in [("shallow", 0u64), ("deep", 1)] {
         pepper.knight_rig.move_table(mut p, r, "slam_${deep.0}", drain_strike(deep.1))
         pepper.knight_rig.move_table(mut p, r, "limp_${deep.0}", [
-            drain_step(DP_FLUNG, 8, 0, DB_HANDS, DC_YELP), drain_step(DP_LIMP + deep.1, 56, 0, DB_HANDS, 0),
+            drain_step(DP_FLUNG, 8, 0, DB_HANDS, DC_YELP), drain_step(DP_LIMP + deep.1, 72, 0, DB_HANDS, 0),
         ])
     }
     let out: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: DP_YELP, frames: 10, flags: pepper.knight_rig.SHAKE, cue: DC_YELP }]
     for _ in 0..3u64 {
-        for pose in [DP_OUT, DP_OUT_2] { out.push(pepper.knight_rig.Step { pose: pose, frames: 11, flags: pepper.knight_rig.OPEN, soft: DB_HEAD }) }
+        for pose in [DP_OUT, DP_OUT_2] { out.push(pepper.knight_rig.Step { pose: pose, frames: 14, flags: pepper.knight_rig.OPEN, soft: DB_HEAD }) }
     }
     pepper.knight_rig.move_table(mut p, r, "stunned", out)
     // The mouth turns behind it: three pictures, 7 frames each.
@@ -1276,7 +1277,25 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     p.call("drain_cue")
     p.call("drain_drag")
     p.call("drain_tide")
-    p.jump("drain_parts")
+    p.call("drain_parts")
+    // Only one arm stretches at a time. Its three links share slots 4..6 between the two arms.
+    for arm in [4u64, 7] {
+        p.load_at("rig_shown", arm)
+        p.cp(255)
+        p.when(.NZ) { p =>
+            for j in 0..3u64 {
+                p.load_at("rig_shown", arm + j)
+                p.op([0x6F])
+                p.load_at("rig_parts", (arm + j) * 8 + 3)
+                p.op([0x47, 0x3E, pepper.knight.PART_SOFT | pepper.knight.PART_BOUNCES])
+                pepper.knight_rig.put_box(mut p, "drain", arm + j, 4 + j)
+            }
+            p.ret()
+        }
+    }
+    p.op([0xAF])
+    for j in 4..7u64 { p.store_at("parts", j * 8) }
+    p.ret()
 
     // Where the hand that is out goes this frame.
     p.label("drain_reach")
@@ -1580,15 +1599,12 @@ priv fn drain(mut p: pepper.sm83.Asm) {
         p.op([0xCB, 0x20])
         p.ret()
     }
-    // It jerks the way it is struck.
-    p.load("part_hit")
-    p.op([0xB7])
-    p.when(.NZ) { p => p.op([0x3C]) }
-    p.op([0x87, 0x87, 0x87, 0x3C, 0x6F, 0x26, 0xCE])
-    p.op([0x7A, 0xB7])
-    p.when_else(.Z, { p => p.op([0x34, 0x34, 0x34]) }, { p => p.op([0x35, 0x35, 0x35]) })
+    // Only a blow to the stuck hand pulls it loose.
     p.load("boss_state")
     p.cp(DS_SLAMS)
+    p.ret_if(.NZ)
+    p.load("rig_hurts")
+    p.test_a()
     p.ret_if(.NZ)
     p.load("part_hit")
     p.cp(PART_STUCK)
