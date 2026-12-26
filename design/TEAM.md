@@ -4,9 +4,9 @@ Handoff snapshot from 2026-12-26. Where a note says `docs/` or `wick-knight/*.md
 
 | Part | Folder | State at the move | Next | Model |
 |---|---|---|---|---|
-| Engine, joining | `work/engine` | in main and rechecked by the lead: the run, all 97 rooms, creatures, all 16 weapons, combos, menus. 88 of 88 proofs | **wall grip, slide and kick (first)**, then a song per boss, Flare, flood | Opus 5.6 |
+| Engine, joining | `work/engine` | in main and rechecked by the lead: the run, 97 rooms, creatures, weapons, menus, dash, wall grip and kick, map on Select, pictures over fork doors. 99 of 99 proofs | **a song of its own for every boss and for the Hall**, then two lines off the bell's busiest frame (1 dropped frame in the stress test since the wall grip) | Opus |
 | Boss proofs, whole run by script | `work/bosses-*`, `work/playthrough` | 64 of 64 boss proofs. **Three whole runs from an empty save to the credits by controller alone** on c03a51c, one replayed by the lead: 15 to 16 minutes each, back in play 91 frames after a death | new routes once all rooms are clear and the wall grip is in: again three seeds, wins and deaths by area, prices | Astra |
-| Art | `work/art` | finished and installed: effects, emblems, title, death, dawn, credits, mirror, Crossing, **the new jump**. Outfits await design approval (`art/outfits.png`) | **the wall moves** (the new dash is in main), jump polish, one mood sample for the title | Opus 5.6 |
+| Art | `work/art` | in main: effects, emblems, title, death, dawn, credits, mirror, Crossing with moonlit windows, jump, dash, wall moves. Outfits await design approval (`art/outfits.png`) | wait for approval. The Crossing has 1 background tile left | Opus |
 | Creatures | `work/creatures` | finished: all 38 fights cleared, 25/25 answers. File, engine patch and lever patch go in together. Over its time budget in 14 of 182,933 calls (breaking walls and webs) | engine worker joins it; fights end in under 20 s, so try one more wave when balancing | Astra |
 | Worm, bell, drain, rig | `work/bosses-early` | finished, in the game, rechecked by the lead: 32 of 32 boss proofs | set `WHOLE` to 4 when damage moves to quarters, recheck times with real weapons | Opus 5.6 |
 | Moth, Snuffer, ending | `work/bosses-late` | finished, in the game, rechecked by the lead: 32 of 32 proofs. Snuffer is 2 lines over his time budget, no dropped frames | `HIT` to 4 when damage moves to quarters, page after the credits | Opus 5.6 |
@@ -14,7 +14,7 @@ Handoff snapshot from 2026-12-26. Where a note says `docs/` or `wick-knight/*.md
 | Power, points, combos | `work/power` | in main: 23 combos, grades, flares, oils, pops | balance after the whole run | Astra |
 | 16 weapons | `work/weapons` | finished and rechecked by the lead: all 16 suites, 69/69 engine proofs, nobody vanishes in crowds. File and engine patch go in together | engine worker joins it after B1, then reprofile | Astra |
 | Music | `work/music` | finished and approved: all 19 songs, Hall gap fixed and measured | joined together with the effects | Astra |
-| Rooms | `tools`, `knight_pool.blood`, `work/rooms` | 97 rooms fitted to the double jump, now being refitted: the second jump is as strong as the first, so about 14 locks can be skipped | all six areas proven again | Astra |
+| Rooms | `tools`, `knight_pool.blood`, `work/rooms` | in main and rechecked by the lead: 97 rooms, 186 ways round, all follow ONE GLANCE and are proven with the wall grip | finished | Astra |
 | Playtest | `work/playtest`, `emulator` | new | find bugs with sloppy, human input | Astra |
 | Sound effects | `work/effects` | 14 core sounds and a before/after fight, pending comparison | blind test with Neon, then all sounds once approved | Astra |
 
