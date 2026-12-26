@@ -17,6 +17,7 @@ const PIECES: str = "{' '.join(HUD)}"
 const ICONS: str = "{' '.join(NAMES)}"
 const SIGNS: str = "{' '.join(SG.SIGNS)}"
 const PAGES: str = "{' '.join(pages)}"
+const EMBLEMS: str = "{' '.join(w[0] for w in WORKS)}"
 ''')
 out.append('pub fn places() -> Vec<Place> {\n    [\n' + ''.join(f'        place("{a}", "{b}", {", ".join(map(str, r))}),\n' for a, b, *r in PLACES) + '    ]\n}\n')
 def const(n, b): out.append(f'const {n}: str = """\n{wrap(b)}\n    """\n')
@@ -31,5 +32,7 @@ for k in use: const(k[3:].upper() + '_HEX', B[k])
 for k in pages: const(k.upper() + '_TILES', B[f'ui_{k}_tiles']); const(k.upper() + '_MAP', B[f'ui_{k}_map'])
 out.append('/// Every block, by what its label ends in.\nfn blocks() -> Vec<(str, str)> {\n    [\n' + ''.join(f'        ("{k[3:]}", {k[3:].upper()}_HEX),\n' for k in use) + '    ]\n}\n')
 out.append('fn screens() -> Vec<Screen> {\n    [\n' + ''.join(f'        Screen {{ name: "{k}", tiles: {k.upper()}_TILES, map: {k.upper()}_MAP }},\n' for k in pages) + '    ]\n}\n')
+for n, _, _, t, m in WORKS: const(f'EMBLEM_{n.upper()}_TILES', t); const(f'EMBLEM_{n.upper()}_MAP', m)
+out.append('fn works() -> Vec<Work> {\n    [\n' + ''.join(f'        Work {{ name: "{n}", w: {w}, h: {h}, tiles: EMBLEM_{n.upper()}_TILES, map: EMBLEM_{n.upper()}_MAP }},   // {len(t) // 16} tiles\n' for n, w, h, t, _ in WORKS) + '    ]\n}\n')
 out.append(open('ui_tail.blood.txt').read())
 if __name__ == '__main__': t = '\n'.join(out); open('../knight_ui.blood', 'w').write(t); print(len(t), 'bytes of source,', sum(map(len, B.values())), 'in the cartridge')

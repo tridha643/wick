@@ -80,6 +80,16 @@
 /// CONTROLS: give the chosen layout's panel (18x5) and its keys palette 2, the other palette 1, and write `ROLL_1` or `ROLL_2` at the `line` place.
 /// LEVELS are roman everywhere: `LV III` at the weapons page's `level` place, `LEVEL III` as the forge's line, `III` on the card.
 /// THE MAP: room at column B, row C goes to `nodes` place (B, then half) plus 2 tiles a row. Twelve columns, six to a half.
+///
+/// BLOCK EMBLEMS: one word packed into one solid rectangle with a circle of its own. Background tiles. None of them ever shows during play (SCREEN.md).
+///   ui_emblems       8 bytes each, `emblem(name)`: bank, address of tiles, tiles, address of map (same bank), width and height in tiles.
+///                    A map has two bytes a cell: tile, counted from the emblem's first, and its flips, to which you add palette and tile bank.
+///   ui_emblem_palettes  8 bytes each: 0 a second accent, 1 black, 2 letters, 3 accent. Load it into any free palette. On a page, colour 1 is black too.
+///   wick             title, 16x6 tiles.                       snuffed    death, 17x4.            dawn    ending, 17x5.
+///   crossing rootwell belfry cistern mothwood the_hall   two tiles high, up to 15 wide: the map page's `heading`, instead of big letters. The death page
+///                    can wear it too, for how far this candle got. In the order of the areas, from `emblem("crossing")`.
+///   thorn_worm great_bell the_drain great_moth snuffer   all 12x5: the death page, when a boss beat him. In the order of `knight_boss_art`.
+///   lamp_lit 18x4, and wildfire white_heat hard_wax quicksilver magnet, two tiles high: spare. SCREEN.md allows no banner for them.
 namespace pepper.knight_ui
 
 pub const CARD_LINES: u8 = 69
@@ -87,6 +97,7 @@ pub const ROLL_1: str = "DOWN + A: ROLL"
 pub const ROLL_2: str = "DOWN + B: ROLL"
 
 struct Screen { name: str, tiles: str, map: str }
+struct Work { name: str, w: u64, h: u64, tiles: str, map: str }
 
 /// Something the engine fills in. `x`, `y` in tiles; more of them `across` to a row, `dx` and `dy` apart.
 pub struct Place { page: str, what: str, x: u8, y: u8, dx: u8, dy: u8, across: u8, count: u8 }

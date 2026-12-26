@@ -112,7 +112,13 @@ def pack(s):
 for k, s, _ in PAGES: o, m = pack(s); assert len(o) <= 128, (k, len(o)); B['ui_%s_tiles' % k] = b''.join(map(enc, o)); B['ui_%s_map' % k] = m
 CARD = card(0, 0, 1, 0, (0, 0, 0), (0, 0, 0)); CARD.a[0:16, 48:] = 1; CARD.a[16:24, 48:] = 1; CARD.a[24:48, 96:] = 1; CARD.a[56:64] = 1; CARD.a[16:48, 8:40] = 1
 o, m = pack(CARD); B['ui_card_tiles'] = b''.join(map(enc, o)); B['ui_card_map'] = m
+# ---- the block emblems: their own tiles and a map of two bytes a cell, tile then flips; and a palette each ----
+import emblems as EM
+WORKS = []      # name, width, height in tiles, tiles, map
+for n, (a, p) in EM.E.items(): own = []; m = cut(a, own); WORKS.append((n, a.shape[1] // 8, a.shape[0] // 8, b''.join(map(enc, own)), bytes(v for q in m for v in q)))
+B['ui_emblem_palettes'] = b''.join(rgb16(c) for _, p in EM.E.values() for c in p)
 if __name__ == '__main__':
+    print('emblems', {n: len(t) // 16 for n, _, _, t, _ in WORKS})
     print('base', len(BASE), 'blocks', len(B), 'bytes', sum(map(len, B.values())), 'frame', FRAME)
     for k, s, _ in PAGES + [('card', CARD, 0)]: print(k, len(B['ui_%s_tiles' % k]) // 16, end='; ')
     print(); print({k: len(v) for k, v in B.items() if len(v) > 3000})

@@ -113,4 +113,8 @@ for sh in (0, 1):
         for c_ in range(16): t, f = sm[sh * 32 + c_ * 2:][:2]; v = fr[t] if t < FRAME else q[t - FRAME]; v = v[:, ::-1] if f & 32 else v; v = v[::-1] if f & 64 else v; o[c_ // 4 * 8:c_ // 4 * 8 + 8, c_ % 4 * 8:c_ % 4 * 8 + 8] = v
         same(o, SG.sign(n, bool(sh)), n)
 for i, (n, l) in enumerate(SAY): a, b = word(i); assert a == bytes(ids(n)) and b == bytes(ids(l)), n
+def turned(t, f): t = t[:, ::-1] if f & 32 else t; return t[::-1] if f & 64 else t
+for i, (n, (a, p)) in enumerate(EM.E.items()):
+    b = blk('emblems', i, 8); t = px(rd(b[1] | b[2] << 8, b[3] * 16, b[0])); m = rd(b[4] | b[5] << 8, b[6] * b[7] * 2, b[0])
+    same(np.vstack([np.hstack([turned(t[m[(y * b[6] + x) * 2]], m[(y * b[6] + x) * 2 + 1]) for x in range(b[6])]) for y in range(b[7])]), a, n); assert blk('emblem_palettes', i, 8) == b''.join(map(rgb16, p))
 print(done, 'pictures and pages match; banks', T['banks'][0], 'base tiles', len(BASE), 'frame', FRAME)

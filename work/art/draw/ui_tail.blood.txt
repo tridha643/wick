@@ -16,6 +16,8 @@ pub fn icon(name: str) -> u8 { find(ICONS, name) }
 pub fn sign(name: str) -> u8 { find(SIGNS, name) }
 /// A row of `ui_pages`.
 pub fn page(name: str) -> u8 { find(PAGES, name) }
+/// A row of `ui_emblems` and of `ui_emblem_palettes`.
+pub fn emblem(name: str) -> u8 { find(EMBLEMS, name) }
 
 /// The tile of a letter, digit or mark, from its byte. A space is 0.
 pub fn glyph(c: u8) -> u8 {
@@ -75,12 +77,28 @@ pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
         p.op([(p.banks.get_cloned("ui_${s.name}_tiles") ?? 0).to_u8()])
         p.op([(at & 255).to_u8(), (at >> 8).to_u8(), ((map - at) / 16).to_u8(), (map & 255).to_u8(), (map >> 8).to_u8(), 0, 0])
     }
+    for w in works() {
+        let tiles = bytes(w.tiles)
+        let map = bytes(w.map)
+        n = room_for(mut p, n, tiles.len() + map.len())
+        p.data("ui_emblem_${w.name}", tiles)
+        p.op(map)
+    }
+    n = room_for(mut p, n, works().len() * 8)
+    p.label("ui_emblems")
+    for w in works() {
+        let at = p.labels.get_cloned("ui_emblem_${w.name}") ?? 0
+        let size = bytes(w.tiles).len()
+        assert at != 0
+        p.op([(p.banks.get_cloned("ui_emblem_${w.name}") ?? 0).to_u8(), (at & 255).to_u8(), (at >> 8).to_u8(), (size / 16).to_u8()])
+        p.op([(at + size & 255).to_u8(), (at + size >> 8).to_u8(), w.w.to_u8(), w.h.to_u8()])
+    }
     n + 1 - bank
 }
 
 /// Every block's label.
 pub fn labels() -> Vec<str> {
-    let out: Vec<str> = ["ui_pages"]
+    let out: Vec<str> = ["ui_pages", "ui_emblems"]
     for b in blocks() { out.push("ui_${b.0}") }
     out
 }
@@ -127,6 +145,15 @@ test "pages point at tiles they have" {
     }
 }
 
+test "emblems have the tiles their maps ask for" {
+    assert works().len() == EMBLEMS.split(" ").len() && size("emblem_palettes") == works().len() * 8
+    for w in works() {
+        let map = bytes(w.map)
+        assert map.len() == w.w * w.h * 2 && w.w <= 18 && w.h <= 6
+        for i in 0..map.len() / 2 { assert map[i * 2].to_u64() < bytes(w.tiles).len() / 16 && map[i * 2 + 1] & 0x9F == 0 }
+    }
+}
+
 test "places stay on the page" {
     for q in places() {
         let rows = (q.count + q.across - 1) / q.across
@@ -138,7 +165,7 @@ test "places stay on the page" {
 test "the interface lands where the engine looks" {
     let p = pepper.sm83.Asm.new()
     let used = art(mut p, 1)
-    assert used <= 6
+    assert used <= 10   // six for the interface, the rest for emblems and full-screen pictures
     for b in blocks() {
         let at = p.labels.get_cloned("ui_${b.0}") ?? 1
         assert at % 16 == 0
