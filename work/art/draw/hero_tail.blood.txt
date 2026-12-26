@@ -18,7 +18,7 @@ pub fn animation_id(name: str) -> u8 {
 
 /// The first `hero_kicks` row of a kick.
 pub fn kick_id(name: str) -> u8 {
-    for i in 0..KICKS.len() { if KICKS[i] == name { return (i * 3).to_u8() } }
+    for k in KICKS { if k.name == name { return k.first } }
     assert false
     NONE
 }
@@ -74,12 +74,17 @@ fn pictures() -> Vec<(str, Vec<Part>)> {
         out.push(("frame$i", f.parts.clone()))
         i += 1
     }
-    for group in [("flame", flames()), ("blade", blades()), ("gun", guns()), ("arc", arcs()), ("kick", kicks())] {
+    for group in [("flame", flames()), ("blade", blades()), ("gun", guns()), ("arc", arcs())] {
         i = 0
         for p in group.1 {
             out.push(("${group.0}$i", [p.clone()]))
             i += 1
         }
+    }
+    i = 0
+    for p in kicks() {
+        out.push(("kick$i", p.clone()))
+        i += 1
     }
     out
 }
@@ -116,6 +121,12 @@ fn word(mut p: pepper.sm83.Asm, target: str) {
     p.op([(at & 255).to_u8(), (at >> 8).to_u8()])
 }
 
+fn same(rom: Vec<u8>, at: u64, list: Vec<u8>) -> bool {
+    if at + list.len() > rom.len() { return false }
+    for i in 0..list.len() { if rom[at + i] != list[i] { return false } }
+    true
+}
+
 fn count(parts: Vec<Part>) -> u64 {
     let n: u64 = 0
     for q in parts { n += q.spots.len() }
@@ -135,15 +146,17 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         p.label("hero_steps_${a.name}")
         for s in a.steps { p.op([frame_id(s.0), s.1.to_u8()]) }
     }
+    // Many pictures lie the same way, so a list that is already there, whole or inside another, is used again.
+    let lists = p.rom.len()
     for picture in pictures() {
-        p.label("hero_sprites_${picture.0}")
-        let tile: u8 = 0
+        let list: Vec<u8> = []
         for q in picture.1 {
-            for s in q.spots {
-                p.op([signed(s.1), signed(s.0), tile, q.palette])
-                tile += 2
-            }
+            for s in q.spots { for b in [signed(s.1), signed(s.0), (list.len() / 2).to_u8(), q.palette] { list.push(b) } }
         }
+        let at = lists
+        while at < p.rom.len() && !same(p.rom, at, list) { at += 4 }
+        if at == p.rom.len() { p.op(list) }
+        p.labels.insert("hero_sprites_${picture.0}", at % pepper.sm83.BANK_SIZE + pepper.sm83.BANK_SIZE)
     }
     p.label("hero_frames")
     let all = frames()
@@ -161,10 +174,12 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     }
     p.label("hero_kicks")
     let left = kicks()
-    for i in 0..left.len() {
-        row(mut p, "kick$i", left[i].spots.len())
-        let time = KICK_TIMES[i / 3]
-        p.op([time.0.to_u8(), (if i % 3 < 2 { 1u8 } else { 0 }) + if time.1 { 2u8 } else { 0 }])
+    for k in KICKS {
+        for n in 0..k.pictures {
+            let i = k.first.to_u64() + n
+            row(mut p, "kick$i", count(left[i]))
+            p.op([k.hold.to_u8(), (if n + 1 < k.pictures { 1u8 } else { 0 }) + if k.rides { 2u8 } else { 0 }])
+        }
     }
     p.label("hero_kick_of")
     for a in animations() { p.op([a.kick]) }
@@ -209,7 +224,7 @@ test "he fits the tiles set aside, and rolls under a 14 pixel gap" {
     for q in blades() { assert q.spots.len() <= MOST_HELD }
     for q in guns() { assert q.spots.len() <= MOST_HELD }
     for q in arcs() { assert q.spots.len() <= MOST_ARC }
-    for q in kicks() { assert q.spots.len() <= MOST_ARC }
+    for q in kicks() { assert count(q) <= MOST_ARC }
 }
 
 /// Adds a picture's sprites to the count on each line; line 80 is the floor.
@@ -241,7 +256,7 @@ test "each size of flame stands clear of the next" {
     assert flame.len() == at * 4 && flame.len() < 256
 }
 
-test "never more than seven sprites on a line" {
+test "never more than seven sprites on a line, or eight in a dash" {
     let poses = frames()
     let flame = flames()
     for a in animations() {
@@ -257,13 +272,14 @@ test "never more than seven sprites on a line" {
                         if hand.0 != NONE { stack(mut base, if hand.0 >= GUN { guns()[(hand.0 - GUN).to_u64()] } else { blades()[hand.0.to_u64()] }, hand.1) }
                     }
                 }
-                if a.kick != NONE {
-                    let now = tick / KICK_TIMES[(a.kick / 3).to_u64()].0
+                for k in KICKS {
+                    if k.first != a.kick { continue }
+                    let now = tick / k.hold
                     // What stays behind sinks away under him as he rises.
                     let fast = if a.name == "take_off" { 56i64 } else if a.name == "flip" { 45 } else { 0 }
                     let t = tick.to_i64()
                     let risen = if fast == 0 { 0i64 } else { (fast * (t + 1) - 5 * t * (t + 1) / 2) / 16 }
-                    if now < 3 { stack(mut base, kicks()[a.kick.to_u64() + now], if risen > 0 { risen } else { 0 }) }
+                    if now < k.pictures { for q in kicks()[k.first.to_u64() + now] { stack(mut base, q, if risen > 0 { risen } else { 0 }) } }
                 }
                 for size in 0..4u64 {
                     let lines = base.clone()
@@ -275,7 +291,7 @@ test "never more than seven sprites on a line" {
                             at += m.steps * 3
                         }
                     }
-                    for n in lines { assert n <= 7 }
+                    for n in lines { assert n <= if a.mood == "streak" { 8 } else { 7 } }
                 }
             }
             time += step.1

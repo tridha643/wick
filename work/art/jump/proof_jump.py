@@ -3,7 +3,7 @@ With the ROM from before the poses it also plays the same buttons on both and co
 import os,sys,random,json,subprocess,tempfile; W=os.environ['WORK']; sys.path.insert(0,W+'/work/engine/tools')
 from klib import *
 import re
-SRC=open(W+'/knight_hero.blood').read(); AN=re.findall(r'Animation \{ name: "(\w+)"',SRC); ID={n:i for i,n in enumerate(AN)}
+SRC=open(W+'/knight_hero.blood').read(); AN=re.findall(r'Animation \{ name: "(\w+)"',SRC); ID={n:i for i,n in enumerate(AN)}; BOLT=int(re.search(r'name: "bolt", first: (\d+)',SRC)[1])
 FREE=(13,130,160)                                                                  # a room with nothing over his head
 def yard(room=FREE,ab=0):
     g=G(boot=150); g.goto(*room,exits=(255,255,255,255)); g.clear(); g.w('waves',0); g.w('ambush',0); g.w('abilities',ab); g.w('masks',g.r('masks_max')); g.w('inv',0); g.w('vy',0); g.w('glow',9); g.step(12); return g
@@ -72,14 +72,48 @@ def a_wall_does_not_shake_the_landing():
         for x in range(16): g.w('cells',0x80 if x>=4 else 0,y*16+x)
     g.w('vy',0); g.step(6); s=runs(play(g,[RA]*18+[R]*60)); print('   ',s); k=[a for a in s if a in ('skim','steady','land','skip','dip')]; assert k and len(k)==len(set(k)),s
 TAP=[R]*3+[N]*3
-def the_dash_goes_low_on_the_ground_and_flat_in_the_air():
-    g=yard((13,40,160),1); play(g,TAP); log=[]
-    for f in range(30): g.hold('right'); g.clear(); g.step(1); log.append((AN[g.r('anim_now')],g.r('dash_time'),g.r('kick_left'),g.r('kick_x'),g.r('px'),g.r('ground')))
-    on=[i for i,l in enumerate(log) if l[0]=='bolt']; print('   ground',len(on),[l[0] for l in log if l[0]!='bolt'][:1]); assert len(on)>=11 and on==list(range(on[0],on[-1]+1)) and all(log[i][5] for i in on)
-    assert log[on[0]][2] and all(log[i][3]==log[on[0]][3] for i in on),'the dust stays where he left'; assert not any(l[0]=='dash' for l in log) and log[on[-1]+1][0]=='run',log[on[-1]+1]
-    for then,want in ((('right','a'),'take_off'),(('right','b'),'slash')):
-        g=yard((13,40,160)); play(g,TAP+[R]*5); assert any(a.startswith(want) for a,*_ in play(g,[then]*4)),want
-    g=yard((13,40,160),1); play(g,[A]*14); s=play(g,TAP+[R]*30); print('   air',runs(s)); assert [a for a,*_ in s].count('dash')>=11 and 'bolt' not in runs(s)
+def held_for(g,keys):
+    "(animation, picture, dash_time) after every frame of these keys, and each picture with the frames it was held"
+    log=[]; o=[]
+    for k in keys: g.hold(*k); g.clear(); g.step(1); log.append((AN[g.r('anim_now')],g.r('anim_shown'),g.r('dash_time'),g.r('kick_left'),g.r('kick_x'),g.r('px'),g.r('ground')))
+    for l in log:
+        if o and o[-1][0]==l[:2]: o[-1][1]+=1
+        else: o.append([l[:2],1])
+    return log,o
+def the_dash_never_freezes():
+    "a new drawing every two frames on the ground and in the air, three in the skid, from the frame he starts to move"
+    for name,ab,first,after,anims,least in (('ground, let go',0,[],[R]*2+[N]*30,('bolt','skid'),9),('ground, held',0,[],[R]*30,('bolt',),6),('air',1,[A]*14,[R]*30,('dash',),6)):
+        g=yard((13,40,160),ab); play(g,first+TAP); x=g.r('px'); log,o=held_for(g,after); mine=[(a,n) for a,n in o if a[0] in anims]; print('   ',name,[(a[0],n) for a,n in mine])
+        at=next(i for i,l in enumerate(log) if l[2]); assert log[at][0]==anims[0] and log[at][3],('at once, with its kick',log[at]); assert max(n for _,n in mine)<=3 and len({a for a,_ in mine})==len(mine)>=least,mine
+        left=[l[4] for l in log if l[0]==anims[0]]; assert len(set(left))==1,'what he leaves stays where he left it'; names=[a[0] for a,_ in o]
+        if name.endswith('held'): assert 'skid' not in names and 'run' in names,names
+        if name=='air': assert 'bolt' not in names and 'skid' not in names,names
+def anything_cuts_the_dash_and_the_skid():
+    "and as soon as they'd cut in on him standing still"
+    quick={}
+    for keys,want in ((('a',),('take_off',)),(('b',),('slash','quick','thrust')),(('right',),('run','bolt'))): g=yard((13,40,160)); quick[want]=next(i for i,(q,*_) in enumerate(play(g,[keys]*6)) if q.startswith(want))
+    print('   frames from the button to the move',list(quick.values()))
+    for d in range(1,22,2):
+        for keys,want in ((('a',),('take_off',)),(('b',),('slash','quick','thrust')),(('right',),('run','bolt'))):
+            g=yard((13,40,160)); play(g,TAP); play(g,([R]*2+[N]*30)[:d]); was=AN[g.r('anim_now')]; s=[a for a,*_ in play(g,[keys]*(3 if keys==('b',) else 2))]
+            assert any(a.startswith(want) for a in s),(d,was,keys,s)
+            if was=='skid': assert next(i for i,q in enumerate(s) if q.startswith(want))==quick[want],(d,keys,s)
+        g=yard((13,40,160)); play(g,TAP); play(g,([R]*2+[N]*30)[:d]); was=AN[g.r('anim_now')]; g.w('roll_wait',0); s=[a for a,*_ in play(g,[('down','a')]*3)]; assert 'roll' in s,(d,was,'roll',s)
+def ghosts_only_where_he_has_been():
+    "off an edge, into a wall and cut by a jump, nothing he leaves is ahead of him, whichever way he goes"
+    for side,(x0,step) in dict(right=(40,1),left=(200,-1)).items():
+        for name,cells,then in (('edge',lambda x: x*16>x0+20 if step>0 else x*16+16<x0-20,None),('wall',None,None),('jump',None,(side,'a')),('whole',None,None)):
+            g=G(boot=150); g.goto(96,x0,176,exits=(255,255,0,0)); g.clear(); g.w('waves',0); g.w('ambush',0)
+            for y in range(1,13):
+                for x in range(16):
+                    solid=y==12 and not (cells and cells(x)) or name=='wall' and y<12 and (x*16>x0+18 if step>0 else x*16+16<x0-18); g.w('cells',0x80 if solid else 0,y*16+x)
+            g.w('px',x0); g.w('vy',0); g.step(6); play(g,[(side,)]*3+[N]*3); seen=0
+            for f in range(30):
+                g.hold(*(then if then and f>3 else (side,))); g.clear(); g.step(1)
+                if g.r('kick_left') and AN[g.r('anim_now')] in ('bolt','run','over','open','take_off','drive','rise','top','tuck','idle'):
+                    row=g.r('kick_row')-BOLT
+                    if 0<=row<20: seen=max(seen,row%10+1); at={3:13,6:29}.get(row%10,0); assert (g.r('px')-g.r('kick_x'))*step>=at-6,(side,name,f,row,g.r('px'),g.r('kick_x'))
+            print('   ',side,name,'pictures shown',seen); assert (seen==10)==(name=='whole'),(name,seen)
 def slash_roll_and_shot_cut_in_at_once():
     JUMPS=[A]*20+[N]*2+[A]*22+[N]*30; shots=0
     for at in range(2,64,4):                                                     # a slash anywhere in both jumps, and the button held on until he shoots
@@ -112,7 +146,7 @@ def odd_joins():
     s=runs(play(g,[A]*8+[N]*2+[A]*20+[N]*40)); print('   and a second jump there',s); assert s.count('flip')<=1 and s[-1]=='idle',s
 def sprites_on_a_line():
     worst={}
-    for name,room,ab,keys in (('double',(13,20,160),4,[R]*20+[RA]*20+[R]*2+[RA]*20+[R]*2+[RA]*22+[R]*70),('drop',(13,140,64),0,[N]*90),('dash',(13,40,160),1,TAP+[R]*20+[N]*14+[RA]*14+TAP+[R]*50),('left',(13,200,160),4,[('left',)]*14+[('left','a')]*20+[('left',)]*2+[('left','a')]*20+[('left',)]*2+[('left','a')]*22+[('left',)]*70)):
+    for name,room,ab,keys in (('double',(13,20,160),4,[R]*20+[RA]*20+[R]*2+[RA]*20+[R]*2+[RA]*22+[R]*70),('drop',(13,140,64),0,[N]*90),('dash',(13,40,160),1,TAP+[R]*20+[N]*14+[RA]*14+TAP+[R]*50),('skid',(13,40,160),1,TAP+[N]*40+TAP+[R]*8+[N]*30),('left',(13,200,160),4,[('left',)]*14+[('left','a')]*20+[('left',)]*2+[('left','a')]*20+[('left',)]*2+[('left','a')]*22+[('left',)]*70)):
         for masks in (1,2,None):
             g=yard(room,ab)
             for k in keys:
@@ -138,7 +172,7 @@ def physics_unchanged(old):
         for rom in (old,W+'/build/wick-knight'): t.append(f'{d}/{seed}{len(t)}'); subprocess.run([sys.executable,__file__,'--trace',str(seed),t[-1]],env={**os.environ,'ROM':rom},check=True)
         x,y=(json.load(open(f)) for f in t); bad=[i for i,(p,q) in enumerate(zip(x,y)) if p!=q]; assert not bad and len(x)==len(y),(seed,bad[0],x[bad[0]],y[bad[0]]); total+=len(x)
     print('   frames compared',total)
-T=[one_line_of_motion,second_jump_turns_from_the_frame_it_starts,the_fall_never_freezes,the_landing_shows,a_small_landing_dips,a_wall_does_not_shake_the_landing,the_dash_goes_low_on_the_ground_and_flat_in_the_air,slash_roll_and_shot_cut_in_at_once,odd_joins,sprites_on_a_line]
+T=[one_line_of_motion,second_jump_turns_from_the_frame_it_starts,the_fall_never_freezes,the_landing_shows,a_small_landing_dips,a_wall_does_not_shake_the_landing,the_dash_never_freezes,anything_cuts_the_dash_and_the_skid,ghosts_only_where_he_has_been,slash_roll_and_shot_cut_in_at_once,odd_joins,sprites_on_a_line]
 def go(i):
     import io,contextlib,traceback; o=io.StringIO(); f=T[i] if i<len(T) else (lambda: physics_unchanged(sys.argv[1]))
     with contextlib.redirect_stdout(o):

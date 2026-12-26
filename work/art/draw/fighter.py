@@ -208,12 +208,29 @@ f('fire_air_2', torso=12, **AIR, arm=(84, 88), off=(34, 126), tail=((-80, 4), (-
 f('fire_down_1', torso=24, near=(62, -54), far=(86, -40), arm=(28, 14), off=(10, -18), y=14, tail=((-108, 4), (-122, 4), (-128, 4)), look='mean', foot=(30, 20))
 f('fire_down_2', torso=30, near=(54, -62), far=(82, -46), arm=(22, 8), off=(4, -24), y=13, tail=((-100, 4), (-114, 4), (-124, 4)), look='mean', foot=(30, 20))
 # Air dash: flat out, one arm ahead of him.
-f('dash_1', torso=44, near=(-20, -70), far=(56, -60), arm=(-60, -30), off=(80, 96), y=11, tail=((-88, 5), (-90, 5), (-92, 4)), look='mean', foot=(20, 20))
-f('dash_2', torso=78, near=(-72, -86), far=(-56, -80), arm=(-80, -84), off=(94, 96), y=11, tail=((-96, 5), (-92, 5), (-90, 4)), look='mean', foot=(-30, -30))
-# The same on the ground: he drives off the back foot, then skates, low and long, with both feet on the floor.
-f('bolt_1', torso=52, near=(-52, -66), far=(84, 4), arm=(-70, -84), off=(66, 86), tail=((-88, 5), (-94, 5), (-90, 4)), look='mean', foot=(-20, 10))
-f('bolt_2', torso=68, near=(-72, -80), far=(88, 26), arm=(-84, -92), off=(-70, -84), tail=((-92, 5), (-96, 5), (-90, 5)), look='mean', foot=(-10, 0))
-f('dash_3', torso=48, near=(-40, -74), far=(48, -30), arm=(-50, -20), off=(70, 84), y=11, tail=((-90, 4), (-84, 4), (-78, 4)), foot=(20, 10))
+# THE DASH ON THE GROUND, two frames each. Thrown off the back foot and stretched by his own speed, one long bound with a stride in it, then gathered up into
+# the first step of the run. The coat is a wave: each picture moves it on.
+f('bolt_1', torso=60, near=(-62, -70), far=(98, 12), arm=(-78, -88), off=(70, 92), tail=((-116, 9), (-106, 9), (-112, 8)), look='mean', foot=(20, 0))
+f('bolt_2', torso=66, near=(-72, -78), far=(92, 58), arm=(-84, -92), off=(66, 96), tail=((-110, 9), (-98, 9), (-112, 8)), look='mean', foot=(-10, -20), lift=1)
+f('bolt_3', torso=64, near=(-30, -118), far=(74, 18), arm=(-70, -64), off=(34, 86), tail=((-112, 9), (-122, 8), (-100, 8)), look='mean', foot=(20, 0))
+f('bolt_4', torso=62, near=(52, -76), far=(46, -46), arm=(-4, 40), off=(-20, 20), tail=((-127, 8), (-104, 8), (-126, 7)), look='mean', foot=(20, 0))
+f('bolt_5', torso=54, near=(98, 18), far=(-44, -62), arm=(26, 84), off=(-70, -50), tail=((-110, 8), (-126, 7), (-104, 6)), look='mean', foot=(0, 20))
+f('bolt_6', torso=45, near=(66, 24), far=(-34, -72), arm=(-30, 24), off=(20, 88), tail=((-112, 6), (-100, 6), (-116, 5)), foot=(0, 25))
+# Nobody holding him to it, he stops: heels in, leaning back, and the coat goes on without him.
+f('skid_1', torso=-22, near=(62, -78), far=(74, 66), arm=(-70, -96), off=(96, 128), tail=((112, 7), (124, 7), (138, 6)), look='mean', foot=(-35, 0))
+f('skid_2', torso=-14, near=(50, -62), far=(62, 50), arm=(-56, -74), off=(72, 104), tail=((98, 7), (108, 7), (122, 6)), look='mean', foot=(-20, 0))
+f('skid_3', torso=-2, near=(24, -40), far=(44, 6), arm=(-34, -26), off=(34, 66), tail=((62, 7), (72, 7), (86, 5)), foot=(0, -10))
+# THE DASH IN THE AIR: he kicks himself flat, one fist ahead, flies like a thrown knife with the coat beating, and opens out to fall.
+f('dash_1', torso=60, near=(-58, -76), far=(52, -66), arm=(-76, -84), off=(82, 92), y=11, tail=((-112, 9), (-106, 9), (-112, 8)), look='mean', foot=(20, 20))
+f('dash_2', torso=80, near=(-80, -84), far=(-58, -78), arm=(-66, -70), off=(92, 94), y=11, tail=((-127, 9), (-104, 9), (-124, 8)), look='mean', foot=(-30, -30))
+f('dash_3', torso=84, near=(-66, -92), far=(-90, -74), arm=(-60, -78), off=(94, 92), y=11, tail=((-112, 9), (-140, 8), (-106, 8)), look='mean', foot=(-30, -30))
+f('dash_4', torso=80, near=(-90, -78), far=(-62, -96), arm=(-64, -66), off=(88, 94), y=11, tail=((-128, 9), (-106, 9), (-136, 8)), look='mean', foot=(-30, -30))
+f('dash_5', torso=62, near=(-50, -100), far=(-14, -84), arm=(-66, -78), off=(60, 84), y=11, tail=((-114, 8), (-136, 8), (-108, 7)), look='mean', foot=(-10, 0))
+f('dash_6', torso=38, near=(-26, -78), far=(60, -36), arm=(-74, -66), off=(82, 100), y=11.5, tail=((-120, 7), (-110, 6), (-126, 6)), foot=(20, 10))
+def smear(n, k):
+    """Speed pulls a picture out behind him: everything back of his hips is k times as long."""
+    g = F[n]; X_ = np.arange(W) + .5 - CX; g.a = g.a[:, np.clip(np.floor(np.where(X_ < 0, X_ / k, X_) + CX), 0, W - 1).astype(int)]
+smear('bolt_1', 1.35); smear('dash_1', 1.3)
 # On a wall, which is in front of him.
 f('cling_1', torso=-8, near=(58, -30), far=(86, 0), arm=(-20, 20), off=(120, 150), y=12, x=-1, tail=((-20, 4), (-34, 4), (-44, 4)), head=-6, foot=(-60, -70))
 f('cling_2', torso=-6, near=(56, -26), far=(84, 4), arm=(-24, 14), off=(122, 148), y=12, x=-1, tail=((-26, 4), (-46, 4), (-62, 4)), head=-6, foot=(-60, -70))
@@ -272,7 +289,7 @@ A = dict(
     quick_a=('swing', 0, held_for('quick', 1, 5, 2, 6)), quick_b=('swing', 0, held_for('quick', 3, 5, 4, 6)), thrust=('swing', 0, held_for('thrust', 1, 5, 2, 9, 3, 6)),
     execute=('flare', 0, held_for('thrust', 1, 4, 2, 6) + held_for('fire', 1, 4, 2, 12)),
     fire=('spit', 1, held_for('fire', 1, 3, 2, 5)), fire_up=('spit_up', 1, held_for('fire_up', 1, 3, 2, 5)), fire_air=('spit', 1, held_for('fire_air', 1, 3, 2, 5)), fire_down=('spit_up', 1, held_for('fire_down', 1, 3, 2, 5)),
-    dash=('streak', 0, held_for('dash', 1, 2, 2, 8, 3, 3)), bolt=('streak', 0, [('bolt_1', 3), ('bolt_2', 7), ('skim_4', 3)]), cling=('fall', 1, held_for('cling', 1, 8, 2, 8)), wings=('rise', 0, held_for('wings', 1, 3, 2, 4, 3, 6)),
+    dash=('streak', 0, [(f'dash_{i}', 2) for i in range(1, 7)]), bolt=('streak', 0, [(f'bolt_{i}', 2) for i in range(1, 7)]), skid=('spit', 0, held_for('skid', 1, 3, 2, 3, 3, 3)), cling=('fall', 1, held_for('cling', 1, 8, 2, 8)), wings=('rise', 0, held_for('wings', 1, 3, 2, 4, 3, 6)),
     heal=('duck', 0, held_for('heal', 1, 6, 2, 10, 3, 10, 2, 9, 3, 9)), healed=('flare', 0, [('heal_4', 10)]), hurt=('duck', 0, held_for('hurt', 1, 8, 2, 8)),
     coil=('duck', 0, [('coil', 5)]), through=('dash', 0, [('through', 9)]), no_look=('swing', 0, [('no_look_2', 3), ('no_look', 7)]), settle=('calm', 0, [('settle', 8)]),
     drive=('trail', 1, [('drive', 8)]), tuck=('lift', 1, [('tuck', 8)]), over=('float', 1, [('over', 8)]), open=('fall', 1, [('open', 8)]), flip=('flip', 0, held_for('flip', 1, 4, 2, 4, 3, 4, 4, 4)), unfurl=('float', 1, [('unfurl', 8)]), plunge=('plunge', 1, held_for('plunge', 1, 4, 2, 4)),
@@ -358,7 +375,7 @@ from cuts import swing
 ARCS = {'slash_a': swing('slash_a', 12), 'slash_b': swing('slash_b', 12), 'slash_c': swing('slash_c', 15, keep=(.21, .48, .74))}
 STRIKE = {'slash_a': 0, 'slash_b': 0, 'slash_c': 7}      # the frame of the animation the arc starts on; each picture shows for 3
 
-from kicks import KICKS, KICK_OF, risen
+from kicks import KICKS, KICK_OF, risen, kick_row, dash_kicks, S as KICK_MID
 
 # --- outfits: body, head, flame, and what the head's palette adds at the neck ---
 WAXH = [(3, 1, 3), (31, 28, 20), (31, 20, 8)]
@@ -450,11 +467,16 @@ LINES = dict(kick=[((0, -1), (-4, -4), (-8, -1), (-10, 5)), ((0, -1), (-5, -4), 
              lift=[((0, -1), (-3, -7), (-8, -9), (-13, -6)), ((0, -1), (-3, -6), (-9, -7), (-13, -9))],
              float=[((0, -1), (-1, -7), (-4, -11), (-7, -12)), ((0, -1), (0, -7), (2, -11), (5, -14))],
              plunge=[((0, 0), (1, -8), (-1, -15), (1, -23)), ((0, 0), (-1, -8), (1, -15), (-1, -23))])
+WHIP = [((0, -1), (-6, -4), (-13, -4), (-20, -3)), ((0, -1), (-6, -4), (-13, -5), (-20, -3)), ((0, -1), (-5, -4), (-11, -5), (-18, -6)), ((0, -1), (-4, -5), (-9, -6), (-15, -6)), ((0, -1), (-4, -5), (-8, -7), (-12, -10)), ((0, -1), (-3, -6), (-6, -9), (-9, -13))]
+LEFT = [((-20, -8, 5), (-13, -9, 3), (-20, 0, 2)), ((-20, -7, 3), (-15, -10, 4), (-18, 0, 1)), ((-20, -9, 4), (-14, -10, 2), (-19, -3, 1)), ((-17, -10, 3), (-11, -11, 2), (-17, -3, 1)), ((-15, -13, 2), (-9, -14, 2), (-13, -7, 1)), ((-11, -17, 2), (-6, -17, 1), (-10, -10, 1))]
 def streak(i, size):
-    """The dash's flame: a long lick straight behind him, with pieces of it left hanging in the air he has already gone through."""
-    a, x, y = tongue([((0, -1), (-5, -5), (-10, -5), (-15, -3)), ((0, -1), (-5, -4), (-10, -6), (-14, -7))][i], 3., min(size, 3), .4 if size < 4 else .6); b = np.zeros((40, 40), np.uint8); b[y + 30:y + 30 + a.shape[0], x + 34:x + 34 + a.shape[1]] = a
-    for px, py, w in ((-19, -5, 3), (-17, -8, 2), (-20, -9, 1))[:size] if i == 0 else ((-17, -4, 2), (-20, -7, 2), (-15, -10, 1))[:size]: b[py + 30, px + 34:px + 34 + w] = 2 if w > 1 else 1; b[py + 31, px + 34:px + 34 + max(1, w - 1)] = 1
-    ys, xs = np.nonzero(b); return b[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()) - 34, int(ys.min()) - 30
+    """The dash's flame: whipped flat behind him as he goes, longest at the start, and lifting as he slows. Pieces of it hang in the air he has gone through."""
+    a, x, y = tongue(WHIP[i], (3.4, 3.4, 3.3, 3.2, 3.1, 3.1)[i] * (1 if size < 4 else 1.36), min(size, 3), .42 if size < 4 else .6); b = np.zeros((44, 40), np.uint8); b[y + 32:y + 32 + a.shape[0], x + 34:x + 34 + a.shape[1]] = a
+    for px, py, w in LEFT[i][:size]:
+        for r, n, c in ((0, w, 2 if w > 1 else 1), (1, w - 2, 1)):
+            if n > 0: b[py + r + 32, px + 34:px + 34 + n] = c
+    if size == 4: b[b == 1] = 2
+    ys, xs = np.nonzero(b); return b[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()) - 34, int(ys.min()) - 32
 def wheel(i, size):
     """The flip's flame: his head goes round and it follows along the same circle."""
     hx, hy = F[f'flip_{i + 1}'].head[0]; fx, fy = flame_root(f'flip_{i + 1}'); a0 = np.arctan2(hy - HUB[1], hx - HUB[0]); R0 = np.hypot(hx - HUB[0], hy - HUB[1]) + 3
@@ -470,7 +492,7 @@ GIRTH = dict(kick=3.1, trail=3., lift=3.1, float=3.2, plunge=3.1)
 LAG = {m: (lambda i, size, m=m: tongue(LINES[m][i], GIRTH[m], size)) for m in LINES} | {'flip': wheel, 'streak': streak}
 for _m, _hold in dict(kick=2, trail=4, lift=4, float=4, plunge=3).items(): MOODS[_m] = ([0] * len(LINES[_m]), _hold)
 MOODS['splash'] = ([(0, .45, 1.6, 0), (0, .7, 1.3, 0), (-1, 1.3, .85, .3), (.6, 1.12, .95, 0), (0, .96, 1, 0)], 4)     # squashed flat, then it springs up past its height
-MOODS['flip'] = ([0] * 4, 4); MOODS['streak'] = ([0] * 2, 2)
+MOODS['flip'] = ([0] * 4, 4); MOODS['streak'] = ([0] * 6, 2)
 
 def parts(name, fl, look='plain', arc_=None):
     """Every sprite layer of a frame, front to back: (what, pixels, x, y from the feet, palette)."""
@@ -532,3 +554,13 @@ def load(name, fl, look='plain', arc_=None):
 for _n in F:
     if _n.startswith('roll'):
         for _k, _a, _, _y, _ in parts(_n, None): assert _y + np.nonzero(_a.any(1))[0][0] >= -14, (_n, _k, _y + np.nonzero(_a.any(1))[0][0])
+
+def shape_of(n, x0, x1):
+    """His silhouette with its flame, between two columns, in the kicks' own field."""
+    m = np.zeros((2 * KICK_MID,) * 2, bool); mood = next(v[0] for v in A.values() if any(q == n for q, _ in v[2])); i = int(n[-1]) - 1
+    a, x, y = LAG[mood](i, 3); fx, fy = flame_root(n)
+    for a, x, y in [(a, fx + x, fy + y)] + [(a, x, y) for w, a, x, y, _ in parts(n, None) if w in ('body', 'head')]:
+        for j, k in np.argwhere(a):
+            if x0 <= x + k < x1 and -KICK_MID <= y + j < -9: m[y + j + KICK_MID, x + k + KICK_MID] = 1
+    return m
+KICKS |= dash_kicks([(shape_of('bolt_1', 2, 18), 0, 0), (shape_of('bolt_3', 1, 17), 13, 3), (shape_of('bolt_6', -2, 14), 29, 6)])

@@ -28,10 +28,10 @@
 /// The roll has its own mood, so its flame follows his health too: six steps of 4 frames, one for each roll frame.
 ///
 /// THE KICKS are what he leaves in the world: dust, the ring of his second jump, the wings of his third. `hero_kick_of` has one byte
-/// for each animation: the `hero_kicks` row its first frame sets off (255: none). Each kick is three rows of 8 bytes: like an arc's,
+/// for each animation: the `hero_kicks` row its first frame sets off (255: none). Each kick is a run of rows of 8 bytes: like an arc's,
 /// then 6 frames to show it, 7 bit 0: another picture follows, bit 1: it rides with him instead of staying where he was.
 ///
-/// Together these never put more than 7 sprites on a screen line.
+/// Together these never put more than 7 sprites on a screen line, or 8 while he dashes.
 namespace pepper.knight_hero
 
 pub const BODY: u8 = 0
@@ -53,6 +53,7 @@ pub const MOST_ARC: u64 = 11
 struct Part { palette: u8, w: u64, px: Vec<u8>, x: i64, y: i64, spots: Vec<(i64, i64)> }
 struct Frame { name: str, parts: Vec<Part>, flame: (i64, i64), hand: (i64, i64), holds: u8, palm: (i64, i64), palm_holds: u8, neck: (i64, i64) }
 struct Mood { name: str, steps: u64, hold: u64 }
+struct Kick { name: str, first: u8, pictures: u64, hold: u64, rides: bool }
 struct Animation { name: str, mood: str, loops: bool, arc: u8, strike: u64, kick: u8, steps: Vec<(str, u64)> }
 
 const NO_FLAME: (i64, i64) = (0, -128)

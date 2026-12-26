@@ -7849,6 +7849,8 @@ priv fn show_picture(mut p: pepper.sm83.Asm, i: u64) {
 /// nine of them, and two have twenty-four.
 const PLUNGE: u8 = 14
 const LONG_DROP: u8 = 28
+/// Pictures in what a dash leaves behind, on the ground and then in the air. By each he has gone at least 4 px further.
+const GHOSTS: u8 = 10
 /// Frames at full speed before his legs swing in and the coat beats.
 const STREAM: u8 = 2
 /// From this speed a fall is felt when he lands, and from 26 it is a real landing.
@@ -8097,6 +8099,20 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("kick_flags")
     p.and(1)
     p.ret_if(.Z)
+    // A dash's ghosts stand where he has been. Cut short or stopped by a wall, he leaves no more of them.
+    p.load("kick_row")
+    p.sub(pepper.knight_hero.kick_id("bolt"))
+    p.when(.NC) { p =>
+        p.cp(GHOSTS)
+        p.when(.NC) { p => p.sub(GHOSTS) }
+        // B = 4 px for each picture shown, the next one too; A = how far he has come, either way.
+        p.op([0x3C, 0x87, 0x87, 0x47])
+        p.load("px")
+        p.sub_var("kick_x")
+        p.when(.C) { p => p.op([0x2F, 0x3C]) }
+        p.op([0xB8])
+        p.ret_if(.C)
+    }
     p.load("kick_row")
     p.op([0x3C])
     // Shows row A of `hero_kicks`.
@@ -8109,7 +8125,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.store("kick_flags")
     p.ret()
 
-    // Animation A starts: what does it kick up? Off the ground anything may, on it a dash, and a landing on the frame he lands.
+    // Animation A starts: what does it kick up? Off the ground anything may, on it a dash and its end, and a landing on the frame he lands.
     p.label("kick_off")
     p.op([0x5F, 0x16, 0])
     p.hl("hero_kick_of")
@@ -8120,6 +8136,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.op([0x7B])
     p.when(.NZ) { p => p.cp(animation("bolt")) }
+    p.when(.NZ) { p => p.cp(animation("skid")) }
     p.when(.NZ) { p =>
         p.load("landed")
         p.cp(13)
@@ -8497,6 +8514,20 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.Z) { p => p.store("drop") }
     p.label("come_down")
+    // Out of a dash with no side held, he digs his heels in. Anything else he's told to do comes first.
+    p.load("keys")
+    p.and(KEY_RIGHT | KEY_LEFT)
+    p.when(.Z) { p =>
+        p.load("anim_now")
+        p.cp(animation("bolt"))
+        show_if(mut p, .Z, "skid")
+        p.cp(animation("skid"))
+        p.when(.Z) { p =>
+            p.call("still_playing")
+            p.a(animation("skid"))
+            p.ret_if(.C)
+        }
+    }
     p.load("speed")
     p.test_a()
     p.when(.NZ) { p =>
