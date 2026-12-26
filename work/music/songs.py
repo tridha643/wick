@@ -207,27 +207,29 @@ mf=mc[:2]+[
  part('E','0E5 2D5 4B4 6G#4 8E4 bB4 eG#4',*wing[0]),
  bar('Am','0A4 3C5 6E5 9- e~E4','0A2 3E3 6A3 9- eE3','2C4 5+E4','K..h ..K. S... ..gg')]
 add(4,'Mothwood',132,0,0x43,'0102',ma+mb+ma+mc+md+me+ma+mf)
-# Hall. A low pickup leaps a fifth and falls away. Answer it from the
-# flat second, then close on the leading tone. The feet move in quarters.
-slow=[('0R 4V 8O cV','aT','K... ..h. S... ..h.'),('0R 4T 8V cO e-','6V','K... ..K. S... ..g.')]
-fast=[('0R 4V 8O b- cV','6U eT','K... S..h K... S.h.'),('0R 4T 8V cO f-','2T 6V eU','K..h S... K..h S.gg')]
-sha='''Am:0A3 3E4 6C4 8B3 c-
-Bb:0Bb3 3F4 6D4 8C4 cBb3
-Am:0A3 3E4 6C4 8B3 c-
-E:0E4 6B3 8G#3 c~E3'''
-shb='''F:0A3 6C4 8E4 cF4
-Dm:0D4 7- 9~A3
-Am:0C4 6B3 8A3 c~E3
-E:0G#3 7-'''
-shc='''Dm:0A4 4F4 8E4 b- e~D4
-Eb:0Bb4 4G4 8F4 b- e~Eb4
+# Hall. Clip the title's A-C-B, hold back the high E, then let the D fall
+# down a Bb triad. A small echo an octave too low answers the big gesture.
+tread=[('0R 4V 8O cV','7T eV','K.h. S..h K.h. S..g'),
+       ('0R 4T 8V cO e-','6V aU','K..h S.K. K.h. S..h')]
+chase=[('0R 4V 8O b- cV','6U eT','K.h. S..K K.h. S.h.'),
+       ('0R 4T 8V cO f-','2T 6V eU','K..h S.K. K..h S.gg')]
+sha='''Am:0A4 3C5 5B4 7- aE5 e-
+Bb:0D5 6Bb4 9F4 c- e~F3
+Am:0A4 3C5 5B4 7- aE5 e-
+E:0D5 3C5 5B4 8G#4 c- e~G#3'''
+shb='''F:0A4 6G4 8F4 cC5
+Dm:0A4 6F4 8D4 c- e~D3
+Am:0E4 3A4 5C5 7- aB4 eA4
+E:0G#4 6B4 8E4 c- e~E3'''
+shc='''Dm:0D5 3F5 5E5 7- aA4 e-
+Eb:0G4 6Bb4 9Eb5 c- e~Eb4
 Am:0E5 4C5 8B4 cA4
 E:0G#4 4B4 8E5 a-'''
-# The chase catches up with the opening tread. Cut everyone on the missing high note.
-shd=phrase(sha,fast)[:2]+[
- bar('Am','0A3 3E4 6C4 8B3 b-','0A2 4B2 6C3 8B2 b-','2E3 6A3','K... K.h. K... ....'),
- bar('E','8~G#3 cB3','4E2 8B2 cE3 eG#2','aG#3','.... K... K... g.g.')]
-add(12,'Snuffers-Hall',6,128,0x54,'0210',phrase(sha,slow)+phrase(shb,slow)+phrase(sha,fast)+phrase(shc,fast)+phrase(shb,fast)+shd)
+# Keep walking under the false finish. G# in both parts points back to A.
+shd=phrase(sha,chase)[:2]+[
+ bar('Am','0A4 3C5 5B4 7- aE5 eD5','0A2 4B2 6C3 8B2 cA2 eG#2','2E3 7C4 cE3','K.h. S.K. K..h S.h.'),
+ bar('E','0B4 6G#4 8E4 b- eG#4','0E2 4B2 8E3 cB2 eG#2','3G#3 aB3','K..h S.K. K.h. S.gg')]
+add(12,'Snuffers-Hall',6,128,0x54,'0102',phrase(sha,tread)+phrase(shb,tread)+phrase(sha,chase)+phrase(shc,chase)+phrase(shb,chase)+shd)
 # Short signatures. One-shot slots. Leave the final few steps quiet.
 add(7,'Rest',6,128,0x55,'0102',[
  bar('F','0A4 3C5 4B4 6E5 8D5 cC5','0F3 4A3 8C4 cA3','2C4 aA3',empty),

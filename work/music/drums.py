@@ -24,6 +24,10 @@ def measure(i, lamps):
         for j,v in enumerate(channel):
             dc += .0025*(v-dc)
             channel[j] = v-dc
+    if i==12:
+        intro=20*np.log10(x[:11*48000].std(axis=0)*730/32768)
+        print(name,'first 11s lead / kit dBFS, kit relative dB',
+              *np.round(intro,2),round(float(intro[1]-intro[0]),2))
     levels=20*np.log10(x.std(axis=0)*730/32768)
     print(name,lamps,hits,'hits, lead / kit dBFS, kit relative dB',
           *np.round(levels,2),round(float(levels[1]-levels[0]),2),flush=True)

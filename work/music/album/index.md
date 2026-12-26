@@ -15,7 +15,7 @@ Each file plays once at the same gain. The three approved pairs come from the fr
 | 09, 10 | Belfry · [dark](09-belfry-dark.ogg) · [lit](10-belfry-lit.ogg) | A high bell and its lower reply. |
 | 11, 12 | Cistern · [dark](11-cistern-dark.ogg) · [lit](12-cistern-lit.ogg) | The kick just ahead of the snare. |
 | 13, 14 | Mothwood · [dark](13-mothwood-dark.ogg) · [lit](14-mothwood-lit.ogg) | Tap three, three, two under the clipped wing beats. |
-| 15 | [Snuffer’s Hall](15-snuffers-hall.ogg) | A low A jumps to E over four footfalls. |
+| 15 | [Snuffer’s Hall](15-snuffers-hall.ogg) | Three clipped title notes, a pause, then a leap to E. |
 
 ## The fights
 

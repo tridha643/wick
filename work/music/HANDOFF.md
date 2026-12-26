@@ -1,6 +1,6 @@
 # Wick music handoff
 
-[Play the 27 tracks](album/index.md). All 19 song slots are written. This folder is the implementation for joining with effects. The root game still uses its original sound files. The player heard and approved Deadpan, Belfry and Cistern. The player approved the direction. A blind listener heard the first pass. The revisions below have been measured and still need ears.
+[Play the 27 tracks](album/index.md). All 19 song slots are written. This folder is the implementation for joining with effects. The root game still uses its original sound files. The player heard and approved Deadpan, Belfry and Cistern. The player approved the direction. [Two blind tests](blind/2026-12-26.md) informed the revisions. The latest Hall has been measured and still needs a listen in play.
 
 ## Score
 
@@ -28,11 +28,20 @@ BPM counts quarters at 4,194,304 / 70,224 video frames per second. Some parts su
 | 9 | Ability | 223.98 | 1 bar once | 1.072 |
 | 10 | Death | 179.18 | 1 bar once | 1.339 |
 
-## Listening revision
+## Last pass on Snuffer’s Hall
+
+[Track 15](album/15-snuffers-hall.ogg) clips the title’s A–C–B short, waits, then springs up to E. The answer falls down a B-flat chord, with a small echo an octave below. The bass walks through the last two bars and G-sharp leads into the opening A. The kick and snare now mark all four beats from the start.
+
+- First 11 seconds, pulse 2 and noise isolated via NR51. The lead went from −30.98 to −30.64 dBFS RMS, drums from −34.58 to −32.08. That puts the drums 1.45 dB below the lead, previously 3.60 dB. The Hall row below compares the final loop with the second audition.
+- Album audio from 36.5 to 37.0 seconds went from −68.03 to −24.46 dBFS RMS. The surrounding half seconds now measure −25.02 and −25.64. The quietest 200 ms in the new loop measures −34.69 dBFS. A second build reproduced its WAV byte for byte.
+- [Album gap scan](proof/gaps.log) lists every span containing 200 ms below −50 dBFS RMS, including loop joins. The old Hall had a 0.90-second gap. Other loops with rests were Crossing 0–3, Deadpan, Belfry, Cistern, Mothwood and credits. Deadpan and credits share a written false ending. The intermittent gaps in dark Mothwood and the brief rests near the loop joins in Crossing and dark Belfry are worth checking by ear. The scan also picked up the blackout waits, ending pauses and tails of short cues. No boss theme crossed the threshold.
+- Decoding both cartridges confirmed only song 12 changed, including its four reward degrees. The other 18 scores and 26 album files are unchanged. Whether the hook sticks and the drums read clearly in combat still needs a listener.
+
+## Listening revisions
 
 - Great moth now opens E–C–A, D–B–G. Between 0:16 and 0:25 the lead drops from 51 attacks to 25. Its two-bar lines end a beat early. A longer envelope carries the held notes. Bass and drums stay at the original speed with identical rows.
-- Snuffer’s Hall starts on the beat with a low A rising a fifth to E. The four-bar call returns over a doubled backbeat. Great bell’s second half carries a rising line over the bar line, answers lower and reprises it. Only its lead changed.
-- Title and Crossing use the same five drum sounds. The title starts with kick and snare in half-time. Crossing keeps a lighter backbeat at three and four lamps. Counts 0–2 still have no percussion. No other score changed.
+- Great bell’s second half carries a rising line over the bar line, answers lower and reprises it. Only its lead changed.
+- Title and Crossing use the same five drum sounds. The title starts with kick and snare in half-time. Crossing keeps a lighter backbeat at three and four lamps. Counts 0–2 still have no percussion.
 - Run `python3 drums.py` in the current harness to route pulse 2 and noise separately through NR51, then measure one loop at album gain. Values below are RMS over the entire track, including gaps. Perceived impact and masking need another listening pass.
 
 | Mix | Drum hits, old → new | Lead dBFS, new | Drums dBFS, old → new | Drums relative to lead, dB, old → new |
@@ -40,7 +49,7 @@ BPM counts quarters at 4,194,304 / 70,224 video frames per second. Some parts su
 | Title | 42 → 123 | −30.78 | −39.56 → −33.36 | −8.79 → −2.59 |
 | Crossing 3 | 78 → 90 | −30.35 | −37.15 → −34.71 | −6.79 → −4.36 |
 | Crossing 4 | 78 → 90 | −28.75 | −37.15 → −34.71 | −8.40 → −5.96 |
-| Hall | 94 → 138 | −31.36 | −34.38 → −33.30 | −2.05 → −1.94 |
+| Hall | 138 → 200 | −30.70 | −33.30 → −31.73 | −1.94 → −1.04 |
 
 ## Joining the player
 
@@ -59,10 +68,10 @@ BPM counts quarters at 4,194,304 / 70,224 video frames per second. Some parts su
 
 ## Verification and limits
 
-- The Linux restore on source d7d1e0e reproduced the seven frozen WAVs byte for byte, including the rejected old fight comparison. [Checksums](proof/linux.sha256). The six approved album tracks use those area masters. The current player has the same 96 packed bars, tempi and instruments. Its new register timing changes PCM relative to the historical cartridges. The revision replaces tracks 01, 03, 06, 15, 17 and 19. Mono 48 kHz, shared gain, DC removal, no normalization. All 27 Ogg files decoded successfully.
-- [Sound proof](proof/score.log). All variants ran through a full return bar or their natural stop with silent output checked after settling. The harness used 864 fixed music bytes, 11,596/16,384 music bank bytes, 11,671 effects bank bytes and 53 shared audio WRAM bytes. Peak observed music tick 2,224 T-cycles, both ticks 3,272 in music playback and 4,096 under stress. Including stress calls the peak was 6,372 of 140,448 T-cycles per double-speed frame.
+- The Linux restore on source d7d1e0e reproduced the seven frozen WAVs byte for byte, including the rejected old fight comparison. [Checksums](proof/linux.sha256). The six approved album tracks use those area masters. The current player has the same 96 packed bars, tempi and instruments. Its new register timing changes PCM relative to the historical cartridges. Only track 15 changed after the second audition. Mono 48 kHz, shared gain, DC removal, no normalization. All 27 Ogg files decoded successfully.
+- [Sound proof](proof/score.log). All variants ran through a full return bar or their natural stop with silent output checked after settling. The harness used 864 fixed music bytes, 11,632/16,384 music bank bytes, 11,671 effects bank bytes and 53 shared audio WRAM bytes. Peak observed music tick 2,224 T-cycles, both ticks 3,272 in music playback and 4,096 under stress. Including stress calls the peak was 6,372 of 140,448 T-cycles per double-speed frame.
 - All 900 ordered warning pairs started on their request frame and retained priority for the scripted duration under repeated attacks, kills and criticals. The blackout warning survived song start. Isolating the first warning channel in 30 paired runs at one position each put it 2.32–21.95 dB RMS above the backing, median 7.79 dB. These measurements cannot prove perceptual separation, especially for simultaneous tells.
-- Private copy of the base game with these sound files, both SFX patches and the two label updates above passed Blood check, 61 tests, 870 bank checks and 69 engine ROM proofs. Packed-room logic reached line 115/154, zero drops. Wickfall and Pepper Pop retained their expected hashes. The standalone harness passed five tests. This does not exercise the eventual combined effects scheduler, new boss call sites, picture sync or a real player's hearing. Recheck those when joining.
+- Private copy of the game at 151aed1 with these sound files, both SFX patches and the two label updates above passed Blood check, 61 tests, 994 bank checks and 74 engine ROM proofs. Packed-room logic reached line 116/154, zero drops. Wickfall and Pepper Pop retained their expected hashes. The standalone harness passed five tests. This does not exercise the eventual combined effects scheduler, new boss call sites, picture sync or a real player's hearing. Recheck those when joining.
 
 ## Reproduce outside the repo
 
