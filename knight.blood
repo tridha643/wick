@@ -734,7 +734,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     // Three columns of the map, 32 bytes each: their tiles, then their colours. No boss is about.
     p.place("smoke_map", 0xCC00)
     // The old candle's words, how many are up, and the wall behind each: its tile, then its colours.
-    p.vars("words arrival sputter shelf_wait")
+    p.vars("words arrival sputter shelf_wait bar_late")
     p.array("room_beams", 2)
     p.place("words_say", 0xCC00)
 }
@@ -8116,7 +8116,12 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.op([0x7E])
     p.cp(PARTS)
     p.jump_if(.NZ, "parts_loop")
-    p.ret()
+    // Several blows on one frame draw the bar once.
+    p.load("bar_late")
+    p.test_a()
+    p.ret_if(.Z)
+    zero(mut p, "bar_late")
+    p.jump("draw_bar")
 
     p.label("one_part")
     p.load("part_does")
@@ -8292,7 +8297,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
         zero(mut p, "boss_hp")
         p.store_at("boss_hp", 1)
     }
-    p.call("draw_bar")
+    p.set("bar_late", 1)
     p.load("boss_hp")
     p.op([0x47])
     p.load_at("boss_hp", 1)
@@ -8318,6 +8323,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
 
     // The last blow: a held frame, a white flash, slow motion, and everything it sent goes with it.
     p.label("boss_falls")
+    p.call("draw_bar")
     p.op([0x0E, 13])
     p.call("tell_kill")
     // Retire the current part too. 'gone' stops the remaining shots and it can no longer hurt on contact.

@@ -38,7 +38,7 @@ def held():
             m=g.r('masks'); drive=0; over=None
             for keys in ([side],[side],[],[]): g.hold(*keys); g.step()
             for f in range(80):
-                g.hold(*([side] if f<30 else [])+(['a'] if f==press+1 or over and f>over and (f-over)%14==4 else [])); g.step()
+                g.hold(*([side] if f<30 else [])+(['a'] if f==press+1 or over and f>over and (f-over)%14==8 else [])); g.step()
                 if g.r('cut') and g.r('dash_time'): drive+=1
                 elif drive and not over: over=f
             assert drive>=14 and g.r('masks')==m,(d,press,drive,m,g.r('masks'))
@@ -115,5 +115,5 @@ def full():
 
 if __name__=='__main__':
     import sys
-    for f in (distance,length,others,rolls,chain,trail,crowd,full):
+    for f in (distance,length,held,others,rolls,chain,trail,crowd,full):
         if len(sys.argv)<2 or f.__name__ in sys.argv: f(); print('ok  ',f.__name__,flush=True)

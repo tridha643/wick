@@ -47,7 +47,7 @@ const LUNGES: [Lunge; 1] = [
 const LUNGE_ROWS: u8 = 130
 const LUNGE_ENDS: u64 = 134
 /// How long a creature the Match's goes through stays helpless: until the thrust after it lands.
-const DRIVEN: u8 = 38
+const DRIVEN: u8 = 44
 
 /// NZ while he dashes. A held dash stops counting for its long part, so any value but 0 means it goes on.
 fn test_dash(mut p: pepper.sm83.Asm) {
