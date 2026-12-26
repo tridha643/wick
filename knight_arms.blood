@@ -2118,6 +2118,10 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.add_var("m_timer")
     p.and(31)
     p.when(.Z) { p => p.a(JUMP); p.call("match_jumps") }
+    // This late the list is as good as full.
+    p.call("lines_gone")
+    p.cp(pepper.knight_throw.CROWNS_BY)
+    p.ret_if(.NC)
     // A flame behind it, licking over its head.
     p.label("match_burning")
     p.load("m_timer")

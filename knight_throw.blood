@@ -53,6 +53,8 @@ const LEDGE: u8 = pepper.knight_rooms.LEDGE
 const SOLID: u8 = pepper.knight_rooms.SOLID
 const FIRE: u8 = 3
 const SMOKE: u8 = 4
+/// Lines into a frame, from where on nobody else gets his stars, or his flame if he burns.
+pub const CROWNS_BY: u8 = 60
 const M_KEY: u8 = 0
 const M_TILES: u8 = 4
 const M_BURNS: u8 = 14
@@ -253,6 +255,10 @@ priv fn daze(mut p: pepper.sm83.Asm) {
 
     // Three stars go round over its head, the far half of the way behind it.
     p.label("th_stars")
+    // This late the sprite list is as good as full, and nobody would see them.
+    p.call("lines_gone")
+    p.cp(CROWNS_BY)
+    p.ret_if(.NC)
     p.load("k_body_y")
     p.add_var("m_y")
     p.sub(12)

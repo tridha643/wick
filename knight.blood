@@ -121,6 +121,8 @@ const SLASHED: u8 = 60
 pub const STREAK: u8 = 8
 /// From this scanline on there's no time for sparks.
 const SPARKS_BY: u8 = 118
+/// And from this one on for no effect at all.
+const EFFECTS_BY: u8 = 130
 
 /// How far ahead of him the view looks, and how long he runs one way before it does.
 const LOOK_AHEAD: u8 = 16
@@ -11443,6 +11445,10 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         p.addr(0xC4, "draw_threads", 0)
         p.assign("arm_extras", "oam_i")
         p.call("draw_shots")
+        // Any more would make this frame late. The effects hold for one.
+        p.op([0xF0, 0x44])
+        p.cp(EFFECTS_BY)
+        p.jump_if(.NC, "drawn_all")
         p.call("draw_back")
         p.call("draw_fx")
         p.load("kick_left")

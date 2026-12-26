@@ -22,7 +22,7 @@ LOOKS = dict(bank_now=1, bank_next=1, room_bank=1, idle=1, anim_now=16, p_x=35, 
              # The numbers of his animations, which move when one is added.
              w_moves=8,
              # Where the parts of the sprite list begin.
-             marks_from=2, pips_from=1, pips_to=1)
+             marks_from=2, pips_from=1, pips_to=1, arm_gives=1)
 # The words over his head. A hint waits for a picture with few sprites in it, so it may come a little later.
 WORDS = dict(pw_draw_at=1, pw_delay=1, power_pop=1, pw_life=1, pw_follow=1, pw_wide=1, pw_src=1, pw_src_hi=1, pw_badge=1, pw_split=1)
 SOUND = range(0xFF10, 0xFF40)

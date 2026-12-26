@@ -36,6 +36,8 @@ The Pin and the Bell hammer have pictures, poses and marks of their own; the oth
 - **What hurts is in numbers now.** `BOXES` in `knight_arms.blood` was read off main's build. The solid part of a stroke has to fill its box to within two pixels, or `--write` refuses. Faint silver and fire may trail past it.
 - **Timeline:** `strokes()` in `knight_weapons.blood` says which picture shows on which frame after the press, and `arm_shows` is that as a table. His own animations (`FIRST_LOOK` and all after it) run along with it, so pose and picture never part. A wind-up a stroke leaves out in the air is skipped by `arm_skip`. A freeze shows the frame of the blow, so that picture has to be the biggest.
 - **Full lines:** each picture lists its firm sprites first and what gives way last, his flame's at the very end. `strokes.pack` picks the cut into sprites that loses least beside two creatures. `arm_lines` counts body, creatures, the firm part, the pips over his head, the rest of the stroke, marks, effects, always in that order, so nothing blinks.
+- **How a slash ends:** its big pictures stay as long as it hurts, then one frame shows a thin edge along the whole cut and one the last hair of it (`fading`, `ringing`). Anything longer hangs over the creature like a rag. The hammer's bell keeps a dark outline and a dotted shadow in front of its own brass.
+- **Words** over his head sit 52 pixels up, above every arc.
 - **Marks:** a plain hit leaves the blade's own cut instead of the star. `MARKS` says which way it slants for each stroke, `weapon_marks` has the tiles, 160 bytes a blade in the place of the Match's flames.
 - **Proof that play is the same:** `same_play.py OLD NEW` plays the same tapes on two builds and compares more than a thousand named bytes and the sound chip on every frame. `BEND=0`, `1` or `2` flips one bit first, which it has to catch.
 
@@ -51,7 +53,7 @@ These were rebuilt, play and all. Everything is in `needles()` of `knight_arms.b
 - **Where the burst opens:** where the threads meet, but on the ground at least 22 pixels ahead of him (`AHEAD`), so it never hides him. Its biggest picture comes as the freeze ends, then it thins out, nine frames in all.
 - **Crowds:** two sprites of a slim stab are only a loose slab, so among three or more `arm_yields` keeps up to four of theirs in front. `three_abreast` in `blade_write.py` lists them so that no more than three share a line.
 - **Too full a line**, for every blade: a sprite `arm_lines` has no room for goes to the end of the list (`arm_moves`) instead of vanishing, so its rows still show wherever a line has room. Outside boss rooms the guard may start until line 92.
-- **Late frames:** from line 108 on (`YIELDS_BY`) the threads aren't drawn, and what would move behind a crowd is left out. Sparks wait from line 118 on (`SPARKS_BY`). While the cross still hits, nobody is dragged (`watching`), so one frame never pays for both.
+- **Late frames:** from line 108 on (`YIELDS_BY`) the threads aren't drawn, and what would move behind a crowd is left out. Sparks wait from line 118 on (`SPARKS_BY`). While the cross still hits, nobody is dragged (`watching`), so one frame never pays for both. For every blade, whoever comes after line 60 of a frame gets no stars and no flame (`CROWNS_BY`), and a picture that gets to its effects after scanline 130 ends there (`EFFECTS_BY`).
 - **Memory:** their variables are at `C0DA` to `C0EB`, right after the fists'.
 
 ## B4 weapons ready to join

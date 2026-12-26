@@ -1,7 +1,7 @@
 """bossproofs.py boss [name...]: proofs on the real ROM for one boss."""
 from hero import *
 from importlib import import_module
-import io,contextlib,traceback,itertools
+import io,contextlib,itertools,random,traceback
 b=sys.argv[1]; H=getattr(import_module(b+'_hero'),b.capitalize()+'Hero'); T=[]
 WARN={'worm':('worm_burst','worm_sweep','thorn_rain'),'bell':('bell_swing','bell_slam','call_flies'),'drain':('arm_sweep','arm_slam','inhale')}[b]
 AT={'worm':[0,16,20,24,28,32,36,40,44],'bell':[0,14,26,32,42,44],'drain':[0,6,20,34,56]}[b]   # the ropes and streaks count as one
@@ -89,9 +89,13 @@ def on_screen():
 def sprites():
     "how many, how many a line, and nothing gone for more than two frames running, in fights that start differently"
     for seed in range(SEEDS): sprites_in(seed)
+def same_rolls(g,seed):
+    "The dice mix in the console's timer, so a build a few cycles off fights another fight. From here on every build gets these rolls."
+    rolls=random.Random(seed); mixed=SYM['random']+12; assert g.p.memory[mixed]==0xA8,'the dice have changed'
+    g.p.hook_register(BANK['random'],mixed,lambda _:setattr(g.p.register_file,'A',rolls.randrange(256)),None)
 def sprites_in(seed):
     # The side he's on, the way the room is turned, below half or not, and when he starts.
-    flip,side,low=seed&1,seed>>1&1,seed>>2&1; g=B(b,flip,x=SIDES[side]); g.step(seed*7); h=H(g); g.w('boss_low',low); g.w('masks',5); m=g.p.memory; most=0; line=0; gone={}; worst=0; over=0; frames=0; back=0; turn=9; late=0; slash=False; worst2=0; clear={}; drop=[0]*8; big=[]
+    flip,side,low=seed&1,seed>>1&1,seed>>2&1; g=B(b,flip,x=SIDES[side]); same_rolls(g,seed); g.step(seed*7); h=H(g); g.w('boss_low',low); g.w('masks',5); m=g.p.memory; most=0; line=0; gone={}; worst=0; over=0; frames=0; back=0; turn=9; late=0; slash=False; worst2=0; clear={}; drop=[0]*8; big=[]
     for i in range(5000):
         h.frame(); 
         if g.c('masks')<3: g.w('masks',5)

@@ -2161,13 +2161,8 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.load("pw_follow")
     p.test_a()
     p.op([0x3E,16])
-    p.when(.NZ) { p =>
-        // Over the Match's flame, which would take the line's last sprites.
-        p.load("blade")
-        p.cp(pepper.knight_weapons.MATCH)
-        p.a(34)
-        p.when(.Z) { p => p.a(52) }
-    }
+    // Over the blades' arcs, which would cover it.
+    p.when(.NZ) { p => p.a(52) }
     p.op([0x57])
     p.load("power_pop")
     p.cp(1)

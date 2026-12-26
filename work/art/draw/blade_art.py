@@ -22,14 +22,13 @@ airborne('pin_air_a', 'pin_a1'); airborne('pin_air_b', 'pin_b1')
 
 def pin_up(k):
     """Straight over his head: a cap of silver, and the point goes on through it."""
-    p = Pic(); h = hand('pin_up'); x = h[0]; c = (-.5, -31); hurts = (-110, -70)
-    if k == 0: p.moon(c, 20, 166, 374, 8, hurts, peak=.5); p.thing(pin(16), h, -90); p.line((x, -21), (x, h[1]), 2); p.glint(x, -55, 5)
-    if k == 1: p.moon(c, 20.5, 176, 380, 7, hurts, peak=.66, eaten=.12); p.thing(pin(17), h, -90); p.line((x, h[1] - 18), (x, h[1] - 32), 3, .8, True); p.line((x, -21), (x, h[1]), 2)
-    if k == 2: p.thing(pin(16), h, -93); p.line((x, -21), (x, h[1]), 2); p.moon(c, 21, 176, 384, 5, hurts, peak=.8, eaten=.5); burning(p, c, 21.5, 176, 384, 7, .5, 2, .3); p.line((x, h[1] - 18), (x, h[1] - 34), 2, .5, True, dash=(4, 3))
-    if k == 3: p.thing(pin(15), h, -98); burning(p, c, 21.5, 176, 384, 6, .86, 2, .6); p.dots((x, h[1] - 24, 2), (x, h[1] - 32, 2))
+    p = Pic(); h = hand('pin_up'); x = h[0]; c = (-.5, -31); hurts = (-110, -70); shaft = lambda: p.line((x, -21), (x, h[1]), 2)
+    if k == 0: p.moon(c, 20, 166, 374, 8, hurts, peak=.5); p.thing(pin(16), h, -90); shaft(); p.glint(x, -55, 5)
+    if k == 1: p.moon(c, 20.5, 176, 380, 7, hurts, peak=.66, eaten=.12); p.thing(pin(17), h, -90); p.line((x, h[1] - 18), (x, h[1] - 32), 3, .8, True); shaft()
+    if k == 2: p.thing(pin(16), h, -93); shaft(); fading(p, c, 21, 176, 384, .42)
+    if k == 3: p.thing(pin(15), h, -98); fading(p, c, 21, 176, 384, .74, True)
     if k == 4: p.thing(pin(15), h, -102)
     return p
-
 def pin_down(k):
     """All his weight on the point, and a bowl of silver under him."""
     p = Pic(); h = hand('pin_down'); x = h[0]; c = (-.5, -9); hurts = (66, 114)
@@ -37,8 +36,8 @@ def pin_down(k):
     if k < 2: p.line((x, -2), (x, 10), 3)
     if k == 0: p.moon(c, 19, 186, -6, 8, hurts, peak=.5); p.glint(x, 14, 5)
     if k == 1: p.moon(c, 19.5, 182, -8, 7, hurts, peak=.62, eaten=.1); p.line((x, 12), (x, 26), 3, .8, True)
-    if k == 2: p.moon(c, 20, 182, -12, 5, hurts, peak=.8, eaten=.5); burning(p, c, 20.5, 182, -12, 7, .5, 2, .3); p.line((x, 13), (x, 28), 2, .5, True, dash=(4, 3))
-    if k == 3: burning(p, c, 20.5, 182, -12, 6, .86, 2, .6); p.dots((x, 18, 2), (x, 27, 2))
+    if k == 2: fading(p, c, 20, 182, -12, .42)
+    if k == 3: fading(p, c, 20, 182, -12, .74, True)
     return p
 def pin_marks(p, k, a, b):
     """A thin straight cut with a point at both ends and a dark edge, then what's left of it, and three sparks flying on."""
@@ -58,25 +57,30 @@ PIN_BOX = (4, 26, -26, -4)
 def burning(p, c, r, a, b, w, gone, n=2, k=0., back=.42, **q):
     """Where the silver has gone already, from the old end of the cut on, it burns: his flame eats it up."""
     d = b - a; p.tongues(c, r, a + d * (gone - back), a + d * (gone + .06), w, n, lean=10, k=k, **q)
+def fading(p, c, r, a, b, gone, last=False):
+    """The blow is over: one frame of a thin edge along the whole cut, its old end his flame, and one of a last hair of it."""
+    on = lambda d, t, u, w, k, **q: p.arc(c, r - d, *sorted((a + (b - a) * t, a + (b - a) * u)), w, k, True, **q)
+    if last: on(.5, gone, .97, .6, 3); return
+    on(2.5, gone + .1, .86, .6, 2); on(1, gone, .97, 1.1, 3); on(2, gone - .16, gone, .6, 2, fire=True); on(.8, gone - .28, gone, .9, 3, fire=True)
 def silver_down(k):
     """First: down from over his head, a fat crescent."""
     p = Pic(); h = hand('pin_a1'); c = (3.4, -15); hurts = (-26, 26); a, b = -92, 66
     if k == 0: p.moon(c, 25.4, a, b, 7.5, hurts, peak=.55); burning(p, c, 26, a, b, 7, .03, 1, back=.22); p.thing(pin(13), h, 2); p.glint(28, h[1] + 3, 4)
     if k == 1: p.moon(c, 25.4, a, 68, 7, hurts, eaten=.3, peak=.7); burning(p, c, 26, a, b, 9, .3); p.thing(pin(14), h, 26)
-    if k == 2: p.moon(c, 25.4, a, 70, 5, hurts, eaten=.52, peak=.8); burning(p, c, 26, a, b, 7, .52, k=.35); p.thing(pin(14), h, 34); p.glint(*at(h, 34, 14), 2)
-    if k == 3: p.thing(pin(14), h, 30); p.moon(c, 25.4, a, 72, 3, hurts, eaten=.74, peak=.88); burning(p, c, 26, a, b, 6, .74, k=.7)
-    if k == 4: p.thing(pin(14), h, 24); p.arc(c, 25, 40, 70, .5, 2, True, dash=(3, 9))
+    if k == 2: fading(p, c, 25.4, a, 70, .44); p.thing(pin(14), h, 34)
+    if k == 3: p.thing(pin(14), h, 32); fading(p, c, 25.4, a, 72, .6, True)
+    if k == 4: p.thing(pin(14), h, 24)
     return p
 def silver_up(k):
     """Second: back up across them, one long straight leaf."""
     p = Pic(); h = hand('pin_b1'); a, b = (0, -1), (33, -38)
     one = lambda w, gone=0., **q: p.leaf(a, b, w, -5, .5 + gone * .4, hurts=PIN_BOX, cut=(gone, 1.), **q)
-    fire = lambda w, u, v: p.leaf((a[0] - 7, a[1] - 5), (b[0] - 7, b[1] - 5), w, -5, (u + v) / 2, fire=True, faint=True, cut=(u, v))
+    fire = lambda w, u, v: p.leaf(a, b, w, -5, u + (v - u) * .7, fire=True, faint=True, cut=(u, v))
     if k == 0: p.thing(pin(13), h, -2); one(10, core=.6); p.glint(30, h[1] - 6, 4)
-    if k == 1: p.thing(pin(14), h, -26); one(8, .14, core=.65); fire(6, .1, .75)
-    if k == 2: p.thing(pin(14), h, -34); one(6, .45, core=.7); fire(5, .3, .85); p.glint(*at(h, -34, 14), 2)
-    if k == 3: p.thing(pin(14), h, -30); one(4, .65, core=.7); fire(4, .5, .9)
-    if k == 4: p.thing(pin(14), h, -24); one(2, .86); fire(3, .75, .95)
+    if k == 1: p.thing(pin(14), h, -26); one(8, .14, core=.65)
+    if k == 2: p.thing(pin(14), h, -34); one(3.6, .5, core=.8); fire(4, .2, .52)
+    if k == 3: p.thing(pin(14), h, -32); p.path([(24, -25), (29, -31), (33, -38)], 3, .6, True)
+    if k == 4: p.thing(pin(14), h, -24)
     return p
 def silver_through(k):
     """The last: he goes the whole way in behind the point, under a hood of silver that's thickest over his head, and it bursts where the two meet."""
@@ -84,19 +88,18 @@ def silver_through(k):
     moon = lambda w, gone=0., **q: p.moon(c, 31, a, b, w, hurts, eaten=gone, tip=1.6, **q)
     if k == 0: moon(13, peak=.36); p.thing(pin(20, False), h, 0); p.glint(37, y, 6)
     if k == 1: moon(11, .1, peak=.42); p.thing(pin(20, False), h, 0); p.line((34, y), (46, y), 3, .8, True); p.glint(42, y, 5)
-    if k == 2: moon(8, .36, peak=.6); burning(p, c, 32, a, b, 11, .36, 2, .3); p.thing(pin(18, False), h, 0); p.line((40, y), (54, y), 3, .5, True); p.glint(52, y, 4)
-    if k == 3: p.thing(pin(17), h, 2); moon(5, .6, peak=.8); burning(p, c, 32, a, b, 9, .6, 2, .5); p.line((48, y), (62, y), 2, .5, True, dash=(6, 2)); p.glint(60, y, 3)
-    if k == 4: p.thing(pin(17), h, 8); burning(p, c, 32, a, b, 7, .84, 2, .7); p.line((55, y), (68, y), 2, .5, True, dash=(3, 4))
-    if k == 5: p.thing(pin(17), h, 14); p.dots((66, y, 2), (71, y, 2))
+    if k == 2: fading(p, c, 31, a, b, .46); p.thing(pin(18, False), h, 0); p.glint(52, y, 4)
+    if k == 3: p.thing(pin(17), h, 2); fading(p, c, 31, a, b, .64, True); p.glint(60, y, 3)
+    if k == 4: p.thing(pin(17), h, 14)
     return p
-pose('pin_up', torso=-6, near=(-26, -30), far=(22, -2), arm=(152, 178), off=(-52, -20), tail=((-22, 5), (-10, 5), (-2, 4)), look='mean', head=-6, foot=(55, 20))
+pose('pin_up', torso=-6, near=(-26, -30), far=(22, -2), arm=(92, 170), off=(-52, -20), tail=((-22, 5), (-10, 5), (-2, 4)), look='mean', head=-6, foot=(55, 20))
 pose('pin_down', torso=14, near=(40, -76), far=(74, -58), arm=(8, 24), off=(34, 8), y=14, tail=((-112, 5), (-130, 5), (-142, 4)), look='mean', foot=(40, 30))
 MOVES['pin'] = dict(
-    first=Stroke(0, run(silver_down, range(5), (2, 2, 2, 2, 1)), [('pin_a1', 3), ('pin_a2', 9)], 'swing', [('pin_air_a', 12)]),
-    second=Stroke(0, run(silver_up, range(5), (2, 3, 2, 2, 1)), [('pin_b1', 3), ('pin_b2', 9)], 'swing', [('pin_air_b', 12)]),
-    heavy=Stroke(0, run(silver_through, range(6), (2, 2, 2, 2, 2, 1)), [('pin_c1', 5), ('pin_c2', 9)], 'flare'),
-    up=Stroke(0, run(pin_up, range(5), (2, 2, 2, 2, 1)), [('pin_up', 9), ('up_3', 6)], 'rise'),
-    down=Stroke(0, run(pin_down, range(5), (2, 2, 2, 2, 1)), [('pin_down', 12)], 'fall'))
+    first=Stroke(0, run(silver_down, range(5), (2, 3, 1, 1, 2)), [('pin_a1', 3), ('pin_a2', 9)], 'swing', [('pin_air_a', 12)]),
+    second=Stroke(0, run(silver_up, range(5), (2, 3, 1, 1, 3)), [('pin_b1', 3), ('pin_b2', 9)], 'swing', [('pin_air_b', 12)]),
+    heavy=Stroke(0, run(silver_through, range(5), (2, 3, 1, 1, 4)), [('pin_c1', 5), ('pin_c2', 9)], 'flare'),
+    up=Stroke(0, run(pin_up, range(5), (2, 3, 1, 1, 2)), [('pin_up', 9), ('up_3', 6)], 'rise'),
+    down=Stroke(0, run(pin_down, range(5), (2, 3, 1, 1, 2)), [('pin_down', 12)], 'fall'))
 
 # ==== the Twin needles: a storm of stabs from both hands, and the thread they leave in whoever they hit ====
 def needle(n=21):
@@ -215,8 +218,11 @@ def bell(n=17, r=7.5, stick=True):
         return a
     return shape
 def swing_bell(p, n, r, at_, ang, flip=False, past=0):
-    """The bell hits, its stick doesn't, nor what's nearer to him than `past`."""
-    p.thing(bell(n, r), at_, ang, flip, faint=True); p.thing(lambda u, v: bell(n, r, False)(u, v) * (u > past), at_, ang, flip, sharp=not past, outline=not past)
+    """The bell hits, its stick doesn't, nor what's nearer to him than `past`. A dark line all round and a shadow under it keep it apart from
+    the brass it leaves in the air."""
+    p.thing(bell(n, r), at_, ang, flip, faint=True); had = p.blade; p.blade = blank() > 0
+    p.thing(lambda u, v: bell(n, r, False)(u, v) * (u > past), at_, ang, flip, sharp=True); m = p.blade; p.blade = m | had
+    deep = np.zeros_like(m); deep[:-3, :-3] = m[3:, 3:]; p.steel[m & ~deep & CHECK & (p.steel == 2)] = 1
 def rings(p, x, y, *r, c=3, w=.8, dash=None):
     """What's heard of it: pieces of rings going out from the bell at (x, y), forwards and over the heads of whoever is there."""
     for q in r: p.arc((x, y), q, 284, 326, w, c, True, dash=dash)
@@ -234,14 +240,19 @@ pose('ham_up', torso=-16, near=(-34, -44), far=(40, 6), arm=(-172, -150), off=(-
 pose('ham_down', torso=40, near=(52, -70), far=(88, -50), arm=(16, 2), off=(12, 0), y=14, tail=((-120, 5), (-140, 5), (-156, 4)), look='shut', foot=(30, 20))
 airborne('ham_air_a', 'ham_a1'); airborne('ham_air_b', 'ham_b1'); airborne('ham_air_c', 'ham_c1')
 
-def heft(p, c, r, a, b, w, gone=0., hurts=None, k=0, **q):
+def heft(p, c, r, a, b, w, gone=0., hurts=None, **q):
     """What the bell leaves in the air: a wedge of brass, thickest close behind it, that rings itself apart from its old end on."""
     p.moon(c, r, a, b, w, hurts, eaten=gone, **{**dict(peak=.74 + gone * .2, tip=1.6), **q})
-    if gone: hum(p, c, r, a, b, w, gone, k)
-def hum(p, c, r, a, b, w, gone, k, back=.5):
-    """Where the wedge has gone already it's three thin rings, wider apart each time."""
-    d = b - a; e = a + d * (gone + .08); lo, hi = sorted((a + d * max(0, gone - back), e))
-    for n, (at_, t) in enumerate(((0, .8), (w * .45 + k, .6), (w * .9 + 2 * k, .5))): p.arc(c, r - .5 - at_, lo + 5 * n, hi - 4 * n, t, 3 if n == 0 else 2, True, dash=None if k < 2 else (14 - 3 * k, 3 * k))
+    if gone: hum(p, c, r, a, b, w, gone)
+def hum(p, c, r, a, b, w, gone, back=.5):
+    """Where the wedge has gone already it's three thin rings, one inside the other."""
+    d = b - a; lo, hi = sorted((a + d * max(0, gone - back), a + d * min(1, gone + .08)))
+    for n, (at_, t) in enumerate(((0, .8), (w * .45 + 1, .6), (w * .9 + 2, .5))): p.arc(c, r - .5 - at_, lo + 5 * n, hi - 4 * n, t, 3 if n == 0 else 2, True)
+def ringing(p, c, r, a, b, last=False):
+    """The blow is over: one frame of a thin edge along the wedge with one ring inside it, and one of the last of that edge."""
+    on = lambda d, t, u, w, k: p.arc(c, r - d, *sorted((a + (b - a) * t, a + (b - a) * u)), w, k, True)
+    if last: on(.5, .72, .97, .6, 3); return
+    on(5, .4, .8, .5, 2); on(2.5, .55, .92, .6, 2); on(1, .3, .97, 1., 3)
 def ham_over(k):
     """Dragged up from behind him, over, and into the floor."""
     p = Pic(); w1, w2, w3, h = [hand(n) for n in ('ham_w1', 'ham_w2', 'ham_w3', 'ham_a1')]; c = (12.5, -20.5); g = hand('ham_a2'); a, b = -134, 36; hurts = (-133, 46); late = (-60, 46)
@@ -250,21 +261,19 @@ def ham_over(k):
     if k == 2: p.thing(bell(13), w3, 252, True); p.arc((-3, -22), 28, 178, 232, .5, 2, True, dash=(8, 5))
     if k == 3: p.sweep(c, 27.5, -150, -62, 7, .4, faint=True, core=False); p.thing(bell(16), h, -52)
     if k == 4: heft(p, c, 27.5, a, b, 9.5, 0, hurts, peak=.72, white=.66); swing_bell(p, 13, 7, h, 26)
-    if k == 5: heft(p, c, 27.5, a, b, 8, .3, late, 1); swing_bell(p, 10, 7, h, 22, past=6)
-    if k == 6: heft(p, c, 27.5, a, 6, 6, .5, late, 2); p.thing(bell(9, 7), g, 17)
-    if k == 7: heft(p, c, 27.5, a, 6, 4, .75, late, 3); p.thing(bell(9, 7), g, 20)
-    if k == 8: p.thing(bell(9, 7), g, 20); hum(p, c, 27.5, a, 6, 7, .98, 4)
-    if k == 9: p.thing(bell(9, 7), g, 20)
+    if k == 5: heft(p, c, 27.5, a, b, 8, .3, late); swing_bell(p, 10, 7, h, 22, past=6)
+    if k == 6: ringing(p, c, 27.5, a, 10); p.thing(bell(9, 7), g, 17)
+    if k == 7: ringing(p, c, 27.5, a, 10, True); p.thing(bell(9, 7), g, 20)
+    if k == 8: p.thing(bell(9, 7), g, 20)
     return p
 def ham_under(k):
     """Back up out of the floor, and it takes him onto his toes."""
     p = Pic(); h = hand('ham_b1'); g = hand('ham_b2'); c = (12.5, -18.5); a, b = 106, -72; hurts = (-60, 90); late = (-60, 16)
-    one = lambda *q: heft(p, c, 24, a, b, *q, squash=.86)
-    if k == 0: one(12, 0, hurts); swing_bell(p, 14, 7.5, h, -16, True)
-    if k == 1: one(10, .28, late, 1); swing_bell(p, 14, 7.5, h, -18, True)
-    if k == 2: one(6.5, .52, late, 2); p.thing(bell(14), g, -44, True)
-    if k == 3: one(4, .78, late, 3); p.thing(bell(14), g, -64, True)
-    if k == 4: hum(p, c, 24, a, b, 7, .98, 4); p.thing(bell(14), g, -74, True)
+    if k == 0: heft(p, c, 24, a, b, 12, 0, hurts, squash=.86); swing_bell(p, 14, 7.5, h, -16, True)
+    if k == 1: p.moon(c, 24, a, b, 10, late, .86, peak=.8, tip=1.6, eaten=.2); swing_bell(p, 14, 7.5, h, -18, True)
+    if k == 2: ringing(p, c, 23, a, -60); p.thing(bell(14), g, -36, True)
+    if k == 3: ringing(p, c, 23, a, -76, True); p.thing(bell(14), g, -54, True)
+    if k == 4: p.thing(bell(14), g, -68, True)
     if k == 5: p.thing(bell(14), g, -74, True)
     return p
 def heave(p, h): swing_bell(p, 10.4, 8.4, h, 12); p.line((h[0] - 3, h[1] - 1), h, 2, .8, True)
@@ -276,28 +285,28 @@ def ham_big(k):
     if k == 2: p.thing(bell(12, 8), w, 262, True); p.arc((-3, -24), 28, 178, 240, .5, 2, True, dash=(8, 5)); p.glint(w[0] - 9, w[1] - 14, 3)
     if k == 3: p.sweep(c, 28.5, -150, -62, 9, .4, faint=True, core=False); p.thing(bell(15, 8), h, -56)
     if k == 4: heft(p, c, 28.5, a, b, 13.5, 0, hurts, peak=.88); swing_bell(p, 13, 7.5, h, 26)
-    if k == 5: p.moon(c, 28.5, a, b, 13, (90, 91), eaten=.36, peak=.88, tip=1.6); heave(p, h)
-    if k == 6: p.moon(c, 28.5, a, 6, 10, (90, 91), eaten=.6, peak=.94, tip=1.6); rings(p, *f, 36, w=1.1); heave(p, h)
-    if k == 7: p.thing(big, g, 10); rings(p, *f, 24, 33, 42)
-    if k == 8: p.thing(big, g, 14); rings(p, *f, 32, 41, 50, w=.6, dash=(11, 4))
-    if k == 9: p.thing(big, g, 14); rings(p, *f, 42, 52, c=2, w=.5, dash=(5, 9))
+    if k == 5: p.moon(c, 28.5, a, b, 13, (90, 91), eaten=.3, peak=.88, tip=1.6); heave(p, h)
+    if k == 6: ringing(p, c, 28.5, a, 8); heave(p, h)
+    if k == 7: heave(p, h); rings(p, *f, 28, w=1.1)
+    if k == 8: p.thing(big, g, 10); rings(p, *f, 30, 40)
+    if k == 9: p.thing(big, g, 14); rings(p, *f, 40, 50, w=.6)
     if k == 10: p.thing(big, g, 14)
     return p
 def ham_up(k):
-    p = Pic(); h = hand('ham_up'); c = (2.5, -27.5); a, b = 24, -176; hurts = (-170, 9); late = (-158, -62); one = lambda *q: heft(p, c, 22.5, a, b, *q)
-    if k == 0: one(10.5, 0, hurts); swing_bell(p, 13, 7, h, -101, True)
-    if k == 1: one(9, .34, late, 1); swing_bell(p, 17, 6.5, h, -104, True)
-    if k == 2: one(6, .56, late, 2); p.thing(bell(14, 7), h, -112, True)
-    if k == 3: one(4, .8, late, 3); p.thing(bell(13, 7), h, -118, True)
+    p = Pic(); h = hand('ham_up'); c = (2.5, -27.5); a, b = 24, -176; hurts = (-170, 9); late = (-158, -62)
+    if k == 0: heft(p, c, 22.5, a, b, 10.5, 0, hurts); swing_bell(p, 13, 7, h, -101, True)
+    if k == 1: p.moon(c, 22.5, a, b, 9, late, peak=.8, tip=1.6, eaten=.24); swing_bell(p, 17, 6.5, h, -104, True)
+    if k == 2: ringing(p, c, 22.5, a, b); p.thing(bell(14, 7), h, -112, True)
+    if k == 3: p.thing(bell(13, 7), h, -118, True)
     return p
 def ham_down(k):
     """It falls, and he falls after it, and the ring of it goes out under him."""
     p = Pic(); x, y = hand('ham_down'); drop = lambda y0: (p.line((x, y), (x, y0 - 6), 2, .8, True), p.thing(lambda u, v: bell(0, 7)(v, u), (x, y0), 90)); c = (5.5, -10); drop(2 - max(0, k - 2))
     if k == 0: p.moon(c, 19.5, 188, -8, 9, (57, 123), peak=.5)
     if k == 1: p.moon(c, 19.5, 188, -8, 10, (57, 123), peak=.5)
-    if k == 2: p.moon(c, 19.5, 188, -8, 5, (0, 180), peak=.5); hum(p, c, 25, 40, 140, 2, .92, 1, 1.)
-    if k == 3: hum(p, c, 25, 20, 160, 7, .92, 2, 1.)
-    if k == 4: hum(p, c, 28, 20, 160, 7, .92, 4, 1.)
+    if k == 2: p.moon(c, 19.5, 188, -8, 5, (0, 180), peak=.5); p.arc(c, 24, 40, 140, .8, 3, True)
+    if k == 3: p.arc(c, 25, 24, 156, .8, 3, True); p.arc(c, 21, 44, 136, .5, 2, True)
+    if k == 4: p.arc(c, 28, 40, 140, .5, 2, True)
     return p
 def hammer_marks(p, k, a, b):
     """A dent and the ring round it, then only the ring, wider and in pieces. The level one is the ring itself: its two halves fly apart."""
@@ -309,11 +318,11 @@ def hammer_marks(p, k, a, b):
     if k == 1: p.arc(c, 7.2, 55, 414, .6, dash=(70, 50)); p.dots((7, 7, 2), (9, 6, 2), (6, 9, 2)); p.edge()
 MARKS['hammer'] = hammer_marks
 MOVES['hammer'] = dict(
-    first=Stroke(7, run(ham_over, range(9), (2, 2, 2, 1, 3, 3, 2, 2, 2)), [('ham_w1', 2), ('ham_w2', 2), ('ham_w3', 2), ('ham_a1', 7), ('ham_a2', 9)], 'swing', [('ham_air_a', 12)], lambda: ham_over(9)),
-    second=Stroke(0, run(ham_under, range(5), (3, 3, 2, 2, 2)), [('ham_b1', 6), ('ham_b2', 9)], 'swing', [('ham_air_b', 12)], lambda: ham_under(5)),
-    heavy=Stroke(7, run(ham_big, range(10), (2, 2, 2, 1, 3, 2, 1, 2, 2, 2)), [('ham_w2', 2), ('ham_w3', 4), ('ham_c1', 7), ('ham_c2', 9)], 'flare', [('ham_air_c', 14)], lambda: ham_big(10)),
-    up=Stroke(0, run(ham_up, range(4), (3, 3, 2, 2)), [('ham_up', 10), ('up_3', 6)], 'rise'),
-    down=Stroke(0, run(ham_down, range(5), (1, 2, 3, 2, 2)), [('ham_down', 12)], 'fall'))
+    first=Stroke(7, run(ham_over, range(8), (2, 2, 2, 1, 3, 3, 1, 1)), [('ham_w1', 2), ('ham_w2', 2), ('ham_w3', 2), ('ham_a1', 7), ('ham_a2', 9)], 'swing', [('ham_air_a', 12)], lambda: ham_over(8)),
+    second=Stroke(0, run(ham_under, range(5), (3, 3, 1, 1, 2)), [('ham_b1', 6), ('ham_b2', 9)], 'swing', [('ham_air_b', 12)], lambda: ham_under(5)),
+    heavy=Stroke(7, run(ham_big, range(10), (2, 2, 2, 1, 3, 1, 1, 1, 2, 2)), [('ham_w2', 2), ('ham_w3', 4), ('ham_c1', 7), ('ham_c2', 9)], 'flare', [('ham_air_c', 14)], lambda: ham_big(10)),
+    up=Stroke(0, run(ham_up, range(4), (3, 3, 1, 3)), [('ham_up', 10), ('up_3', 6)], 'rise'),
+    down=Stroke(0, run(ham_down, range(5), (1, 2, 3, 1, 1)), [('ham_down', 12)], 'fall'))
 
 # ==== Scissors: the loops move apart, the edges pass one another at the rivet ====
 pose('snip_a1', torso=24, near=(-46, -55), far=(79, 3), arm=(64, 111), off=(-105, -152), x=1, tail=((-94, 4), (-110, 4), (-120, 4)), look='mean')
