@@ -9,7 +9,7 @@ Every picture is drawn by a Python script in `draw/`. An exporter writes the Blo
 | File | What | State |
 |---|---|---|
 | `knight_scenery.blood` | six areas, dark and lit | finished, in the project |
-| `knight_hero.blood` | hero: 138 frames, 56 animations, flames, and the kicks (dust, ring, wings, the dash's ghosts) | finished, in the project, with the air, landings and dash redrawn |
+| `knight_hero.blood` | hero: 153 frames, 59 animations, flames, and the kicks (dust, ring, wings, the dash's ghosts, what comes off a wall) | finished, in the project, with the air, landings, dash and wall moves redrawn |
 | `knight_creatures.blood` | 13 creatures and tough versions | finished, in the project |
 | `knight_weapons.blood` | 16 weapons, slashes redrawn to FEEL.md | finished, in the project |
 | `knight_boss_art.blood` | five bosses and their rigs | finished, in the project; worm gaps and folded moth redrawn |
@@ -20,7 +20,7 @@ Every picture is drawn by a Python script in `draw/`. An exporter writes the Blo
 
 All eight in the project are byte for byte the ones here.
 
-Nothing has been run in the engine or an emulator by this part. All previews come from `draw/gb.py`, a small model of the picture chip that reads the compiled bytes and allows ten sprites a line.
+The jump, dash and wall moves were filmed and proved on the real ROM. Other previews come from `draw/gb.py`, a small model of the picture chip that reads the compiled bytes and allows ten sprites a line.
 
 ## Set up and prove it
 
@@ -35,7 +35,7 @@ draw/check_all.sh rebuild    # first writes every knight_*.blood again from the 
 
 If a rebuild differs from the committed Blood files, a different numpy or Pillow may have moved a pixel: trust the committed files and look at the diff.
 
-Pictures compared: hero 1974, weapons 343, creatures 333, bosses 221 and 17 backgrounds, toys 101, UI 808, effects 206. Scenery has no verifier of its own; `mock.py` draws its contact sheet from compiled bytes.
+Pictures compared: hero 2066, weapons 343, creatures 333, bosses 221 and 17 backgrounds, toys 101, UI 808, effects 206. Scenery has no verifier of its own; `mock.py` draws its contact sheet from compiled bytes.
 
 **After a change:** run the exporter, then the verifier, look at the picture, copy the one Blood file into the project, and run `blood check` and `blood test` there. `hero_make.sh` and `ui_make.sh` do the first half for hero plus weapons and for the UI.
 
@@ -73,7 +73,23 @@ The picker in `knight.blood` (`pick_animation`) chooses every pose in the air by
 - **What he leaves.** The kick `bolt` is three ghosts of him and the dust of the push; `gust` is the ghosts alone. A ghost lives for 4 pictures of 2 frames. `kick_step` in `knight.blood` stops them when he hasn't gone far enough to leave one (`GHOSTS`). These two must stay the last kicks, in this order.
 - **Skid.** Any button or side cuts it on the frame it's read, and it has no say in how he moves.
 - **Cost.** Every drawing goes through the same sending as the rest, and sends less than a heavy slash.
-- **Look at it:** `film.py OUT.npz dash dash_run dash_air` on each ROM, then `dash_gif.py` for `art/dash.gif` and `art/dash_slow.gif`, and `dash_sheet.py` for `art/dash_frames.png`.
+- **Look at it:** `film.py OUT.npz dash dash_run dash_air` on each ROM, then `dash_gif.py` for `art/dash.gif` and `art/dash_slow.gif`, and `frame_sheet.py dash` for `art/dash_frames.png`.
+
+## The wall
+
+The engine decides when he holds a wall; these are only pictures. The wall's face is 5 px in front of his middle, and for the kick just behind him. A ledge starts 3 px in front.
+
+| Animation | Drawings | What it leaves |
+|---|---|---|
+| `grip`, once | 3 of 3 frames: a hand slaps the wall, he squashes against it, he settles leaning out | `slap`: dust at the hand |
+| `cling`, loops | 6 of 3 frames: hand flat, two feet on the wall, looking out into the room, coat lifted by the air | `scrape`: dust goes up from the hand, sparks fly from the foot |
+| `kick_off`, once | coiled for 2 frames, thrown out long, a knee comes through, into the jump. The jump itself isn't delayed | `shove`: a burst that stays on the wall |
+| `pull_up`, once | hands on the edge for 2 frames, a knee over, crouched, up | nothing |
+
+- **`scrape` goes round** (`AGAIN` in `kicks.py`, bit 2 of a kick's last byte) and stops when any other animation starts.
+- **Flames:** `grip` whips towards the wall and back, `slide` blows straight up, then `push` and `pull`. `hero_flames` can now hold 85 steps, because the doubled ones have a table of their own, `hero_flames_high`.
+- **Prove it:** `WORK=<repo root> $PY wall/proof_wall.py`.
+- **Look at it:** `wall/film.py`, then `wall/gif.py` for `art/wall.gif` and `art/wall_slow.gif`, and `jump/frame_sheet.py wall` for `art/wall_frames.png`.
 
 ## Which script makes what
 
@@ -139,13 +155,14 @@ Area background palettes run BACK, PROP, ROCK, SLICK, DANGER, LAMP, GLOW, HUD. G
 - **Effects.** `fight.py` now names what loses a line: in 450 frames no row of hero, effect or creature is lost. Only sparks, numbers and ghosts are, in 49 frames. At most 35 sprites. `through` may use six sprites a line high up, three near the floor (`THROUGH_LINE`), and the exporter checks the total with hero and creature.
 - **Emblems.** 20, listed in the header of `knight_ui.blood` with which screens they are for. LAMP LIT and the flares are spare, because SCREEN.md forbids banners.
 - **Crossing.** Headers of `knight_toys.blood`. Only two windows on a screen can be lit in their own colours: one of rootwell or cistern (SLICK) and one of belfry or mothwood (DANGER). The seals use the same two palettes, so keep lit windows out of the door's room. `toy_warmth` has five sets of palettes, for 0 to 4 lamps.
+- **Crossing's window.** `night` (6x11 tiles) takes the keyhole's place: the rule is that decoration never looks like something to use. It borrows the slick rock's colours, so it stays a cold night when the hall is lit. The cross bars keep it from reading as a door; so does the sill, a tile or more off the floor. The Crossing now uses 115 of its 116 background tiles: a new prop there has to replace one. Shown in `art/crossing_window.png`.
 - **Full-screen pictures.** title, death, dawn, credits, mirror: rows of `ui_pictures`. `ui_dawn` and `ui_credits` are rows of 16 bytes, not bare maps; the maps are `ui_dawn_map` and `ui_credits_map`. None uses the sky table yet, so a colour for every line is free to add.
 
 - **Title sample, not installed.** `art/mood_title.gif`, from `draw/mood_title.py`: 167 tiles (today's has 185), palettes 0, 5, 6, 7, at most 26 sprites, 9 on a line. Get approval before drawing other pictures in this style. It needs 8 pictures a loop where today's title has 4, and a fifth sprite palette.
 
 ## To do
 
-**Room for outfits.** The hero's bank (1a) has about 4,700 bytes left, now that what he holds has a bank of its own. Count the empty banks again before planning whole outfits.
+**Room for outfits.** The hero's bank (1b) has about 3,100 bytes left, now that what he holds has a bank of its own. Count the empty banks again before planning whole outfits.
 
 | Way | Tiles, in any bank | In the hero's bank | Fits |
 |---|---|---|---|

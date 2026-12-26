@@ -6,14 +6,12 @@
 ///
 /// Letters, one per 16x16 cell. Everything knight_rooms.blood knows, plus the ones marked new.
 ///   Ground    `#` rock  `~` slick rock, no clinging  `-` one-way ledge  `=` breakable  `^` spikes  `v` hot wax
-///   Doors     `|` lamp gate, open once the area is lit  `:` lever gate  `%` web, needs Flare  (`:` is new)
 ///   Things    `L` lamp  `G` Great Lamp  `$` wax cache  `o` lantern  `.` air
-///             `!` lever (new): opens every `:` and drains every `u` in the room, for good
 ///             `*` pick-up (new): weapon, ability, oil, shard or shop shelf. The run decides, counting them along
 ///                 each row from the top. A mirrored room counts from the right, so stand 1 stays stand 1
 ///             `N` old candle that says one line (new)   `B` where the boss waits (new)
 ///             `b` bell (new): a slash rings it and stuns everything within three cells. Air to walk through
-///             `u` black water (new): air that slows the run and stops shots. Gone once a lever drains it
+///             `u` black water (new): air that slows the run and stops shots.
 ///             `i` web that holds (new): stops whoever touches it for a moment, then lets go. Flare burns it
 ///   Weak      `c` crawler  `f` fly  `h` hopper  `x` charger  `s` spitter  `k` shield bearer  `w` wisp
 ///             `d` diver, hangs under a ceiling  `e` lunger, its cell is black water too  `p` dropper, hangs under
@@ -678,7 +676,7 @@ priv fn belfry() -> Vec<PoolRoom> {
     ]
 }
 
-// ---- Cistern: black water that slows you and stops your shots, and levers that drain it ----
+// ---- Cistern: black water that slows you and stops your shots ----
 
 priv fn cistern() -> Vec<PoolRoom> {
     [
@@ -699,7 +697,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             ##############
         """).door(LEFT, CLING),
 
-        // Three pools between stepping stones, and the lever that empties them is at the bottom of the last.
+        // Three shallow pools. Jump between the stones, or chase the lungers along the bottom.
         room(CISTERN, FIGHT, "stepping stones", LEFT, RIGHT, """
             ################
             #..............#
@@ -708,8 +706,8 @@ priv fn cistern() -> Vec<PoolRoom> {
             #...s.....s....#
             ....--...---....
             .........h......
-            ###uu#uuu#uuu###
-            ###ue#uuu#eu!###
+            ###..#...#...###
+            ###ue#uuu#euu###
             ################
         """),
 
@@ -728,7 +726,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             ################
         """),
 
-        // The lower half is drowned: jump in and wade, or fight up to the lever and drop into an empty tank.
+        // The ledges zigzag down to a dry drain between two lungers.
         room(CISTERN, FIGHT, "the sump", LEFT, DOWN, """
             ############
             #..........#
@@ -738,27 +736,27 @@ priv fn cistern() -> Vec<PoolRoom> {
             #.........K#
             #.......---#
             #..h.......#
-            #.----...!.#
-            #uuuuuuu---#
-            #uuuuuuuuuu#
-            #uuuu---uuu#
-            #euuuuuuuue#
+            #.----.....#
+            #.......---#
+            #..........#
+            #...----...#
+            #euuu..uuue#
             #####..#####
         """),
 
-        // One lever empties the pool and opens the cage beside it, so pull it only when you're ready for both.
-        room(CISTERN, FIGHT, "one lever", LEFT, DOWN, """
+        // A shield on the left bank, spitters on descending shelves, and a dry gap in the middle.
+        room(CISTERN, FIGHT, "two banks", LEFT, DOWN, """
             ################
             #..............#
             ...............#
-            .....!.........#
+            ...............#
             #######--......#
             #...........s..#
             #.......s..---.#
-            #####..---.....#
-            #...:..........#
-            #.K.:uuuuu---uu#
-            #####uuuuuuueue#
+            #......---.....#
+            #..............#
+            #.K.......---..#
+            ####uuu..uuueue#
             #######..#######
         """),
 
@@ -780,28 +778,25 @@ priv fn cistern() -> Vec<PoolRoom> {
             ##############
         """),
 
-        // Step off onto the dry side, or wade into the pool and go down with the water.
+        // Step off to the dry side or drop straight through the middle.
         room(CISTERN, FORK, "the siphon", UP, RIGHT, """
-            ######..######
-            ####......####
-            ##..........##
-            #....----....#
-            #............#
-            #.--......--.#
-            #............#
-            #....----.....
-            #.............
-            ###uuuuuuu####
-            ###uuuuuuu####
-            ####..########
+            ####..####
+            ##......##
+            #........#
+            #..----..#
+            #.........
+            #.--......
+            #......###
+            #uuu..u###
+            ####..####
         """).door(DOWN, 0),
 
-        // Two ponds, a lever on a high shelf, and three waves who would rather you stayed wet.
+        // Three waves. Leap from bank to bank above the lungers or fight on the central island.
         room(CISTERN, AMBUSH, "the tank", LEFT, RIGHT, """
             ################
             #..............#
-            #......!.......#
-            #.....----.....#
+            #..............#
+            #..............#
             #..............#
             #..---....---..#
             #..............#
@@ -811,7 +806,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             ################
         """).waves("e49 eb9 s44/h34 hc4 s76/K78 s44 sb4 h88"),
 
-        // Deep water on both sides of one pump block, with no lever: the block is the only good ground there is.
+        // A dry block between two ponds, just wide enough to stand and fight.
         room(CISTERN, AMBUSH, "the pump block", LEFT, RIGHT, """
             ##############
             #............#
@@ -821,25 +816,25 @@ priv fn cistern() -> Vec<PoolRoom> {
             #............#
             ....--..--....
             ..............
-            ##uuuu##uuuu##
+            ##....##....##
             ##uuuu##uuuu##
             ##############
         """).waves("s45 s95 e39/h23 hb3 e49 e99/K67 s45 s95 e39 ea9"),
 
-        // You have to climb over the fountain to get past it, and what you came for is on top.
+        // Climb over the fountain. The gift waits on the far bank beyond the guard.
         room(CISTERN, SHRINE, "dry fountain", LEFT, RIGHT, """
             ################
             #.........~....~
             #.........~...$~
             #.........~..~~~
             #.........~..~~~
-            #.....*...~..~~~
+            #.........~..~~~
             #....###..~..~~~
             #..--.#......~~~
             #.....#.s....~~~
             .--...#--.######
             ......#.........
-            ###ueu#ueuK.....
+            ###ueu#ueuK...*.
             ################
         """),
 
@@ -863,7 +858,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             ################
         """).door(RIGHT, CLING),
 
-        // You climb out of a flooded cellar past spitters, and the lever at half height empties it behind you.
+        // Rise above two lungers on staggered steps, then climb past the spitter to the top.
         room(CISTERN, FIGHT, "flooded cellar", LEFT, UP, """
             #..###########
             #............#
@@ -874,8 +869,8 @@ priv fn cistern() -> Vec<PoolRoom> {
             #..--###.#####
             #..h.........#
             #---.........#
-            #....K..s.!..#
-            #.---------.##
+            #....K..s....#
+            #.-------...##
             #...........##
             ..--........##
             ....ueuuueuu##
@@ -915,19 +910,17 @@ priv fn cistern() -> Vec<PoolRoom> {
             ################
         """),
 
-        // A flooded strongroom: the lever is at the bottom with something, and the bars are at the top.
+        // Jump across the pond to both prizes, then back over the lunger on the middle shelf.
         room(CISTERN, TREASURE, "strongroom", LEFT, NO_SIDE, """
             ##############
             #............#
+            #............#
+            #............#
+            #.....---....#
             .............#
-            .............#
-            ###.....######
-            ###.....:....#
-            ###--...:.$.*#
-            ###uuu--######
-            ###uuuuu######
-            ###uuu--######
-            ###!uuue######
+            ..........$.*#
+            ###.......####
+            ###uuueuuu####
             ##############
         """),
 
@@ -1017,7 +1010,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Two hollows, one over the other, with everything hanging from the floor of the upper one.
+        // Climb the left stair. The hanging roots shelter a spitter on the far side.
         room(MOTHWOOD, FIGHT, "hollow over hollow", LEFT, UP, """
             ##..############
             #.......#.......
@@ -1031,13 +1024,13 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #...p..####.p..#
             #---.....P.....#
             #..............#
-            #---..--.......#
+            #---..--...----#
             .....--........#
             ........i..i.s.#
             ################
         """).door(RIGHT, CLING),
 
-        // The way up is through trapdoors of root, and a chimney of bare bark beside it goes to the top in one go.
+        // The wide ledge over the entrance starts a stair up the trunk. A bare chimney climbs even higher.
         room(MOTHWOOD, FIGHT, "bark chimney", LEFT, UP, """
             ###..###########
             #......###......
@@ -1049,7 +1042,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #.--...#....####
             #...--......####
             #........s..####
-            ###--###--######
+            ##----##--######
             #....p......P..#
             #.....---......#
             ...--.....--...#
@@ -1072,13 +1065,13 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ######..########
         """),
 
-        // Each floor of this trunk has a hole gnawed through it, and something hangs over every hole.
+        // Both gaps in the trunk lead to the top. The thin shelf is right over the entrance.
         room(MOTHWOOD, FIGHT, "gnawed trunk", DOWN, RIGHT, """
             ##############
             #..p.....P...#
             #.............
             #....i...s....
-            ###..#########
+            ###..###----##
             #.......p....#
             #..--........#
             #............#
@@ -1087,20 +1080,17 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ##########..##
         """),
 
-        // A dead tree with a path past its foot and another out through its top branches.
+        // One path leads straight into the branches. The other runs level with the fork.
         room(MOTHWOOD, FORK, "where the path splits", DOWN, RIGHT, """
-            ########..####
-            ####........##
-            ##..........##
-            ##.....----..#
-            #............#
-            #..----......#
-            #............#
-            #.......---...
-            #.............
-            #...--...#####
-            #........#####
-            ###..#########
+            #####..###
+            ##......##
+            #........#
+            #...---..#
+            #.........
+            #.--......
+            #.....####
+            #..--.####
+            ###..#####
         """).door(UP, 0),
 
         // The ceiling is all teeth and there's a dropper behind every one, and webs wait where you'd roll.
@@ -1133,7 +1123,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ##############
         """).waves("s4a s9a w23/p58 p88 wb3/P64 w23 wb3 s2a"),
 
-        // Wax glints inside a hollow tree with webs over both holes, and the fire to burn them is in its crown.
+        // Go straight under the high branch to the gift, with wax above among the droppers.
         room(MOTHWOOD, SHRINE, "hollow tree", LEFT, RIGHT, """
             ##############
             #....p..P....#
@@ -1141,10 +1131,10 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #.w........w.#
             #............#
             #............#
-            #.....*......#
+            #...$....$...#
             #...######...#
-            ..--%....%--..
-            ....%$..$%....
+            ..--......--..
+            ............*.
             ##############
         """),
 
@@ -1168,13 +1158,13 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #######..#######
         """).door(RIGHT, WINGS),
 
-        // A bridge of threads with a web where the middle should be, wax at the far end and spitters underneath.
+        // A clear drop through the threads leads to the fight below. The far end of the bridge holds wax.
         room(MOTHWOOD, FIGHT, "thread bridge", LEFT, DOWN, """
             ################
             #......P.......#
             ...............#
             .............$.#
-            ###----i--~~~~~~
+            ###..--i--~~~~~~
             #.....p--p~.....
             #.........~.....
             #..---....~..~~~
@@ -1291,14 +1281,14 @@ priv fn hall() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Two great blades hang a hand's breadth off the floor, so you go under them rolling or not at all.
+        // Two blades leave just enough room to run under them, past three guards.
         room(HALL, CHASE, "two guillotines", LEFT, RIGHT, """
             ################
             #...##....##...#
             #...##....##...#
             #...##....##...#
             #...##....##...#
-            ....##....##....
+            ................
             ......a.kq......
             ################
         """),
@@ -1334,7 +1324,8 @@ priv fn hall() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Gunners on two galleries cover each other, so the way to the high one is through the low ones.
+        // The run shows the Hall treasure door only with Flare. The room itself needs no move.
+        // Gunners cover the galleries above the floor. Drop through the middle shelf for the side room.
         room(HALL, FIGHT, "the gun line", LEFT, RIGHT, """
             ################
             #..............#
@@ -1344,12 +1335,12 @@ priv fn hall() -> Vec<PoolRoom> {
             #..---....---..#
             #......q.......#
             #....------....#
-            #..............#
+            #...a......A...#
             ...--......--...
-            .....a....A.....
-            ######%%%%######
+            ................
+            ######----######
             #######..#######
-        """).door(DOWN, FLARE),
+        """).door(DOWN, 0),
 
         // Black squares and white squares: you climb from one to the next, and there's a piece on each.
         room(HALL, FIGHT, "the board", LEFT, RIGHT, """
@@ -1445,7 +1436,7 @@ priv fn hall() -> Vec<PoolRoom> {
             ##############
         """).waves("a49 a99 q33/q33 qa3 k65/A65 q33 qa3 a39"),
 
-        // The last lamp before him, among candles he has already put out, over a cellar he webbed shut.
+        // The lamp stands on the far side of the shelf. Drop straight through it to the side room.
         room(HALL, LAMP, "the last lamp", LEFT, RIGHT, """
             ##############
             ##..........##
@@ -1453,13 +1444,10 @@ priv fn hall() -> Vec<PoolRoom> {
             #............#
             #............#
             ..............
-            .........L....
-            ###%%#########
-            ###......#####
-            ###--....#####
-            ###......#####
+            ..........L...
+            ######----####
             #######..#####
-        """).door(DOWN, FLARE),
+        """).door(DOWN, 0),
 
         // The room the Snuffer waits in, with two lamps he will put out and one he can't.
         room(HALL, BOSS, "his room", LEFT, NO_SIDE, """
@@ -1477,7 +1465,7 @@ priv fn hall() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Everything he took and couldn't burn, on shelves behind his own webs.
+        // Two pots flank the central drop. The lowest shelf leads straight up again.
         room(HALL, TREASURE, "what he kept", UP, NO_SIDE, """
             #####..#####
             ###......###
@@ -1486,12 +1474,12 @@ priv fn hall() -> Vec<PoolRoom> {
             #..........#
             #.--....--.#
             ####....####
-            #..%.--.%..#
-            #$.%....%.$#
-            ####%%%%####
+            #....--....#
+            #$........$#
+            ####----####
             ####..*.####
             ############
-        """).takes(FLARE),
+        """),
     ]
 }
 
@@ -1505,50 +1493,43 @@ priv fn hall() -> Vec<PoolRoom> {
 
 priv fn shared() -> Vec<PoolRoom> {
     [
-        // Where every candle wakes: the shelf of the burnt ones, a mirror, the well at your feet and the belfry overhead.
+        // The well at your feet, the lamp on its lip, and the shelf and mirror on the other side.
         room(HUB, CROSSING, "burnt candles", RIGHT, DOWN, """
-            #######..#######
-            ####........####
-            ##............##
-            #.....----.....#
-            #..............#
-            #..--......--..#
-            #..............#
-            #.....----......
-            #*.*.........L..
-            #####..#########
+            ####..####
+            ##......##
+            #........#
+            #..----..#
+            #........#
+            #.--..--.#
+            #.........
+            #*.*...L..
+            #####..###
         """).door(UP, 0).one_way_round(),
 
-        // The sealed door hangs over a dais in the middle, and an old candle sits where it can see who comes.
+        // A straight walk under the old candle's shelves. After all four bosses the ceiling opens to the Hall.
         room(HUB, CROSSING, "the sealed door", LEFT, RIGHT, """
-            #######..#######
-            #####......#####
-            ###..........###
-            ##....----....##
-            #..............#
-            #...--....--...#
-            #..............#
-            #.--........--.#
-            #..............#
-            ......####......
-            .N...######.....
-            ################
+            ####..####
+            #........#
+            #........#
+            #..----..#
+            #........#
+            #.--..--.#
+            ..........
+            .N........
+            ##########
         """).door(UP, 0).one_way_round(),
 
-        // The far end of the hall, where water has got into the floor and roots have got into the wall.
+        // Drop through the floor to the Cistern. The short step on the right leads to Mothwood.
         room(HUB, CROSSING, "far end", LEFT, RIGHT, """
-            ##############
-            #............#
-            #............#
-            #............#
-            #.............
-            #.............
-            #.........####
-            .......--#####
-            .........#####
-            #####---.#####
-            #####uu..#####
-            #######..#####
+            ##########
+            ##......##
+            #........#
+            #........#
+            #.........
+            #.....--..
+            .....--###
+            .......###
+            ####..####
         """).door(DOWN, 0).one_way_round(),
 
         // The high shelf points up. The floor opens just beyond the oils.
@@ -1703,12 +1684,12 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("the spillway", "pipe", 22, 2, 8), ("the spillway", "flange", 22, 6, 1),
     ("the sump", "tap", 2, 18, 1), ("the sump", "fall", 15, 8, 18), ("the sump", "outfall", 12, 2, 1),
     ("the sump", "pipe", 7, 2, 6), ("the sump", "flange", 7, 4, 1),
-    ("one lever", "fall", 22, 8, 14), ("one lever", "outfall", 19, 2, 1), ("one lever", "tap", 2, 12, 1),
-    ("one lever", "pipe", 2, 2, 6), ("one lever", "flange", 2, 4, 1),
+    ("two banks", "fall", 22, 8, 14), ("two banks", "outfall", 19, 2, 1), ("two banks", "tap", 2, 12, 1),
+    ("two banks", "pipe", 2, 2, 6), ("two banks", "flange", 2, 4, 1),
     ("spilling trays", "tap", 2, 8, 1), ("spilling trays", "fall", 19, 20, 6),
     ("spilling trays", "outfall", 16, 14, 1), ("spilling trays", "pipe", 5, 20, 6),
     ("spilling trays", "flange", 5, 22, 1),
-    ("the siphon", "tap", 2, 6, 1), ("the siphon", "fall", 18, 10, 8), ("the siphon", "outfall", 15, 4, 1),
+    ("the siphon", "tap", 2, 6, 1), ("the siphon", "fall", 12, 10, 6), ("the siphon", "outfall", 9, 4, 1),
     ("the tank", "tap", 2, 2, 1), ("the tank", "fall", 21, 9, 11), ("the tank", "outfall", 18, 3, 1),
     ("the tank", "pipe", 12, 2, 16), ("the tank", "flange", 12, 9, 1),
     ("the pump block", "tap", 2, 3, 1), ("the pump block", "fall", 14, 8, 8),
@@ -1723,7 +1704,7 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("dry dock", "tap", 7, 14, 1),
     ("the last drain", "fall", 24, 8, 10), ("the last drain", "outfall", 21, 2, 1),
     ("the last drain", "tap", 1, 2, 1),
-    ("strongroom", "fall", 9, 8, 14), ("strongroom", "outfall", 6, 2, 1), ("strongroom", "pipe", 19, 2, 6),
+    ("strongroom", "fall", 9, 8, 10), ("strongroom", "outfall", 6, 2, 1), ("strongroom", "pipe", 19, 2, 6),
     ("strongroom", "flange", 19, 4, 1),
     ("dry pipes", "outfall", 7, 20, 1), ("dry pipes", "tap", 2, 2, 1),
     ("garden gate", "moth", 8, 3, 1), ("garden gate", "bough", 22, 2, 1), ("garden gate", "cocoon", 5, 2, 1),
@@ -1742,7 +1723,7 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("root cellar", "bough", 12, 12, 1),
     ("gnawed trunk", "cobweb", 20, 10, 1), ("gnawed trunk", "moth", 9, 10, 1), ("gnawed trunk", "cocoon", 13, 2, 1),
     ("gnawed trunk", "bough", 5, 2, 1),
-    ("where the path splits", "cobweb", 8, 2, 1), ("where the path splits", "moth", 16, 6, 1),
+    ("where the path splits", "cobweb", 8, 2, 1), ("where the path splits", "moth", 7, 6, 1),
     ("where the path splits", "cocoon", 4, 4, 1),
     ("the teeth", "moth", 19, 6, 1), ("the teeth", "bough", 14, 2, 1), ("the teeth", "cocoon", 4, 6, 1),
     ("moth's larder", "cobweb", 6, 2, 1), ("moth's larder", "moth", 16, 6, 1), ("moth's larder", "cocoon", 17, 2, 1),
@@ -1810,8 +1791,8 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("under the cap", "slit", 25, 4, 1), ("under the cap", "bars", 25, 6, 6), ("under the cap", "spent", 25, 16, 1),
     ("under the cap", "stub", 25, 19, 1), ("under the cap", "slit", 2, 6, 1), ("under the cap", "bars", 2, 8, 6),
     ("under the cap", "slit", 5, 6, 1), ("under the cap", "bars", 5, 8, 6),
-    ("the last lamp", "cap", 4, 2, 1), ("the last lamp", "slit", 9, 12, 1), ("the last lamp", "bars", 9, 14, 6),
-    ("the last lamp", "slit", 12, 12, 1), ("the last lamp", "bars", 12, 14, 6), ("the last lamp", "spent", 3, 11, 1),
+    ("the last lamp", "cap", 4, 2, 1), ("the last lamp", "slit", 9, 3, 1), ("the last lamp", "bars", 9, 5, 6),
+    ("the last lamp", "slit", 12, 3, 1), ("the last lamp", "bars", 12, 5, 6), ("the last lamp", "spent", 3, 11, 1),
     ("the last lamp", "stub", 3, 14, 1),
     ("his room", "cap", 21, 2, 1), ("his room", "slit", 4, 2, 1), ("his room", "bars", 4, 4, 6),
     ("his room", "slit", 7, 2, 1), ("his room", "bars", 7, 4, 6),
@@ -1819,11 +1800,11 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("what he kept", "bars", 11, 10, 6), ("what he kept", "slit", 14, 2, 1), ("what he kept", "bars", 14, 4, 6),
     ("what he kept", "slit", 17, 2, 1), ("what he kept", "bars", 17, 4, 6), ("what he kept", "spent", 20, 9, 1),
     ("what he kept", "stub", 20, 12, 1),
-    ("burnt candles", "candelabra", 4, 13, 1),
-    ("burnt candles", "chain", 25, 4, 3),
-    ("the sealed door", "candelabra", 21, 12, 1),
-    ("the sealed door", "chain", 4, 6, 3),
-    ("far end", "candelabra", 8, 15, 1), ("far end", "chain", 2, 2, 2),
+    ("burnt candles", "candelabra", 3, 10, 1),
+    ("burnt candles", "chain", 15, 3, 2),
+    ("the sealed door", "candelabra", 12, 10, 1),
+    ("the sealed door", "chain", 3, 2, 2),
+    ("far end", "candelabra", 9, 10, 1), ("far end", "chain", 2, 2, 2),
     ("the landing", "candelabra", 13, 9, 1),
     ("the landing", "chain", 25, 2, 2),
     ("the long sill", "chain", 3, 4, 2),
@@ -1834,11 +1815,10 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
 ]
 
 /// Rooms with something in them that only an ability reaches: room, ability. The solver proves both halves.
-const BEYOND: [(str, u8); 4] = [
+const BEYOND: [(str, u8); 3] = [
     ("hollow husk", DASH), // beyond
     ("heart of the tower", CLING), // beyond
     ("dry fountain", WINGS), // beyond
-    ("hollow tree", FLARE), // beyond
 ]
 
 priv fn add(mut out: Vec<PoolRoom>, move more: Vec<PoolRoom>) { for r in move more { out.push(move r) } }
@@ -1886,6 +1866,7 @@ test "every room has a name of its own and a size a screen can scroll" {
     for p in pool() {
         assert !names.contains(p.room.name)
         names.insert(p.room.name.clone())
+        for mark in ["!", ":", "|", "%"] { assert !p.room.grid.contains(mark) }
         let (w, h) = (p.room.width(), p.room.height())
         assert w >= 10 && w <= 16 && h >= 8 && h <= 16
         assert p.room.grid.len() == h * (w + 1) - 1
@@ -1937,7 +1918,7 @@ test "the run can build every area out of these rooms" {
 test "no room holds more than a baked room can" {
     for p in pool() {
         let spawns: u64 = 0
-        for i in 0..p.room.grid.len() { if !"#~=-^v%|:!.ui ".contains(p.room.grid[i..i + 1]) { spawns += 1 } }
+        for i in 0..p.room.grid.len() { if !"#~=-^v.ui ".contains(p.room.grid[i..i + 1]) { spawns += 1 } }
         assert spawns <= pepper.knight_rooms.MAX_SPAWNS
         assert p.room.wave_count() <= 3
         assert (p.kind == AMBUSH) == (p.room.wave_count() > 0) || p.kind == OPENING

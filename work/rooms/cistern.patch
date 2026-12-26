@@ -1,0 +1,39 @@
+--- a/work/engine/tools/proofs.py
++++ b/work/engine/tools/proofs.py
+@@ -734,7 +734,7 @@
+     for _ in range(40):
+         g.step(1)
+         if g.m(s): y=g.m(s+2)
+-    assert 132<=y+7<=152,y; eq(g.m(s),0,'burst at the surface')
++    assert 184<=y+7<=200,y; eq(g.m(s),0,'burst at the surface')
+ @proof
+ def a_web_holds_then_lets_go():
+     def start(**k):
+@@ -764,16 +764,17 @@
+     for _ in range(60): g.step(1); xs.append(g.a(0,'x')); g.w('px',240); g.w('py',80); g.w('vy',0)
+     assert 28<=max(xs)<=34,xs; eq(cell(g,3,7),HOLD,'the web is whole')
+ @proof
+-def a_lever_opens_and_drains_for_good():
+-    for flip in (0,1):
+-        n=pool_room('strongroom'); g=G(boot=150); g.goto(n,flip=flip); g.clear(); W=g.r('room_w'); g.step(1)
+-        have=cells(g); assert have.count(WATER)==15 and have.count(LEVERGATE)==2,(have.count(WATER),have.count(LEVERGATE))
+-        g.goto(n,flip=flip); lever=g.find(K['lever']); eq(len(lever),1); lx,ly=g.a(lever[0],'x'),g.a(lever[0],'y'); eq((lx,ly),((W-4)*16 if flip else 48,160))
+-        g.w('inv',255); g.w('px',lx+(-22 if flip else 24)); g.w('py',160); g.w('dir',0 if flip else 1); g.w('face',0 if flip else 1); g.step(3); old=cells(g)
+-        g.press('b',n=2); g.step(25); now=cells(g); eq((now.count(WATER),now.count(LEVERGATE)),(0,0)); eq([a for a,b in zip(old,now) if b!=a and a not in (WATER,LEVERGATE)],[],'nothing else changed')
+-        tiles=room_state(g); wet=g.p.memory[BANK['wet_tiles'],SYM['wet_tiles']]; assert not any(196<=t<196+wet for r in tiles[1] for t in r),'no water left in the picture'
+-        page=[[g.p.memory[0,0x9800+y*32+x] for x in range(W*2)] for y in range(g.r('room_h')*2)]; eq(page,[list(r[:W*2]) for r in tiles[1][:g.r('room_h')*2]],'and the screen shows it')
+-        pulled=g.r('run_state',g.r('run_node')); g.goto(LAMP_ROOM); g.goto(n,flip=flip,state=pulled); eq(room_state(g)[1:],tiles[1:],'the same next time'); eq(g.find(K['lever']),[],'pulled for good')
++def shallow_water_and_open_shelves():
++    g=G(boot=150)
++    for name in ('stepping stones','the sump','two banks','the tank','flooded cellar','strongroom','the landing','the long sill'):
++        for flip in (0,1):
++            g.goto(pool_room(name),flip=flip)
++            have=cells(g)
++            eq(g.find(K['lever']),[],name)
++            eq(have.count(LEVERGATE),0,name)
++            if name not in ('the landing','the long sill'):
++                assert WATER in have,name
++                assert not any(a==b==WATER for a,b in zip(have,have[16:])),name
+ @proof
+ def the_opening_has_a_way_on():
+     # nothing to light or find: he walks from the last room's door to its other side and out

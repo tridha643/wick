@@ -747,7 +747,7 @@ def black_water_slows_and_stops_shots():
     for _ in range(40):
         g.step(1)
         if g.m(s): y=g.m(s+2)
-    assert 132<=y+7<=152,y; eq(g.m(s),0,'burst at the surface')
+    assert 184<=y+7<=200,y; eq(g.m(s),0,'burst at the surface')
 @proof
 def a_web_holds_then_lets_go():
     def start(**k):
@@ -777,16 +777,17 @@ def a_web_stops_a_rush_and_turns_a_walk():
     for _ in range(60): g.step(1); xs.append(g.a(0,'x')); g.w('px',240); g.w('py',80); g.w('vy',0)
     assert 28<=max(xs)<=34,xs; eq(cell(g,3,7),HOLD,'the web is whole')
 @proof
-def a_lever_opens_and_drains_for_good():
-    for flip in (0,1):
-        n=pool_room('strongroom'); g=G(boot=150); g.goto(n,flip=flip); g.clear(); W=g.r('room_w'); g.step(1)
-        have=cells(g); assert have.count(WATER)==15 and have.count(LEVERGATE)==2,(have.count(WATER),have.count(LEVERGATE))
-        g.goto(n,flip=flip); lever=g.find(K['lever']); eq(len(lever),1); lx,ly=g.a(lever[0],'x'),g.a(lever[0],'y'); eq((lx,ly),((W-4)*16 if flip else 48,160))
-        g.w('inv',255); g.w('px',lx+(-22 if flip else 24)); g.w('py',160); g.w('dir',0 if flip else 1); g.w('face',0 if flip else 1); g.step(3); old=cells(g)
-        g.press('b',n=2); g.step(25); now=cells(g); eq((now.count(WATER),now.count(LEVERGATE)),(0,0)); eq([a for a,b in zip(old,now) if b!=a and a not in (WATER,LEVERGATE)],[],'nothing else changed')
-        tiles=room_state(g); wet=g.p.memory[BANK['wet_tiles'],SYM['wet_tiles']]; assert not any(196<=t<196+wet for r in tiles[1] for t in r),'no water left in the picture'
-        page=[[g.p.memory[0,0x9800+y*32+x] for x in range(W*2)] for y in range(g.r('room_h')*2)]; eq(page,[list(r[:W*2]) for r in tiles[1][:g.r('room_h')*2]],'and the screen shows it')
-        pulled=g.r('run_state',g.r('run_node')); g.goto(LAMP_ROOM); g.goto(n,flip=flip,state=pulled); eq(room_state(g)[1:],tiles[1:],'the same next time'); eq(g.find(K['lever']),[],'pulled for good')
+def shallow_water_and_open_shelves():
+    g=G(boot=150)
+    for name in ('stepping stones','the sump','two banks','the tank','flooded cellar','strongroom','the landing','the long sill'):
+        for flip in (0,1):
+            g.goto(pool_room(name),flip=flip)
+            have=cells(g)
+            eq(g.find(K['lever']),[],name)
+            eq(have.count(LEVERGATE),0,name)
+            if name not in ('the landing','the long sill'):
+                assert WATER in have,name
+                assert not any(a==b==WATER for a,b in zip(have,have[16:])),name
 @proof
 def the_opening_has_a_way_on():
     # nothing to light or find: he walks from the last room's door to its other side and out
@@ -999,7 +1000,7 @@ def the_last_blow_wins_the_run():
     while g.r('run_wins')==wins and n<900: g.step(1); n+=1
     eq((g.r('run_wins'),g.wax()),(wins+1,0),'won as the lamp catches, and the wax is in the bank'); h=G(ram=ram(g),boot=200); eq((h.r('run_wins'),h.r('run_area'),h.r('masks')),(wins+1,0,h.r('masks_max')),'whatever happens to the power')
     while not g.p.memory[SYM['page_up']] and n<3000: g.step(1); n+=1
-    assert g.p.memory[SYM['page_up']],'no ending'; g.step(60); g.p.button('a'); g.step(19); eq(g.r('pg_id'),17,'credits'); g.press('start',n=4); g.step(120); eq((g.r('run_area'),g.r('boss_phase'),g.r('masks'),g.r('room')),(0,0,g.r('masks_max'),h.r('room')),'the next candle'); eq([e for e in log if e!='stop'],[8,16,17,0],'the lamp, dawn, the credits, then the Crossing'); x=g.r('px'); g.hold('left'); g.step(30); assert g.r('px')<x-10
+    assert g.p.memory[SYM['page_up']],'no ending'; g.step(60); g.p.button('a'); g.step(19); eq(g.r('pg_id'),17,'credits'); g.press('start',n=4); g.step(120); eq((g.r('run_area'),g.r('boss_phase'),g.r('masks'),g.r('room')),(0,0,g.r('masks_max'),h.r('room')),'the next candle'); eq([e for e in log if e!='stop'],[8,16,17,0],'the lamp, dawn, the credits, then the Crossing'); x=g.r('px'); g.hold('left'); g.step(14); assert g.r('px')<x-10
 @proof
 def the_first_run_sends_them_one_at_a_time():
     for novice in (1,0):
@@ -1328,6 +1329,14 @@ def a_fork_shows_what_is_behind_its_doors():
         g.goto(i,kind=FORK,exits=(1,1,1,1)); eq(boards(g),[]); g.goto(i,kind=FIGHT,exits=(1,1,1,1),signs=(1,1,1,1)); eq(boards(g),[])
     # and in the run itself, by its own doors
     g=rootwell(); g.walk(node_of(g,FORK)); want=sorted(g.r('run_signs',s) for s in range(4) if g.r('run_exits',s)<0x80 and g.r('run_signs',s)); eq((len(want),sorted(p for p,_,_ in boards(g))),(2,want)); print('   boards',n,'and in the run',want)
+@proof
+def pushing_at_a_wall_he_stands_still():
+    "held into a wall on the ground he keeps one drawing, and still runs at once with the way clear"
+    g=arena(x=120); g.hold('right'); g.step(60); seen=set()
+    for _ in range(40): g.step(1); seen.add(g.r('anim_now'))
+    eq(len(seen),1); still=seen.pop(); x=g.r('px'); g.hold('left')
+    while g.r("px")==x: g.step(1)
+    assert g.r('anim_now')!=still
 def one(n):
     import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')

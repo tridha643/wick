@@ -75,12 +75,12 @@ priv fn boss_yard(name: str, area: u8) -> Room {
 }
 
 /// Background props: room, prop, and its top left corner in tiles. Rock is drawn over them.
-const DECOR: [(str, str, u64, u64); 9] = [
+const DECOR: [(str, str, u64, u64); 11] = [
     ("waking", "candelabra", 20, 4),
     ("small lamp", "pillar", 2, 2), ("small lamp", "pillar", 15, 2),
     ("broken hall", "candelabra", 2, 10), ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
-    ("needle pit", "candelabra", 20, 4),
-    ("great hall", "candelabra", 20, 2), ("great hall", "pillar", 26, 12),
+    ("needle pit", "candelabra", 20, 4), ("needle pit", "night", 12, 3),
+    ("great hall", "candelabra", 20, 2), ("great hall", "pillar", 26, 12), ("great hall", "night", 3, 3),
 ]
 
 /// Words carved in the wall: room, column, row in tiles, text.
@@ -569,7 +569,17 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
     let w = r.width()
     let h = r.height()
     let out: Vec<u8> = []
-    for y in 0..h { for x in 0..w { out.push(cell_of(r.letter(x, y))) } }
+    // A jump into a doorway should fall through it without catching the rock above.
+    // Keep the carving, but give the jamb no grip within a three-jump approach.
+    for y in 0..h { for x in 0..w {
+        let c = cell_of(r.letter(x, y))
+        if c == ROCK && (x == 0 || x + 1 == w) {
+            for row in y + 1..std.num.min(h, y + 7) {
+                if r.letter(x, row) == '.' { c = SLICK }
+            }
+        }
+        out.push(c)
+    } }
     let canvas = paint(r, art)
     for t in canvas.tiles { out.push(t) }
     for c in canvas.colours { out.push(c) }

@@ -56,18 +56,24 @@ def _great(p):
     p.put(p.rect(11, 40, 2, 4), 3)
 
 
-def _keyhole():
-    p = Pic(64, 80, PROP)
-    # A lock plate as tall as a tower, its keyhole big enough to walk through.
-    def plate(k): return p.poly([(32, k), (42, 3 + k), (52 - k, 8), (56 - k, 16), (63 - k, 24), (58 - k, 34), (58 - k, 50), (63 - k, 60), (56 - k, 66), (52 - k, 74), (42, 78 - k), (32, 80 - k),
-                              (22, 78 - k), (12 + k, 74), (8 + k, 66), (1 + k, 60), (6 + k, 50), (6 + k, 34), (1 + k, 24), (8 + k, 16), (12 + k, 8), (22, 3 + k)])
-    p.put(plate(0), 1)
-    p.put(p.edge(plate(3), -1, 0) | p.edge(plate(3), 0, -1), 2)
-    p.put(p.ell(10, 24, 2) | p.ell(10, 60, 2), 2)
-    p.put(p.ell(32, 30, 16.5) | p.poly([(23, 36), (41, 36), (47.5, 69), (16.5, 69)]), 2)
-    p.put(p.ell(32, 30, 15) | p.poly([(25, 36), (39, 36), (45.5, 67.5), (18.5, 67.5)]), 1)
-    p.put(p.ell(32, 30, 13) | p.poly([(27, 36), (37, 36), (43, 66), (21, 66)]), 3)
-    return p.mirror()
+def _night():
+    """A tall arched window: a moon, a few stars, and one far tower with a light on."""
+    p = Pic(48, 88, SLICK)
+    def arch(k, foot): return p.ell(24, 25, 24 - k) & (p.Y < 25.5) | p.rect(k, 25, 48 - 2 * k, foot - 25)
+    frame, glass = arch(2, 80), arch(7, 72)
+    p.put(frame, 1).put(p.edge(frame, -1, 0) | p.edge(frame, 1, 0) | p.edge(frame, 0, -1), 2)
+    p.put(glass, 2)
+    p.put(p.ell(33, 32, 6.8), 3)
+    for x, y in ((14, 22), (19, 13), (19, 32), (11, 36), (31, 17)): p.a[y, x] = 3
+    hills = p.poly([(0, 62), (9, 60), (16, 63), (24, 60), (32, 56), (40, 59), (48, 58), (48, 88), (0, 88)])
+    tower = p.rect(13, 55, 5, 16) | p.poly([(15.5, 47), (18.6, 55.4), (12.4, 55.4)])
+    p.put(glass & (hills | tower), 1).put(p.rect(15, 57, 1, 2), 3)
+    # The bars say "window", never "way out".
+    p.put(glass & (p.rect(23, 0, 2, 72) | p.rect(0, 40, 48, 2)), 1)
+    p.put(p.edge(glass, 0, 1), 2)
+    p.put(p.rect(0, 79, 48, 5), 1).put(p.rect(0, 79, 48, 1), 2)
+    for x, drip in ((3, 4), (9, 2), (13, 3), (19, 2)): p.put(p.rect(x, 83, 2, drip) | p.rect(46 - x, 83, 2, drip), 1)
+    return p
 
 
 def _candelabra():
@@ -154,7 +160,7 @@ def area():
     pics = shared()
     pics['capital'], pics['shaft'] = _pillar()
     pics.update(back=pic(BACK, BACK_ART), rock=rock(_rock(0)), rock2=variant(_rock(1), rock(_rock(0))), slick=_slick(), **lamps(LAMP_BODY, _great),
-                keyhole=_keyhole(), candelabra=_candelabra(), chain=pic(PROP, CHAIN))
+                night=_night(), candelabra=_candelabra(), chain=pic(PROP, CHAIN))
     pics['ledge'] = pic(ROCK, """
 3333333333333333
 3333333333333333
@@ -177,10 +183,10 @@ def area():
     lit = [[L, (17, 9, 2), (24, 16, 5), (27, 19, 7)], [L, (10, 4, 2), (24, 16, 5), (31, 27, 13)], [L, (2, 1, 1), (14, 7, 3), (31, 28, 16)],
            [L, (4, 2, 4), (15, 12, 14), (31, 31, 28)], [L, (6, 0, 2), (25, 3, 4), (31, 20, 14)], [L, (31, 22, 7), (4, 2, 1), (31, 31, 22)],
            [L, (31, 22, 7), (4, 2, 1), (31, 31, 22)], [(2, 1, 1), (12, 7, 4), (29, 5, 5), (31, 29, 22)]]
-    a = finish('Crossing', pics, ['keyhole', 'candelabra', 'chain', 'capital', 'shaft'], dark, lit)
+    a = finish('Crossing', pics, ['night', 'candelabra', 'chain', 'capital', 'shaft'], dark, lit)
     a['rooms'] = [
         ("########## #........# #........# #......... #......... #......L## ##^^###### ##########", [('capital', 11, 2), *[('shaft', 11, y) for y in (4, 6, 8, 10)], ('candelabra', 2, 2)], (96, 80)),
-        ("##......## #........# #........# #........# #........# #......... ......G... ##########", [('keyhole', 2, 4)], (56, 96)),
+        ("##......## #........# #........# #........# #........# #......... ......G... ##########", [('night', 3, 3)], (56, 96)),
         ("########## ~~..|...## ~~..|..=## ~~.o#--.## ~....:%.## #..!.:%..# #vv####^^# ##########", [('chain', 4, 2)], (32, 64)),
     ]
     return a

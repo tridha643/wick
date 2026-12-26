@@ -120,8 +120,11 @@ class Space:
         for y in range(r.h):
             for x in range(r.w):
                 c = r.g[y][x]
-                cells.append(ROCK if shut and (x, y) in doors else ROCK if c == '#' else SLICK if c == '~' else LEDGE if c == '-' else HAZARD if c in '^v'
-                             else (AIR if (x, y) in broken else ROCK) if c == '=' else ROCK if c == '|' else (AIR if lever else SLICK) if c == ':'
+                # The bake gives the rock above a doorway no grip.
+                if c == '#' and x in (0, r.w - 1) and any(row[x] == '.' for row in r.g[y + 1:y + 7]):
+                    c = '~'
+                cells.append(SLICK if shut and (x, y) in doors else ROCK if c == '#' else SLICK if c == '~' else LEDGE if c == '-' else HAZARD if c in '^v'
+                             else (AIR if (x, y) in broken else ROCK) if c == '=' else SLICK if c == '|' else (AIR if lever else SLICK) if c == ':'
                              else (AIR if burnt else SLICK) if c == '%' else (AIR if lever else WATER) if c in 'ue' else (AIR if burnt else STICKY) if c == 'i' else AIR)
                 marks.append(c in '^obdpDP')
         s.cells = bytes(cells)
