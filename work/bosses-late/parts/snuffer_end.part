@@ -227,7 +227,7 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.set("snuf_shown", 3)
     p.set("snuf_row", 0xFF)
     p.set("snuf_end", BLIND)
-    p.assign("glow", "glow_most")
+    p.assign("glow", "run_glow_max")
     p.set("split", 1)
     p.set("press", 0)
     p.set("dir", 0)
@@ -436,6 +436,9 @@ priv fn ending(mut p: pepper.sm83.Asm) {
     p.set("white", 6)
     p.set("shake", 30)
     p.set("palette_dirty", 1)
+    // The run is won there and then, whatever happens to the power. `area` and `room` stay as they are for the pages.
+    pepper.knight.call_far(mut p, "bank_beads")
+    pepper.knight.call_far(mut p, "run_win")
     p.call("say_great_lamp")
     p.call("snuf_great_at")
     p.store("qx")
@@ -505,15 +508,7 @@ priv fn ending(mut p: pepper.sm83.Asm) {
     p.call("fade_out")
     p.op([0xAF])
     for name in ["page_up", "press", "worn_bg", "worn_obj", "snuf_end", "boss_phase", "smoulder"] { p.store(name) }
-    // The next candle: the run's own way once it's there, or the box, as after a death.
-    if (p.labels.get_cloned("run_win") ?? 0) != 0 {
-        pepper.knight.call_far(mut p, "run_win")
-    } else {
-        p.op([0xAF])
-        for name in ["lamp_room", "blade", "found"] { p.store(name) }
-        pepper.knight.call_far(mut p, "run_save")
-    }
-    pepper.knight.call_far(mut p, "wake")
+    pepper.knight.call_far(mut p, "new_candle")
     // The engine still thinks he's dying: leave it nothing to finish.
     p.set("boss_wait", 2)
     p.ret()

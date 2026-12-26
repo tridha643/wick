@@ -61,7 +61,7 @@ pub fn slice() -> Vec<Room> {
 pub fn yard() -> Vec<Room> {
     let all = [
         boss_yard("boss yard", 0),
-        Room { name: "stand yard", area: 0, map_x: 1, map_y: 2, left: "", right: "", up: "stand yard", down: "stand yard", grid: "#########..#### #.............# #.............# #.............# #.............# #.............# #.............# #.............# ....b.........# ..*.....*...*.# #####..######## #####..########" },
+        Room { name: "stand yard", area: 0, map_x: 1, map_y: 2, left: "", right: "", up: "", down: "", grid: "#########..#### #.............# #.............# #.............# #.............# #.............# #.............# #.............# ....b.........# ..*.....*...*.# #####..######## #####..########" },
     ]
     for area in 1..6u8 { all.push(boss_yard("boss yard $area", area)) }
     all
@@ -69,7 +69,7 @@ pub fn yard() -> Vec<Room> {
 
 /// A plain room for each area's boss to be tried in.
 priv fn boss_yard(name: str, area: u8) -> Room {
-    Room { name: name.clone(), area: area, map_x: area, map_y: 3, left: "waking", right: "", up: "", down: "", grid: "############### #.............# #.............# #.............# #.............# #.............# #..--.....--..# #.............# #.............# .............B. ############### ###############" }
+    Room { name: name.clone(), area: area, map_x: area, map_y: 3, left: "", right: "", up: "", down: "", grid: "############### #.............# #.............# #.............# #.............# #.............# #..--.....--..# #.............# #.............# .............B. ############### ###############" }
 }
 
 /// Background props: room, prop, and its top left corner in tiles. Rock is drawn over them.
@@ -118,6 +118,37 @@ priv fn Room.deeper(r: Room) -> Room {
 pub fn Room.cell_of(r: Room, letter: u8) -> u8 {
     for y in 0..r.height() { for x in 0..r.width() { if r.letter(x, y) == letter { return (y * 16 + x).to_u8() } } }
     0
+}
+
+/// Where a reward stands in a room without a `*`: two cells as `cell_of` numbers them, bare floor with headroom, as near
+/// the bottom and the middle as there are. Nobody can stand between them and take the wrong one.
+pub fn Room.spots(r: Room) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in 0..2u64 {
+        let best: u64 = 999
+        let at: u8 = 0
+        for y in 1..r.height() - 1 {
+            for x in 1..r.width() - 1 {
+                let under = r.letter(x, y + 1)
+                if r.letter(x, y) != '.' || r.letter(x, y - 1) != '.' || under != '#' && under != '~' && under != '-' { continue }
+                let off = x * 2 + 1
+                let away = if off > r.width() { off - r.width() } else { r.width() - off }
+                let cost = away + (r.height() - 2 - y) * 5
+                if n == 1 {
+                    let first = (out[0] % 16).to_u64()
+                    if (if x > first { x - first } else { first - x }) < 2 { continue }
+                    if y != (out[0] / 16).to_u64() { cost += 20 }
+                }
+                if cost < best {
+                    best = cost
+                    at = (y * 16 + x).to_u8()
+                }
+            }
+        }
+        assert best < 999
+        out.push(at)
+    }
+    out
 }
 
 /// A room's number, or 0x80 and an area's for "area 0" to "area 5".
@@ -427,8 +458,8 @@ priv fn paint(room: Room, art: pepper.knight_scenery.Scenery) -> Canvas {
 
 priv fn nibble(c: u8) -> u8 { if c >= 'a' { c - 'a' + 10 } else { c - '0' } }
 
-/// `flag` is the next free save flag. Things the save remembers use one each.
-pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knight.Creature], mut flag: u8) -> Vec<u8> {
+/// Things the run remembers about a room have a bit each of its node's state, from the fifth up.
+pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knight.Creature]) -> Vec<u8> {
     let w = r.width()
     let h = r.height()
     let out: Vec<u8> = []
@@ -438,6 +469,7 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
     for c in canvas.colours { out.push(c) }
 
     let spawns: u64 = 0
+    let kept: u8 = 0
     for y in 0..h {
         for x in 0..w {
             for kind in 1..creatures.len() {
@@ -448,8 +480,9 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
                     out.push((x * 16).to_u8())
                     out.push((y * 16).to_u8())
                     if creatures[kind].remembered {
-                        flag += 1
-                        out.push(flag)
+                        assert kept < 4
+                        out.push(16u8 << kept)
+                        kept += 1
                     } else { out.push(0) }
                 }
             }

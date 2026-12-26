@@ -1,7 +1,7 @@
 # lines spent inside each routine (its children included) on the busiest frames. usage: cost.py label...
 from klib import *
 import sys
-g=G(boot=150); g.goto(4,100,176); g.clear(); g.w('masks',4); g.w('waves',0); g.w('ambush',0); g.step(2)
+g=G(boot=150); g.goto(96,100,176); g.clear(); g.w('masks',4); g.w('waves',0); g.w('ambush',0); g.step(2)
 m=g.p.memory; reg=g.p.register_file; tot={}; frame=[{}]; allf=[]
 def now(): return ((m[0xFF44]-144)%154)*114+ (0)
 open_=[]

@@ -1,6 +1,6 @@
 from klib import *
 # a boss fight at its busiest without the boss itself: hero swinging, six shots, eight throws, three crawlers
-g=G(boot=150); g.goto(5,100,144); g.step(70); end=[]; th=[]
+g=G(boot=150); g.goto(97,100,144); g.step(70); end=[]; th=[]
 import collections
 L={}
 def mark(n): return lambda _: L.setdefault(n,[]).append((g.p.memory[0xFF44]-144)%154)
