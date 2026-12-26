@@ -81,8 +81,8 @@ def alignment(g, n, name):
 
     if n!=CREDITS:
         assert bounds(17) is None, (name,'bottom margin')
-    start = {SHOP:6, TITLE:13, MIRROR:14, DEATH:11, ENDING:11,
-             PRIZES:14}.get(n,3)
+    start = {SHOP:6, TITLE:13, MIRROR:13, DEATH:11, ENDING:11,
+             PRIZES:3}.get(n,3)
     if n!=CREDITS:
         for y in range(start,17):
             for x in (0,19):
@@ -155,9 +155,16 @@ def alignment(g, n, name):
             assert line(g,16)[1:5]=='TAKE'
             edges(16)
             gap(img,112,128)
-    if n in (PRIZES,MIRROR):
-        centered(14)
-        centered(16)
+    if n==PRIZES:
+        assert bounds(13)[0]<=10 and bounds(15)[0]<=10
+        gap(img,88,104)
+        gap(img,104,120)
+    if n==MIRROR:
+        assert not bounds(13) and bounds(14)[0]<=10
+        gap(img,96,112)
+        if bounds(16):
+            gap(img,112,128)
+            assert bounds(16)[0]<=10
     if n==CABINET:
         assert bounds(1,14,19)[1]>=148
         assert bounds(3,1,19,9)==(8,151)
@@ -257,7 +264,7 @@ def instrument(g):
             if label == 'pg_light':
                 blocks = 64 if page(g)==MIRROR else 4
             if label == 'pg_reflect':
-                blocks = 92
+                blocks = 80
             if not read(g,'pg_film'):
                 turns.append((now-start)/140448)
             if m[0xff44] != 144:
@@ -735,6 +742,28 @@ def shelf(g):
         x = ((),(64,),(32,96),(16,64,112))[count][choice]
         brackets(g.p.screen.image.convert('RGB'),x,40,32,32)
         turn(g,'down')
+
+
+def doors():
+    for prize in (2,7):
+        g = rest()
+        g.w('run_prize',prize)
+        visit(g,6)
+        art_match(g,'prizes.png',(0,0,160,144))
+        for slot in range(2):
+            for phase in (0,1):
+                brackets(g.p.screen.image.convert('RGB'),24+64*slot,26,48,62,phase)
+                g.step(16)
+            if slot==0:
+                turn(g,'right')
+        assert line(g,13).strip()=='NO HITS'
+        assert g.p.memory[1,0x9c00+13*32+1]==3
+        tap(g,'a')
+        shot(g,PRIZES)
+        assert read(g,'run_prize')==prize
+        assert line(g,13).strip()==('NOT EARNED' if prize==2 else 'ALREADY TAKEN')
+        tap(g,'b',14)
+        finish(g)
 
 
 def smith():
@@ -1314,6 +1343,7 @@ def stock():
 
 
 def play():
+    doors()
     smith()
     oil_rack()
     upgrade_colors()
