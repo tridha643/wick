@@ -579,6 +579,10 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("anim_now anim_left anim_shown anim_count anim_steps anim_loops anim_mood")
     p.vars("mood_now mood_left mood_step mood_first mood_steps mood_hold healed finishing fidget")
     for name in ["anim_at", "anim_start", "body_at"] { p.array(name, 2) }
+    // What his feet left behind: its row in `hero_kicks` and the frames it has, bit 0 another picture follows, bit 1 it
+    // rides with him, and where. `drop` is how long he has been falling as fast as he can, `fell` his speed
+    // a frame ago, and `sprung` whether he has jumped since.
+    p.vars("kick_row kick_left kick_flags kick_x kick_y kick_flip drop fell sprung")
     p.array("body", 16)
     // Where a picture goes, which way it faces, and what is being sent to video memory: which row it is, how many
     // blocks are waiting, and where from.
@@ -2006,6 +2010,8 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
 
     // Stands him in doorway `run_arrive`, or beside the room's lamp when it isn't one.
     p.label("arrive")
+    // Dust stays in the room it was kicked up in.
+    zero(mut p, "kick_left")
     p.load("run_arrive")
     p.cp(4)
     p.jump_if(.NC, "arrive_awake")
@@ -7777,6 +7783,11 @@ priv fn show_picture(mut p: pepper.sm83.Asm, i: u64) {
     p.call("show_picture")
 }
 
+/// Frames at full falling speed before he throws up his arms, and before he lands on one knee. A whole jump on the level has
+/// nine of them, and two have twenty-four.
+const PLUNGE: u8 = 14
+const LONG_DROP: u8 = 28
+
 const HAND: u64 = 0
 const PALM: u64 = 1
 const STROKE: u64 = 2
@@ -7788,7 +7799,10 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.label("hero_draw")
     p.load("frozen")
     p.test_a()
-    p.when(.Z) { p => p.call("animate") }
+    p.when(.Z) { p =>
+        p.call("kick_step")
+        p.call("animate")
+    }
     p.call("flame_step")
     p.load("inv")
     p.and(4)
@@ -7843,6 +7857,8 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.op([0x78])
     row_of(mut p, "hero_arcs")
     show_picture(mut p, STROKE)
+    // Kicks use the same tiles.
+    zero(mut p, "kick_left")
     p.jump("draw_body")
 
     p.label("draw_held")
@@ -7902,8 +7918,33 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     row_of(mut p, "hero_flames")
     show_picture(mut p, FLAME)
 
-    // Beside a lamp, an arrow says which way to press.
     p.label("draw_hint")
+    // Last, so that a full line drops the dust and never him.
+    p.load("kick_left")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("kick_flags")
+        p.and(2)
+        p.when_else(.NZ, { p =>
+            p.assign("p_x", "feet_x")
+            p.assign("p_y", "feet_y")
+        }, { p =>
+            p.load("kick_x")
+            p.sub_var("cam_x")
+            p.add(16)
+            p.store("p_x")
+            p.load("kick_y")
+            p.sub_var("cam_y")
+            p.add(32)
+            p.store("p_y")
+        })
+        p.assign("p_flip", "kick_flip")
+        p.load("kick_row")
+        row_of(mut p, "hero_kicks")
+        show_picture(mut p, STROKE)
+    }
+
+    // Beside a lamp, an arrow says which way to press.
     p.load("near_lamp")
     p.test_a()
     p.ret_if(.Z)
@@ -7980,6 +8021,64 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.store("oam_i")
     p.ret()
 
+    // One frame of what his feet left, then its next picture.
+    p.label("kick_step")
+    p.load("kick_left")
+    p.test_a()
+    p.ret_if(.Z)
+    p.dec("kick_left")
+    p.ret_if(.NZ)
+    p.load("kick_flags")
+    p.and(1)
+    p.ret_if(.Z)
+    p.load("kick_row")
+    p.op([0x3C])
+    // Shows row A of `hero_kicks`.
+    p.label("kick_show")
+    p.store("kick_row")
+    row_of(mut p, "hero_kicks")
+    p.op([0x11, 6, 0, 0x19, 0x2A])
+    p.store("kick_left")
+    p.op([0x7E])
+    p.store("kick_flags")
+    p.ret()
+
+    // Animation A starts: what does it kick up? A landing only does on the frame he lands.
+    p.label("kick_off")
+    p.op([0x5F, 0x16, 0])
+    p.hl("hero_kick_of")
+    p.op([0x19, 0x4E, 0x0C])
+    p.ret_if(.Z)
+    p.op([0x0D])
+    p.load("ground")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("landed")
+        p.cp(13)
+        p.ret_if(.C)
+        // A long drop throws up more at a run too.
+        p.op([0x7B])
+        p.cp(animation("skim"))
+        p.when(.Z) { p =>
+            p.load("drop")
+            p.cp(LONG_DROP)
+            p.when(.NC) { p => p.op([0x0E, pepper.knight_hero.kick_id("plough")]) }
+        }
+    }
+    p.assign("kick_x", "px")
+    // His first frame in the air is already off the floor. The dust isn't.
+    p.op([0x7B])
+    p.cp(animation("take_off"))
+    p.load("py")
+    p.when(.Z) { p => p.op([0xC6, 4, 0xE6, 0xF8]) }
+    p.store("kick_y")
+    p.load("face")
+    p.test_a()
+    p.when(.NZ) { p => p.a(0x20) }
+    p.store("kick_flip")
+    p.op([0x79])
+    p.jump("kick_show")
+
     // Steps the animation, or cuts to a new one at once.
     p.label("animate")
     p.call("pick_animation")
@@ -7991,6 +8090,16 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("roll_time")
     p.cp(ROLL_FRAMES - 1)
     p.jump_if(.Z, "start_animation")
+    // So does every jump in the air.
+    p.load("sprung")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x78])
+        for own in ["flip", "wings"] {
+            p.cp(animation(own))
+            p.jump_if(.Z, "start_animation")
+        }
+    }
     p.load("anim_now")
     p.op([0xB8])
     p.jump_if(.NZ, "start_animation")
@@ -8031,6 +8140,8 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.label("start_animation")
     p.op([0x78])
     p.store("anim_now")
+    p.call("kick_off")
+    p.load("anim_now")
     row_of(mut p, "hero_animations")
     p.op([0x2A])
     p.store("anim_start")
@@ -8120,6 +8231,28 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
 
     // A = the animation for what the hero is doing. First match wins.
     p.label("pick_animation")
+    // When a frame's fall ends exactly on the floor nothing says he landed, so the poses see to it themselves.
+    p.load("ground")
+    p.test_a()
+    p.when_else(.Z, { p =>
+        // In the air only a jump makes him go up faster than he was.
+        p.load("fell")
+        p.add(0x80)
+        p.op([0x47])
+        p.load("vy")
+        p.store("fell")
+        p.add(0x80)
+        p.op([0xB8])
+        p.when(.C) { p => p.cp(0x80 - 40) }
+        p.op([0x9F])
+        p.store("sprung")
+    }, { p =>
+        p.load("fell")
+        p.sub(26)
+        p.cp(0x80 - 26)
+        p.when(.C) { p => p.set("landed", 14) }
+        zero(mut p, "fell sprung")
+    })
     p.load("asleep")
     p.test_a()
     p.when(.NZ) { p =>
@@ -8196,36 +8329,95 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
         p.a(animation("fire"))
         p.ret()
     }
+    // The frame he comes down on already is a landing, though nothing has said he stands yet.
+    p.load("landed")
+    p.xor(14)
+    p.op([0x47])
+    p.load("vy")
+    p.op([0xB0])
+    p.jump_if(.Z, "come_down")
     p.load("ground")
     p.test_a()
     p.when(.Z) { p =>
+        // The jumps in the air have moves of their own, from the frame of the press to the end of the move. Then he is opened
+        // out until he falls: nothing he has been through comes back.
         p.load("bounce")
-        p.op([0x47])
+        p.test_a()
+        p.when(.Z) { p =>
+            // C stays 0 unless he has jumped in the air, or is still in one of its moves though a kill gave the jump back.
+            p.load("winged")
+            p.op([0x4F])
+            p.load("sprung")
+            p.op([0xA1])
+            p.when(.NZ) { p =>
+                p.op([0x3D])
+                show_if(mut p, .Z, "flip")
+                p.a(animation("wings"))
+                p.ret()
+            }
+            p.load("anim_now")
+            p.op([0x47])
+            for own in ["flip", "wings"] {
+                p.cp(animation(own))
+                p.when(.Z) { p =>
+                    p.op([0x0C])
+                    p.call("still_playing")
+                    p.op([0x78])
+                    p.ret_if(.C)
+                }
+            }
+            p.cp(animation("unfurl"))
+            p.when(.Z) { p => p.op([0x0C]) }
+            p.op([0x79, 0xB7])
+            p.when(.NZ) { p =>
+                p.load("vy")
+                p.add(0x80)
+                p.cp(0x8A)
+                show_if(mut p, .C, "unfurl")
+            }
+        }
+        // Everything else goes by his speed, so a hop and a whole jump both read right.
         p.load("vy")
         p.op([0xCB, 0x7F])
         p.when(.Z) { p =>
-            p.cp(10)
-            show_if(mut p, .C, "top")
+            p.op([0x4F])
+            p.cp(FALL_TOP)
+            p.when_else(.C, { p => zero(mut p, "drop") }, { p =>
+                p.load("drop")
+                p.op([0x3C])
+                p.when(.NZ) { p => p.store("drop") }
+                p.load("drop")
+                p.cp(PLUNGE)
+                show_if(mut p, .NC, "plunge")
+            })
+            p.op([0x79])
+            for pose in [(10u8, "over"), (22, "open")] {
+                p.cp(pose.0)
+                show_if(mut p, .C, pose.1)
+            }
             p.a(animation("fall"))
             p.ret()
         }
-        p.cp(0xF0)
-        show_if(mut p, .NC, "top")
         p.op([0x4F])
-        p.load("winged")
-        p.test_a()
-        show_if(mut p, .NZ, "wings")
-        p.op([0x79])
+        zero(mut p, "drop")
+        p.load("bounce")
+        p.op([0x47, 0x79])
         p.cp(0xE0)
         p.when(.C) { p =>
             p.op([0x05])
             show_if(mut p, .Z, "bounce")
-            p.cp(0xD0)
-            show_if(mut p, .C, "take_off")
         }
-        p.a(animation("rise"))
+        for pose in [(0xD0u8, "take_off"), (0xDE, "drive"), (0xEC, "rise"), (0xF6, "tuck")] {
+            p.cp(pose.0)
+            show_if(mut p, .C, pose.1)
+        }
+        p.a(animation("top"))
         p.ret()
     }
+    p.load("landed")
+    p.test_a()
+    p.when(.Z) { p => p.store("drop") }
+    p.label("come_down")
     p.load("speed")
     p.test_a()
     p.when(.NZ) { p =>
@@ -8233,12 +8425,35 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
         p.load("turning")
         p.test_a()
         show_if(mut p, .NZ, "turn")
+        p.load("landed")
+        p.test_a()
+        show_if(mut p, .NZ, "skim")
         p.a(animation("run"))
         p.ret()
     }
+    // A long drop is held a little longer than an ordinary landing. Nothing waits for it.
+    p.load("anim_now")
+    p.cp(animation("slam"))
+    p.when(.Z) { p =>
+        p.call("still_playing")
+        p.a(animation("slam"))
+        p.ret_if(.C)
+    }
     p.load("landed")
     p.test_a()
-    show_if(mut p, .NZ, "land")
+    p.when(.NZ) { p =>
+        // Stopping out of a running landing, he only straightens up.
+        p.load("anim_now")
+        for low in ["skim", "steady"] {
+            p.cp(animation(low))
+            show_if(mut p, .Z, "steady")
+        }
+        p.load("drop")
+        p.cp(LONG_DROP)
+        show_if(mut p, .NC, "slam")
+        p.a(animation("land"))
+        p.ret()
+    }
     p.load("healed")
     p.test_a()
     show_if(mut p, .NZ, "healed")
@@ -8256,6 +8471,17 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.and(1)
     show_if(mut p, .NZ, "cuff")
     p.a(animation("tie"))
+    p.ret()
+
+    // Carry if the animation that plays once has frames left after this one. Keeps B.
+    p.label("still_playing")
+    p.load("anim_steps")
+    p.cp(1)
+    p.op([0x37])
+    p.ret_if(.NZ)
+    p.load("anim_left")
+    p.sub(2)
+    p.cp(0x7E)
     p.ret()
 }
 
