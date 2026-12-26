@@ -749,6 +749,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     // The old candle's words, how many are up, and the wall behind each: its tile, then its colours.
     p.vars("words arrival sputter shelf_wait bar_late")
     p.array("room_beams", 2)
+    pepper.knight_wax.memory(mut p)
     p.place("words_say", 0xCC00)
 }
 
@@ -1358,6 +1359,13 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
         p.op([0x78])
         p.cp(LATE - 1)
         p.jump_if(.C, "send_palettes")
+        p.ret()
+    }
+    p.load("wax_left")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.call("wax_vblank")
+        own_bank(mut p)
         p.ret()
     }
     p.load("send_map")
@@ -6489,6 +6497,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("shots_update")
+    pepper.knight_wax.update(mut p)
     zero(mut p, "shots_n")
     p.hl("shots")
     p.op([0x0E, SHOT_SLOTS])
@@ -9954,6 +9963,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.call("kick_step")
         p.call("animate")
+        pepper.knight_wax.pose(mut p)
     }
     p.call("flame_step")
     // Struck colours while something fills or strikes it.
@@ -10285,6 +10295,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.op([0x2A, 0x47, 0x7E])
     p.store("anim_left")
     p.op([0x78])
+    p.label("hero_pose")
     p.store("anim_shown")
     p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29])
     p.addr(0x01, "hero_frames", 0)
@@ -10817,6 +10828,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.hl("front")
     p.load("front_n")
     p.call("draw_list")
+    pepper.knight_wax.front(mut p)
     call_far(mut p, "hero_draw")
     p.load("boss_phase")
     p.test_a()
@@ -11058,6 +11070,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     // The candle's own shots.
     p.label("draw_cut")
     p.label("draw_shots")
+    pepper.knight_wax.draw(mut p)
     p.load("shots_n")
     p.test_a()
     p.ret_if(.Z)

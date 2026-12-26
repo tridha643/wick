@@ -24,7 +24,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Scatter | POINT BLANK | critical within one cell |
 | Gob | DROP IT ON HEADS | critical when it lands from above |
 | Long needle | LINE UP TWO | critical when one shot hits two or more |
-| Wax mines | LURE THEM OVER IT | critical on a creature that is charging or chasing |
+| Wax mines | SLASH THE MINE | lob a burning lump onto stone or a creature. A slash bats it for double damage. Another lump, a nearby creature or the fuse starts a chain. Each blast reaches about two cells each way |
 | Halo | SWAT A SHOT FIRST | critical for 3 seconds after it swats a shot |
 | Drain jet | PIN TO A WALL | critical on a creature pushed against a wall |
 | Moth swarm | DURING A KILL RUSH | critical while the kill rush lasts |

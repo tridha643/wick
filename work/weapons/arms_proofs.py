@@ -27,7 +27,7 @@ def equip(i,d=0):
  g.clear();g.w('layout',1);g.w('glow',9);g.w('dir',d);g.w('face',d);g.step(3)
  return g
 def practice(g,i,d=0,k=BRUTE,dist=None):
- if dist is None:dist={10:51,12:-13}.get(i,24)
+ if dist is None:dist={10:51}.get(i,24)
  x=72+dist*(1-2*d)
  g.put(0,k,x,80,240,1-d)
  g.w('inv',100);g.w('pin_flash',0);g.step(2)
@@ -55,7 +55,7 @@ def shoot(g,i,steps=18):
 def both_targets(i,d):
  for k in (CRAWLER,BRUTE,'boss'):
   g=equip(i,d)
-  dist={10:53,12:-13}.get(i,24)
+  dist={10:53}.get(i,24)
   sign=1-2*d
   if k=='boss':
    g.goto(YARD,100,144);g.w('inv',100);g.w('dir',d);g.w('face',d);g.w('layout',1);g.w('glow',9)
@@ -68,7 +68,7 @@ def both_targets(i,d):
   assert damage>0,(i,d,k,damage,calls(log,'power_hit'),g.info(),g.r('arm_arc'),g.r('arm_delay'))
 def rule(i,d,yes):
  g=equip(i,d);s=1-2*d
- dist={4:34,5:51 if yes else 32,9:15 if yes else 24,10:52 if yes else 20,12:-13,13:35}.get(i,24)
+ dist={4:34,5:51 if yes else 32,9:15 if yes else 24,10:52 if yes else 20,13:35}.get(i,24)
  x=practice(g,i,d,CRAWLER if i==4 else BRUTE,dist)
  g.a(0,'x',x);g.a(0,'open',100 if i!=6 or yes else 0);g.a(0,'dir',1-d)
  if i==0:g.w('after_roll',15 if yes else 0)
@@ -78,14 +78,17 @@ def rule(i,d,yes):
  if i==7:g.a(0,'hits',119 if yes else 120)
  if i==8:g.q.append((0xdc0f,55 if yes else 0))
  if i==11 and yes:g.put(1,BRUTE,72+51*s,80,200,1-d);g.a(1,'open',30)
- if i==12 and yes:g.a(0,'state',2);g.a(0,'wait',50)
+ if i==12 and yes:
+  # Strike a planted mine into a brute standing beyond the Pin's reach.
+  g.a(0,'x',72+52*s)
+  for a,v in enumerate([40,76+24*s,80,0,0,0,0,0]):g.w('shots',v,a)
  if i==13 and yes:
   for j,v in enumerate([90,72+18*s,0,72,0,0,0,0,56,1]):g.q.append((0xda80+j,v))
  if i==14 and yes:g.w('cells',128,80+((x+16 if not d else x-1)//16))
  if i==15:g.w('haste',30 if yes else 0)
  g.step()
  if i<8:palette(g,i,d,yes and i!=4)
- log=hit_log(g);shoot(g,i)
+ log=hit_log(g);shoot(g,0 if i==12 and yes else i)
  if i==4 and yes:
   assert g.a(0,'x')!=x,(i,d,x,'no drag')
   palette(g,i,d,True)
@@ -214,7 +217,12 @@ def path(i,d):
  if i==10:
   assert min(y)<y[0]<y[-1] and frames[-1][0][7]&128,(i,d,x,y,frames[-1])
  if i==12:
-  assert len(x)==30 and max(x)<0 and len(set(x))==1 and set(y)=={80},(i,d,x,y)
+  assert len(x)==30 and 0<x[0]<x[12] and min(y)<y[0]<y[-1]==80,(i,d,x,y)
+  assert len(set(x[12:]))==1 and len(set(y[12:]))==1,(i,d,x,y)
+  g.step(42)
+  assert g.r('shots',7)&128 and g.r('shots') and g.r('shake'), 'the fuse lights the blast'
+  g.step(23)
+  assert not g.r('shots')
  if i==13:
   assert x[0]<max(x) and x[-1]<=4 and len(x)<30 and y[-1]==80,(i,d,x,y)
  if i==15:

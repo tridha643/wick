@@ -86,7 +86,7 @@ No two weapons may play alike. If a player wouldn't change how they move, cut it
 | Scatter | wide, short blast that shoves | tough hopper |
 | Gob | lobbed arc that splashes; good over walls | spitter |
 | Long needle | slow, one shot pierces everything | treasure rooms |
-| Wax mines | drop them behind you while running | treasure rooms |
+| Wax mines | lob a sticky mine, bat it with a slash or set off a chain | treasure rooms |
 | Halo | a ring around you that also swats enemy shots | wisp |
 | Drain jet | a stream that pushes creatures into hazards | Cistern boss |
 | Moth swarm | slow moths that hunt for you | Mothwood boss |

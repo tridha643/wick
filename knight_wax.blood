@@ -1,0 +1,703 @@
+/// Wax mines. A live shot counts down to 11, then sixteen frames of the blast.
+/// Bytes 6 and 7 hold the carrier (slot + 1) and flags until ignition. The blast
+/// reuses them for the engine's victim mask. Bit 5 of byte 7 survives a bat.
+namespace pepper.knight_wax
+
+const MINE: u8 = pepper.knight_weapons.MINES
+const POP: u8 = 17
+const BAT: u8 = 32
+const FIRE: u8 = 11
+const WHITE: u8 = 10
+
+pub fn memory(mut p: pepper.sm83.Asm) {
+    p.vars("wax_page wax_left wax_x wax_y wax_first wax_pass")
+}
+
+fn slot(mut p: pepper.sm83.Asm) {
+    p.load("arm_slot")
+    p.op([0x6F,0x26,0xC6])
+}
+
+pub fn equip(mut p: pepper.sm83.Asm) {
+    p.op([0x79])
+    p.cp(MINE)
+    p.a(0)
+    p.when(.Z) { p => p.a(1) }
+    p.cp_var("wax_page")
+    p.when(.NZ) { p => p.store("wax_page"); p.set("wax_left",3) }
+}
+
+pub fn fixed(mut p: pepper.sm83.Asm) {
+    p.label("wax_batted")
+    p.load("arm_slot")
+    p.op([0xF6,7,0x6F,0x26,0xC6,0x7E])
+    p.and(BAT)
+    p.ret()
+
+    // Change only the projectile sheet. Divide the transfer across three blanks.
+    p.label("wax_vblank")
+    p.op([0xF0,0x44,0xD6,144,0xFE,7])
+    p.ret_if(.NC)
+    p.dec("wax_left")
+    p.op([0x7E])
+    for i in 0..3u64 {
+        p.cp(i.to_u8())
+        p.when(.Z) { p =>
+            let dest = 82*16 + i*192
+            p.load("wax_page")
+            p.test_a()
+            p.when_else(.Z,{ p =>
+                p.select_bank("arc_data")
+                p.addr(0x21,"arc_data",dest)
+            },{ p =>
+                p.select_bank("wax_tiles")
+                p.addr(0x21,"wax_tiles",i*192)
+            })
+            p.op([0x7C,0xE0,0x51,0x7D,0xE0,0x52])
+            p.io(0x53,(dest>>8).to_u8())
+            p.io(0x54,(dest&255).to_u8())
+            p.io(0x4F,1)
+            p.io(0x55,11)
+            p.io(0x4F,0)
+            p.ret()
+        }
+    }
+    p.ret()
+
+    // BCDE hold the victim expanded by a shot. Grow by another 26 across
+    // and 23 down, clipping the corners to approximate a 60 px circle.
+    p.label("wax_near")
+    p.op([0x2A,0xB7])
+    p.ret_if(.Z)
+    p.cp(POP)
+    p.jump_if(.C,"wax_radius")
+    p.op([0x2A,0x90,0xC6,4,0x91])
+    p.when(.NC) { p => p.cp(8); p.ret_if(.NC) }
+    p.op([0x7E,0x92,0xC6,4,0x93])
+    p.ret_if(.C)
+    p.cp(8)
+    p.ret()
+    p.label("wax_radius")
+    p.cp(POP-1)
+    p.when(.NZ) { p => p.op([0xAF,0xC9]) }
+    p.op([0x2A,0x90,0xC6,26,0xFE,10])
+    p.jump_if(.C,"wax_corner")
+    p.op([0x91])
+    p.when(.NC) { p =>
+        p.cp(52)
+        p.ret_if(.NC)
+        p.cp(42)
+        p.jump_if(.NC,"wax_corner")
+    }
+    p.op([0x7E,0x92,0xC6,23,0x93])
+    p.ret_if(.C)
+    p.cp(46)
+    p.ret()
+    p.label("wax_corner")
+    p.op([0x7E,0x92,0xC6,14,0x93])
+    p.ret_if(.C)
+    p.cp(28)
+    p.ret()
+
+    // A direct hit rides the victim for three frames. An armoured boss
+    // part mustn't use up the mask before a vulnerable part can be hit.
+    p.label("wax_stick")
+    p.load("m_i")
+    p.cp(192)
+    p.when(.Z) { p =>
+        p.load("part_does")
+        p.and(pepper.knight.PART_SOFT)
+        p.when(.Z) { p => p.op([0x37,0xC9]) }
+    }
+    p.op([0x7E,0xFE,POP])
+    p.when(.C) { p => p.op([0xAF,0xC9]) }
+    p.cp(POP+4)
+    p.ret_if(.C)
+    p.op([0x36,POP+3,0x2C])
+    p.load("m_i")
+    p.cp(192)
+    p.when(.C) { p =>
+        p.load("m_x")
+        p.add(4)
+        p.op([0x22])
+        p.load("m_y")
+        p.sub(9)
+        p.op([0x77])
+    }
+    slot(mut p)
+    p.op([0x7D,0xC6,3,0x6F,0xAF,0x22,0x22,0x2C])
+    p.load("m_i")
+    p.op([0x3C,0x77,0x37,0xC9])
+}
+
+pub fn wave(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(MINE)
+    p.when(.Z) { p =>
+        p.call("wax_near")
+        p.jump_if(.C,"arm_wave_hit")
+        p.jump("arm_wave_next")
+    }
+}
+
+pub fn outward(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(MINE)
+    p.when(.Z) { p =>
+        slot(mut p)
+        p.load("m_x")
+        p.op([0xC6,4,0x2C,0x96,0x2C,0x2C,0x77])
+    }
+}
+
+pub fn feel(mut p: pepper.sm83.Asm) {
+    p.load("blow")
+    p.and(127)
+    p.cp(pepper.knight.BLOW_SHOT)
+    p.when(.Z) { p =>
+        p.load("ember")
+        p.cp(MINE)
+        p.when(.Z) { p =>
+            p.op([0xAF])
+            p.store("l_stop")
+            p.store("l_shake")
+            p.store("l_slow")
+            p.ret()
+        }
+    }
+}
+
+pub fn update(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(MINE)
+    p.jump_if(.Z,"wax_update")
+}
+
+// Keep the flying lump ahead of the blade, never a whole trail or blast.
+// The enemy list gets the next draw if there are more than two neighbours.
+pub fn front(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(MINE)
+    p.when(.Z) { p =>
+        p.load("arm_halo")
+        p.test_a()
+        p.when(.NZ) { p =>
+            // A kill gives back glow. Don't let its long white pulse obscure his pose.
+            p.load("pin_flash")
+            p.cp(4)
+            p.when(.NC) { p => p.set("pin_flash",2) }
+        }
+        pepper.knight.call_far(mut p,"wax_front")
+    }
+}
+
+// On the ground the empty hand follows through, gathers the next lump and
+// winds back over the shoulder. Use his outfit's frames and palm anchors.
+pub fn pose(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(MINE)
+    p.when(.Z) { p =>
+        p.load("anim_now")
+        p.cp(pepper.knight_hero.animation_id("fire"))
+        p.when_else(.Z,{ p =>
+            p.load("gun_wait")
+            p.op([0x47])
+            p.cp(22)
+            p.when(.NC) { p => p.a(22) }
+            p.op([0x5F,0x16,0])
+            p.hl("wax_poses")
+            p.op([0x19,0x7E,0xC5])
+            p.call("hero_pose")
+            p.op([0xC1,0x78])
+            p.cp(14)
+            p.a(32)
+            p.when(.NC) { p => p.a(255) }
+            p.store_at("body",10)
+            p.jump("wax_done")
+            p.label("wax_poses")
+            for pair in [("fire_2",1u64),("up_1",2),("up_2",3),("fire_up_2",3),("fire_1",2),("fire_2",3),("slash_a2",3),("thrust_2",3),("slash_b1",3)] {
+                for _ in 0..pair.1 { p.op([pepper.knight_hero.frame_id(pair.0)]) }
+            }
+        },{ p =>
+            p.load("gun_wait")
+            p.cp(14)
+            p.when(.NC) { p =>
+                p.load_at("body",10)
+                p.and(32)
+                p.when(.NZ) { p => p.a(255); p.store_at("body",10) }
+            }
+        })
+        p.label("wax_done")
+    }
+}
+
+pub fn draw(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(MINE)
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p,"wax_draw")
+        p.ret()
+    }
+}
+
+// The low byte of each shot starts at 80, 88, ... A8.
+fn next(mut p: pepper.sm83.Asm, label: str) {
+    p.op([0x7D,0xE6,0xF8,0xC6,8,0x6F,0xFE,0xB0])
+    p.jump_if(.NZ,label)
+}
+
+pub fn combat(mut p: pepper.sm83.Asm) {
+    p.label("wax_launch")
+    // B counts live mines. D is the shortest remaining fuse, E its slot.
+    p.hl("shots")
+    p.op([0x06,0,0x16,255])
+    p.label("wax_oldest")
+    p.op([0x7E,0xFE,POP])
+    p.when(.NC) { p =>
+        p.op([0x04,0xBA])
+        p.when(.C) { p => p.op([0x57,0x5D]) }
+    }
+    next(mut p,"wax_oldest")
+    p.op([0x78,0xFE,3])
+    p.when(.NC) { p => p.op([0x6B,0x36,POP]) }
+    p.load("face")
+    p.test_a()
+    p.op([0x16,14,0x1E,3])
+    p.when(.NZ) { p => p.op([0x16,250,0x1E,253]) }
+    p.load("gun_aim")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0x16,4,0x1E,0]) }
+    p.load("px")
+    p.op([0x82])
+    p.store("shot_x")
+    p.op([0x7B])
+    p.store("shot_vx")
+    p.load("py")
+    p.sub(7)
+    p.store("shot_y")
+    p.load("gun_aim")
+    p.test_a()
+    p.a(254)
+    p.when(.NZ) { p =>
+        p.load("gun_aim")
+        p.cp(1)
+        p.a(248)
+        p.when(.NZ) { p => p.a(6) }
+    }
+    p.jump("arm_launch")
+
+    p.label("wax_update")
+    p.set("arm_blast",2)
+    p.set("shots_n",0)
+    p.hl("shots")
+    p.label("wax_loop")
+    p.op([0x7E,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x7D])
+        p.store("arm_slot")
+        p.inc("shots_n")
+        slot(mut p)
+        p.call("wax_tick")
+        slot(mut p)
+    }
+    next(mut p,"wax_loop")
+    p.ret()
+
+    p.label("wax_tick")
+    p.op([0x35,0x7E,0xFE,POP-1])
+    p.ret_if(.C)
+    p.jump_if(.Z,"wax_pop")
+    p.op([0x7D,0xC6,5,0x6F,0x2A,0xB7])
+    p.jump_if(.NZ,"wax_move")
+    p.op([0x7E,0xB7])
+    p.when(.NZ) { p =>
+        p.cp(193)
+        p.ret_if(.NC)
+        p.op([0x6F,0x26,0xC4,0x2A,0xC6,4,0x57,0x7E,0xD6,9,0x5F])
+        slot(mut p)
+        p.op([0x2C,0x72,0x2C,0x73])
+        p.ret()
+    }
+    p.load("hit_on")
+    p.test_a()
+    p.when(.NZ) { p => p.call("wax_bat") }
+    p.label("wax_move")
+    slot(mut p)
+    p.op([0x2C,0x46,0x2C,0x4E,0x2C,0x56,0x2C,0x5E,0x7A,0xB3])
+    p.ret_if(.Z)
+    // Probe the leading edges separately so the lump always rests outside the rock.
+    p.op([0x78,0x82,0x47,0x1F,0xAA,0x07])
+    p.jump_if(.C,"wax_stop")
+    p.op([0xCB,0x7A,0x78])
+    p.when(.Z) { p => p.add(7) }
+    p.store("qx")
+    p.op([0x79,0xC6,9])
+    p.call("probe_row")
+    p.cp(128)
+    p.jump_if(.NC,"wax_stop")
+    p.op([0x78,0xC6,4])
+    p.store("qx")
+    p.op([0x79,0x83,0x4F,0x1F,0xAB,0x07])
+    p.jump_if(.C,"wax_stop")
+    p.op([0xCB,0x7B,0x79])
+    p.when_else(.Z,{ p => p.add(15) },{ p => p.add(2) })
+    p.call("probe_row")
+    p.cp(pepper.knight_rooms.WATER)
+    p.when(.Z) { p => slot(mut p); p.jump("wax_pop") }
+    p.cp(128)
+    p.when(.NC) { p =>
+        p.op([0x79,0xE6,240,0x4F,0xCB,0x7B])
+        p.when(.NZ) { p => p.op([0x79,0xC6,16,0x4F]) }
+        slot(mut p)
+        p.op([0x2C,0x70,0x2C,0x71])
+        p.jump("wax_stop")
+    }
+    slot(mut p)
+    p.op([0x7E,0x2C,0x70,0x2C,0x71,0x2C,0x2C,0xE6,1])
+    p.when(.Z) { p =>
+        p.op([0x7E,0xC6,10,0xFE,16])
+        p.when(.C) { p =>
+            p.op([0x34])
+            // Vertical throws need to pass their apex; (0,0) means planted.
+            p.when(.Z) { p => p.op([0x7A,0xB7]); p.when(.Z) { p => p.op([0x34]) } }
+        }
+    }
+    // Flying wax striking a planted mine lights it.
+    p.op([0x7A,0xB7])
+    p.ret_if(.Z)
+    p.hl("shots")
+    p.label("wax_bump")
+    p.op([0x7E,0xFE,POP+4])
+    p.when(.NC) { p =>
+        p.op([0x2C,0x2A,0x90,0xC6,7,0xFE,15])
+        p.when(.C) { p =>
+            p.op([0x2A,0x91,0xC6,7,0xFE,15])
+            p.when(.C) { p =>
+                p.op([0x2A,0xB6])
+                p.when(.Z) { p => p.op([0x7D,0xE6,248,0x6F,0x36,POP]) }
+            }
+        }
+    }
+    next(mut p,"wax_bump")
+    p.ret()
+
+    p.label("wax_stop")
+    slot(mut p)
+    p.op([0x7D,0xF6,7,0x6F,0xCB,0x6E])
+    slot(mut p)
+    p.jump_if(.NZ,"wax_pop")
+    p.op([0x2C,0x2C,0x2C,0xAF,0x22,0x77])
+    p.ret()
+
+    p.label("wax_bat")
+    slot(mut p)
+    p.op([0x7D,0xF6,7,0x6F,0xCB,0x6E])
+    p.ret_if(.NZ)
+    slot(mut p)
+    for pair in [("hit_x","hit_w"),("hit_y","hit_h")] {
+        p.op([0x2C,0x7E,0xE5])
+        p.sub_var(pair.0)
+        p.add(10)
+        p.op([0x47])
+        p.load(pair.1)
+        p.add(12)
+        p.op([0xB8,0xE1])
+        p.ret_if(.C)
+    }
+    p.load("cut_face")
+    p.test_a()
+    p.a(7)
+    p.when(.NZ) { p => p.a(249) }
+    p.op([0x2C,0x22,0x36,253,0x2C,0x2C,0x2C,0xCB,0xEE])
+    slot(mut p)
+    p.op([0x36,POP+14])
+    p.ret()
+
+    p.label("wax_pop")
+    p.op([0x36,POP-1,0x2C,0x46,0x2C,0x4E,0x2C,0xAF,0x22,0x22,0x2C,0x22,0x7E,0xE6,BAT,0xF6,128,0x77])
+    p.load("arm_halo")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.set("arm_halo",19)
+        p.load("shake")
+        p.test_a()
+        p.when(.Z) { p => p.set("shake",4); p.set("shake_by",2) }
+        p.load("stop")
+        p.test_a()
+        p.when(.Z) { p => p.set("stop",2); p.set("stop_used",1) }
+    }
+    // Light neighbours in slot order, six frames apart.
+    p.hl("shots")
+    p.op([0x16,POP+5])
+    p.label("wax_chain")
+    p.op([0x7E,0xBA])
+    p.when(.NC) { p =>
+        p.op([0x2C,0x2A,0x90,0xC6,42,0xFE,85])
+        p.when(.C) { p =>
+            p.op([0x7E,0x91,0xC6,36,0xFE,73])
+            p.when(.C) { p =>
+                p.op([0x2D,0x2D,0x72,0x7A,0xC6,6,0x57])
+            }
+        }
+    }
+    next(mut p,"wax_chain")
+    p.ret()
+
+    pictures(mut p)
+}
+
+// 8 by 16 tiles in FIRE. A pair makes a round wax bomb. One wick sputters
+// down to the cap. Mirrored lips and drops fly out from a hot centre.
+const ART: str = """
+........ 2....... .......3 ........ ........ ........ ........ ........ .......1 ........ ........ ........ ......23 ........
+.......2 32...... ......33 2....... ........ ........ ........ .......1 ......12 ......1. ........ ........ ..2...23 ........
+......22 3....... .....233 32...... ........ ........ ........ ......12 .....123 .....12. ........ ........ ..32.233 ........
+.......1 ........ ......22 2....... .......2 ........ ........ ......13 .....132 .....21. ......11 ....1111 ...33233 ........
+......11 11...... .......1 1....... ......23 2....... ..1...11 .....123 ....1321 .....2.. ...12222 ........ .2.33333 ...2....
+....1123 3211.... ......11 11...... .......1 ........ ....1233 ....1233 ...12321 ....1... ........ ......12 ..233333 ..132...
+...12333 33321... .....123 321..... ......11 11...... ..123333 ....1332 ...1321. ........ .......1 ..122233 ..233333 ..1321..
+..123332 222221.. ...12233 33221... ....1233 3221.... .1233322 ...12332 ..1232.. ..12.... ..122333 12333333 23333333 .12321..
+.1233322 2222221. ..123332 222221.. ...13332 22221... 12332211 ...13321 ..1321.. ..21.... 23333333 ..223333 33333333 .132221.
+.1332222 2222111. ..133322 222211.. ..133222 222221.. 33221..1 ..123321 ..132... .131.... ..122222 ....1222 .2333333 .122211.
+.1322222 1221111. ..132222 222211.. ..132222 222211.. 2211.... ..133221 .1231... .32..... ........ .......1 ..233333 ..1211..
+.1221222 1221111. ..122212 221121.. ..122122 212111.. 1....... ..13321. .1321... .21..... ....1111 ..111111 ...33333 ...11...
+..122121 111111.. ..122211 221111.. ..122122 111111.. ....1... ..13321. .132.... 11...... ........ ........ ..23.233 ........
+...11221 11111... ..112211 111111.. ..112211 111111.. ........ .123321. .132.... ........ ........ ........ ..2...23 ........
+.....111 111..... ...11111 11111... ...11111 11111... ........ .123321. 1321.... ......2. ........ ........ ......23 ........
+........ ........ .....111 111..... .....111 111..... ........ .123321. 1321.... ........ ........ ........ .......3 ........
+"""
+
+fn paint(mut p: pepper.sm83.Asm, art: str) {
+    let cols = art.trim().split("\n")
+    for n in 0..14u64 {
+        for y in 0..16u64 {
+            let lo = 0u8
+            let hi = 0u8
+            for x in 0..8u64 {
+                let c = cols[y].byte(n*9+x)
+                let a = if c == '.' { 0u8 } else { c - '0' }
+                lo = lo << 1 | a & 1
+                hi = hi << 1 | a >> 1
+            }
+            p.op([lo,hi])
+        }
+    }
+}
+
+fn byte(n: i64) -> u8 { ((n+256)%256).to_u8() }
+
+fn spot(mut p: pepper.sm83.Asm, x: i64, y: i64, i: u8, colour: u8) {
+    p.op([byte(x),byte(y),82+2*i,colour])
+}
+
+fn pictures(mut p: pepper.sm83.Asm) {
+    p.label("wax_front")
+    p.set("wax_first",0)
+    p.load("shots_n")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("arm_count")
+    p.cp(3)
+    p.ret_if(.NC)
+    p.hl("shots")
+    p.label("wax_find")
+    p.op([0x7E,0xFE,POP])
+    p.when(.NC) { p =>
+        p.op([0x47,0x7D,0xF6,7,0x6F,0xCB,0x6E])
+        p.when(.NZ) { p =>
+            p.op([0x7D,0xE6,248,0x3C,0x6F])
+            p.store("wax_first")
+            p.call("wax_coords")
+            p.op([0x2C,0x7E,0xB7])
+            p.when(.Z) { p => p.hl("wax_hot"); p.jump("wax_list") }
+            p.op([0xCB,0x7E])
+            p.hl("wax_bat_right")
+            p.when(.NZ) { p => p.hl("wax_bat_left") }
+            p.jump("wax_list")
+        }
+    }
+    next(mut p,"wax_find")
+    p.ret()
+
+    p.label("wax_draw")
+    p.load("shots_n")
+    p.test_a()
+    p.ret_if(.Z)
+    // First the other live mines, then every burst. Never let the first
+    // wave take the last place on the next wick's scanline.
+    p.set("wax_pass",1)
+    p.call("wax_pass_draw")
+    p.set("wax_pass",0)
+    p.label("wax_pass_draw")
+    p.hl("shots")
+    p.label("wax_draw_next")
+    p.op([0x2A,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x47,0xFE,POP,0x3F,0x3E,0,0x17,0x4F])
+        p.load("wax_pass")
+        p.op([0xB9])
+        p.jump_if(.NZ,"wax_draw_skip")
+        p.load("wax_first")
+        p.op([0xBD])
+        p.jump_if(.Z,"wax_draw_skip")
+        p.op([0xE5])
+        p.call("wax_coords")
+        p.call("wax_show")
+        p.op([0xE1])
+    }
+    p.label("wax_draw_skip")
+    next(mut p,"wax_draw_next")
+    p.ret()
+    p.label("wax_coords")
+    p.op([0x2A,0x4F,0x7E,0xE5])
+    p.sub_var("cam_y")
+    p.store("wax_y")
+    p.op([0x79])
+    p.sub_var("cam_x")
+    p.store("wax_x")
+    p.op([0xE1,0xC9])
+
+    p.label("wax_show")
+    p.op([0x78])
+    p.cp(POP)
+    p.when(.C) { p =>
+        p.cp(6)
+        p.when(.C) { p =>
+            // Put a little pool only where there really is a floor.
+            p.load("wax_y")
+            p.op([0xC5,0xF5,0x2D,0x2A,0xC6,4])
+            p.store("qx")
+            p.op([0x7E,0xC6,16,0xE6,240,0x47])
+            p.call("probe_row")
+            p.cp(128)
+            p.when(.C) { p =>
+                p.op([0x78,0xC6,16,0x47])
+                p.call("probe_row")
+            }
+            p.cp(128)
+            p.when(.NC) { p =>
+                p.op([0x78,0xD6,16])
+                p.sub_var("cam_y")
+                p.store("wax_y")
+                p.hl("wax_pool")
+                p.call("wax_list")
+            }
+            p.op([0xF1])
+            p.store("wax_y")
+            p.op([0xC1,0x78])
+        }
+        p.op([0x3D,0x5F,0x87,0x83,0x3C,0x5F,0x16,0])
+        p.hl("wax_rings")
+        p.op([0x19,0x2A,0x66,0x6F])
+        p.jump("wax_list")
+    }
+    p.op([0x2C,0x56,0x2C,0x5E,0x7A,0xB3])
+    p.when(.NZ) { p =>
+        p.op([0x7A,0xB7])
+        p.when(.Z) { p => p.hl("wax_vertical"); p.jump("wax_list") }
+        p.op([0xCB,0x7A])
+        p.hl("wax_right")
+        p.when(.NZ) { p => p.hl("wax_leftward") }
+        p.jump("wax_list")
+    }
+    p.op([0x78,0xFE,POP+16])
+    p.when(.C) { p =>
+        p.and(2)
+        p.hl("wax_hot")
+        p.jump_if(.Z,"wax_list")
+    }
+    p.op([0x78,0xE6,4])
+    p.hl("wax_lit")
+    p.when(.Z) { p => p.hl("wax_low") }
+    p.label("wax_list")
+    // Read offsets from the centre. The last, expendable sprites are the trails.
+    p.op([0x2A,0xFE,128])
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.load("wax_x")
+    p.op([0x80,0xC6,8,0x47,0x3D,0xFE,167])
+    p.jump_if(.NC,"wax_skip")
+    p.op([0x4E])
+    p.load("wax_y")
+    p.op([0x81,0xC6,16,0x4F,0x3D,0xFE,159])
+    p.jump_if(.NC,"wax_skip")
+    p.load("oam_i")
+    p.cp(160)
+    p.ret_if(.NC)
+    p.op([0x5F,0x16,0xC0,0x79,0x12,0x1C,0x78,0x12,0x1C,0x23,0x2A,0x12,0x1C,0x2A,0x12,0x1C,0x7B])
+    p.store("oam_i")
+    p.jump("wax_list")
+    p.label("wax_skip")
+    p.op([0x23,0x23,0x23])
+    p.jump("wax_list")
+
+    p.label("wax_vertical")
+    spot(mut p,-4,0,0,FIRE)
+    spot(mut p,4,0,1,FIRE)
+    p.op([128])
+    p.label("wax_pool")
+    spot(mut p,-4,6,10,FIRE)
+    spot(mut p,4,6,10,FIRE+32)
+    p.op([128])
+    for face in [("wax_bat_right",1i64),("wax_bat_left",-1)] {
+        p.label(face.0)
+        let ink = if face.1 == 1 { FIRE } else { FIRE+32 }
+        spot(mut p,-4,0,0,FIRE)
+        spot(mut p,4,0,1,FIRE)
+        spot(mut p,-12*face.1,-4,11,ink)
+        p.op([128])
+    }
+    for pose in [("wax_right",0u8),("wax_leftward",1),("wax_lit",2),("wax_low",3),("wax_hot",4)] {
+        p.label(pose.0)
+        let i = if pose.1 < 2 { 0u8 } else if pose.1 == 2 { 2 } else { 4 }
+        let ink = if pose.1 == 4 { WHITE } else { FIRE }
+        spot(mut p,-4,0,i,ink)
+        spot(mut p,4,0,i+1,ink)
+        if pose.1 == 0 { spot(mut p,-12,2,10,FIRE); spot(mut p,-20,2,11,FIRE) }
+        if pose.1 == 1 { spot(mut p,12,2,10,FIRE+32); spot(mut p,20,2,11,FIRE+32) }
+        p.op([128])
+    }
+
+    p.label("wax_rings")
+    for n in 0..16u64 { p.addr(0x00,"wax_ring$n",0) }
+    for n in 0..16u64 {
+        p.label("wax_ring$n")
+        let r = [0i64,0,0,0,0,0,0,0,30,29,27,25,22,18,14,10][n]
+        if n >= 12 {
+            // The hot core stays solid for the hold, then tears open.
+            for s in [-1i64,1] {
+                let ink = if s < 0 { FIRE } else { FIRE+32 }
+                spot(mut p,4*s,0,12,if n == 15 { WHITE | (ink & 32) } else { ink })
+                if n >= 14 {
+                    spot(mut p,4*s,-8,12,ink)
+                    spot(mut p,4*s,8,12,ink+64)
+                    spot(mut p,12*s,0,12,ink)
+                }
+            }
+        }
+        if n >= 8 && n < 15 {
+            let edge = if n < 10 { 9u8 } else if n < 12 { 8 } else { 7 }
+            for s in [-1i64,1] {
+                let ink = if s < 0 { FIRE } else { FIRE+32 }
+                for h in [-1i64,1] {
+                    let attr = if h == 1 { ink+64 } else { ink }
+                    spot(mut p,s*(r-2),h*8,edge,attr)
+                    if n >= 9 { spot(mut p,s*(r*2/3),h*(r*2/3-2),edge,attr) }
+                    if n >= 10 { spot(mut p,s*4,h*(r-5),6,attr) }
+                }
+            }
+        }
+        if n >= 3 && n <= 10 {
+            let t = 10 - n.to_i64()
+            for s in [-1i64,1] {
+                spot(mut p,s*(13+2*t),-17-4*t+t*t/2+s*2,13,FIRE)
+                spot(mut p,s*(20+2*t),-6-2*t+t*t/2-s*2,13,FIRE)
+            }
+        }
+        p.op([128])
+    }
+    while p.rom.len()%16 != 0 { p.op([0]) }
+    p.label("wax_tiles")
+    paint(mut p,ART)
+    for _ in 0..128u64 { p.op([0]) }
+}

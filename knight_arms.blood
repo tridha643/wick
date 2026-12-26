@@ -114,7 +114,7 @@ pub fn embers() -> Vec<pepper.knight.Ember> {
         pepper.knight.Ember { id: pepper.knight_weapons.SCATTER_EMBER, name: "Scatter", says: "POINT BLANK", crit: "arm_close", damage: 2, every: 24, shots_per_glow: 1, speed: 4, life: 9, pellets: 3, knock: 6 },
         pepper.knight.Ember { id: pepper.knight_weapons.GOB_EMBER, name: "Gob", says: "DROP IT ON HEADS", crit: "arm_falling", damage: 3, every: 21, shots_per_glow: 2, speed: 3, life: 46, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.NEEDLE_EMBER, name: "Long needle", says: "LINE UP TWO", crit: "arm_lined", damage: 6, every: 26, shots_per_glow: 1, speed: 7, life: 30 },
-        pepper.knight.Ember { id: pepper.knight_weapons.MINES, name: "Wax mines", says: "LURE THEM OVER IT", crit: "arm_chase", damage: 6, every: 26, shots_per_glow: 1, speed: 0, life: 150, knock: 8 },
+        pepper.knight.Ember { id: pepper.knight_weapons.MINES, name: "Wax mines", says: "SLASH THE MINE", crit: "wax_batted", damage: 6, every: 22, shots_per_glow: 1, speed: 3, life: 88, knock: 12 },
         pepper.knight.Ember { id: pepper.knight_weapons.HALO_EMBER, name: "Halo", says: "SWAT A SHOT FIRST", crit: "arm_swat", damage: 4, every: 17, shots_per_glow: 2, speed: 3, life: 38, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.JET_EMBER, name: "Drain jet", says: "PIN TO A WALL", crit: "arm_wall", damage: 1, every: 4, shots_per_glow: 6, speed: 3, life: 13, knock: 5 },
         pepper.knight.Ember { id: pepper.knight_weapons.MOTHS, name: "Moth swarm", says: "DURING A KILL RUSH", crit: "arm_rush", damage: 1, every: 12, shots_per_glow: 2, speed: 2, life: 64, pellets: 3 },
@@ -135,7 +135,7 @@ pub fn bars(id: u8) -> [u8; 3] {
         let e = embers()[id.to_u64() - 8]
         damage = (e.damage * e.pellets).to_u64()
         frames = e.every.to_u64()
-        reach = match id { pepper.knight_weapons.GOB_EMBER => 55, pepper.knight_weapons.MINES => 18, pepper.knight_weapons.HALO_EMBER => 48, _ => e.speed.to_u64() * e.life.to_u64() }
+        reach = match id { pepper.knight_weapons.GOB_EMBER => 55, pepper.knight_weapons.MINES => 72, pepper.knight_weapons.HALO_EMBER => 48, _ => e.speed.to_u64() * e.life.to_u64() }
     }
     [(damage + 1).to_u8(), (8 - (frames + 2) / 4).to_u8(), if reach >= 84 { 7 } else { ((reach + 11) / 12).to_u8() }]
 }
@@ -175,6 +175,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.sub(pepper.knight_weapons.SPARK_EMBER)
     p.op([0x47,0x87,0x80])
     p.store("arm_gun")
+    pepper.knight_wax.equip(mut p)
     p.op([0xAF])
     p.store("arm_blast")
     p.store("arm_halo")
@@ -210,30 +211,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.load("arm_second")
     p.test_a()
     p.ret()
-    p.label("arm_chase")
-    p.load("m_i")
-    p.cp(192)
-    p.jump_if(.Z, "arm_false")
-    p.load("m_state")
-    p.cp(pepper.knight.RUSH)
-    p.jump_if(.Z, "arm_true")
-    p.test_a()
-    p.jump_if(.NZ, "arm_false")
-    p.load("m_open")
-    p.test_a()
-    p.jump_if(.NZ, "arm_false")
-    p.load("m_i")
-    p.op([0xC6,8,0x6F,0x26,0xDC,0x7E,0xFE,1])
-    p.jump_if(.NZ, "arm_false")
-    p.load("px")
-    p.sub_var("m_x")
-    p.op([0x07,0xE6,1])
-    p.cp_var("m_dir")
-    p.jump_if(.NZ, "arm_false")
-    p.call("gap")
-    p.cp(20)
-    p.jump_if(.C, "arm_false")
-    truth(mut p)
+    pepper.knight_wax.fixed(mut p)
     p.label("arm_swat")
     p.load("arm_halo")
     p.test_a()
@@ -923,16 +901,9 @@ fn projectiles(mut p: pepper.sm83.Asm) {
         p.jump("arm_launch")
     }
     p.cp(pepper.knight_weapons.MINES)
-    p.when(.NZ) { p => p.op([0xAF,0xC9]) }
-    p.load("face")
-    p.test_a()
-    p.a(247)
-    p.when(.NZ) { p => p.a(17) }
-    p.add_var("px")
-    p.store("shot_x")
-    p.assign("shot_y","py")
-    p.set("shot_vx",0)
-    p.a(1)
+    p.jump_if(.Z,"wax_launch")
+    p.op([0xAF,0xC9])
+    pepper.knight_wax.combat(mut p)
     p.label("arm_launch")
     p.store("shot_vy")
     p.assign("shot_life","e_life")
@@ -953,21 +924,6 @@ fn projectiles(mut p: pepper.sm83.Asm) {
         p.ret_if(.NZ)
         p.op([0x2C,0x2C,0x2C,0x2C,0x7E,0xC6,8,0xFE,14])
         p.when(.C) { p => p.op([0x34]) }
-        p.ret()
-    }
-    p.cp(pepper.knight_weapons.MINES)
-    p.when(.Z) { p =>
-        p.op([0x2C,0x2C,0x2C,0x2C,0x7E,0xB7])
-        p.ret_if(.Z)
-        p.op([0x2D,0x2D,0x7E,0xC6,16])
-        p.store("qy")
-        p.op([0x2D,0x7E,0xC6,4])
-        p.store("qx")
-        p.call("probe")
-        p.cp(128)
-        p.ret_if(.C)
-        p.load("arm_slot")
-        p.op([0xC6,4,0x6F,0x26,0xC6,0x36,0])
         p.ret()
     }
     p.cp(pepper.knight_weapons.HALO_EMBER)
@@ -1274,6 +1230,7 @@ fn blaze(mut p: pepper.sm83.Asm) {
     // `ladder` asks before it stops or shakes anything. What the Match does with a blow it does once a strike, and what
     // comes of one later, a body thrown or a burn, neither stops nor shakes.
     p.label("arm_feels")
+    pepper.knight_wax.feel(mut p)
     match_only(mut p)
     p.load("blow")
     p.and(127)
@@ -1823,6 +1780,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     // Run this wider test only while an actual blast is on screen. HL points
     // at life. BCDE hold the actor's rectangle expanded by one shot.
     p.label("arm_wave")
+    pepper.knight_wax.wave(mut p)
     p.op([0x2A,0xB7])
     p.when(.NZ) { p =>
         p.op([0x7D,0xC6,6,0x6F,0x7E,0xE6,128,0xF5,0x7D,0xD6,6,0x6F,0xF1])
@@ -1861,7 +1819,11 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.NEEDLE_EMBER)
     p.jump_if(.Z,"arm_mask")
     p.cp(pepper.knight_weapons.MINES)
-    p.jump_if(.Z,"arm_mask")
+    p.when(.Z) { p =>
+        p.call("wax_stick")
+        p.jump_if(.C,"arm_missed")
+        p.jump("arm_mask")
+    }
     p.cp(pepper.knight_weapons.HALO_EMBER)
     p.jump_if(.Z,"arm_mask")
     p.call("shot_waits")
@@ -1888,9 +1850,9 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.when(.Z) { p => p.call("arm_splash") }
-    p.cp(pepper.knight_weapons.MINES)
-    p.when(.Z) { p => p.call("arm_splash") }
+
     p.label("arm_accepted")
+    pepper.knight_wax.outward(mut p)
     p.load("arm_slot")
     p.op([0xC6,7,0x6F,0x7E,0xE6,64,0x2D,0x2D,0x2D])
     p.when(.Z) { p => p.op([0x7E]) }
