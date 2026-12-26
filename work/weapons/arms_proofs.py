@@ -48,7 +48,8 @@ def bench(i,d=0):
   g.step()
  return lost[0]/Q/10
 def lines(g):
- rows=[g.m(0xc000+j) for j in range(0,160,4) if g.m(0xc000+j)]
+ # What didn't fit is after the end, where it only shows on lines with room.
+ rows=[g.m(0xc000+j) for j in range(0,g.r('arm_ends'),4) if g.m(0xc000+j)]
  return max([sum(1 for y in rows if t<=y<t+16) for t in rows] or [0])
 def shoot(g,i,steps=18):
  g.press('a' if i in BLADES else 'b',n=2);g.step(steps)
@@ -72,7 +73,7 @@ def rule(i,d,yes):
  x=practice(g,i,d,CRAWLER if i==4 else BRUTE,dist)
  g.a(0,'x',x);g.a(0,'open',100 if i!=6 or yes else 0);g.a(0,'dir',1-d)
  if i==0:g.w('after_roll',15 if yes else 0)
- if i==1:g.w('streak',8 if yes else 7)
+ if i==1:g.w('streak',8 if yes else 0)
  if i==2:g.w('cut_next',2 if yes else 1);g.w('chain_wait',30)
  if i==3:g.a(0,'dir',d if yes else 1-d)
  if i==7:g.a(0,'hits',119 if yes else 120)
@@ -88,7 +89,15 @@ def rule(i,d,yes):
  if i==15:g.w('haste',30 if yes else 0)
  g.step()
  if i in BLADES:palette(g,i,d,yes and i!=4)
- log=hit_log(g);shoot(g,0 if i==12 and yes else i)
+ log=hit_log(g)
+ if i==1:
+  # Only what the threads end in can be critical: the string's last blow, when they all meet.
+  t=0
+  while len(calls(log,'power_hit'))<6 and t<70:g.hold(*(['a'] if t%2==0 else []));g.step();t+=1
+  hits=[b for _,b,_ in calls(log,'power_hit') if b&127<4]
+  assert len(hits)==6 and [bool(b&128) for b in hits]==[False]*5+[yes],(i,d,yes,hits,g.r('streak'))
+  return
+ shoot(g,0 if i==12 and yes else i)
  if i==4 and yes:
   assert g.a(0,'x')!=x,(i,d,x,'no drag')
   palette(g,i,d,True)
@@ -124,7 +133,7 @@ def pair(i,d):
   actors={o[k+2]//8 for k in range(0,160,4) if 0<o[k]<160 and 0<o[k+1]<168 and o[k+2]<56 and not o[k+3]&8}
   eq(actors,{0,1},f'both neighbours {i}/{d} frame {t}')
 # Blades with pictures and poses of their own.
-TRAILS=(0,3,6,7)
+TRAILS=(0,1,3,6,7)
 def pixels(i,d):
  g=equip(i,d);g.step(24);m=g.p.memory;seen=set()
  g.p.hook_deregister(0,SYM['after_vblank'])
@@ -158,7 +167,8 @@ def pixels(i,d):
  g.step(4);g.w('layout',0);g.step(2);g.press('up','b',n=2);g.step(34)
  g.w('py',49);g.w('vy',0);g.step(2);g.press('down','b',n=2);g.step(18)
  check_hooks()
- eq(seen,{i*5+j for j in ([0,2,3,4] if i==4 else range(5))},f'poses {i}/{d}')
+ # The needles' third and fourth stab have rows of their own.
+ eq(seen,{i*5+j for j in ([0,2,3,4] if i==4 else range(5))}|({40,41} if i==1 else set()),f'poses {i}/{d}')
 def palette(g,i,d,ready):
  # Read the palette in actual handheld OAM on both halves of the pulse.
  colours=set()

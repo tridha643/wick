@@ -8,9 +8,9 @@ A tape for each blade, both ways round: his string on a pair of creatures, one t
 rolling and jumping, a boss, then half a minute of buttons pressed at random among creatures, whose numbers come from the tape too.
 The game's dice read a clock that counts cycles, and a busy frame leaves some of its work to the next by the line the screen has
 reached. Any change of the drawing moves both, so both builds are given still ones."""
-import glob, os, random, shutil, subprocess, sys, tempfile
+import glob, os, random, re, shutil, subprocess, sys, tempfile
 import numpy as np
-HERE = os.path.dirname(os.path.abspath(__file__)); BLADES = 'pin needles match scissors hook whip hammer cap'.split()
+HERE = os.path.dirname(os.path.abspath(__file__)); BLADES = {n: i for i, n in enumerate('pin needles match scissors hook whip hammer cap'.split())} | {'fists': 17}     # by weapon number
 DRAWN = set('''oam_i oam_was s_x s_y s_tile s_attr p_x p_y p_tile p_flip p_paint arc_wide arc_high qx qy at_x at_y feet_x feet_y fx_kind fx_x fx_y fx_next count digit rows wide list_end draw_i draw_first drawn_1 drawn_2
  anim_now anim_left anim_shown anim_count anim_steps anim_loops anim_mood anim_start mood_now mood_left mood_step mood_first mood_steps mood_hold fidget send_n send_blocks send_src send_dst shown worn_obj
  pw_x pw_y palette_dirty arm_arc arm_body arm_extras arm_gives arm_skip arm_mark marks_due arm_count marks_from marks_to marks_ahead pips_from pips_to arm_keeps w_moves pw_at pw_front pw_shown
@@ -18,11 +18,14 @@ DRAWN = set('''oam_i oam_was s_x s_y s_tile s_attr p_x p_y p_tile p_flip p_paint
 PLACES = set('bank_next bank_now w_crit w_crit_2 e_crit e_crit_2 body_at body pictures anim_at sends k_bank bk_bank'.split())     # where things lie in the ROM
 
 def still(rom):
-    """The clock out of the dice, `random` and `dust`, and the line of the screen out of `lines_gone` and the wax, by which a busy frame leaves work to the next."""
+    """The clock out of the dice, `random` and `dust`, and the line of the screen out of `lines_gone` and the wax, by which a busy frame leaves work to the next.
+    A first tip (`pg_first_tip`) doesn't wait for a calm frame and a short sprite list either, nor do sparks (`SPARKS_BY`)."""
     rom = bytearray(rom)
     for was, now, n in ((b'\xC6\x2F\x47\xF0\x04\xA8', b'\xC6\x2F\x47\xAF\x00\xA8', 1), (b'\xF0\x04\x57\xFA', b'\xAF\x00\x57\xFA', 1), (b'\xF0\x44\xD6\x90', b'\x3E\x98\xD6\x90', None)):
         assert rom.count(was) == (n or rom.count(was)) > 0, (was, rom.count(was)); rom = rom.replace(was, now)
-    return rom
+    rom, n = re.subn(rb'\xF0\x44(\xFE\x60\xD2..)\xFA..(\xFE\x40\xD2)', lambda m: b'\xAF\x00' + m[1] + b'\xAF\x00\x00' + m[2], rom, flags=re.S); assert n == 1, n
+    rom = rom.replace(b'\xF0\x44\xFE\x76\xD2', b'\xAF\x00\xFE\x76\xD2')
+    return bytearray(rom)
 def symbols(root):
     out = {}
     for l in open(root + '.sym'): a, n = l.split(); out[n] = int(a[:2], 16), int(a[3:], 16)
@@ -89,7 +92,7 @@ if __name__ == '__main__':
     old, new, *want = sys.argv[1:]; tmp = tempfile.mkdtemp(); sy = {}; jobs = []; wrong = 0; way = os.environ.get('BEND')
     for tag, d in (('old', old), ('new', new)):
         root = os.path.join(d, 'build/wick-knight'); sy[tag] = symbols(root); rom = still(open(root + '.gbc', 'rb').read())
-        if tag == 'new' and way: bend(rom, sy[tag], BLADES.index(want[0]), int(way))
+        if tag == 'new' and way: bend(rom, sy[tag], BLADES[want[0]], int(way))
         os.makedirs(os.path.join(tmp, tag, 'build')); [shutil.copy(q, os.path.join(tmp, tag)) for q in glob.glob(os.path.join(d, '*.blood'))]; open(os.path.join(tmp, tag, 'build/wick-knight.gbc'), 'wb').write(rom); open(os.path.join(tmp, tag, 'build/wick-knight.sym'), 'w').write(open(root + '.sym').read())
     for blade in want or BLADES:
         for side in (0, 1):
@@ -97,7 +100,7 @@ if __name__ == '__main__':
     run = []; todo = jobs[:]; bad = []
     while todo or run:
         while todo and len(run) < int(os.environ.get('JOBS', 4)):
-            blade, side, tag = j = todo.pop(0); run.append((j, subprocess.Popen([sys.executable, __file__, 'play', os.path.join(tmp, tag, 'build/wick-knight'), str(BLADES.index(blade)), str(side), os.path.join(tmp, '%s%d%s.npy' % j)])))
+            blade, side, tag = j = todo.pop(0); run.append((j, subprocess.Popen([sys.executable, __file__, 'play', os.path.join(tmp, tag, 'build/wick-knight'), str(BLADES[blade]), str(side), os.path.join(tmp, '%s%d%s.npy' % j)])))
         j, p = run.pop(0); p.wait() == 0 or bad.append(j)
     assert not bad, bad
     for blade in want or BLADES:

@@ -34,6 +34,8 @@ def boxes():
     return [tuple(map(int, q)) for q in re.findall(r'\((-?\d+), ?(-?\d+), ?(-?\d+), ?(-?\d+)\)', m.group(1))]
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../..')
 BLADES = ['pin', 'needles', 'match', 'scissors', 'hook', 'whip', 'hammer', 'cap']; NAMES = ['first', 'second', 'heavy', 'up', 'down']
+MORE = {('needles', 'third'): 40, ('needles', 'fourth'): 41, ('needles', 'burst'): 42, ('needles', 'pull'): 43}     # strokes past every blade's five
+def index(blade, name): return MORE[blade, name] if (blade, name) in MORE else BLADES.index(blade) * 5 + NAMES.index(name) if name in NAMES else None
 ACTIVE = [5, 3, 6, 4, 6, 6, 6, 5]
 TINTS = [[(2, 2, 5), (18, 22, 27), (31, 31, 31)], [(2, 2, 5), (14, 22, 29), (31, 31, 31)], None, [(2, 2, 5), (21, 21, 23), (31, 31, 31)], [(2, 3, 5), (13, 19, 22), (28, 31, 31)],
          [(1, 4, 2), (10, 21, 8), (29, 31, 23)], [(5, 3, 1), (25, 18, 6), (31, 29, 17)], [(4, 2, 4), (26, 16, 6), (31, 30, 25)]]
@@ -66,7 +68,9 @@ def packs(st, name):
 
 def check(blade, name, st, packed):
     """What of the box isn't drawn solid, or is drawn past it: (window, box, ink)."""
-    b = BLADES.index(blade); i = (b * 5 + NAMES.index(name)) * 2; bad = []
+    b = BLADES.index(blade); i = index(blade, name); bad = []
+    if i is None or i * 2 >= len(BOX): return bad
+    i *= 2
     for win, (f0, f1) in enumerate(((0, 3), (3, ACTIVE[b]))):
         if f1 <= f0: continue
         t = -st.wind; seen = []
@@ -105,8 +109,9 @@ def sheet(blade, path, z=3):
                             e = (ox + k[0], oy + k[1])
                             if 0 <= e[0] < w and 0 <= e[1] < h: im.putpixel(e, c8((FIRE if f else TINTS[b])[q['a'][b_, a] - 1]))
             im = im.resize((w * z, h * z), 0); g = ImageDraw.Draw(im); r = t - st.wind
-            if 0 <= r < ACTIVE[b]:
-                x0, x1, y0, y1 = BOX[(b * 5 + NAMES.index(name)) * 2 + (r >= 3)]; g.rectangle(((ox + x0) * z - 1, (oy + y0) * z - 1, (ox + x1 + 1) * z, (oy + y1 + 1) * z), outline=(200, 60, 60))
+            n_ = index(blade, name)
+            if 0 <= r < ACTIVE[b] and n_ is not None and n_ * 2 < len(BOX):
+                x0, x1, y0, y1 = BOX[n_ * 2 + (r >= 3)]; g.rectangle(((ox + x0) * z - 1, (oy + y0) * z - 1, (ox + x1 + 1) * z, (oy + y1 + 1) * z), outline=(200, 60, 60))
             at_ = (i * (w * z + 4), j * (h * z + 14)); o.paste(im, at_)
             d.text((at_[0] + 2, at_[1] + h * z), '%s %d-%d  %s  %d sprites, %d firm, %d a line%s' % (name, r, r + hold - 1, steps[0][0], len(q['spots']), q['firm'], q['line'], '  ink %d light %d' % ((q['a'] > 0).sum(), (q['a'] == 3).sum()) + '  TOO MANY' if len(q['spots']) > 11 or q['line'] > 5 else '  ink %d light %d' % ((q['a'] > 0).sum(), (q['a'] == 3).sum()) + ('  -%d' % q['spare'] if q['spare'] else '')), fill='white'); t += hold
     o.save(path)

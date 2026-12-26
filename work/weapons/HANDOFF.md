@@ -18,7 +18,7 @@ Numbers from `group4.py`, damage a second against a brute that stands still:
 | Blade | One | Four, 14 pixels apart | Four, 18 apart |
 |---|---|---|---|
 | Pin | 9.6 | 24 | 19.2 |
-| Twin needles | 11.6 | 35.5 | 23.6 |
+| Twin needles | 11.9 | 58.1 | 48.3 |
 | Match spear | 12.75 | 73.95 | 62.5 |
 | Scissors | 9.8 | 29.4 | 23.8 |
 | Fishhook | 9.8 | 32.4 | 22.8 |
@@ -26,7 +26,7 @@ Numbers from `group4.py`, damage a second against a brute that stands still:
 | Bell hammer | 9.9 | 29.7 | 26.5 |
 | Snuffer's cap | 10 | 30 | 20 |
 
-Against one creature the Match has 1.29 times the middle of the other seven. The other seven stay within 1.21 of each other. `bosses.py` plays the five bosses with any blade.
+Against one creature the Match has 1.29 times the middle of the other seven. The other seven stay within 1.24 of each other. `bosses.py` plays the five bosses with any blade.
 
 ## Blades with looks of their own
 
@@ -38,6 +38,21 @@ The Pin and the Bell hammer have pictures, poses and marks of their own; the oth
 - **Full lines:** each picture lists its firm sprites first and what gives way last, his flame's at the very end. `strokes.pack` picks the cut into sprites that loses least beside two creatures. `arm_lines` counts body, creatures, the firm part, the pips over his head, the rest of the stroke, marks, effects, always in that order, so nothing blinks.
 - **Marks:** a plain hit leaves the blade's own cut instead of the star. `MARKS` says which way it slants for each stroke, `weapon_marks` has the tiles, 160 bytes a blade in the place of the Match's flames.
 - **Proof that play is the same:** `same_play.py OLD NEW` plays the same tapes on two builds and compares more than a thousand named bytes and the sound chip on every frame. `BEND=0`, `1` or `2` flips one bit first, which it has to catch.
+
+## The Twin needles: needle and thread
+
+These were rebuilt, play and all. Everything is in `needles()` of `knight_arms.blood`, in the bank with `combat`; the fight's bank only has the calls.
+
+- **String:** four stabs, each with a row and a pose of its own, then both needles cross. He creeps on while he stabs, unless someone is within 24 pixels.
+- **Threads:** a hit sews a creature on for 120 frames, four at most. `arm_drag` counts for each. A thread is four sprites from his hands to the farthest one on it, above the creatures' rows, which are full at ten sprites already. Slack or tight, it gives way to the stroke.
+- **The pull:** the cross, the stab upwards and the dash strike hold on their last frame while `pull` counts down. Light creatures go six pixels a frame to the middle by `go_step`, so walls and edges stop them. Heavy ones and bosses only jerk. Then `burst_age` runs: one blow for everyone on a thread and whoever is near, five quarter hits more for each thread after the first.
+- **Critical:** only the burst, when the threads are gold: after 8 hits in a row, or 6 with Keen. Then the count starts again.
+- **Freezes:** stabs none, the first kill of a stroke 3 frames, the burst 4 and one short shake. The last kill in a room keeps its own.
+- **Where the burst opens:** where the threads meet, but on the ground at least 22 pixels ahead of him (`AHEAD`), so it never hides him. Its biggest picture comes as the freeze ends, then it thins out, nine frames in all.
+- **Crowds:** two sprites of a slim stab are only a loose slab, so among three or more `arm_yields` keeps up to four of theirs in front. `three_abreast` in `blade_write.py` lists them so that no more than three share a line.
+- **Too full a line**, for every blade: a sprite `arm_lines` has no room for goes to the end of the list (`arm_moves`) instead of vanishing, so its rows still show wherever a line has room. Outside boss rooms the guard may start until line 92.
+- **Late frames:** from line 108 on (`YIELDS_BY`) the threads aren't drawn, and what would move behind a crowd is left out. Sparks wait from line 118 on (`SPARKS_BY`). While the cross still hits, nobody is dragged (`watching`), so one frame never pays for both.
+- **Memory:** their variables are at `C0DA` to `C0EB`, right after the fists'.
 
 ## B4 weapons ready to join
 

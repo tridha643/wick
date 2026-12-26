@@ -45,20 +45,46 @@ const MATCH_FRAMES: u8 = 24
 /// the first of its four pictures in `weapon_arcs`: two while he's driven along, two for the stop. `begins` runs once.
 /// It takes the place of the next stroke in the chain, never the last one. A blade that isn't here slashes as ever.
 struct Lunge { blade: u8, row: u8, begins: str }
-const LUNGES: [Lunge; 2] = [
+const LUNGES: [Lunge; 3] = [
     Lunge { blade: pepper.knight_weapons.MATCH, row: LUNGE_ROWS, begins: "match_charges" },
+    Lunge { blade: pepper.knight_weapons.NEEDLES, row: NEEDLE_LUNGE, begins: "needles_charge" },
     Lunge { blade: pepper.knight_fists.FISTS, row: 134, begins: "fists_leaps" },
 ]
 /// The first row of `weapon_arcs` that is part of a lunge, and the first after the last.
 const LUNGE_ROWS: u8 = 130
-const LUNGE_ENDS: u64 = 134
+const LUNGE_ENDS: u64 = 138
 /// How long a creature the Match's goes through stays helpless: until the thrust after it lands.
 const DRIVEN: u8 = 44
+
+/// Rows of the needles' cross, of their stab upwards and of what they do out of a dash.
+const NEEDLE_CROSS: u8 = 21
+const NEEDLE_UP: u8 = 24
+const NEEDLE_LUNGE: u8 = 134
+/// How many threads they can have out, how long one holds, and how many hits in a row turn them to gold.
+const SEWN_MOST: u8 = 4
+const SEWN: u8 = 120
+/// Frames of the pull, and pixels a frame that it drags whoever is light enough.
+const PULL: u8 = 7
+const DRAGGED: u8 = 6
+/// The burst is at least this far in front of him.
+const AHEAD: u8 = 22
+/// The threads leave the last places of the sprite list to others.
+const THREADS_BY: u8 = 144
+/// The scanline from which on the part of a stroke that would move behind a crowd is left out, and so are the threads.
+const YIELDS_BY: u8 = 108
+/// Then the burst: frames in which it hits, in which it's seen, for how long it stops the world, and how long it shakes.
+const BURST_HURTS: u8 = 3
+const BURST_ENDS: u8 = 10
+const BURST_STOP: u8 = 4
+const BURST_SHAKE: u8 = 8
+/// He creeps on with every stab unless someone is this near.
+const CREEPS: u8 = 24
+const ACTORS: u8 = 12
 
 /// What every stroke of every blade hits: left, right, top and bottom from the point between his feet, right and bottom included.
 /// Two for each stroke, first, second, last, up and down: its first three frames, then the rest. They were once measured from the art.
 /// The art changes, these don't: `blade_moves.py` draws the solid part of each stroke to fit them.
-const BOXES: [(i64, i64, i64, i64); 80] = [
+const BOXES: [(i64, i64, i64, i64); 84] = [
     // Pin
     (4, 26, -26, -4), (4, 26, -26, -4),
     (4, 26, -26, -4), (4, 26, -26, -4),
@@ -66,11 +92,11 @@ const BOXES: [(i64, i64, i64, i64); 80] = [
     (-8, 7, -50, -21), (-8, 7, -50, -21),
     (-8, 7, -2, 10), (-8, 7, -2, 10),
     // Twin needles
-    (12, 34, -14, -12), (21, 35, -14, -12),
-    (15, 37, -12, -10), (24, 38, -12, -10),
-    (17, 39, -20, -6), (26, 40, -19, -6),
-    (-1, 7, -52, -28), (-1, 7, -53, -37),
-    (0, 8, -8, 12), (0, 8, 1, 13),
+    (5, 45, -21, -7), (5, 45, -21, -7),
+    (5, 45, -21, -7), (5, 45, -21, -7),
+    (5, 48, -25, -4), (5, 48, -25, -4),
+    (-4, 10, -55, -26), (-4, 10, -55, -26),
+    (-4, 11, -9, 14), (-4, 11, -9, 16),
     // Match
     (2, 50, -22, -6), (2, 50, -25, -5),
     (2, 50, -17, -1), (2, 50, -20, -1),
@@ -107,13 +133,16 @@ const BOXES: [(i64, i64, i64, i64); 80] = [
     (16, 39, -40, -6), (16, 39, -31, -1),
     (-12, 11, -61, -27), (-12, 11, -66, -36),
     (-8, 15, -16, 18), (-8, 15, -7, 23),
+    // The third and the fourth stab of the needles' storm
+    (5, 46, -18, -11), (5, 46, -18, -11),
+    (5, 45, -18, -5), (5, 45, -18, -5),
 ]
 
 /// The cut each stroke leaves across whoever it hits, first, second, last, up and down: 0 for the old star, or CUT_MARK and one of the
 /// blade's two pictures, slanting down the way he strikes or level. MARK_FLIP turns the slanting one to go up.
 const MARKS: [[u8; 5]; 8] = [
     [CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_FLIP, CUT_MARK],
-    [0, 0, 0, 0, 0],
+    [CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL],
     [0, 0, 0, 0, 0],
     [CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK],
     [0, 0, 0, 0, 0],
@@ -158,8 +187,8 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.NEEDLES, name: "Twin needles", says: "8 HITS IN A ROW", crit: "crit_streak",
-            damage: 1, heavy: 1, steps: 5, every: 5, pause: 23, active: 3, knock: 0, shove: 3, stun: 12,
-            near: box(12,18,24,3), far: box(17,20,24,15), moves: ["quick_a","quick_b","thrust","air_a","air_b","thrust","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            damage: 1, heavy: 2, steps: 5, every: 5, pause: 10, active: 3, knock: 0, shove: 3, stun: 12,
+            near: box(5,21,41,15), far: box(5,25,44,22), moves: looks("needles"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.MATCH, name: "Match spear", says: "3RD THRUST IGNITES", crit: "crit_last_step",
@@ -251,6 +280,14 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     }
     // How far into a stroke its pictures start, the mark it leaves, and whether the blade's tiles still have to be sent. Then where in the sprite list the marks begin and end, and the pips over him begin and end.
     p.vars("arm_skip arm_mark marks_due marks_from marks_to marks_ahead pips_from pips_to arm_keeps")
+    // Between the fists' and the variables: where the sprite list ended before `arm_lines` moved any of it, whether the blade
+    // watches every creature, the needles' threads, their pull and the burst, and where that is.
+    let at: u64 = 0xC0DA
+    for name in "arm_ends watching pull burst_age burst_heavy sewn sewn_gold boss_sewn mid_x mid_y x_low x_high y_low y_high far_off far_x far_y thread_look".split(" ") {
+        p.place(name,at)
+        at += 1
+    }
+    assert at <= 0xC100
     pepper.knight_rack.memory(mut p)
 
     p.label("arms_look")
@@ -264,6 +301,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.store("marks_due")
         p.op([0xAF])
         for i in 0..12u64 { p.store_at("arm_drag",i) }
+        for name in ["pull","burst_age","sewn","boss_sewn"] { p.store(name) }
         p.ret()
     }
     p.sub(pepper.knight_weapons.SPARK_EMBER)
@@ -455,19 +493,25 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_pose"); p.ret() }
     pepper.knight_shots.carry(mut p)
+    p.load("pull")
+    p.hl("burst_age")
+    p.op([0xB6])
+    p.jump_if(.NZ,"pose_pulls")
+    p.load("cut")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("blade")
+        p.cp(pepper.knight_weapons.MATCH)
+        p.jump_if(.Z,"match_pose")
+        p.jump("draw_held")
+    }
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
-    p.when(.NC) { p =>
-        p.load("cut")
-        p.test_a()
-        p.jump_if(.NZ,"draw_lunge")
-    }
+    p.jump_if(.NC,"draw_lunge")
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_pose")
     p.load("cut")
-    p.test_a()
-    p.jump_if(.Z,"draw_held")
     p.op([0x3D,0x47])
     // After eight frames of it, a run or a fall may have taken him out of the pose that holds the blade.
     p.sub_var("arm_delay")
@@ -490,10 +534,12 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.op([0x09,0x7E])
     p.cp(255)
     p.jump_if(.Z,"draw_held")
+    p.label("arm_shown")
     p.op([0xF5])
     p.load("cut_face")
     p.call("face_by")
     p.op([0xF1])
+    p.label("arm_placed")
     picture(mut p,"weapon_arcs")
     // What only trails after the blade gives way on a full line.
     p.op([0xE5,0x11,6,0,0x19,0x7E,0x87,0x87])
@@ -501,6 +547,45 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.store("arm_gives")
     p.op([0xE1])
     p.jump("arm_picture")
+    // The needles' last two rows of times: how he pulls, and the burst itself where they all met, his needles still in his hands.
+    p.label("pose_pulls")
+    p.load("burst_age")
+    p.test_a()
+    p.jump_if(.NZ,"pose_bursts")
+    p.load("pull")
+    p.op([0x47,0x3E,PULL+1,0x90,0x4F,0x06,0])
+    p.a(129)
+    picture(mut p,"arm_shows")
+    p.op([0x09,0x7E])
+    p.cp(255)
+    p.jump_if(.NZ,"arm_shown")
+    p.jump("draw_held")
+    p.label("pose_bursts")
+    p.op([0x3D,0x4F,0x06,0])
+    p.a(126)
+    picture(mut p,"arm_shows")
+    p.op([0x09,0x7E,0xF5])
+    p.load("frozen")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("burst_age")
+        p.op([0x3C])
+        p.cp(BURST_ENDS)
+        p.when(.Z) { p => p.a(0) }
+        p.store("burst_age")
+    }
+    p.a(0)
+    p.store("p_flip")
+    for axis in [("mid_x","cam_x",16u8,"p_x"),("mid_y","cam_y",24,"p_y")] {
+        p.load(axis.0)
+        p.sub_var(axis.1)
+        p.add(axis.2)
+        p.store(axis.3)
+    }
+    p.op([0xF1])
+    p.cp(255)
+    p.when(.NZ) { p => p.call("arm_placed") }
+    p.jump("draw_held")
     // Row A of the strokes.
     p.label("arm_stroke")
     picture(mut p,"weapon_arcs")
@@ -607,35 +692,44 @@ fn match_pose(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
-/// For `pick_animation`: returns his animation in A during a strike out of a dash. After the stop, whatever else he does
-/// comes first.
+/// For `pick_animation`: returns his animation in A during a strike out of a dash, and while the needles pull. After the stop,
+/// whatever else he does comes first.
 pub fn lunge_pose(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_animation"); p.ret_if(.C) }
+    let none = p.fresh()
+    p.load("cut")
+    p.test_a()
+    p.jump_if(.Z,none)
+    for pose in [("pull","needles_pull"),("burst_age","needles_burst")] {
+        p.load(pose.0)
+        p.test_a()
+        p.a(pepper.knight_hero.animation_id(pose.1))
+        p.ret_if(.NZ)
+    }
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
-    p.when(.NC) { p =>
-        p.load("cut")
-        p.op([0x3D])
-        p.cp(2)
-        p.a(pepper.knight_hero.animation_id("lunge"))
-        p.ret_if(.C)
-        // Run on and he drops the pose early.
-        p.load("cut")
-        p.op([0x3D])
-        p.cp(8)
-        p.a(pepper.knight_hero.animation_id("brace"))
-        p.ret_if(.C)
-        p.load("cut")
-        p.test_a()
-        p.when(.NZ) { p =>
-            p.load("speed")
-            p.test_a()
-            p.a(pepper.knight_hero.animation_id("brace"))
-            p.ret_if(.Z)
-        }
-    }
+    p.jump_if(.C,none)
+    p.cp(NEEDLE_LUNGE)
+    p.when_else(.Z,{ p => driven(mut p,"needles_dash","needles_skid") },{ p => driven(mut p,"lunge","brace") })
+    p.label(none)
+}
+
+fn driven(mut p: pepper.sm83.Asm, drives: str, stops: str) {
+    p.load("cut")
+    p.cp(3)
+    p.a(pepper.knight_hero.animation_id(drives))
+    p.ret_if(.C)
+    // Run on and he drops the pose early.
+    p.load("cut")
+    p.cp(9)
+    p.a(pepper.knight_hero.animation_id(stops))
+    p.ret_if(.C)
+    p.load("speed")
+    p.test_a()
+    p.a(pepper.knight_hero.animation_id(stops))
+    p.ret_if(.Z)
 }
 
 /// Carry on every other drawing. Slow motion draws one frame in two, where the frame's number alone would never change
@@ -769,7 +863,7 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     for blade in MARKS { p.op(blade) }
     p.label("arm_bounds")
     for i in 0..LUNGE_ENDS {
-        if i < 120 && i/15 != pepper.knight_weapons.MATCH.to_u64() {
+        if i < 126 && i/15 != pepper.knight_weapons.MATCH.to_u64() {
             let b = BOXES[i/3*2 + if i%3 == 0 { 0 } else { 1u64 }]
             p.op([byte(b.0+6),byte(b.1-b.0+5),byte(b.2+14),byte(b.3-b.2+5)])
         } else {
@@ -822,6 +916,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     // The pictures and poses of a wind-up he leaves out are skipped.
     p.op([0x47,0x7E,0x90])
     p.store("arm_skip")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.NEEDLES)
+    p.jump_if(.Z,"needles_start")
     p.ret()
 
     // A stroke begins. Leaves the dash going and its strike's row in `arm_arc`, or ends it if this blade has none. On the
@@ -873,9 +970,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
         p.op([0x3D])
         p.store("cut_next")
     }
-    p.load("arm_arc")
+    p.load("blade")
     for l in LUNGES {
-        p.cp(l.row)
+        p.cp(l.blade)
         p.jump_if(.Z,l.begins)
     }
     p.ret()
@@ -901,6 +998,10 @@ pub fn combat(mut p: pepper.sm83.Asm) {
 
     // The engine has checked the active window and will use this box for contact.
     p.label("arms_active")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.NEEDLES)
+    p.jump_if(.Z,"needles_active")
+    p.label("arms_box")
     // A lunge waits on its second frame, and the chain with it, until the dash is over.
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
@@ -964,7 +1065,594 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.set("fire_age",STRUCK)
     p.ret()
     marks(mut p)
+    needles(mut p)
     projectiles(mut p)
+}
+
+/// The needles. Every stab leaves a thread on whoever it goes through, up to SEWN_MOST of them. The last stab of the string, the one
+/// upwards and the end of a strike out of a dash pull: he holds his stroke, the threads drag everyone on them to the middle, and
+/// there it bursts. `arm_drag` counts how long a creature's thread holds, `boss_sewn` a boss's, `sewn` how many there are.
+/// `pull` counts down while he pulls, `burst_age` up from 1 while it bursts: its first BURST_HURTS frames hit.
+fn needles(mut p: pepper.sm83.Asm) {
+    // For `arms_active`. A stroke keeps its own box until its last frame, and that one waits for the pull.
+    p.label("needles_active")
+    p.load("pull")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("pull")
+        p.jump_if(.Z,"needles_burst")
+        p.cp(PULL+1)
+        p.jump_if(.Z,"needles_pull")
+        p.a(0)
+        p.store("hit_on")
+        p.jump("needles_hold")
+    }
+    p.load("burst_age")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.cp(BURST_HURTS+1)
+        p.when(.C) { p => p.call("needles_hold"); p.jump("needles_reach") }
+        p.a(0)
+        p.store("hit_on")
+        p.assign("heavy","burst_heavy")
+        p.ret()
+    }
+    p.call("arms_box")
+    p.load("cut")
+    p.op([0x3D])
+    p.sub_var("arm_delay")
+    p.cp(2)
+    p.ret_if(.NZ)
+    p.load("sewn")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("arm_arc")
+    let pulls = p.fresh()
+    for row in [NEEDLE_CROSS,NEEDLE_UP,NEEDLE_LUNGE] { p.cp(row); p.jump_if(.Z,pulls) }
+    p.ret()
+    p.label(pulls)
+    p.set("pull",PULL+1)
+    // This frame of his stroke comes again, and the string waits with it.
+    p.label("needles_hold")
+    p.dec("cut")
+    p.inc("chain_wait")
+    p.ret()
+
+    // The threads go tight.
+    p.label("needles_pull")
+    p.a(0)
+    p.store("hit_on")
+    p.call("needles_extents")
+    p.when(.Z) { p => p.store("pull"); p.ret() }
+    p.assign("burst_heavy","heavy")
+    p.call("needles_gold")
+    p.store("sewn_gold")
+    p.when(.NZ) { p => p.a(0); p.store("streak") }
+    p.jump("needles_hold")
+
+    // Whether the threads are gold by now: A and .NZ. A Keen pair needs two hits fewer.
+    p.label("needles_gold")
+    p.load("power_blade")
+    p.and(32)
+    p.load("streak")
+    p.when(.NZ) { p => p.add(2) }
+    p.sub(pepper.knight.STREAK)
+    p.a(0)
+    p.when(.NC) { p => p.op([0x3C]) }
+    p.test_a()
+    p.ret()
+
+    // They have all met, and it's one more blow.
+    p.label("needles_burst")
+    p.set("burst_age",1)
+    p.store("heavy")
+    p.a(0)
+    p.store("stop_used")
+    p.inc("cut_id")
+    p.when(.Z) { p => p.op([0x34]) }
+    p.call("needles_hold")
+    // What it hits: wider the more there are, and never less than everyone who still hangs on a thread.
+    p.label("needles_reach")
+    p.call("needles_extents")
+    for axis in [("x",8u8,16u8,6u8,4u8,12u8),("y",6,16,2,2,14)] {
+        // B = half its size.
+        p.load("sewn")
+        p.op([0x47,0x87])
+        if axis.3 == 6 { p.op([0x80,0x87]) }
+        p.add(axis.2)
+        p.op([0x47])
+        // C = its near edge, then A = the far one.
+        p.load("mid_${axis.0}")
+        p.add(axis.1)
+        p.op([0x90])
+        p.when(.C) { p => p.a(0) }
+        p.op([0x4F])
+        p.load("${axis.0}_low")
+        p.add(axis.4)
+        p.op([0xB9])
+        p.when(.C) { p => p.op([0x4F]) }
+        p.op([0x79])
+        p.store("hit_${axis.0}")
+        p.load("mid_${axis.0}")
+        p.add(axis.1)
+        p.op([0x80])
+        p.when(.C) { p => p.a(255) }
+        p.op([0x47])
+        p.load("${axis.0}_high")
+        p.add(axis.5)
+        p.op([0xB8])
+        p.when(.C) { p => p.op([0x78]) }
+        p.op([0x91])
+        p.store(if axis.0 == "x" { "hit_w" } else { "hit_h" })
+    }
+    p.ret()
+
+    // Where everyone on a thread is: `x_low` to `x_high`, `y_low` to `y_high`, how many in `sewn`, and the first time also the
+    // middle of it. .Z when there's nobody.
+    p.label("needles_extents")
+    p.a(0)
+    for name in ["sewn","x_high","y_high"] { p.store(name) }
+    p.op([0x3D])
+    for name in ["x_low","y_low"] { p.store(name) }
+    p.hl("arm_drag")
+    p.op([0x11,0,0xC4,0x0E,ACTORS])
+    let each = p.fresh()
+    let next = p.fresh()
+    p.label(each)
+    p.op([0x2A,0xB7])
+    p.jump_if(.Z,next)
+    p.op([0xE5,0xC5,0x62,0x6B,0x2A,0xB7])
+    p.when(.NZ) { p =>
+        for axis in ["x","y"] {
+            p.op([0x2A,0x47])
+            p.load("${axis}_low")
+            p.op([0xB8])
+            p.when(.NC) { p => p.op([0x78]); p.store("${axis}_low") }
+            p.load("${axis}_high")
+            p.op([0xB8])
+            p.when(.C) { p => p.op([0x78]); p.store("${axis}_high") }
+        }
+        p.load("sewn")
+        p.op([0x3C])
+        p.store("sewn")
+    }
+    p.op([0xC1,0xE1])
+    p.label(next)
+    p.op([0x7B,0xC6,16,0x5F,0x0D])
+    p.jump_if(.NZ,each)
+    p.load("burst_age")
+    p.test_a()
+    p.when(.Z) { p => p.call("needles_middle") }
+    // A boss, or nobody left: all four are the middle itself.
+    p.load("sewn")
+    p.test_a()
+    p.when(.Z) { p => for axis in ["x","y"] { p.load("mid_$axis"); p.store("${axis}_low"); p.store("${axis}_high") } }
+    p.load("boss_sewn")
+    p.test_a()
+    p.when(.NZ) { p => p.load("sewn"); p.op([0x3C]); p.store("sewn") }
+    p.load("sewn")
+    p.test_a()
+    p.ret()
+
+    p.label("needles_middle")
+    p.load("boss_sewn")
+    p.test_a()
+    p.when(.NZ) { p =>
+        // It takes it where it is, before him or over him.
+        p.load("cut_aim")
+        p.test_a()
+        p.load("py")
+        p.when(.NZ) { p => p.sub(24) }
+        p.store("mid_y")
+        p.op([0x06,0])
+        p.when(.Z) { p => p.load("cut_face"); p.test_a(); p.op([0x06,28]); p.when(.NZ) { p => p.op([0x06,228]) } }
+        p.load("px")
+        p.op([0x80])
+        p.store("mid_x")
+        p.ret()
+    }
+    for axis in ["x","y"] {
+        p.load("${axis}_low")
+        p.op([0x47])
+        p.load("${axis}_high")
+        p.op([0x90,0xCB,0x3F,0x80])
+        p.store("mid_$axis")
+    }
+    p.load("sewn")
+    p.cp(1)
+    p.when(.Z) { p =>
+        // One alone is torn towards him.
+        p.load("mid_x")
+        p.op([0x47])
+        p.load("px")
+        p.op([0xB8,0x78])
+        p.when_else(.C,{ p => p.sub(6) },{ p => p.add(6) })
+        p.store("mid_x")
+    }
+    // They never meet right on him, or the burst would hide him: in front of him then, unless they're above or below.
+    p.load("cut_aim")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("px")
+    p.op([0x47])
+    p.load("mid_x")
+    p.op([0x90])
+    p.add(AHEAD)
+    p.cp(AHEAD*2+1)
+    p.ret_if(.NC)
+    p.load("cut_face")
+    p.test_a()
+    p.a(AHEAD)
+    p.when(.NZ) { p => p.op([0x2F,0x3C]) }
+    p.op([0x80])
+    p.store("mid_x")
+    p.ret()
+
+    // For `arms_start`: the third and the fourth stab have rows and poses of their own, and he creeps on with the storm.
+    p.label("needles_start")
+    p.a(0)
+    for name in ["pull","burst_age","sewn_gold"] { p.store(name) }
+    p.load("cut_aim")
+    p.hl("heavy")
+    p.op([0xB6])
+    p.ret_if(.NZ)
+    // Odd ones and even ones take turns in his row of poses, one for the floor and one for the air.
+    for stab in ["a","b","d","e"] { assert pepper.knight_hero.animation_id("needles_air_$stab") == pepper.knight_hero.animation_id("needles_$stab") + 1 }
+    p.load("cut_step")
+    p.op([0x47,0xE6,1,0x5F,0x16,0])
+    p.hl("w_moves")
+    p.op([0x19,0x78])
+    p.cp(2)
+    let first = p.fresh()
+    let posed = p.fresh()
+    p.jump_if(.C,first)
+    p.a(pepper.knight_hero.animation_id("needles_d"))
+    p.when(.NZ) { p => p.a(pepper.knight_hero.animation_id("needles_e")) }
+    p.op([0x77,0x3C,0x23,0x23,0x23,0x77])
+    p.load("cut_step")
+    p.cp(2)
+    p.a(120)
+    p.when(.NZ) { p => p.a(123) }
+    p.store("arm_arc")
+    p.jump(posed)
+    p.label(first)
+    p.test_a()
+    p.a(pepper.knight_hero.animation_id("needles_a"))
+    p.when(.NZ) { p => p.a(pepper.knight_hero.animation_id("needles_b")) }
+    p.op([0x77,0x3C,0x23,0x23,0x23,0x77])
+    p.label(posed)
+    p.load("near_d")
+    p.cp(CREEPS)
+    p.ret_if(.C)
+    p.load("step_in")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("step_in",1)
+    p.ret()
+    p.label("needles_charge")
+    p.a(0)
+    for name in ["pull","burst_age","sewn_gold"] { p.store(name) }
+    p.ret()
+
+    // For `arm_contact`. The stab sews it on. The burst tears the thread out, and with three on them hurts more.
+    p.label("needles_sew")
+    p.a(0)
+    p.store("cut_crit")
+    p.load("burst_age")
+    p.op([0x3D])
+    p.cp(BURST_HURTS+1)
+    p.when(.C) { p =>
+        p.assign("cut_crit","sewn_gold")
+        p.load("m_i")
+        p.cp(192)
+        p.when(.Z) { p => p.a(0); p.store("boss_sewn"); p.ret() }
+        slot(mut p,"arm_drag")
+        p.op([0x36,0])
+        p.load("sewn")
+        p.op([0x3D])
+        p.ret_if(.Z)
+        p.op([0x47,0x87,0x87,0x80,0x47])
+        p.load("m_hits")
+        p.op([0x90])
+        p.when(.C) { p => p.a(1) }
+        p.when(.Z) { p => p.a(1) }
+        p.store("m_hits")
+        p.ret()
+    }
+    p.load("m_i")
+    p.cp(192)
+    p.when_else(.Z,{ p => p.hl("boss_sewn") },{ p =>
+        p.load("k_traits")
+        p.and(pepper.knight.ALIVE)
+        p.ret_if(.Z)
+        slot(mut p,"arm_drag")
+    })
+    p.op([0x7E,0xB7])
+    p.when(.Z) { p =>
+        p.load("sewn")
+        p.cp(SEWN_MOST)
+        p.ret_if(.NC)
+        p.op([0x3C])
+        p.store("sewn")
+    }
+    p.op([0x36,SEWN])
+    p.ret()
+
+    // For `arm_watch`, while he pulls: A = how many pixels this one goes, and `go` which way.
+    p.label("needles_drag")
+    p.load("cut")
+    p.test_a()
+    p.when(.Z) { p => p.store("pull"); p.ret() }
+    p.load("m_i")
+    p.cp(192)
+    let stays = p.fresh()
+    p.jump_if(.NC,stays)
+    slot(mut p,"arm_drag")
+    p.op([0x7E,0xB7])
+    p.ret_if(.Z)
+    p.load("m_state")
+    p.cp(pepper.knight.BROKEN)
+    p.jump_if(.NC,stays)
+    p.op([0x06,0])
+    p.load("m_x")
+    p.op([0x4F])
+    p.load("mid_x")
+    p.op([0x91])
+    p.when(.C) { p => p.op([0x04,0x2F,0x3C]) }
+    p.op([0x4F,0x78])
+    p.store("go")
+    p.op([0x79])
+    p.ret_if(.Z)
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.when(.NZ) { p =>
+        // Too heavy. It only jerks.
+        p.load("pull")
+        p.and(1)
+        p.ret()
+    }
+    p.a(0)
+    p.store("m_state")
+    p.set("m_open",10)
+    p.load("k_traits")
+    p.and(pepper.knight.FALLS)
+    p.when(.Z) { p => p.op([0xC5]); p.call("needles_lift"); p.op([0xC1]) }
+    p.op([0x79])
+    p.cp(DRAGGED)
+    p.ret_if(.C)
+    p.a(DRAGGED)
+    p.test_a()
+    p.ret()
+    p.label(stays)
+    p.a(0)
+    p.test_a()
+    p.ret()
+    // What flies is pulled up or down as well, where there's room.
+    p.label("needles_lift")
+    p.load("m_y")
+    p.op([0x47])
+    p.load("mid_y")
+    p.op([0x90])
+    p.ret_if(.Z)
+    p.op([0x3E,3])
+    p.when(.C) { p => p.a(253) }
+    p.op([0x80,0x47])
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.op([0x78])
+    p.add(8)
+    p.call("probe_row")
+    p.cp(pepper.knight_rooms.SOLID)
+    p.ret_if(.NC)
+    p.op([0x78])
+    p.store("m_y")
+    p.ret()
+
+    // For `arm_feels`. A stab stops nothing. The burst stops the world once, however many it hits, and its shake dies down.
+    p.label("needles_feel")
+    p.load("event")
+    p.cp(pepper.knight.KILL)
+    let lives = p.fresh()
+    p.jump_if(.C,lives)
+    p.cp(pepper.knight.CLINK)
+    p.ret_if(.Z)
+    p.load("m_i")
+    p.cp(192)
+    p.when(.C) { p => slot(mut p,"arm_drag"); p.op([0x36,0]) }
+    p.label(lives)
+    p.load("event")
+    p.cp(pepper.knight.LAST_KILL)
+    p.ret_if(.Z)
+    p.load("blow")
+    p.and(127)
+    p.cp(pepper.knight.BLOW_DOWN+1)
+    p.when(.NC) { p =>
+        // Bodies that fall into each other while he stabs: they share the stroke's stop.
+        p.load("cut")
+        p.test_a()
+        p.ret_if(.Z)
+        p.load("event")
+        p.cp(pepper.knight.KILL)
+        p.ret_if(.C)
+        p.jump("needles_kill")
+    }
+    p.a(0)
+    p.store("l_shake")
+    p.load("burst_age")
+    p.op([0x3D])
+    p.cp(BURST_HURTS+1)
+    p.when(.NC) { p =>
+        p.load("shake")
+        p.cp(6)
+        p.when(.Z) { p => p.a(0); p.store("shake") }
+        // Only a kill stops anything, and only the first of a stroke.
+        p.label("needles_kill")
+        p.a(0)
+        p.store("l_stop")
+        p.load("event")
+        p.cp(pepper.knight.KILL)
+        p.ret_if(.C)
+        p.load("stop_used")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.set("stop_used",1)
+        p.set("l_stop",3)
+        p.ret()
+    }
+    p.a(0)
+    p.store("l_stop")
+    p.load("stop_used")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.op([0x3C])
+    p.store("stop_used")
+    p.set("stop",BURST_STOP)
+    p.set("shake",BURST_SHAKE)
+    p.set("shake_by",2)
+    p.ret()
+
+    // Behind the creatures: a stitch over each on a thread, and the thread from his hands to the farthest, and how long it holds.
+    // It lies above their heads, for the lines below are full already.
+    p.label("needles_threads")
+    p.load("shake")
+    p.cp(BURST_SHAKE/2)
+    p.when(.Z) { p => p.set("shake_by",1) }
+    p.load("sewn_gold")
+    p.test_a()
+    p.when(.Z) { p => p.call("needles_gold") }
+    // This late there's no time for them. They hold a frame longer instead.
+    p.op([0xF0,0x44])
+    p.cp(YIELDS_BY)
+    p.ret_if(.NC)
+    p.load("sewn_gold")
+    p.test_a()
+    p.a(MARKED)
+    p.when(.NZ) { p => p.a(BLAZE) }
+    p.store("thread_look")
+    // B = 1 when time passes.
+    p.op([0x06,1])
+    p.load("frozen")
+    p.hl("pull")
+    p.op([0xB6])
+    p.when(.NZ) { p => p.op([0x05]) }
+    p.a(0)
+    p.store("sewn")
+    p.store("far_off")
+    p.hl("boss_sewn")
+    p.op([0x7E,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x90,0x77])
+        p.set("sewn",1)
+        p.set("far_off",28)
+        p.assign("far_y","py")
+        p.load("cut_face")
+        p.test_a()
+        p.load("px")
+        p.when_else(.Z,{ p => p.add(28) },{ p => p.sub(28) })
+        p.store("far_x")
+    }
+    p.hl("arm_drag")
+    p.op([0x11,0,0xC4])
+    let each = p.fresh()
+    let next = p.fresh()
+    p.label(each)
+    p.op([0x7E,0xB7])
+    p.jump_if(.Z,next)
+    p.op([0x90,0x77])
+    p.jump_if(.Z,next)
+    p.op([0xE5,0xC5,0xD5,0x62,0x6B,0x2A,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x2A,0x47,0x4E])
+        p.inc("sewn")
+        p.load("px")
+        p.op([0x90])
+        p.when(.C) { p => p.op([0x2F,0x3C]) }
+        p.hl("far_off")
+        p.op([0xBE])
+        p.when(.NC) { p =>
+            p.op([0x77,0x78])
+            p.store("far_x")
+            p.op([0x79])
+            p.store("far_y")
+        }
+    }
+    p.op([0xD1,0xC1,0xE1])
+    p.label(next)
+    p.op([0x2C,0x7B,0xC6,16,0x5F])
+    p.cp(192)
+    p.jump_if(.NZ,each)
+    p.load("oam_i")
+    p.cp(THREADS_BY)
+    p.ret_if(.NC)
+    p.load("far_off")
+    p.sub(18)
+    p.ret_if(.C)
+
+    // Four pieces of it. D = an eighth of the way, E = a quarter of the climb, C and B = where the first one goes.
+    p.op([0xCB,0x3F,0xCB,0x3F,0xCB,0x3F,0x3C,0x57])
+    p.load("far_y")
+    p.sub_var("py")
+    p.op([0xCB,0x2F,0xCB,0x2F,0x5F])
+    p.load("py")
+    p.sub_var("cam_y")
+    p.op([0x4F])
+    p.load("px")
+    p.op([0x47])
+    p.load("far_x")
+    p.op([0xB8,0x06,22])
+    p.when(.C) { p => p.op([0xAF,0x92,0x57,0x06,2]) }
+    p.load("px")
+    p.sub_var("cam_x")
+    p.op([0x80,0x82,0x47])
+    // In a crowd the lines of their heads are full, so it passes over them.
+    p.load("arm_count")
+    p.cp(3)
+    p.when(.NC) { p => p.op([0x79,0xD6,8,0x4F]) }
+    p.load("pull")
+    p.test_a()
+    p.when(.NZ) { p =>
+        // Tight, it runs down from his hands, and those are up behind him.
+        p.op([0x1C,0x1C,0x1C,0x79,0xD6,12,0x4F,0x7A,0x07,0x78])
+        p.when_else(.C,{ p => p.op([0x15]); p.add(5) },{ p => p.op([0x14]); p.sub(5) })
+        p.op([0x47])
+    }
+    p.op([0x62,0x6B])
+    p.load("thread_look")
+    p.op([0x5F])
+    p.load("pull")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0xCB,0x7C]); p.when(.NZ) { p => p.op([0xCB,0xEB]) } }
+    for i in 0..4u8 {
+        if i > 0 { p.op([0x78,0x84,0x84,0x47,0x79,0x85,0x4F]) }
+        p.load("pull")
+        p.test_a()
+        // Slack, it hangs: down, along and up again.
+        let end = if i == 0 { 2u8 } else { 0 }
+        p.when_else(.NZ,{ p => p.op([0x16,FLAMES+6]) },{ p =>
+            if i % 3 != 0 { p.op([0x16,FLAMES+4]) } else {
+                p.op([0x7C,0x07,0x16,FLAMES + end])
+                p.when(.C) { p => p.op([0x16,FLAMES + 2 - end]) }
+            }
+        })
+        p.call("needles_dot")
+    }
+    p.ret()
+
+    // One sprite at (B, C) of the list, tile D, colours E. Keeps all but A.
+    p.label("needles_dot")
+    p.op([0x78,0x3D])
+    p.cp(167)
+    p.ret_if(.NC)
+    p.op([0x79,0x3D])
+    p.cp(159)
+    p.ret_if(.NC)
+    p.load("oam_i")
+    p.cp(THREADS_BY)
+    p.ret_if(.NC)
+    p.op([0xE5,0x6F,0x26,0xC0,0x71,0x2C,0x70,0x2C,0x72,0x2C,0x73,0x2C,0x7D])
+    p.store("oam_i")
+    p.op([0xE1,0xC9])
 }
 
 /// The cuts a blade leaves across whoever it hits. They only call what's in bank zero.
@@ -1426,6 +2114,9 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.jump_if(.Z, "arm_felt")
+    p.cp(pepper.knight_weapons.NEEDLES)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"needles_feel") }
+    p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.NZ) { p =>
         p.load("blow")
@@ -1592,7 +2283,24 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.load("throws_n")
     p.test_a()
     p.load("pw_front")
-    p.when(.Z) { p => p.add(8) }
+    p.when(.Z) { p =>
+        p.add(8)
+        p.op([0x47])
+        // A stab is slim, and two of its sprites are a loose slab. The needles keep up to four, no more than three of them
+        // beside each other: that's a stab, or the middle of the cross.
+        p.load("blade")
+        p.cp(pepper.knight_weapons.NEEDLES)
+        p.op([0x78])
+        p.when(.Z) { p =>
+            p.load("arm_gives")
+            p.test_a()
+            p.ret_if(.Z)
+            p.op([0x4F,0x78])
+            p.add(8)
+            p.op([0xB9])
+            p.when(.NC) { p => p.op([0x79]) }
+        }
+    }
     p.op([0x4F])
     p.load("arm_body")
     p.op([0x91])
@@ -1600,6 +2308,16 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     // B = its bytes, HL = the first. With room left they're copied, and hidden where they were.
     p.op([0x47,0x69,0x26,0xC0])
+    p.op([0xF0,0x44])
+    p.cp(YIELDS_BY)
+    p.when(.NC) { p =>
+        // This late there's no time to move them, and little of them would show.
+        let gone = p.fresh()
+        p.label(gone)
+        p.op([0x36,0,0x2C,0x2C,0x2C,0x2C,0x78,0xD6,4,0x47])
+        p.jump_if(.NZ,gone)
+        p.ret()
+    }
     p.load("oam_i")
     p.op([0x5F,0x54,0x80])
     p.cp(161)
@@ -1746,7 +2464,8 @@ fn flicker(mut p: pepper.sm83.Asm, i: u8, tile: u8) {
     p.add(tile)
 }
 
-/// Counts the sprite at DE on each band it's on, or hides it where a line has ten already and nothing's to be kept.
+/// Counts the sprite at DE on each band it's on. Where a line has ten already, and nothing's to be kept, it goes to the end of
+/// the list. There the console still shows it on the lines with room, and it takes nobody's place.
 fn count_sprite(mut p: pepper.sm83.Asm) {
     let add = p.fresh()
     let over = p.fresh()
@@ -1776,11 +2495,11 @@ fn count_sprite(mut p: pepper.sm83.Asm) {
     p.load("arm_keeps")
     p.test_a()
     p.jump_if(.NZ,add)
-    p.op([0x12])
+    p.call("arm_moves")
     p.label(done)
 }
 
-/// Counts the sprites listed between two marks, and hides those that don't fit any more.
+/// Counts the sprites listed between two marks, and moves those that don't fit any more to the end.
 fn budget(mut p: pepper.sm83.Asm, first: str, last: str) {
     p.load(first)
     p.op([0x5F])
@@ -1803,7 +2522,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     }
     p.store("arm_count")
     p.ret()
-    // With time left after drawing, remove over-budget sprites before DMA. Work in
+    // With time left after drawing, put over-budget sprites last before DMA. Work in
     // two-line bands, conservatively rounding outwards. In a full ambush the PPU
     // already enforces the same first-ten rule. Never delay VBlank to repeat it.
     p.label("arm_lines")
@@ -1819,14 +2538,11 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.when(.NC) { p =>
         p.cp(92)
         p.ret_if(.NC)
-        p.load("ember")
-        p.cp(pepper.knight_weapons.MOTHS)
+        p.load("boss_phase")
+        p.test_a()
         p.when(.NZ) { p =>
-            pepper.knight_shots.ours(mut p)
-            p.ret_if(.Z)
-            // A boss's own sprites take too long to count, and few of them may go.
-            p.load("boss_phase")
-            p.test_a()
+            p.load("ember")
+            p.cp(pepper.knight_weapons.MOTHS)
             p.ret_if(.NZ)
         }
     }
@@ -1836,6 +2552,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     // Beside a boss only what gives way of the stroke, and what's counted after it, may go. He'd lose whole parts where the
     // screen only drops a few of their lines.
     p.assign("arm_keeps","boss_phase")
+    p.assign("arm_ends","oam_i")
     p.op([0x21,0x30,0xCF,0xAF])
     for _ in 0..80u64 { p.op([0x22]) }
     // Budget the name of a new combo first, body and both neighbours next, then the firm part of the stroke, the pips over him,
@@ -1876,7 +2593,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     budget(mut p,"arm_extras","pips_from")
     p.load("pips_to")
     p.op([0x5F])
-    p.load("oam_i")
+    p.load("arm_ends")
     p.label("arm_range")
     p.op([0x47,0xBB])
     p.ret_if(.Z)
@@ -1885,6 +2602,19 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     count_sprite(mut p)
     p.op([0x7B,0xC6,4,0x5F,0xB8])
     p.jump_if(.C,on)
+    p.ret()
+    // The sprite at DE goes to the end, or altogether if the list is full. Leaves H on the counters' page.
+    p.label("arm_moves")
+    p.load("oam_i")
+    p.cp(160)
+    p.when(.C) { p =>
+        p.op([0x6F,0x62])
+        for _ in 0..4u64 { p.op([0x1A,0x22,0x1C]) }
+        p.op([0x7D])
+        p.store("oam_i")
+        p.op([0x7B,0xD6,4,0x5F,0x26,0xCF])
+    }
+    p.op([0xAF,0x12])
     p.ret()
     // The same from E down to B.
     p.label("arm_backwards")
@@ -1898,6 +2628,8 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     // backs and fronts, or both the tip and the shaft of one stroke.
     p.label("arm_contact")
     p.load("blade")
+    p.cp(pepper.knight_weapons.NEEDLES)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"needles_sew"); p.ret() }
     p.cp(pepper.knight_weapons.SCISSORS)
     p.ret_if(.C)
     p.assign("arm_last","cut_face")
@@ -1915,6 +2647,17 @@ pub fn fight(mut p: pepper.sm83.Asm) {
 
     p.label("arm_watch")
     p.load("blade")
+    p.cp(pepper.knight_weapons.NEEDLES)
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p,"needles_drag")
+        let steps = p.fresh()
+        p.label(steps)
+        p.ret_if(.Z)
+        p.op([0xF5])
+        p.call("go_step")
+        p.op([0xF1,0x3D])
+        p.jump(steps)
+    }
     p.cp(pepper.knight_weapons.SCISSORS)
     p.jump_if(.C,"match_watch")
     p.cp(pepper.knight_fists.FISTS)

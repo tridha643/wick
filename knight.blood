@@ -118,7 +118,9 @@ const SMOULDER: u8 = 120
 const RELIGHT: u8 = 3
 /// The Spark remembers a slash this long.
 const SLASHED: u8 = 60
-const STREAK: u8 = 8
+pub const STREAK: u8 = 8
+/// From this scanline on there's no time for sparks.
+const SPARKS_BY: u8 = 118
 
 /// How far ahead of him the view looks, and how long he runs one way before it does.
 const LOOK_AHEAD: u8 = 16
@@ -6701,6 +6703,16 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.store("near_id")
         p.store("near_d")
     }
+    // Whether the blade watches every creature. The needles do while they pull, the pin never. These two and the Match's fires
+    // hold still while a stroke lands, so one frame never pays for both.
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH + 1)
+    p.when(.C) { p =>
+        p.cp(pepper.knight_weapons.MATCH)
+        p.load("hit_on")
+        p.when_else(.Z, { p => p.xor(1) }, { p => p.test_a(); p.a(0); p.when(.Z) { p => p.load("pull") } })
+    }
+    p.store("watching")
     p.label("actor_loop")
     p.load("m_i")
     p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
@@ -6959,11 +6971,9 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.cp(pepper.knight_weapons.SPARK_EMBER)
             p.when(.Z) { p => p.set("ready_ember", 1) }
         }
-        p.load("blade")
-        p.cp(pepper.knight_weapons.MATCH)
-        // The Match's fires hold still while a stroke lands, so one frame never pays for both.
-        p.when(.Z) { p => p.load("hit_on"); p.cp(1); p.op([0x3F]) }
-        p.when(.NC) { p => p.call("arm_watch") }
+        p.load("watching")
+        p.test_a()
+        p.when(.NZ) { p => p.call("arm_watch") }
         p.load("m_i")
         p.op([0x47])
         p.load("looks")
@@ -11392,6 +11402,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         })
         p.label("bow_effects")
         p.assign("arm_extras", "oam_i")
+        p.load("blade")
+        p.cp(pepper.knight_weapons.NEEDLES)
+        p.addr(0xCC, "draw_threads", 0)
         p.assign("pips_from", "oam_i")
         // A word goes before them too, or it would lose letters.
         p.call("power_draw")
@@ -11424,6 +11437,10 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when_else(.Z, { p =>
         p.call("draw_crowd")
+        // The needles' threads: tight ones right after the creatures, slack ones after everything that matters more.
+        p.load("pull")
+        p.test_a()
+        p.addr(0xC4, "draw_threads", 0)
         p.assign("arm_extras", "oam_i")
         p.call("draw_shots")
         p.call("draw_back")
@@ -11467,7 +11484,13 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         call_far(mut p, "gun_flashes")
     }
     p.call("draw_beads")
-    p.call("draw_sparks")
+    // This late the list is as good as full. The sparks wait a frame, and nobody else has to.
+    p.op([0xF0, 0x44])
+    p.cp(SPARKS_BY)
+    p.when(.C) { p => p.call("draw_sparks") }
+    p.load("blade")
+    p.cp(pepper.knight_weapons.NEEDLES)
+    p.when(.Z) { p => p.load("pull"); p.test_a(); p.addr(0xCC, "draw_threads", 0) }
     p.load("gun_busy")
     p.test_a()
     p.when(.Z) { p =>
@@ -11491,6 +11514,10 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     }
     p.call("arm_lines")
     p.jump("hide_rest")
+
+    p.label("draw_threads")
+    call_far(mut p, "needles_threads")
+    p.ret()
 
     // The fist behind him and the ring, which outlives a swap.
     p.label("draw_fists")

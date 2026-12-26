@@ -8,8 +8,9 @@ import numpy as np
 import fighter, wardrobe, fit
 from fighter import F, HEAD, CX, GY, flame_root, head_of
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '../../..'); FITS = os.path.join(HERE, 'blade_fit.json')
-SLOTS = [i for i in range(120) if not 30 <= i < 45] + list(range(134, 256))       # rows of `weapon_arcs` that aren't the Match's
-MOVE = dict(first=('a', 'air_a'), second=('b', 'air_b'), heavy=('c', 'air_c'), up=('up',), down=('down',))
+SLOTS = [i for i in range(120) if not 30 <= i < 45] + list(range(138, 256))       # rows of `weapon_arcs` that aren't the Match's
+DASH = {'dash': [134, 135], 'skid': [136, 137]}                                 # nor a strike out of a dash
+MOVE = dict(first=('a', 'air_a'), second=('b', 'air_b'), heavy=('c', 'air_c'), up=('up',), down=('down',), third=('d', 'air_d'), fourth=('e', 'air_e'), pull=('pull',), burst=('burst',), dash=('dash',), skid=('skid',))
 OLD = '92028fa'
 MARK = '// ---- the seven blades, drawn by work/art/draw/blade_moves.py ----\n'; END = '// ---- the seven blades end ----\n'
 spots = lambda w: '[' + ', '.join('(%d, %d)' % tuple(q) for q in w) + ']'
@@ -95,6 +96,13 @@ def held_row(ang, hand, aloft):
     low = lambda i: hand[1] + 13 * np.sin(np.radians(HELD[i][0])) - HELD[i][1]
     return rows[0] if aloft else min(rows, key=lambda i: (low(i) > 0, HELD[i][1]))
 
+def three_abreast(p):
+    """Among three creatures or more the needles keep the first four sprites of a stroke in front of them (`arm_yields`): never more than three on a line."""
+    firm = p['spots'][:p['firm']]; first = []
+    for q in firm:
+        if len(first) < 4 and in_twos([t[:2] for t in first + [q]]).max() <= 3: first.append(q)
+    p['spots'][:p['firm']] = first + [q for q in firm if q not in first]
+
 def write(M, done):
     """`done`: the blades that are finished. The others keep three pictures of three frames, as they were in OLD."""
     B, packed = M.BLADES, {}; bad = []; M.MOVES = {b: q for b, q in M.MOVES.items() if b in done}; M.POSES = {n: q for n, q in M.POSES.items() if any(n in (p for p, _ in st.steps + (st.air or [])) for r in M.MOVES.values() for st in r.values())}
@@ -103,6 +111,7 @@ def write(M, done):
     for blade, rows in M.MOVES.items():
         for name, st in rows.items():
             q = M.packs(st, name); packed[blade, name] = (q, q[-1]['ang'])
+            if blade == 'needles': [three_abreast(p) for p in q]
             bad += ['%s %s %s' % (blade, name, w) for w in M.check(blade, name, st, q)] + ['%s %s %d: %d sprites, %d on a line' % (blade, name, i, len(p['spots']), p['line']) for i, p in enumerate(q) if len(p['spots']) > M.MOST or p['line'] > M.A_LINE]
     if bad: print('\n'.join(bad)); assert 'DRAFT' in os.environ
 
@@ -148,13 +157,14 @@ def write(M, done):
     path = os.path.join(ROOT, 'knight_weapons.blood'); s = open(path).read(); i = s.index('fn arcs() -> Vec<Part> {'); j = s.index('\n}\n', i); old = s[i:j]
     his = re.findall(r'(?m)^ +lit\(\d+, MATCH_\w+,.*\n', old); assert len(his) == 29
     for n in set(re.findall(r'(?:part\(\w+|stroke\(\d+, \d+), (\w+),', old)): s = re.sub(r'const ' + n + r': str = """\n.*?"""\n\n?', '', s, flags=re.S)
-    s = strip(s); art = {}; seen = {}; pictures = []; times = {}
+    s = strip(s); art = {}; seen = {}; pictures = []; times = {}; dashes = {}
     for (blade, name), (q, _) in packed.items():
         line = []
         for k, (p, (_, hold)) in enumerate(zip(q, M.MOVES[blade][name].pictures)):
             row = '%d, %d, %%s, %d, %d, %s' % (p['firm'], p['warm'], p['x'], p['y'], spots(t[:2] for t in p['spots'])); key = (row, p['a'].shape, p['a'].tobytes())
-            if key not in seen:
-                n = '%s_%s_%d' % (blade.upper(), name.upper(), k + 1); seen[key] = SLOTS[len(pictures)]; art[n] = p['a']; pictures.append('        stroke(%s),\n' % (row % n))
+            n = '%s_%s_%d' % (blade.upper(), name.upper(), k + 1); drawn = '        stroke(%s),\n' % (row % n)
+            if name in DASH: dashes[DASH[name][k]] = drawn; art[n] = p['a']; continue
+            if key not in seen: seen[key] = SLOTS[len(pictures)]; art[n] = p['a']; pictures.append(drawn)
             line.append((seen[key], hold))
         assert sum(h for _, h in line) < 24; times[blade, name] = line
     before = subprocess.run(['git', '-C', ROOT, 'show', OLD + ':knight_weapons.blood'], capture_output=True, text=True, check=True).stdout if len(done) < 7 else ''
@@ -170,7 +180,7 @@ def write(M, done):
     wind = lambda blade, name: M.MOVES[blade][name].wind if blade in M.MOVES else winds[B.index(blade) * 5 + M.NAMES.index(name)] if blade not in ('match', 'pin') else 0
     print(len(pictures), 'pictures,', len(names), 'poses,', len(anims), 'animations')
     pictures += pictures[-1:] * (105 - len(pictures))
-    rows = pictures[:30] + his[:15] + pictures[30:105] + his[15:] + pictures[105:]; i = s.index('fn arcs() -> Vec<Part> {'); j = s.index('\n}\n', i)
+    dashes = [dashes.get(q, pictures[-1]) for q in range(134, 138)]; rows = pictures[:30] + his[:15] + pictures[30:105] + his[15:] + dashes + pictures[105:]; i = s.index('fn arcs() -> Vec<Part> {'); j = s.index('\n}\n', i)
     s = s[:i] + 'fn arcs() -> Vec<Part> {\n    [\n' + ''.join(rows) + '    ]' + s[j:]
     marked = [b for b in B if b in done and b in M.MARKS]; art.update(('MARK_' + b.upper(), M.marks_of(b)) for b in marked)
     i = s.index('fn marks() ->'); s = s[:i] + re.sub(r'for text in \[.*?\] \{', 'for text in [%s] {' % ', '.join('MARK_' + b.upper() if b in marked else '""' for b in B), s[i:], count=1)
@@ -180,6 +190,7 @@ def write(M, done):
     for blade in B:
         for name in M.NAMES:
             rows.append('        Stroke { wind: %d, pictures: [%s] },   // %s %s\n' % (wind(blade, name), ', '.join('(%d, %d)' % q for q in times.get((blade, name), [])), blade, name))
+    for (blade, name), _ in sorted(M.MORE.items(), key=lambda q: q[1]): rows.append('        Stroke { wind: 0, pictures: [%s] },   // %s %s\n' % (', '.join('(%d, %d)' % q for q in times.get((blade, name), [])), blade, name))
     s = s[:i] + 'pub fn strokes() -> Vec<Stroke> {\n    [\n' + ''.join(rows) + '    ]' + s[j:]
     open(path, 'w').write(s)
 

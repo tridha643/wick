@@ -2141,6 +2141,10 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.load("pw_follow")
     p.test_a()
     p.when(.NZ) { p => p.assign("pw_x","px"); p.assign("pw_y","py") }
+    // Nothing fits any more, so there's no need to look for room.
+    p.load("oam_i")
+    p.cp(160)
+    p.ret_if(.Z)
     p.load("pw_x")
     p.sub_var("cam_x")
     p.add(8)
@@ -2301,7 +2305,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
 }
 const FISTS_ICON: u8 = 25
 // A Keen weapon keeps its own rule. Time windows are extended, aim and
-// spacing tests get a wider margin. Weapon order is knight_weapons order.
+// spacing tests get a wider margin. The needles count for themselves. Weapon order is knight_weapons order.
 priv fn keen(mut p: pepper.sm83.Asm) {
     p.label("pw_keen")
     p.load("pw_crit")
@@ -2312,7 +2316,6 @@ priv fn keen(mut p: pepper.sm83.Asm) {
     p.when_else(.Z,{ p => p.load("ember") },{ p => p.load("blade") })
     for row in [
         (pepper.knight_weapons.PIN,"pw_roll_grace",1u8),
-        (pepper.knight_weapons.NEEDLES,"streak",6),
         (pepper.knight_weapons.MATCH,"cut_step",1),
         (pepper.knight_weapons.HOOK,"m_knock",1),
         (pepper.knight_weapons.HAMMER,"m_rest",1),

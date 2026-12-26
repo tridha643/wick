@@ -46,9 +46,21 @@ def held():
 
 @proof
 def others():
-    for i in (0,1,3,4,5,6,7):
+    for i in (0,3,4,5,6,7):
         g,l=dash(i,3); k=next(j for j,r in enumerate(l) if r['cut']); assert l[k]['dash_time']==0 and l[k]['arm_arc']<120,(i,l[k])
-    print('   the other seven slash out of it as before')
+    print('   the other six slash out of it as before')
+
+@proof
+def threads():
+    for d in (0,1):
+        g=equip(1,d); s=1-2*d; x=190 if d else 60; g.goto(GREAT_HALL,x,176); g.clear(); g.w('layout',1); g.step(4); g.w('dir',d); g.w('face',d)
+        for j,far in enumerate((44,58,72)): g.put(j,CRAWLER,x+far*s,176,200,1-d); g.a(j,'open',200)
+        side='left' if d else 'right'; log=[]; sewn=0
+        for f in range(70):
+            g.hold(*([side] if f in (0,1,4,5) else ['a'] if f==8 else [])); g.step(); sewn=max(sewn,g.r('sewn')); log.append([200-g.a(j,'hits') for j in range(3)]+[g.r('burst_age')])
+        met=next(j for j,r in enumerate(log) if r[3]); assert sewn==3 and log[met-2][:3]==[4,4,4] and min(log[-1][:3])>=12,(d,sewn,log[met-2],log[-1])
+        at=[g.a(j,'x') for j in range(3)]; assert max(at)-min(at)<24,(d,at)
+    print('   the needles sew three on in one dash, and they meet where he skids')
 
 @proof
 def rolls():
@@ -115,5 +127,5 @@ def full():
 
 if __name__=='__main__':
     import sys
-    for f in (distance,length,held,others,rolls,chain,trail,crowd,full):
+    for f in (distance,length,held,others,threads,rolls,chain,trail,crowd,full):
         if len(sys.argv)<2 or f.__name__ in sys.argv: f(); print('ok  ',f.__name__,flush=True)

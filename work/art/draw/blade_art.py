@@ -48,6 +48,9 @@ MARKS = dict(pin=pin_marks)
 def marks_of(blade):
     """Its five sprites side by side: a slanting mark and that breaking up, 16 by 16 each, and the left half of a level one."""
     out = np.zeros((16, 40), np.uint8)
+    if isinstance(MARKS[blade], list):                 # or five pictures of its own, 8 by 16
+        for i, f in enumerate(MARKS[blade]): p = f(); out[:, i * 8:i * 8 + 8] = np.where(p.steel, p.steel, p.steel_faint)[OY:OY + 16, OX:OX + 8]
+        return out
     for i, (k, a, b) in enumerate(((0, (0, 1), (15, 14)), (1, (0, 1), (15, 14)), (0, (0, 7.5), (15.5, 7.5)))):
         p = Pic(); MARKS[blade](p, k, a, b); out[:, i * 16:i * 16 + (16 if i < 2 else 8)] = np.where(p.steel, p.steel, p.steel_faint)[OY:OY + 16, OX:OX + (16 if i < 2 else 8)]
     return out
@@ -94,6 +97,113 @@ MOVES['pin'] = dict(
     heavy=Stroke(0, run(silver_through, range(6), (2, 2, 2, 2, 2, 1)), [('pin_c1', 5), ('pin_c2', 9)], 'flare'),
     up=Stroke(0, run(pin_up, range(5), (2, 2, 2, 2, 1)), [('pin_up', 9), ('up_3', 6)], 'rise'),
     down=Stroke(0, run(pin_down, range(5), (2, 2, 2, 2, 1)), [('pin_down', 12)], 'fall'))
+
+# ==== the Twin needles: a storm of stabs from both hands, and the thread they leave in whoever they hit ====
+def needle(n=21):
+    def shape(u, v):
+        a = np.zeros(u.shape, np.uint8); m = (u > 0) & (u < n) & (np.abs(v) < np.where(u < 7, 1.0, .55)); a[m] = np.where((v[m] < 0) | (u[m] > 9), 3, 2); a[(u > 1.4) & (u < 3.2) & (np.abs(v) < .5)] = 1; return a
+    return shape
+def thread(p, a, b, sag=0, wave=0, n=1.5, phase=0, dash=None, c=2):
+    """Thread from a to b, always faint."""
+    q = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + sag * math.sin(math.pi * t) + wave * math.sin(t * n * 2 * math.pi + phase)) for t in np.linspace(0, 1, 24)]; p.path(q, c, .5, True, dash=dash)
+
+pose('ned_a1', torso=30, near=(-50, -58), far=(74, 2), arm=(58, 88), off=(-76, -20), x=0, tail=((-84, 4), (-96, 4), (-108, 4)), look='mean')
+pose('ned_b1', torso=36, near=(-46, -58), far=(70, 0), arm=(-88, -40), off=(62, 88), x=1, tail=((-74, 4), (-94, 4), (-114, 4)), look='mean')
+pose('ned_d1', torso=20, near=(-54, -62), far=(78, 0), arm=(70, 80), off=(-60, 20), x=1, tail=((-100, 4), (-112, 4), (-120, 4)), look='mean')
+pose('ned_e1', torso=44, near=(-60, -70), far=(84, 0), arm=(-70, -110), off=(74, 92), x=2, tail=((-96, 4), (-88, 4), (-80, 4)), look='shut')
+pose('ned_w', torso=-10, near=(-10, -40), far=(40, -34), arm=(-70, 40), off=(-30, 96), x=-2, tail=((-10, 4), (0, 4), (10, 4)), look='mean')
+pose('ned_c1', torso=42, near=(-60, -68), far=(88, 2), arm=(84, 98), off=(66, 80), x=2, tail=((-100, 4), (-110, 4), (-118, 4)), look='shut')
+pose('ned_c2', torso=16, near=(-46, -56), far=(66, -2), arm=(116, 124), off=(20, 44), x=2, tail=((-70, 4), (-58, 4), (-46, 4)), look='mean')
+pose('ned_p1', torso=-22, near=(-20, -44), far=(56, 6), arm=(150, 196), off=(130, 168), x=-1, tail=((20, 4), (36, 4), (48, 4)), look='shut', head=6)
+pose('ned_p2', torso=-30, near=(-14, -44), far=(60, 8), arm=(176, 236), off=(158, 206), x=-2, tail=((34, 4), (48, 4), (60, 4)), look='shut', head=8)
+pose('ned_x1', torso=-6, near=(-40, -50), far=(50, 0), arm=(-96, -112), off=(96, 112), x=0, tail=((-30, 5), (-14, 5), (6, 4)), look='mean')
+airborne('ned_air_a', 'ned_a1'); airborne('ned_air_b', 'ned_b1'); airborne('ned_air_d', 'ned_d1'); airborne('ned_air_e', 'ned_e1'); airborne('ned_air_c', 'ned_c1')
+pose('ned_up', torso=-2, near=(-30, -34), far=(26, 0), arm=(172, 182), off=(156, 172), tail=((-20, 5), (-10, 5), (-2, 4)), look='mean', head=-6, foot=(55, 20))
+pose('ned_down', torso=18, near=(30, -70), far=(78, -50), arm=(20, 4), off=(26, 6), y=14, tail=((-108, 5), (-126, 5), (-140, 4)), look='mean', foot=(40, 30))
+pose('ned_dash', torso=66, near=(-70, -80), far=(-40, -96), arm=(84, 90), off=(74, 88), y=6, tail=((-150, 5), (-164, 5), (-176, 4)), look='mean', foot=(-60, -90))
+pose('ned_skid', torso=4, near=(-30, -84), far=(76, 14), arm=(86, 100), off=(70, 84), x=2, y=5, tail=((60, 4), (50, 4), (40, 4)), look='mean')
+
+def lance(p, a, b, w, hurts, **q): p.leaf(a, b, w, 0, peak=.66, hurts=hurts, core=.62, **q)
+STABS = dict(first=('ned_a1', False, (5, -21), (45, -8)), second=('ned_b1', True, (5, -6), (45, -20)), third=('ned_d1', False, (6, -14.5), (44, -13.5)), fourth=('ned_e1', True, (5, -17), (46, -5)))
+def ned_stab(k, name):
+    """A stab too quick to follow: a sliver of light as long as he is, and the thread whipping after the eye."""
+    pose_, far, a, b = STABS[name]; p = Pic(); h = F[pose_].palm if far else hand(pose_); ang = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])); at_ = lambda t, d=0: (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + d); s = 1 if b[1] > a[1] else -1
+    box = (5, 45, -21, -6)
+    if k == 0: lance(p, a, b, 7 if name == 'third' else 6, box); name != 'third' and thread(p, at_(.1), (-9, a[1] - 5 * s), wave=4 * s, n=1); name != 'third' and p.glint(*b, 3)
+    if k == 1: lance(p, at_(.1), at_(1.06), 4, box, cut=(.2, 1.)); thread(p, at_(.12), (-10, a[1] - 3 * s), wave=5 * s, n=1, phase=1); p.glint(*at_(1.06), 4)
+    if k == 2: p.thing(needle(19), h, ang); p.line(at_(.5), at_(1.1), 2, .5, True, dash=(7, 3)); thread(p, h, (-8, h[1] - 2 * s), wave=4 * s, n=1.5, phase=2)
+    if k == 3: p.thing(needle(17), h, ang * .5); p.line(at_(.62), at_(1.12), 2, .5, True, dash=(3, 6)); thread(p, h, (-5, h[1] + 3), wave=3, n=1.5, phase=3, dash=(3, 3))
+    if k == 4: p.thing(needle(16), h, 0)
+    return p
+def ned_cross(k):
+    """Both at once: the needles cross in front of him, and whoever hangs on the thread is caught in it."""
+    p = Pic(); a, b = hand('ned_c1'), F['ned_c1'].palm; box = (5, 48, -25, -3)
+    if k == 0: w = POSE_AT('ned_w'); p.thing(needle(16), w[0], 24); p.thing(needle(16), w[1], -14); thread(p, w[0], w[1], sag=7, c=3)
+    if k == 1: w = POSE_AT('ned_w'); p.thing(needle(16), w[0], 14); p.thing(needle(16), w[1], -8); thread(p, w[0], w[1], sag=1, c=3); p.glint(w[1][0] + 15, w[1][1] - 2, 4)
+    if k == 2: lance(p, (4, -25), (49, -4), 8, box); lance(p, (4, -4), (49, -25), 8, box); p.glint(26, -15, 5, False)
+    if k == 3: lance(p, (4, -25), (50, -4), 5, None, cut=(.3, 1.)); lance(p, (4, -4), (50, -25), 5, None, cut=(.3, 1.)); p.glint(49, -14, 4)
+    if k == 4: p.thing(needle(17), a, -14); p.thing(needle(17), b, 14); [p.line((x, y0), (x + 14, y1), 2, .5, True, dash=(4, 3)) for x, y0, y1 in ((34, -20, -26), (34, -8, -2))]
+    if k == 5: q = POSE_AT('ned_c2'); p.thing(needle(17), q[0], -30); p.thing(needle(17), q[1], 26); p.dots((38, -20, 2), (44, -23, 2), (40, -7, 2), (47, -4, 2))
+    if k == 6: q = POSE_AT('ned_c2'); p.thing(needle(17), q[0], -24); p.thing(needle(17), q[1], 32)
+    return p
+def ned_pole(k, down):
+    """Both together, straight up or straight down, the threads winding round each other after them."""
+    p = Pic(); s = 1 if down else -1; y0, y1 = (-9, 13) if down else (-26, -54); x = (1, 7) if down else (0, 6); n = abs(y1 - y0) + 1
+    twist = lambda c, a, b, ph, dash=None: [p.path([(3.5 + c * math.sin(t * 7 + ph + j * math.pi), a + (b - a) * t) for t in np.linspace(0, 1, 20)], 2 + j, .5, True, dash=dash) for j in (0, 1)]
+    if k < 2: [p.leaf((q + (-2.5 if j == 0 else 2.5), y0), (q + (-1 if j == 0 else 1), y1 + (3 * k) * s), 5 - 2 * k, 0, peak=.6, core=.62, cut=(.25 * k, 1.)) for j, q in enumerate(x)]; twist(7, y0 - 3 * s, y1 - 4 * s + 5 * k * s, 1.5 * k); p.glint(3.5, y1 + (1 + 4 * k) * s, 3 + k)
+    if k == 2: [p.thing(needle(n - 6), (q, y0 - 2 * s), 90 * s + d) for q, d in zip(x, (-6, 6) if not down else (6, -6))]; twist(5, y0 + 10 * s, y1 + 9 * s, 3, (4, 3))
+    if k == 3: [p.thing(needle(n - 9), (q, y0 - 2 * s), 90 * s + d) for q, d in zip(x, (-12, 12) if not down else (12, -12))]; twist(4, y0 + 18 * s, y1 + 12 * s, 4, (1, 5))
+    return p
+def ned_pull(k):
+    """He throws himself back and the threads go tight: both needles high behind him, singing."""
+    p = Pic(); q = POSE_AT('ned_p1' if k < 1 else 'ned_p2'); a, b = (-30, -60) if k < 1 else (-150, -128)
+    p.thing(needle(17), q[0], a if k < 1 else -146 - 4 * k); p.thing(needle(17), q[1], b if k < 1 else -122 - 4 * k)
+    if k in (1, 3): p.glint(*q[0], 3 + (k == 1))
+    return p
+def ned_burst(k):
+    """Everyone the threads held meets in the middle, and there it all bursts. Drawn from the floor under that spot."""
+    p = Pic(); c = (0, -12); rays = ((180, 19), (212, 23), (242, 29), (270, 32), (298, 29), (328, 23), (0, 19)); out = lambda ang, d: (c[0] + d * math.cos(rad(ang)), c[1] + d * math.sin(rad(ang)))
+    if k == 0:
+        for ang, r in rays: p.leaf(out(ang, 1), out(ang, r), 6.5, 0, peak=.42, core=1.)
+        p.arc(c, 4, 0, 359.9, 4.5, 3)
+    if k == 1:
+        for ang, r in rays: p.leaf(out(ang, 2), out(ang, r + 1), 5, 0, peak=.6, cut=(.34, 1.), core=.8, faint=True)
+        p.arc(c, 10, 176, 364, .9, 3, True)
+    if k == 2:
+        for ang, r in rays: p.line(out(ang, r - 9), out(ang, r + 1), 3 if ang in (212, 270, 328) else 2, .6, True)
+        p.arc(c, 15, 180, 360, .6, 2, True, dash=(16, 8))
+    if k == 3:
+        for ang, r in rays: p.line(out(ang, r - 3), out(ang, r + 1), 2, .5, True)
+        p.arc(c, 19, 186, 354, .5, 2, True, dash=(6, 14))
+    return p
+def ned_dash(k):
+    """Right through them, both points first."""
+    p = Pic(); a, b = POSE_AT('ned_dash'); box = (2, 46, -22, -3)
+    if k < 2: lance(p, (6, -18 - 2 * k), (45, -12 + 4 * k), 6, box); lance(p, (6, -5 + 2 * k), (45, -10 - 4 * k), 6, box); k and thread(p, (2, -14), (-18, -16), wave=4 if k else -4, n=1.5, phase=k)
+    if k == 2: q = POSE_AT('ned_skid'); p.thing(needle(18), q[0], -10); p.thing(needle(18), q[1], 12); thread(p, q[0], (-14, -16), wave=5, n=1.5); p.line((30, -13), (46, -14), 2, .5, True, dash=(6, 3))
+    if k == 3: q = POSE_AT('ned_skid'); p.thing(needle(17), q[0], -6); p.thing(needle(17), q[1], 16); thread(p, q[0], (-9, -14), wave=3, n=1.5, phase=2, dash=(3, 3))
+    return p
+def ned_marks(k):
+    """The thread between his needles and whoever is on it: the ends of a slack one, its lowest part, a tight one running down, all at the foot
+    of their sprites. Then the left half of the prick a stab leaves."""
+    p = Pic()
+    if k == 0: p.path([(7, 9), (5, 12), (2, 14), (0, 14)], 3, .5)
+    if k == 1: p.path([(7, 14), (5, 14), (2, 12), (0, 9)], 3, .5)
+    if k == 2: p.line((0, 15), (7, 15), 3, .5)
+    if k == 3: p.line((0, 12), (7, 14.4), 3); p.line((0, 13), (7, 15.4), 2)
+    if k == 4: p.line((2, 7), (7, 7), 3); p.line((5, 5), (7, 7), 3); p.line((5, 10), (7, 8), 3); p.line((7, 3), (7, 12), 3); p.edge()
+    return p
+MARKS['needles'] = [lambda k=k: ned_marks(k) for k in range(5)]
+stab = lambda n, body, air: Stroke(0, run(ned_stab, range(5), (2, 1, 2, 2, 2), n), [(body, 9), ('ned_c2', 6)], 'swing', [(air, 12)])
+MOVES['needles'] = dict(
+    first=stab('first', 'ned_a1', 'ned_air_a'), second=stab('second', 'ned_b1', 'ned_air_b'), third=stab('third', 'ned_d1', 'ned_air_d'), fourth=stab('fourth', 'ned_e1', 'ned_air_e'),
+    heavy=Stroke(5, run(ned_cross, range(7), (3, 2, 3, 2, 2, 2, 2)), [('ned_w', 5), ('ned_c1', 7), ('ned_c2', 8)], 'flare', [('ned_air_c', 14)]),
+    up=Stroke(0, run(ned_pole, range(4), (2, 2, 2, 2), 0), [('ned_up', 9), ('up_3', 6)], 'rise'),
+    down=Stroke(0, run(ned_pole, range(4), (2, 2, 2, 2), 1), [('ned_down', 12)], 'fall'),
+    pull=Stroke(0, run(ned_pull, range(4), (2, 2, 2, 2)), [('ned_p1', 2), ('ned_p2', 9)], 'flare'),
+    burst=Stroke(0, run(ned_burst, range(4), (2, 2, 2, 3)), [('ned_x1', 12)], 'flare'),
+    dash=Stroke(0, run(ned_dash, range(2), (2, 2)), [('ned_dash', 12)], 'swing'),
+    skid=Stroke(0, run(ned_dash, range(2, 4), (3, 3)), [('ned_skid', 12)], 'swing'))
 
 # ==== the Bell hammer: it's heavier than he is. He drags it, it drags him, and it rings ====
 def bell(n=17, r=7.5, stick=True):
