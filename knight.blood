@@ -8957,10 +8957,24 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("speed")
     p.test_a()
     p.when(.NZ) { p =>
+        // Pushing at a wall he starts and stops all the time, so there he just stands.
+        p.load("idle")
+        p.op([0x47])
         zero(mut p, "idle")
         p.load("turning")
         p.test_a()
         show_if(mut p, .NZ, "turn")
+        p.load("anim_now")
+        p.cp(animation("idle"))
+        p.when(.Z) { p =>
+            p.op([0x78])
+            p.cp(2)
+            p.when(.C) { p =>
+                p.load("speed")
+                p.cp(RUN_GAIN * 3)
+                show_if(mut p, .C, "idle")
+            }
+        }
         p.load("landed")
         p.test_a()
         p.when(.NZ) { p =>

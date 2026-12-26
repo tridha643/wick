@@ -1301,6 +1301,14 @@ def a_fork_shows_what_is_behind_its_doors():
         g.goto(i,kind=FORK,exits=(1,1,1,1)); eq(boards(g),[]); g.goto(i,kind=FIGHT,exits=(1,1,1,1),signs=(1,1,1,1)); eq(boards(g),[])
     # and in the run itself, by its own doors
     g=rootwell(); g.walk(node_of(g,FORK)); want=sorted(g.r('run_signs',s) for s in range(4) if g.r('run_exits',s)<0x80 and g.r('run_signs',s)); eq((len(want),sorted(p for p,_,_ in boards(g))),(2,want)); print('   boards',n,'and in the run',want)
+@proof
+def pushing_at_a_wall_he_stands_still():
+    "held into a wall on the ground he keeps one drawing, and still runs at once with the way clear"
+    g=arena(x=120); g.hold('right'); g.step(60); seen=set()
+    for _ in range(40): g.step(1); seen.add(g.r('anim_now'))
+    eq(len(seen),1); still=seen.pop(); x=g.r('px'); g.hold('left')
+    while g.r("px")==x: g.step(1)
+    assert g.r('anim_now')!=still
 def one(n):
     import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')
