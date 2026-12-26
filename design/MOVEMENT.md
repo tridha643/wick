@@ -47,8 +47,14 @@ Speeds and gravity are in 1/16 pixel a frame. A cell is 16x16. The screen is 160
 ## Air dash (off in the slice, bit 1 of `abilities`)
 - 12 frames at 3 or 4 px a frame, level. Once per airtime.
 
-## Wings (off in the slice, bit 4)
-- One more jump in the air at -50.
+## Easier jumping (decided 2026-12-26, replaces older numbers and words everywhere)
+- **Double jump from the start.** One more jump in the air at -50, always, with no ability bit. Any A press in the air does it, Down held or not, unless it's a dash.
+- **Bit 4, the Cistern's gift, is now a second flap:** two jumps in the air instead of one. Name, art, sound and shrine stay. Whatever gave the wings back gives back all of them.
+- **Letting go cuts less:** gravity 5 instead of 7 after release. Take-off stays -61 and gravity 3 while held, so a full jump is still 36 px.
+- **Ledge lift:** in the air, pushing towards a wall with the feet at most 6 px below its top and room to stand there, he's set on top. Rising or falling. Not onto spikes, hot wax or a one-way ledge's side, and not while rolling, dashing or staggered.
+- **Coyote 8 frames, jump buffer 8 frames.**
+- **A press just before landing isn't wasted:** falling with floor at most 8 px below the feet, A waits for the landing and gives a full jump, not the air jump.
+- Goal, measured on the ROM: a 100 ms press gets onto a 2-cell ledge from every distance from 0 to 24 px.
 
 ## Other things that move the hero
 - Side slash steps in up to 4 px toward a creature just out of reach, never off a ledge.
