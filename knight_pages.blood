@@ -764,6 +764,8 @@ fn inputs(mut p: pepper.sm83.Asm) {
         p.and(0x90)
         p.jump_if(.Z,"pg_idle")
         p.set("pg_id",CREDITS)
+        p.a(pepper.knight_music.CREDITS)
+        p.call("music_start")
         p.set("pg_first",1)
         p.jump("pg_redraw")
     }
@@ -1073,6 +1075,9 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.jump("pg_close")
 
     p.label("pg_close")
+    p.load("pg_id")
+    p.cp(CREDITS)
+    p.when(.Z) { p => p.call("music_stop") }
     clear(mut p,"page_up press cut_wait jump_wait b_hold b_use gun_ok")
     p.set("pg_first",1)
     p.load("pg_film")

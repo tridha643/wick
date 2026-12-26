@@ -25,7 +25,7 @@ for f in sorted(glob.glob(at+'/knight*.blood')):
         for w,to in re.findall(r'\b(p\.call|p\.jump|p\.jump_if)\((?:\.\w+, )?"([a-z0-9_]+)"\)',l):
             if to not in bank: bad.append((f,n,here,to,'no such label')); continue
             seen+=1
-            if here in HOME and bank[to]==1 or here=='music_tick' and to=='mu_step': continue
+            if here in HOME and bank[to]==1 or here=='music_tick' and to=='mu_row': continue
             if here in bank and bank[to] and bank[to]!=bank[here]: bad.append((f,n,here,to,'bank %d to bank %d'%(bank[here],bank[to])))
 for f,n,h,to,why in bad: print(f'{os.path.basename(f)}:{n}: {h} -> {to}: {why}')
 print(f'{seen} calls checked, {len(bad)} wrong'); sys.exit(bool(bad))

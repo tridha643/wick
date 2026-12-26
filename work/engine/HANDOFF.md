@@ -7,7 +7,7 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 |---|---|
 | Step A, hooks, weapon order, easier jumping | done, on main |
 | B1a.2: `knight_run`, all 97 rooms, no stand-ins | **done and proven** |
-| Boss rooms play only their boss's song | done and proven |
+| Boss rooms play only their boss's song, each its own | done and proven |
 | All five bosses and the ending in the run's own rooms | done and proven |
 | Playtest bugs 2, 3 (the prompt), 4, 6, 7, 12, 13, 15 of `work/playtest/BUGS.md` | done, a proof each |
 | Creatures | joined. Every test of theirs that ran in scratch runs on the joined ROM too, see `beasts_joined.patch` |
@@ -15,7 +15,7 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | Power, pages, map and shops | joined |
 | The wall: grip, slide and kick | done, seven proofs. ENGINE.md, On a wall |
 | Select opens the map; a fork's two pictures (`forks.png`) | done, a proof each |
-| Joining music | next |
+| Music | joined: 19 songs by `work/music/HANDOFF.md`. Not used yet: `music_duck`, `music_ping` and the hooks. They belong to the new effects |
 | B1b Flare, B1c flood, B1d a scripted run | not started |
 
 ENGINE.md section 9 says how the run, rewards and music work. STEPB.md says who calls the rest of `knight_run`, and what a page gets and answers.
