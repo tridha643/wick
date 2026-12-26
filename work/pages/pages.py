@@ -305,7 +305,7 @@ def power():
 
     old,new,closed = (reboot(cuts[i]) for i in (0,writes,-1))
     assert closed[0]==new[0]
-    assert (old[0],new[0]) == ((1000,0),(940,1)), (old[0],new[0])
+    assert (old[0],new[0]) == ((1000,0),(860,1)), (old[0],new[0])
     for i, data in enumerate(cuts[1:-1],1):
         if i!=writes:
             assert reboot(data) == (old if i<writes else new), i
@@ -495,7 +495,7 @@ def check_ending():
     pct = (5*((read(g,'lit') & 30).bit_count() + (read(g,'abilities') & 15).bit_count())
            + 2*sum(read(g,'run_found',i).bit_count() for i in range(2))
            + (read(g,'run_outfits') & 62).bit_count() + sum(read(g,'run_up',i) for i in range(8))
-           + 1 + read(g,'run_nights')*3)
+           + 2 + read(g,'run_nights')*3)
     assert f'{pct}%' in line(g,13), (pct,line(g,13))
     print(line(g,11),line(g,12),line(g,13))
     tap(g,'a',16)
@@ -770,7 +770,7 @@ def payments():
     tap(g,'a')
     shot(g,CABINET,'Upgrade')
     tap(g,'b',12)
-    assert g.r('run_up')==1 and g.wax('run_bank')==940
+    assert g.r('run_up')==1 and g.wax('run_bank')==860
     finish(g)
 
     g = rest()
@@ -820,14 +820,14 @@ def stock():
     g = rest()
     forge(g)
     g.w('run_bank',0)
-    g.w('run_up',4)
+    g.w('run_up',3)
     visit(g,5)
     assert read(g,'pg_choice')==1
     tap(g,'a')
     assert read(g,'pg_note')==1 and not read(g,'run_up',1)
     tap(g,'start')
-    for i in range(8):
-        g.w('run_up',4,i)
+    for i,steps in enumerate((3,3,1,1,1,1,1,1)):
+        g.w('run_up',steps,i)
     visit(g,5)
     tap(g,'right')
     tap(g,'a')
