@@ -282,6 +282,97 @@ MOVES['hook'] = dict(first=Stroke(5, HOOK_CAST, HOOK_BODY, 'swing', [('hook_air_
     up=Stroke(0, run(up, range(5), (3, 3, 1, 1, 2)), [('hook_up', 9), ('up_3', 6)], 'rise'),
     down=Stroke(0, run(drop, range(5), (3, 3, 1, 1, 2)), [('hook_down', 12)], 'fall'))
 
+# ==== the Thorn whip: his whole arm throws a wave down it, and it cracks where the wave runs out ====
+pose('whip_w1', torso=-26, near=(-14, -48), far=(66, 2), arm=(-104, -140), off=(70, 96), x=-3, tail=((26, 4), (44, 4), (60, 4)), look='shut', head=8)
+pose('whip_w2', torso=-34, near=(-2, -40), far=(74, 8), arm=(-120, -160), off=(84, 104), x=-4, tail=((36, 4), (54, 4), (72, 4)), look='mean', head=10)
+pose('whip_a1', torso=36, near=(-60, -66), far=(84, 0), arm=(84, 104), off=(-80, -110), x=2, tail=((-96, 4), (-112, 4), (-122, 4)), look='mean')
+pose('whip_a2', torso=16, near=(-44, -56), far=(66, 2), arm=(50, 84), off=(-50, -76), x=1, tail=((-60, 4), (-80, 4), (-96, 4)), look='mean')
+pose('whip_b1', torso=8, near=(-66, -86), far=(92, 14), arm=(100, 120), off=(-116, -150), y=3, tail=((-70, 5), (-96, 5), (-116, 4)), look='mean', head=-4)
+pose('whip_b2', torso=-14, near=(-34, -46), far=(52, 4), arm=(104, 132), off=(-64, -96), x=1, tail=((-20, 4), (-6, 4), (10, 4)), look='mean', head=-2)
+pose('whip_c1', torso=50, near=(-70, -76), far=(94, 2), arm=(72, 92), off=(-104, -140), x=3, tail=((-116, 4), (-130, 4), (-138, 4)), look='mean')
+pose('whip_c2', torso=24, near=(-50, -60), far=(76, 0), arm=(40, 70), off=(-70, -90), x=2, tail=((-84, 4), (-98, 4), (-108, 4)), look='mean')
+pose('whip_up', torso=-6, near=(-26, -34), far=(26, 0), arm=(92, 170), off=(-52, -24), tail=((-20, 5), (-8, 5), (0, 4)), look='mean', head=-6, foot=(52, 16))
+pose('whip_down', torso=20, near=(48, -76), far=(80, -54), arm=(10, 14), off=(-110, -132), y=14, tail=((-114, 5), (-132, 5), (-146, 4)), look='mean', foot=(38, 30))
+airborne('whip_air_a', 'whip_a1'); airborne('whip_air_b', 'whip_b1'); airborne('whip_air_c', 'whip_c1')
+
+def curve(*pts):
+    """A smooth line through points."""
+    P = [np.array(q, float) for q in pts]; P = [2 * P[0] - P[1], *P, 2 * P[-1] - P[-2]]; out = []
+    for a, b, c, d in zip(P, P[1:], P[2:], P[3:]):
+        for t in np.linspace(0, 1, 9)[:-1]: out.append(.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return out + [P[-2]]
+def rope(p, pts, w=(1.6, .5), thorns=7, faint=False):
+    """The whip through these points, thinner towards its tip, with a thorn every few pixels on alternate sides."""
+    p.path(pts, 2, w, faint); p.path(pts, 3, (.6, .5), faint); gone = 0; n = 0
+    for a, b in zip(pts, pts[1:]):
+        d = b - a; L = np.hypot(*d); gone += L
+        if gone < thorns or not L: continue
+        gone = 0; n += 1; u = np.array([d[1], -d[0]]) / L * (1 if n % 2 else -1); p.line(b + u * 1.5, b + u * 3.2 + d / L * 1.5, 3, .5, faint)
+def sparks(p, x, y, r, n=3):
+    """What flies off a crack of the tip: short rays around it. Only once the stroke is over, for anything bright counts as its reach."""
+    for q in (-52, -14, 28, 66, 128, 196, 232): a = rad(q); p.line((x + math.cos(a) * r, y + math.sin(a) * r), (x + math.cos(a) * (r + n), y + math.sin(a) * (r + n)), 3, .5, True)
+def lash(k):
+    """First: over the top. The wave starts at his fist, runs out along the whip and cracks at its end."""
+    p = Pic(); g = hand('whip_a2')
+    if k == 0: p.leaf((6, -11), (51, -12), 12, 27, peak=.66, core=.55); [p.line((x, y), (x + 2, y - 3), 3, .6, True) for x, y in ((16, -31), (24, -39), (33, -42), (42, -38))]
+    if k == 1: rope(p, curve((8, -14), (18, -30), (32, -37), (42, -34))); p.leaf((30, -36), (65, -7), 10, 5, peak=.6, core=.6); p.glint(65, -7, 4)
+    if k == 2: rope(p, curve(g, (28, -30), (42, -27), (51, -17)), faint=True); sparks(p, 64, -10, 4, 5)
+    if k == 3: rope(p, curve(g, (24, -20), (38, -12), (46, -5)))
+    if k == 4: rope(p, curve(g, (20, -12), (28, -4), (38, -2)))
+    return p
+def scythe(k):
+    """Second: low from behind him along the floor, and the end of it flicks up."""
+    p = Pic(); h, g = hand('whip_b1'), hand('whip_b2')
+    if k == 0: p.sinks = 1; p.leaf((47, -30), (5, -20), 11, 23, peak=.3, core=.55)
+    if k == 1: rope(p, curve((h[0] - 2, h[1]), (18, -26), (29, -18)), (1.6, 1.6)); p.leaf((63, -34), (28, -19), 12, 24, peak=.45, core=.6); p.glint(62, -33, 5)
+    if k == 2: rope(p, curve(g, (22, -18), (38, -17), (51, -24)), faint=True); sparks(p, 61, -32, 4, 5)
+    if k == 3: rope(p, curve(g, (26, -14), (38, -18), (48, -28)))
+    if k == 4: rope(p, curve(g, (24, -20), (32, -14), (36, -6)))
+    return p
+def loop(p, x, y, r, w, tall):
+    """The wave has run on so hard that it stands up: a loop rolls out along the whip."""
+    p.moon((x, y), r, -200, 150, w, None, tall, peak=.55, tip=1.8, white=.5)
+    for q in (-150, -95, -45, 5):
+        u, v = math.cos(rad(q)), math.sin(rad(q)) * tall; p.line((x + u * r, y + v * r), (x + u * (r + 3) - v * 1.5, y + v * (r + 3) + u * 1.5), 3, .5, True)
+def storm(k):
+    """The last: round behind him with his whole back, and the wave stands up into a loop that snaps straight at the end of the whip."""
+    p = Pic(); w1, w2, g = [hand(n) for n in ('whip_w1', 'whip_w2', 'whip_c2')]
+    if k == 0: rope(p, curve(w1, (w1[0] - 6, -42), (-28, -36), (-34, -20)))
+    if k == 1: rope(p, curve(w2, (-20, -36), (-34, -40), (-44, -30)))
+    if k == 2: rope(p, curve((9, -14), (14, -23), (21, -30), (30, -38)), (1.8, 1.2)); loop(p, 42, -26.5, 13, 12.5, 1.35)
+    if k == 3: rope(p, curve((10, -8), (18, -8), (21, -28), (34, -37), (42, -34)), (1.6, .8)); p.leaf((28, -36), (67, -6), 12.5, 5, peak=.6, core=.6); p.glint(66, -7, 5)
+    if k == 4: rope(p, curve(g, (30, -32), (44, -28), (53, -18)), faint=True); sparks(p, 66, -11, 4, 6)
+    if k == 5: rope(p, curve(g, (28, -22), (44, -14), (54, -4)))
+    if k == 6: rope(p, curve(g, (22, -10), (32, -3), (44, -2)))
+    return p
+def up(k):
+    """Straight up past his flame, and the tip whips over."""
+    p = Pic(); h = hand('whip_up')
+    if k == 0: p.leaf((-1, -23), (0, -57), 11, 3, peak=.6, core=.55)
+    if k == 1: rope(p, curve((3, -24), (10, -36), (2, -48))); p.leaf((-4, -36), (9, -62), 8, 5, peak=.6, core=.6); p.glint(8, -61, 5)
+    if k == 2: rope(p, curve(h, (9, -36), (1, -46), (6, -56)), faint=True); sparks(p, 8, -60, 4, 5)
+    if k == 3: rope(p, curve(h, (8, -34), (14, -36), (18, -26)))
+    return p
+def down(k):
+    """Straight down between his feet, and the tip whips under."""
+    p = Pic(); h = hand('whip_down')
+    if k == 0: p.leaf((-4, -10), (-2, 16), 13, 3, peak=.5, core=.55)
+    if k == 1: rope(p, curve((2, -8), (-3, 2), (5, 12))); p.leaf((0, 4), (8, 21), 8, 4, peak=.6, core=.6); p.glint(8, 20, 5)
+    if k == 2: rope(p, curve(h, (-2, 4), (6, 10), (4, 18)), faint=True); sparks(p, 8, 19, 4, 5)
+    if k == 3: rope(p, curve(h, (8, 0), (14, 0), (18, 6)))
+    return p
+def whip_marks(p, k, a, b):
+    """A torn line with thorns' scratches along it."""
+    if k == 0: p.path(curve((1, 2), (5, 4), (8, 9), (13, 12)), 3, 1.1); p.line((4, 7), (2, 10), 3, .5); p.line((10, 6), (13, 4), 3, .5); p.edge()
+    if k == 1: p.path(curve((5, 4), (8, 9), (13, 12)), 3, .7); p.dots((2, 11, 2), (13, 3, 3), (15, 6, 2)); p.edge()
+MARKS['whip'] = whip_marks
+MOVES['whip'] = dict(
+    first=Stroke(0, run(lash, range(5), (3, 3, 2, 2, 4)), [('whip_a1', 6), ('whip_a2', 10)], 'swing', [('whip_air_a', 13)]),
+    second=Stroke(0, run(scythe, range(5), (3, 3, 2, 2, 4)), [('whip_b1', 6), ('whip_b2', 10)], 'swing', [('whip_air_b', 13)]),
+    heavy=Stroke(7, run(storm, range(7), (4, 3, 3, 3, 2, 2, 4)), [('whip_w1', 4), ('whip_w2', 3), ('whip_c1', 6), ('whip_c2', 10)], 'flare', [('whip_air_c', 13)]),
+    up=Stroke(0, run(up, range(4), (3, 3, 2, 3)), [('whip_up', 10), ('up_3', 6)], 'rise'),
+    down=Stroke(0, run(down, range(4), (3, 3, 2, 3)), [('whip_down', 12)], 'fall'))
+
 # ==== the Bell hammer: it's heavier than he is. He drags it, it drags him, and it rings ====
 def bell(n=17, r=7.5, stick=True):
     """A brass bell on a stick, its mouth on the side that hits (across, v > 0)."""

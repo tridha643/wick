@@ -30,7 +30,7 @@ Against one creature the Match has 1.29 times the middle of the other seven. The
 
 ## Blades with looks of their own
 
-The Pin, the Twin needles, the Scissors, the Fishhook, the Bell hammer and the Cap have pictures, poses and marks of their own; the Thorn whip follows. Only the needles play differently too.
+Every blade but the Match has pictures, poses and marks of its own. Only the needles play differently too.
 
 - **Art:** `blade_art.py` in `work/art/draw` has the shapes, poses and strokes, `strokes.py` the brushes, `blade_moves.py` draws a sheet of a blade, and with `--write` puts named blades into the game. `slash_size.py` measures each slash beside the one it replaces: every stroke has at least the old one's lit and white pixels, and the last at least 1.4 times the first two.
 - **What hurts is in numbers now.** `BOXES` in `knight_arms.blood` was read off main's build. The solid part of a stroke has to fill its box to within two pixels, or `--write` refuses. Faint silver and fire may trail past it.

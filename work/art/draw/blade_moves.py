@@ -42,9 +42,9 @@ TINTS = [[(2, 2, 5), (18, 22, 27), (31, 31, 31)], [(2, 2, 5), (14, 22, 29), (31,
 FIRE = [(19, 7, 1), (31, 19, 3), (31, 31, 24)]; SUIT = [(11, 14, 20), (30, 31, 31), (2, 2, 4)]; FACE = [(2, 2, 4), (31, 30, 24), (31, 21, 9)]
 
 def floor(p, name):
-    """Nothing of a stroke on the ground goes below it."""
+    """Nothing of a stroke on the ground goes below it, but for `p.sinks` rows into the grass."""
     if name != 'down':
-        for a in (p.steel, p.fire, p.steel_faint, p.fire_faint): a[OY:] = 0
+        for a in (p.steel, p.fire, p.steel_faint, p.fire_faint): a[OY + getattr(p, 'sinks', 0):] = 0
     return p
 
 FITTED = {}                                             # where the poses' sprites are, once blade_write.py has found it
@@ -80,7 +80,9 @@ def check(blade, name, st, packed):
         u = (min(s[0] for s in seen), max(s[1] for s in seen), min(s[2] for s in seen), max(s[3] for s in seen)) if seen else (99, -99, 99, -99)
         # his own arm is what's between him and the blade
         if u[0] <= max(F[n].hand[0] for n, _ in st.steps if n in POSES) + 2: u = (min(u[0], BOX[i + win][0]) if u[0] > BOX[i + win][0] else u[0], *u[1:])
-        if max(abs(x - y) for x, y in zip(u, BOX[i + win])) > 2: bad.append((win, BOX[i + win], u))
+        # and what of the box lies in the ground can't be drawn
+        want = BOX[i + win] if name == 'down' else (*BOX[i + win][:3], min(BOX[i + win][3], -1))
+        if max(abs(x - y) for x, y in zip(u, want)) > 2: bad.append((win, BOX[i + win], u))
     return bad
 
 def sheet(blade, path, z=3):

@@ -146,7 +146,7 @@ const MARKS: [[u8; 5]; 8] = [
     [0, 0, 0, 0, 0],
     [CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK],
     [CUT_MARK, CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK | MARK_FLIP, CUT_MARK],
-    [0, 0, 0, 0, 0],
+    [CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK],
     [CUT_MARK, CUT_MARK, CUT_MARK | MARK_LEVEL, CUT_MARK, CUT_MARK],
     [CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL],
 ]
@@ -208,7 +208,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         pepper.knight.Blade {
             id: pepper.knight_weapons.WHIP, name: "Thorn whip", says: "HIT WITH THE TIP", crit: "arm_ready",
             damage: 3, heavy: 4, every: 16, pause: 22, active: 6, knock: 2, shove: 9,
-            near: box(6,42,60,38), far: box(8,44,60,40), moves: ["slash_a","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(6,42,60,38), far: box(8,44,60,40), moves: looks("whip"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.HAMMER, name: "Bell hammer", says: "HIT THE STUNNED", crit: "arm_ready",
