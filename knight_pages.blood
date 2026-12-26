@@ -768,7 +768,7 @@ fn inputs(mut p: pepper.sm83.Asm) {
         p.jump("pg_redraw")
     }
     p.load("pg_keys")
-    p.and(0xA0)
+    p.and(0xE0)
     p.jump_if(.NZ,"pg_close")
     p.load("pg_id")
     p.cp(CARD)

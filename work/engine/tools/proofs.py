@@ -1233,6 +1233,16 @@ def a_crowd_at_the_wall_keeps_time():
         for f in range(40): g.hold('right',*(['b'] if f%14<4 else []),*(['a'] if f==33 else [])); g.step(1)
         bad+=max(0,40-(g.logic-l)-6)
     print('   worst logic ends',worst[0],'of 154 lines'); assert worst[0]<150 and not bad
+@proof
+def select_opens_the_map():
+    up=lambda g:g.p.memory[SYM['page_up']]
+    for shut in ('select','start','b'):
+        g=arena(); g.step(4); g.press('select',n=2); g.step(10); eq((up(g),g.p.memory[SYM['pg_id']]),(1,0),'the map'); g.press('right',n=2); g.step(10); assert g.p.memory[SYM['pg_id']],'the other pages are there too'
+        g.p.button(shut,4); g.step(16); eq(up(g),0,f'{shut} shuts it'); n=g.logic; g.step(20); assert up(g)==0 and g.logic-n>=19,'and he plays on'
+    # beside a weapon Start shows its card, and Select still the map
+    for key,page in (('start',5),('select',0)):
+        g=arena(); g.put(0,WEAPON,g.r('px'),g.r('py'),0,0); g.a(0,'hits',1); g.step(6); assert g.r('near_weapon'); g.press(key,n=2); g.step(10); eq((up(g),g.p.memory[SYM['pg_id']]),(1,page),key)
+    g=arena(); g.w('layout',1); g.step(4); g.press('select',n=2); g.step(10); eq(up(g),0,'the second layout takes with it')
 def one(n):
     import contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')

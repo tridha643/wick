@@ -9908,6 +9908,18 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
         p.call("page_open")
         p.jump("main_loop")
     }
+    // The map. In the second layout this button takes things.
+    p.load("layout")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("press")
+        p.and(KEY_SELECT)
+        p.when(.NZ) { p =>
+            p.op([0x0E, PAGE_START])
+            p.call("page_open")
+            p.jump("main_loop")
+        }
+    }
     for name in ["player", "shots_update", "actors_update"] { call_far(mut p, name) }
     for name in ["boss_update", "throws_update"] { call_far(mut p, name) }
     p.call("waves_update")
