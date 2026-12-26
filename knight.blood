@@ -205,6 +205,8 @@ const STAGGER: u8 = 14
 /// freeze, and when the next has in there.
 const STRIKE_BY: u8 = 40
 const SETTLE_BY: u8 = 80
+/// After this many lines leave the rest of the boss contacts for the freeze.
+const PART_BY: u8 = 64
 /// A shot that meets a second victim waits from here on, and 8 lines later for each slot, up to SETTLE_BY: fewer are still
 /// to come.
 const SHOT_BY: u8 = 34
@@ -748,7 +750,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.place("smoke_map", 0xCC00)
     p.place("smoke_stack", 0xCCC0)
     // The old candle's words, how many are up, and the wall behind each: its tile, then its colours.
-    p.vars("words arrival sputter shelf_wait bar_late")
+    p.vars("words arrival sputter shelf_wait bar_late part_late")
     p.array("room_beams", 2)
     pepper.knight_wax.memory(mut p)
     p.place("words_say", 0xCC00)
@@ -1822,7 +1824,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     }
 
     p.op([0xAF])
-    for name in ["boss", "boss_phase", "split", "slow", "white", "throws_n", "front_n", "back_n", "q_read", "q_write", "spark_half", "leave", "shake", "stop", "owing", "near_lamp", "near_weapon", "hit_on", "waves", "ambush", "rain", "had_life", "doors_on", "wet", "held", "worn_bg", "worn_obj", "bg_busy", "bg_half", "bgq_n", "send_rows", "placed", "taking"] { p.store(name) }
+    for name in ["boss", "boss_phase", "split", "slow", "white", "throws_n", "front_n", "back_n", "q_read", "q_write", "spark_half", "leave", "shake", "stop", "owing", "part_late", "bar_late", "near_lamp", "near_weapon", "hit_on", "waves", "ambush", "rain", "had_life", "doors_on", "wet", "held", "worn_bg", "worn_obj", "bg_busy", "bg_half", "bgq_n", "send_rows", "placed", "taking"] { p.store(name) }
     p.load("room_clear")
     p.op([0x47])
     p.load("room_waves")
@@ -2732,7 +2734,15 @@ priv fn emit_hooks(mut p: pepper.sm83.Asm) {
     p.op([0xC5, 0xD5, 0xE5])
     p.load("m_i")
     p.cp(ACTOR_SLOTS * 16)
-    p.jump_if(.NC, lands)
+    p.when(.NC) { p =>
+        // Keep the pellet and its part in place. A full volley can cost more than the rest of the fight frame.
+        p.call("lines_gone")
+        p.cp(PART_BY)
+        p.jump_if(.C, lands)
+        p.set("part_late", 1)
+        p.set("waits", 1)
+        p.jump(waits)
+    }
     p.op([0xCB, 0x3F, 0xC6, SHOT_BY])
     p.cp(SETTLE_BY)
     p.when(.NC) { p => p.a(SETTLE_BY) }
@@ -8205,7 +8215,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p => p.op([0x35]) }
 
     // Every part against the swing, the shots and the candle, in order. A swing meets the boss once.
-    zero(mut p, "k_body_x k_body_y part_i m_state")
+    zero(mut p, "part_i")
+    p.label("resume_parts")
+    zero(mut p, "k_body_x k_body_y m_state part_late")
     p.set("k_traits", HEAVY)
     p.set("m_kind", 1)
     p.label("parts_loop")
@@ -8218,6 +8230,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
             p.store(name)
         }
         p.call("one_part")
+        p.load("part_late")
+        p.test_a()
+        p.ret_if(.NZ)
         p.load("boss_phase")
         p.cp(FIGHTING)
         p.ret_if(.NZ)
@@ -8226,12 +8241,20 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.op([0x7E])
     p.cp(PARTS)
     p.jump_if(.NZ, "parts_loop")
-    // Several blows on one frame draw the bar once.
+    // Several blows share one redraw. If the world stopped, use the first quiet frame.
+    p.load("stop")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.label("finish_bar")
     p.load("bar_late")
     p.test_a()
     p.ret_if(.Z)
     zero(mut p, "bar_late")
     p.jump("draw_bar")
+
+    p.label("settle_parts")
+    p.set("m_i", ACTOR_SLOTS * 16)
+    p.jump("resume_parts")
 
     p.label("one_part")
     p.load("part_does")
@@ -8253,6 +8276,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
         p.when(.NZ) { p =>
             p.call("overlaps_hit")
             p.when(.C) { p =>
+                p.call("lines_gone")
+                p.cp(PART_BY)
+                p.when(.NC) { p => p.set("part_late", 1); p.ret() }
                 p.call("strike_part")
                 p.load("m_kind")
                 p.test_a()
@@ -8262,7 +8288,12 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     }
     p.load("shots_n")
     p.test_a()
-    p.when(.NZ) { p => p.call("meet_shots") }
+    p.when(.NZ) { p =>
+        p.call("meet_shots")
+        p.load("waits")
+        p.test_a()
+        p.ret_if(.NZ)
+    }
     p.load("part_does")
     p.and(PART_HURTS)
     p.ret_if(.Z)
@@ -8433,7 +8464,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
 
     // The last blow: a held frame, a white flash, slow motion, and everything it sent goes with it.
     p.label("boss_falls")
-    p.call("draw_bar")
+    p.call("finish_bar")
     p.op([0x0E, 13])
     p.call("tell_kill")
     // Retire the current part too. 'gone' stops the remaining shots and it can no longer hurt on contact.
@@ -11783,6 +11814,7 @@ priv fn emit_sounds(mut p: pepper.sm83.Asm) {
 // ---- starting ----
 
 priv fn emit_main(mut p: pepper.sm83.Asm) {
+    let after_waves = p.fresh()
     // Double speed, so there is room for everything in one frame.
     p.op([0xF3, 0x31, 0xFE, 0xFF])
     p.op([0xAF, 0xE0, 0xFF, 0xE0, 0x0F])
@@ -11868,7 +11900,25 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.load("stop")
     p.hl("owing")
     p.op([0xB6])
+    p.hl("part_late")
+    p.op([0xB6])
     p.when(.NZ) { p =>
+        p.load("part_late")
+        p.test_a()
+        p.when(.NZ) { p =>
+            call_far(mut p, "settle_parts")
+            p.load("part_late")
+            p.test_a()
+            p.when(.Z) { p =>
+                call_far(mut p, "throws_update")
+                p.load("lost")
+                p.test_a()
+                p.jump_if(.NZ, after_waves)
+            }
+        }
+        p.load("bar_late")
+        p.test_a()
+        p.when(.NZ) { p => call_far(mut p, "finish_bar") }
         p.load("owing")
         p.test_a()
         p.when_else(.NZ, { p => call_far(mut p, "settle") }, { p => p.tick_down("stop") })
@@ -11916,8 +11966,13 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     }
     zero(mut p, "rung")
     for name in ["player", "shots_update", "actors_update"] { call_far(mut p, name) }
-    for name in ["boss_update", "throws_update"] { call_far(mut p, name) }
+    call_far(mut p, "boss_update")
+    // A throw can cancel the blade. Resolve it after the last part, even on a split frame.
+    p.load("part_late")
+    p.test_a()
+    p.when(.Z) { p => call_far(mut p, "throws_update") }
     p.call("waves_update")
+    p.label(after_waves)
     zero(mut p, "press")
     for event in [("lost", "die"), ("burned", "scorch"), ("leave", "change_room"), ("lighting", "light_area"), ("taking", "take_it")] {
         p.load(event.0)
