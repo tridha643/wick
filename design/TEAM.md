@@ -7,12 +7,12 @@ Handoff snapshot from 2026-12-26. Where a note says `docs/` or `wick-knight/*.md
 | Engine, joining | `work/engine` | Step A done: full view, hooks, 69 proofs, new weapon order installed. B1 (the run, all 97 rooms) fully designed, no code yet | write B1 as designed, then join each part | Opus 5.6 |
 | Art | `work/art` | everything drawn and installed except effects | thin out crowded effects, install knight_fx, then emblems, title, Crossing pieces, full-screen pictures, five outfits | Opus 5.6 |
 | Creatures | `work/creatures` | run system finished. knight_beasts not installed: one answer test fails | three steps in its note | Astra |
-| Worm, bell, drain, rig | `work/bosses-early` | rig installed. Worm and bell pass all nine proofs, not installed. Drain is only a design | write the drain | Opus 5.6 |
+| Worm, bell, drain, rig | `work/bosses-early` | finished, in the game, rechecked by the lead: 32 of 32 boss proofs | set `WHOLE` to 4 when damage moves to quarters, recheck times with real weapons | Opus 5.6 |
 | Moth, Snuffer, ending | `work/bosses-late` | all playable, not proven, not installed | page after the credits, fairness of the Snuffer, proofs | Opus 5.6 |
 | Pages | `work/pages` | working in a private build with the old menu art | move to the new art, purchase power-cut proof | Astra |
 | Power, points, combos | `work/power` | written, waiting for B1 | real-input proofs for every combo | Astra |
-| 16 weapons | `work/weapons` | written; hides creatures in crowds | fix the crowd problem, timings | Astra |
-| Music | `work/music` | Rootwell, Belfry, Cistern **approved** | Mothwood, Hall, title, Crossing, bosses, ending, credits, short ones | Astra |
+| 16 weapons | `work/weapons` | finished and rechecked by the lead: all 16 suites, 69/69 engine proofs, nobody vanishes in crowds. File and engine patch go in together | engine worker joins it after B1, then reprofile | Astra |
+| Music | `work/music` | all 19 songs written and measured, approved, blind test running | joined together with the effects | Astra |
 | Rooms | `tools`, `knight_pool.blood` | 97 rooms proven for the old jump | double jump from the start: teach the solver, fix the wings locks | Astra |
 | Playtest | `work/playtest`, `emulator` | new | find bugs with sloppy, human input | Astra |
 | Sound effects | `work/effects` | 14 core sounds and a before/after fight, pending comparison | blind test with Neon, then all sounds once approved | Astra |

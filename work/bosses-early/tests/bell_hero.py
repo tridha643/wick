@@ -35,7 +35,9 @@ class BellHero(Hero):
                 return ()
             if v('rig_soft') and s.fight: return s.poke()
             if v('rig_time')>0 and not v('rig_soft'):
-                a=piv-92 if x<piv else piv+92; return s.go(max(lo,min(hi,a)))
+                a=max(lo,min(hi,piv-92 if x<piv else piv+92))
+                if abs(a-x)>50 and ready: s.roll('right' if a>x else 'left'); return s.queue.pop(0)
+                return s.go(a)
         if st==2:
             if fl&128: s.side=None; return ()
             if v('rig_soft'): return s.poke() if s.fight else ()

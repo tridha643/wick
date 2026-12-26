@@ -1,52 +1,89 @@
 # Wick music handoff
 
-**Keep the tune, bass and feel of Rootwell ("Deadpan"), Belfry and Cistern.** All three are approved. Keep Rootwell’s upbeat, upstart first-area mood. The first fight mix clashed with it. Read COMBINE.md and INTERFACE.md before integrating. The effects worker owns the new fight arrangement. I worked entirely in private copies and left the project unchanged. I did not hear the tracks myself.
+[Play the 27 tracks](album/index.md). All 19 song slots are written. This folder is the implementation for joining with effects. The root game still uses its original sound files. The player heard and approved Deadpan, Belfry and Cistern. The player approved the direction. A blind listener heard the first pass. The revisions below have been measured and still need ears.
 
-## What is safe
+## Score
 
-- approved-wavs.tar.xz contains the exact original seven WAVs. Extract them with `tar -xJf approved-wavs.tar.xz` and check with `sha256sum -c wav.sha256`. These are 48 kHz mono PCM files at the same gain. The three dark/lit pairs are the listening masters. rootwell-fight.wav is the **old comparison** with clashing effects. Do not present that as the fix.
-- approved/ contains the first approved Deadpan source and old comparison renderer. score.txt is the human-readable score. areas/ contains the exact playback version for Belfry and Cistern. The earlier player was recovered from my copy shared with effects. All seven files rerendered byte for byte from this handoff on the Mac. proof/rerender.log records the comparisons.
-- The root knight_music.blood is the latest compiled source for continuing work. songs.py is the readable composition source for the new scores. build.py reads the original Deadpan 512 rows from a **locally rebuilt** approved cartridge, adds the chord map, modifies the approved player template, and writes new banked data with identical bars shared. Never run build.py directly. Its old smoke-test entry point fills all slots with Deadpan. Run the generate command below. The machine migration began before cleanup.
-- The main.blood here is only a sound-test cartridge harness. Do not replace the game entry point with it. Shared SFX edits are unified diffs against the original project. Apply them only to private test copies. The kit playback at the end of the effects tick is needed for the new music. Reconcile this with the effects worker’s code instead of overwriting it.
-- proof/plan.md and transcription.md document the older score critique, all twelve original songs and the first prototype. The measurements there predate the chord interface. The first prototype passed all 61 private game tests after correcting a fixture that incorrectly assumed music and effects shared one bank. The fixture patch preserves timing tests. The new player has only been built and tested in the sound harness.
+BPM counts quarters at 4,194,304 / 70,224 video frames per second. Some parts suggest half-time. Each letter spans four bars and a prime marks an arrangement change. Times give one loop or the whole cue, excluding eight extra frames at the end of one-shot recordings. The first four areas each have dark and lit arrangements. Every boss lifts at bar 17 on the song clock, independent of health. The low-health phase keeps playing through the change.
 
-## Restore and verify on Linux
+| ID | Song | BPM | Form | Seconds |
+| --- | --- | ---: | --- | ---: |
+| 11 | Title | 149.32 | A B A′ C B′ D | 38.575 |
+| 0 | Crossing, 0–4 lamps | 162.89 | A B A C B D | 35.361 |
+| 1 | Rootwell, Deadpan | 149.32 | A B A C D E A F | 51.434 |
+| 2 | Belfry | 179.18 | A B A C D E A F | 42.861 |
+| 3 | Cistern | 149.32 | A B A C D E A F | 51.434 |
+| 4 | Mothwood | 199.09 | A B A C D E A F | 38.575 |
+| 12 | Snuffer’s Hall | 149.32 | A B A′ C B′ D | 38.575 |
+| 5 | Thorn worm | 179.18 | A B A C D E A F | 42.861 |
+| 13 | Great bell | 199.09 | A B A C D E D F | 38.575 |
+| 14 | Drain | 162.89 | A B A C D E D F | 47.147 |
+| 15 | Great moth | 223.98 | A B A C D E A F | 34.289 |
+| 6 | Snuffer | 179.18 | A B A C D E D F | 42.861 |
+| 18 | Blackout | event driven | silence and four replies, 3 frames per row | 6.463 in demo |
+| 16 | Ending | 149.32 | A B C D once | 25.717 |
+| 17 | Credits | 149.32 | A B A C D E A F | 51.434 |
+| 7 | Rest | 149.32 | 2 bars once | 3.215 |
+| 8 | Great Lamp | 223.98 | 2 bars once | 2.143 |
+| 9 | Ability | 223.98 | 1 bar once | 1.072 |
+| 10 | Death | 179.18 | 1 bar once | 1.339 |
 
-Use a clean checkout of the original Wick .blood sources as SRC. The output directory must be new and outside the repo. Have Blood v0.0.23, patch, shasum, Python 3.12+ with lzma, PyBoy 2.9.1, and NumPy 2.5.5 available. On Linux shasum is provided by libdigest-sha-perl. Alternatively replace shasum -a 256 in restore.sh with sha256sum. I verified the following restore and seven byte comparisons on the source machine. Linux playback has not been tried.
+## Listening revision
+
+- Great moth now opens E–C–A, D–B–G. Between 0:16 and 0:25 the lead drops from 51 attacks to 25. Its two-bar lines end a beat early. A longer envelope carries the held notes. Bass and drums stay at the original speed with identical rows.
+- Snuffer’s Hall starts on the beat with a low A rising a fifth to E. The four-bar call returns over a doubled backbeat. Great bell’s second half carries a rising line over the bar line, answers lower and reprises it. Only its lead changed.
+- Title and Crossing use the same five drum sounds. The title starts with kick and snare in half-time. Crossing keeps a lighter backbeat at three and four lamps. Counts 0–2 still have no percussion. No other score changed.
+- Run `python3 drums.py` in the current harness to route pulse 2 and noise separately through NR51, then measure one loop at album gain. Values below are RMS over the entire track, including gaps. Perceived impact and masking need another listening pass.
+
+| Mix | Drum hits, old → new | Lead dBFS, new | Drums dBFS, old → new | Drums relative to lead, dB, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| Title | 42 → 123 | −30.78 | −39.56 → −33.36 | −8.79 → −2.59 |
+| Crossing 3 | 78 → 90 | −30.35 | −37.15 → −34.71 | −6.79 → −4.36 |
+| Crossing 4 | 78 → 90 | −28.75 | −37.15 → −34.71 | −8.40 → −5.96 |
+| Hall | 94 → 138 | −31.36 | −34.38 → −33.30 | −2.05 → −1.94 |
+
+## Joining the player
+
+- Copy the generated **knight_music.blood** here to the game at joining. Emit `pepper.knight_music.player(mut p)` in bank zero and `pepper.knight_music.data(mut p)` in a separate 16 KiB bank. Zero audio WRAM at boot. Update the placement assertion in **knight.blood** and the existing bank-switch exception in **tools/banks.py** from `mu_step` to `mu_row`. The former is now a WRAM byte. Keep the check limited to the explicit bank switch from `music_tick`.
+- Keep the engine's `wait_frame` order. Load A from `bank_now`, call `music_tick`, then `say_tick` (C = current bank for `sfx_tick`). Once per frame, including freezes, pages and the blackout. Starts and stops are fixed-bank calls. Treat AF, BC, DE and HL as scratch. A = ID before `music_start`. The first row plays on the next tick. `music_stop` cuts owned voices and leaves active effects intact. It is implicit in every start. `mu_wait == 0` indicates completion.
+- Keep the effects worker’s scheduler. The two patches in this folder build the test cartridge against the old effects. Reconcile their `mu_borrow` tail and instrument table with the joined player. Borrow only idle pulse 1 and noise after effects have advanced. Priority 8+ on either blocks both. Keep lead on pulse 2 and bass on wave. The legacy `fx_song_keys` requires 19 entries. Append [6,2,3,4,7,1,6] to the original twelve. Avoid doubling the old pitched lamp, ability and death scripts over these replacement tunes. Retain any distinct unpitched impact with the effects owner.
+- Write `mu_heat` after starting and whenever combat changes. Use 0 calm, 1 fight (start default), 2 chain x4, 3 WICKED. It latches at the next bar. Keep 1 for scripted pieces. Effects call `music_duck` once at a big reward or hurt onset and `music_ping` with A = degree 0–3 for each reward note on `mu_step == 0`. B and C return NR13 and NR14. Read `mu_hook` as a byte offset into `mu_hooks`. See [INTERFACE.md](INTERFACE.md) and [COMBINE.md](COMBINE.md). G and Gm pings moved up an octave relative to the earlier effects preview to keep clear of G5. Recheck those two by ear at joining.
+
+## Engine and boss calls
+
+1. Start TITLE (11) on entering the title. In `area_song`, use `run_area` (6 maps to 0 in the opening). Map 0–4 directly and 5 to HALL (12). Keep the song through ordinary doors into the same region. **Boss rooms never play area music.** Check for a boss room before any region lookup, including on re-entry and after a cue. Call `music_stop` on entry and invalidate the cached region. Stay silent until the doors shut. After starting 0 call `music_lamps` with A = **count** of lit Great Lamps, 0–4, before tick one. The layers add bass pickups, harmony, kit, then higher answers and bright duty. For 1–4 call `music_lit` if that area's bit is set. Hall and bosses use their own single arrangement.
+2. On rest room arrival start REST (7, 192 frames). On a newly granted ability start ABILITY (9, 64). Resume the region at completion if still there and outside a boss room. A doorway or new scene can supersede a cue immediately. Invalidate the cached region whenever a cue or boss replaces it. At ignition start LAMP (8, 128) in place of the old 120-frame pitched effect. The current `light_area` lasts 24 + 4×12 + 60 = 132 frames. Resume the lit area after the scene only outside a boss room. For death, stop on the initial dim, then start DEATH (10, 80) at the burst on the full death path. Keep the opening retry’s short 24-frame path separate.
+3. Set each Boss row’s `song` to BOSS (5 worm), BELL (13), DRAIN (14), MOTH (15), FINAL (6 Snuffer). The engine calls `music_start` once at door lock. Keep the phase warning and all immediate attack tells. The first tick of all five songs attacks on lead, bass and kick. On defeat call `music_stop` and leave music off through the death effect, payout and the rest of the room. Only start the destination song after leaving, even when both rooms share a region. The Snuffer transitions into the scripted ending.
+4. Leave the immediate 23-frame world warning at `snuf_snuffs_you`. Replace `music_stop` in `snuf_blackout` with `music_blackout` (18). This plays a silent bar and stays silent until called. In the four-reveal loop replace each `say_great_lamp` with A = k (0 Rootwell, 1 Belfry, 2 Cistern, 3 Mothwood), CALL `music_answer` just before the first palette write. No waits added. Attacks at 0, 6 and 12 frames follow flame, glow and lamp. The first three answers run 48 frames each within 18 + 36 + 10 = 64. The last runs 96 within 18 + 36 + 44 = 98. The demo allows 96 frames for the opening black. The actual transfer time can vary. Keep the LAMP start when the room turns white for the last blow. Avoid starting another pitched full-glow tune over it.
+5. In the morning sequence start ENDING (16) in place of TITLE. It resolves its first phrase in 384 frames. The existing 16×14 + 150 = 374 frames before totals lead into that cadence. Let it continue under totals. Start CREDITS (17) as the credit page opens. Stop on leaving it and let the next title or area start normally.
+
+## Verification and limits
+
+- The Linux restore on source d7d1e0e reproduced the seven frozen WAVs byte for byte, including the rejected old fight comparison. [Checksums](proof/linux.sha256). The six approved album tracks use those area masters. The current player has the same 96 packed bars, tempi and instruments. Its new register timing changes PCM relative to the historical cartridges. The revision replaces tracks 01, 03, 06, 15, 17 and 19. Mono 48 kHz, shared gain, DC removal, no normalization. All 27 Ogg files decoded successfully.
+- [Sound proof](proof/score.log). All variants ran through a full return bar or their natural stop with silent output checked after settling. The harness used 864 fixed music bytes, 11,596/16,384 music bank bytes, 11,671 effects bank bytes and 53 shared audio WRAM bytes. Peak observed music tick 2,224 T-cycles, both ticks 3,272 in music playback and 4,096 under stress. Including stress calls the peak was 6,372 of 140,448 T-cycles per double-speed frame.
+- All 900 ordered warning pairs started on their request frame and retained priority for the scripted duration under repeated attacks, kills and criticals. The blackout warning survived song start. Isolating the first warning channel in 30 paired runs at one position each put it 2.32–21.95 dB RMS above the backing, median 7.79 dB. These measurements cannot prove perceptual separation, especially for simultaneous tells.
+- Private copy of the base game with these sound files, both SFX patches and the two label updates above passed Blood check, 61 tests, 870 bank checks and 69 engine ROM proofs. Packed-room logic reached line 115/154, zero drops. Wickfall and Pepper Pop retained their expected hashes. The standalone harness passed five tests. This does not exercise the eventual combined effects scheduler, new boss call sites, picture sync or a real player's hearing. Recheck those when joining.
+
+## Reproduce outside the repo
+
+Use the original source checkout (d7d1e0e) for SRC if the root sound files have changed. Run from this folder. Blood recursively finds source, so keep the temporary builds separate. The harness main is for the sound cartridge only.
 
 ```sh
-# From this music handoff folder
-SRC=/absolute/path/to/original/wick
+set -eu
+export PATH="$HOME/.blood/bin:$HOME/.wick-py/bin:$PATH"
+M=$PWD
+SRC=$(git rev-parse --show-toplevel)
 WORK=$(mktemp -d)
-python3 -m venv "$WORK/venv"
-. "$WORK/venv/bin/activate"
-python3 -m pip install pyboy==2.9.1 numpy==2.5.5
-export PATH="$HOME/.blood/bin:$PATH"
 sh restore.sh "$SRC" "$WORK/sound"
 cd "$WORK/sound"
 (cd approved && python3 audit.py && python3 stress.py && python3 render.py)
 (cd areas && python3 listen.py 2 3)
-for f in approved/rootwell*.wav areas/album/*.wav; do cmp "$f" "wav/${f##*/}" || exit 1; done
+sha256sum -c "$M/proof/linux.sha256"
 cd current
-python3 -c 'from songs import *; generate(songs)'
-blood run
-python3 verify.py
-# Draft listening renders only, omit all placeholder IDs.
-python3 listen.py 0 1 2 3 4 7 8 9 10 11 12
+python3 songs.py
+blood check && blood test && blood run
+python3 verify.py && python3 check_score.py
+python3 listen.py 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18
 ```
 
-The separate four harnesses are deliberate. Blood recursively loads .blood files unless another package.blood marks a subpackage. It rejects symlinks. Do not build directly inside the archive folder. restore.sh materializes complete working copies elsewhere. Keep the top-level source directory as the durable master when editing, or copy changed files back from current/. No ROMs, caches or environments were transported. The old Mac-only py launcher was omitted. No transferred scripts rely on a Mac path. BRIEF.md contains obsolete Mac scratch paths for provenance only. The original project and sibling handoffs replace them.
-
-## Remaining work, in order
-
-1. **Finish and render the sketches.** Current slots 0 Crossing, 4 Mothwood, 7–10 short cues, 11 Title and 12 Snuffer’s Hall have written scores and compile. They have not been auditioned or verified through their full loops yet. For Crossing, extend the test harness so music_lamps gets A=0 through 4 after music_start, before tick 1. listen.py currently renders only count zero. Compare the five versions. Check the halting of all short cues and the game’s transition durations. Check variable-speed rows in 0 and 4. Make sure no note tails remain after stop.
-2. **Compose the missing music.** IDs 5 worm, 6 Snuffer, 13 bell, 14 drain, 15 moth, 16 ending and 17 credits currently play placeholder Deadpan data. Never ship these. Compose original, distinct driving boss songs with a second-half lift. Keep the guardian’s chromatic menace and the Snuffer’s interrupted title idea. Credits should develop Deadpan. Write the blackout and four lamp answers as a separate event-driven cue 18. The music_blackout stub currently points past the song array. Append its entry before calling it. See INTERFACE.md. The late boss art describes color reveals six frames apart. Coordinate the exact sync with the late boss worker.
-3. **Integrate and prove.** Confirm the new effects worker’s implementation against the shared clock, actual chord on each reward, instant attacks and warnings, heat latch and one-step lead dip. Update game song IDs with engine and boss owners. Build the full cartridge, run all tests, verify the bank limits, measure cycles again, then deliver the remaining recordings together. Proceed without individual song approvals. Suggested listening order is title, Crossing 0 then 4, Deadpan, Belfry, Cistern, Mothwood, Hall, worm, bell, drain, moth, Snuffer, blackout, ending, credits, then short cues. Keep original melodies throughout.
-
-## Decisions, measurements and traps
-
-- Title’s little A–C–B–E–D call ties the game together. Crossing is its warmer transposition. Mothwood has 3+3+2 accents inside a regular four. Hall cuts the inverted call off. Dark needs the full shape. Keep lamp-only notes ornamental. Square 2 carries melody and wave carries bass. Square 1 borrows gaps for harmony. Noise uses the same instruments as percussion effects. Never queue a missed backing note. No additional tick or bank swap for the kit.
-- The current build produced 828 bytes of fixed music player and tables, 6,420 bytes of music bank including placeholders, 11,671 bytes of test effects data and 53 audio WRAM bytes, measured from test.sym. These will grow as the remaining scores replace shared placeholders. mu_step is the new WRAM countdown, mu_row the banked routine. mu_bar counts sixteenths, not measures. Main lead duck estimates decayed volume and retriggers on the same pitch. Verify the quiet return on sustained notes by ear.
-- Deadpan is 32 bars, 51.434 seconds, 149.32 BPM. The newest private player passed 512 rows plus loop, bar and step checks, chord progression, heat boundaries, lead dip, hook and four ping lookups in verify.py. This does not prove the effects mix. The earlier warning stress run passed all 900 pairs. Two wax requests were blocked by the earlier WICKED effect. That result belongs to the original fight.
-- Belfry is 32 bars, 42.861 s, −25.85/−25.28 dBFS RMS dark/lit. Cistern is 32 bars, 51.434 s, −25.91/−25.57. Neither clipped. The frozen area and Deadpan WAVs are the references. Timing and register-write changes in the newer player can change samples without altering a single scored note. Protect the notes and phrasing.
-- The lamp count routine is for Crossing only. Do not pass the lamp bit mask. IDs 5 and 12 have different meanings. The current private SFX patch includes fallback keys for 12–18. The new ping table starts at Ab5 so that area tunes can reach G5. The earlier effects author copy starts at G5. Resolve this with the effects worker before changing a reviewed mix.
+Edit **songs.py** for notes and **build.py** for the player generator. Copy the rebuilt **knight_music.blood** back here with source changes. The generator reads the original 512 Deadpan rows from the freshly rebuilt approved ROM. Preserve the approved and areas folders. The older reports under **proof/** describe earlier versions.
