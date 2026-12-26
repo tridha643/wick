@@ -362,10 +362,12 @@ def lamps_and_dark():
         gone=3^g.c('snuf_lamps'); half=lambda k:[m[1,0x9800+y*32+x]&7 for y in range(24) for x in range(16*k,16*k+16) if m[1,0x9800+y*32+x]&5!=4]
         a,c=half(gone-1),half(2-gone); print('   flip',flip,'lamp',gone,'out: its half wears',sorted(set(a)),'the other',sorted(set(c))); assert a.count(1)>len(a)*.8 and c.count(1)==0
         g.w('px',60 if gone==1 else 180); g.w('glow',6); g.step(1); n=0
-        while g.c('glow')>4 and n<400: g.w('inv',9); g.w('px',60 if gone==1 else 180); g.step(1); n+=1
-        print('   a glow gone every',n//2,'frames there'); assert n<400
+        gone_at=[]
+        while len(gone_at)<3 and n<400:
+            had=g.c('glow'); g.w('inv',9); g.w('px',60 if gone==1 else 180); g.step(1); n+=1
+            if g.c('glow')<had: gone_at.append(n)
+        print('   a glow gone every',[q-a for a,q in zip(gone_at,gone_at[1:])],'frames there'); assert n<400
         # A finisher in that half, at the next opening.
-        def at(k): return (g.c('rig_x_2'))
         lit=False; h=H(g)
         for i in range(5000):
             g.w('masks',5); g.w('inv',9); g.w('boss_hp',100); side=1 if g.c('px')<120 else 2
@@ -392,6 +394,46 @@ def next_candle():
         doors=[(g.p.memory[SYM['run_exits']+i],g.p.memory[SYM['run_locks']+i])==(r.p.memory[SYM['run_exits']+i],r.p.memory[SYM['run_locks']+i]) for i in range(4)]; x=g.c('px'); g.press('right',n=30); print('   not the same as a fresh game:',odd,'doors the same',doors,'he walks',g.c('px')-x); assert same and not left and not odd and all(doors) and g.c('px')>x and g.c('masks')
         # And the Snuffer can be fought again.
         g.w('flip_next',flip); g.step(1); g.goto(g.num); g.place(100); g.step(60); print('   back in his room: phase',g.c('boss_phase'),'health',g.hp()); assert g.c('boss_phase')==2 and g.hp()==260 and g.c('snuf_end')==0
+
+@proof
+def pictures_are_whole():
+    "no part is ever shown before all of its picture has arrived: video memory against the art"
+    n='moth' if MOTH else 'snuffer'; at,spare,crowd=([0,12,12,32,32],{},3) if MOTH else ([56,0,12,66,78,48],{1:24,2:36},0)
+    tile=lambda t: t+crowd*8 if t+crowd*8<56 else t+crowd*8-56+78
+    for flip,low in((0,0),(1,1)):
+        g=B(b,flip,x=100); h=H(g); m=g.p.memory; table=SYM[n+'_pictures']; bank=BANK[n+'_pictures']; bad=[]; seen={}
+        for i in range(3000):
+            if low and i==60: g.w('boss_low',1)
+            h.frame(); g.step(1); g.w('masks',5) if g.c('masks')<4 else 0
+            if g.hp()<60: g.w('boss_hp',100)
+            for k in range(len(at)):
+                pic=g.c('rig_shown',k)
+                if pic==255: continue
+                where,lo,hi,count=m[bank,table+(pic&252):table+(pic&252)+4]; first=0x8000+tile(spare[k] if k in spare and g.c('rig_side') else at[k])*16
+                seen.setdefault(k,set()).add(pic&252)
+                if m[0,first:first+count*16]!=m[where,lo|hi<<8:(lo|hi<<8)+count*16]: bad.append((i,k,pic,g.c('boss_state')))
+        print('   flip',flip,'below half' if low else 'above half','pictures seen of each part',[len(v) for v in seen.values()],'frames with half a picture',len(bad),bad[:5]); assert not bad and len(seen)>=5
+
+@only('snuffer')
+def cloak_is_whole():
+    "the cloak in the background is one drawing or another or the bare room, on every frame: never two mixed"
+    from proofs import screen_cells,wall_px
+    names='rise_1 rise_2 calm wide cower rise_1_2 rise_2_2 calm_2 wide_2 cower_2'.split(); art={}
+    for q in names:
+        px=wall_px('SNUFFER',q); art[q]=[tuple(v for r in px[y*8:y*8+8] for v in r[x*8:x*8+8]) for y in range(len(px)//8) for x in range(len(px[0])//8)]
+    for flip,low in((0,0),(1,1)):
+        room=[c[0] for c in screen_cells(calm(poolnum(),flip),0,0,32,24)]; g=B(b,flip,x=100); h=H(g); seen={}; bad=[]; spots=set()
+        for i in range(2400):
+            if low and i==60: g.w('boss_low',1)
+            h.frame(); g.step(1); g.w('masks',5) if g.c('masks')<4 else 0
+            if g.hp()<60: g.w('boss_hp',100)
+            x,y,w,t=(g.c(q) for q in('bg_x','bg_y','bg_w','bg_h')); spots.add(x)
+            if not w: continue
+            now=[c[0] for c in screen_cells(g,x,y,w,t)]; bare=[room[(y+r)*32+x+c] for r in range(t) for c in range(w)]
+            hit=[q for q in names if len(art[q])==w*t and all(p==(a if any(a) else u) for p,a,u in zip(now,art[q],bare))]+(['room'] if now==bare else [])
+            if hit: seen[hit[0]]=seen.get(hit[0],0)+1
+            else: bad.append((i,g.c('boss_state'),g.c('bg_busy'),g.c('send_rows')))
+        print('   flip',flip,'below half' if low else 'above half','frames of each',seen,'at',len(spots),'places, mixed',len(bad),bad[:5]); assert not bad and len(seen)>=4
 
 def one(n):
     f={f.__name__:f for f in T}[n]; o=io.StringIO()
