@@ -152,7 +152,9 @@ test "effects stay inside the sprite budget" {
             for y in -90..60i64 {
                 let n: u64 = 0
                 for s in all[i].spots { if y >= s.1 && y < s.1 + 16 { n += 1 } }
-                assert n <= (if row < BOSS_SIZED.to_u64() { SMALL_LINE } else { BIG_LINE })
+                // `through` is wider only over his head, where he is one or two sprites himself. From his face down it keeps to 3.
+                let most = if row >= BOSS_SIZED.to_u64() { BIG_LINE } else if row == effect("through").to_u64() { if y < -30 { THROUGH_LINE } else { 3 } } else { SMALL_LINE }
+                assert n <= most
             }
             assert all[i].spots.len() <= MOST_SPRITES
         }

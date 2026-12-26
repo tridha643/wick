@@ -75,7 +75,7 @@ WHITE, ORANGE = 2, 3
 def little(t, font, wide, top=ORANGE, low=ORANGE):
     """Small letters with ink all round, centred in `wide` sprites."""
     g = [rows(font[c]) for c in t]; w = sum(q.shape[1] + 1 for q in g) - 1; assert w <= wide * 8, (t, w); a = np.zeros((16, wide * 8), np.uint8); x = (wide * 8 - w) // 2
-    for q in g: a[4:11, x:x + q.shape[1]][q > 0] = low; a[4:7, x:x + q.shape[1]][q[:3] > 0] = top; x += q.shape[1] + 1
+    for q in g: a[4:11, x:x + q.shape[1]][q > 0] = low; a[4:9, x:x + q.shape[1]][q[:5] > 0] = top; x += q.shape[1] + 1
     return ink(a)
 def points(v):
     """'+' and the number: the wide digits up to three of them, else narrower ones; from 100 up three sprites."""
@@ -88,7 +88,7 @@ def pair(t, warm):
     """Two of 0-9, + and - in one 8x16 sprite, for any number up to a sign and three digits: `+2` `50`. The ink of one runs into the next."""
     a = np.zeros((16, 24), np.uint8); x = 8
     for q in t:
-        if q != ' ': g = rows(D3[q]) > 0; a[4:11, x:x + 3][g] = ORANGE if warm else 2; a[4:7, x:x + 3][g[:3]] = WHITE if warm else 3
+        if q != ' ': g = rows(D3[q]) > 0; a[4:11, x:x + 3][g] = ORANGE if warm else 2; a[4:9 if warm else 7, x:x + 3][g[:5 if warm else 3]] = WHITE if warm else 3
         x += 4
     return ink(a)[:, 8:16]
 PAIRS = ['%02d' % i for i in range(100)] + [' %d' % i for i in range(10)] + ['+%d' % i for i in range(10)] + ['-%d' % i for i in range(10)]

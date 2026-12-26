@@ -11,4 +11,6 @@ for i, (name, (a, pal, front)) in enumerate(PICS.items()):
     assert (o == a).all(), name
 for i, (k, (v, l)) in enumerate(TOYS.items()):
     a = rd(T['toy_moves'][0] + i * 2, 2); a = a[0] | a[1] << 8; c = rd(a, 1)[0]; q = rd(a + 1, (c & 127) * 3); assert c >> 7 == l and [tuple(q[j * 3:j * 3 + 3]) for j in range(c & 127)] == [(names.index(p), h, f) for p, h, f in v], k
+word = lambda s: b''.join((c[0] | c[1] << 5 | c[2] << 10).to_bytes(2, 'little') for q in s for c in q)
+assert rd(T['toy_colours'][0], 48) == word(COLOURS) and rd(T['toy_warmth'][0], 320) == b''.join(word(s) for s in WARMTH) and T['toy_colours'][1] == T['toy_warmth'][1] == bk
 print('toy pictures compared', len(PICS), 'moves', len(TOYS), 'most tiles', most, 'banks', T['banks'][0])

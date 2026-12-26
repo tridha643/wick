@@ -19,9 +19,9 @@
 ///{COUNTS}
 ///
 ///   tail, tail_long    behind anything thrown or dashing. For a body in the air hold the first picture; play the rest when it lands.
-///   star_small, star   where a hit lands: small for a hit, `star` for a critical or a kill.
+///   star_small, star   where a hit lands: small for a hit, `star` for a critical or a kill. The arc goes first: see "One line" below.
 ///   ring_small, ring   small for a kill, `ring` for a finisher.
-///   spark, spark_high, _up, _low   move them 3 pixels a frame the way they point, slowing. 2 to 4 for a hit. Flip for the other ways.
+///   spark, spark_high, _up, _low   move them 3 pixels a frame the way they point, slowing. One or two for a hit. Flip for the other ways.
 ///   ember              falls 1 pixel every 3 frames and drifts. One sprite: the first thing to drop on a full line.
 ///   puff_small, puff   small for a landing or a roll, `puff` for a kill. They rise by themselves.
 ///   ghost_*            his outline in one flat dark colour. Leave it where he was and show it on odd frames only, 6 to 9 frames.
@@ -31,16 +31,27 @@
 ///   The top middle goes on the top edge of flat floor, snapped to 8 pixels. Skip cells that aren't open floor. None is over
 ///   {GROUND} tiles. Load them at 160 and up, so bit 7 still says wall.
 ///
+/// One line holds ten sprites, so big things take turns. Hand them to the chip in this order, and what doesn't fit is only trimmings:
+/// hero, his arc and effects, creatures, sparks and embers and smoke, numbers, ghosts. On the frame of a hit the creature turns white;
+/// that and the arc are the hit. Then, counted from that frame with the freeze in it:
+///   a hit              5   `star_small` and one spark
+///   a launching critical   7   `star`, 6 pixels higher, and one spark
+///   a clash            9   `star` 30 pixels above the floor and two sparks, 15 `ring_small`
+///   a kill in the air  0   `star` and a spark each way, 9 `ring_small`, 22 `puff_small`
+/// Numbers start on the frame of the kill, 58 pixels above the floor or 32 above a body in the air, where nothing else is.
+///
 /// The finisher, 40 frames at most. Any button after the hold cancels the rest.
 ///   0   coil      hero `coil` 5 frames, on his own side of the target
-///   5   strike    put him 24 pixels past the target's middle, facing away from where he came. Hero `through`. `ghost_coil` where he was, on odd frames. Effect
-///                 `through` from his feet, held on its first picture for the whole freeze. `star` on the target, target white
-///   5   hold      9 frames. The star plays on; everyone else is still
-///   14  shot      hero `no_look` 10 frames: he fires behind himself without looking. `through` plays its last three. The body bursts:
-///                 `ring`, two sparks, `puff`, `crack` and `shock` on the floor. The muzzle flash is `weapon_effects` MUZZLE, mirrored
-///   24  settle    hero `settle` 8 frames, then `cuff` if nothing else is near
-/// A boss's last blow: coil 8, hold 16, then `through_big`, `star_big`, `ring_big`, `burst`, two `puff_big` and `crack_big`. The five
-/// at the end of the list are for this only: hide the hero's flame trail and every shot while they play.
+///   5   strike    put him 24 pixels past the target's middle, facing away from where he came. Hero `through`, target white. `ghost_coil` where he
+///                 was, on odd frames. Effect `through` from his feet, one frame longer on its first picture: it's gone when the freeze is
+///   5   hold      9 frames. Only the arc moves: its tail catches up with the blade
+///   14  shot      hero `no_look` 10 frames: he fires behind himself without looking. The body bursts, with `star`, two sparks, `crack` and
+///                 `shock` on the floor, and the number. The star is the muzzle flash too: the target is at the end of his arm
+///   24  settle    hero `settle` 8 frames, then `cuff` if nothing else is near. `ring` at 26, two embers at 28 and 33, `puff` at 38
+/// A boss's last blow: coil 8, hold 16 with `through_big`, then `burst`, `crack_big` and two sparks; `ring_big` 20 frames later and a `puff_big`
+/// after 34 and 40. `star_big` is for a boss drawn in the background: put it on the strike. The five at the end of the list are for this only: hide
+/// the hero's flame trail and every shot while they play.
+/// Measured in `draw/fight.py`, a whole fight of 450 frames: no line of hero, effect or creature is ever lost.
 ///
 /// The eight signature endings:
 ///   Pin              `through` on the last slash, with his `through` pose for 6 frames. It hits all it crosses.
@@ -65,6 +76,8 @@ const STEEL: u8 = 3
 pub const MOST_SPRITES: u64 = 28
 pub const SMALL_LINE: u64 = 5
 pub const BIG_LINE: u64 = 8
+/// `through` alone, over the hero's head. With him in that pose and a creature two sprites wide, no line passes ten.
+pub const THROUGH_LINE: u64 = 6
 pub const MOST_GROUND: u64 = {GROUND}
 /// The first move that is only for a boss's last blow.
 pub const BOSS_SIZED: u8 = {BOSS}

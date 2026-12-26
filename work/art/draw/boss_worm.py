@@ -19,20 +19,20 @@ def head(rot=0, jaw=0., half=0, eye='o', flip=False):
         b.line([(-3, -7), (-1, -3), (-1, 2)], 1)
     return b.done()
 def seg(rot=0, half=0):
-    """A barrel of bark as long as it is thick, ringed and thorned."""
-    b = Big(); k = .8 if rot % 90 else 1
-    with b.at(rot=rot, sx=k, sy=k):
-        for x, y in ((-3, -5.4), (3.4, -5.4), (-3, 5.4), (3.4, 5.4)): b.poly([(x - 2.6, y * .6), (x - 2, y * 1.36), (x + 2.4, y * .7)], 3, False)
+    """A barrel of bark as long as it is thick, ringed and thorned. On a slant it's longer and thinner, so that a chain on a curve has no gaps and still fits 16x16."""
+    b = Big(); sx, sy = (1.05, .8) if rot % 90 else (1, 1)
+    with b.at(rot=rot, sx=sx, sy=sy):
+        for x, y in ((-3, -5.4), (3.4, -5.4), (-3, 5.4), (3.4, 5.4)) if not rot % 90 else ((-1, -5.4), (1.4, 5.4)): b.poly([(x - 2.6, y * .6), (x - 2, y * 1.36), (x + 2.4, y * .7)], 3, False)
         m = b.poly([(-6.6, -3.4), (-5, -5.6), (3, -5.6), (6.8, -3.4), (6.8, 3.4), (3, 5.6), (-5, 5.6), (-6.6, 3.4)])
     b.shade(m, 2, 2, 1)
-    with b.at(rot=rot, sx=k, sy=k):
+    with b.at(rot=rot, sx=sx, sy=sy):
         b.line([(-4, -6), (-3, 0), (-4, 6)], 1, on=m); b.line([(1.4, -6), (2.6, 0), (1.4, 6)], 1, on=m)
         if half: b.line([(-6, -2), (-1, 0), (1, 3), (6, 2)], 3, on=m)
     return b.done()
 def tail(rot=0, half=0):
     """The thin end: one sprite wide when it stands."""
-    b = Big()
-    with b.at(rot=rot): m = b.poly([(-6.6, -1.4), (-4, -3.2), (4, -3.2), (6.6, -1.8), (6.6, 1.8), (4, 3.2), (-4, 3.2), (-6.6, 1.4)])
+    b = Big(); sx = 1.15 if rot % 90 else 1
+    with b.at(rot=rot, sx=sx): m = b.poly([(-6.6, -1.4), (-4, -3.2), (4, -3.2), (6.6, -1.8), (6.6, 1.8), (4, 3.2), (-4, 3.2), (-6.6, 1.4)])
     b.shade(m, 1, 1, 1)
     with b.at(rot=rot):
         b.line([(-1, -3), (0, 3)], 1, on=m)
@@ -74,7 +74,7 @@ def build():
     S = [f's{i}' for i in range(1, N + 1)]; body = lambda *q: {s: (*o, 'seg' if s < 's5' else 'tail') for s, o in zip(S, q)}
     # each offset is from the piece before it
     w.pose('leap', head=(0, 0, 'ahead'), **body(*[(-14, 0)] * 7))
-    w.pose('deep', head=(0, 0, 'up'), **body(*[(0, 14)] * 7))
+    w.pose('deep', head=(0, 0, 'up'), **body((0, 11), *[(0, 14)] * 6))
     w.pose('stand', head=(0, 0, 'level'), **body((-11, 8), (-7, 13), (-1, 14), (3, 13), (2, 13), (0, 13), (0, 13)))
     w.pose('rear', head=(0, 0, 'back'), **body((-8, 12), (4, 14), (9, 11), (4, 13), (-4, 12), (-3, 13), (0, 13)))
     w.pose('sweep', head=(0, 0, 'roar'), **body((-12, 8), (-8, 13), (-5, 14), (-2, 14), (0, 13), (0, 13), (0, 13)))
@@ -84,7 +84,7 @@ def build():
     w.pose('hurt', 'flop', head=(0, 0, 'hurt'), s1=(-6, -13), s2=(-8, -13))
     w.pose('tall', head=(0, 0, 'up_ahead'), **body((-7, 12), (-3, 14), (3, 14), (2, 14), (-1, 13), (-1, 13), (0, 13)))
     w.pose('gulp', 'tall', head=(0, 0, 'level'), s1=(-10, 7), s2=(-6, 12), s3=(5, 12))
-    w.pose('spit', 'tall', head=(0, 0, 'spit'), s1=(-3, 14), s2=(-1, 14), s3=(1, 14))
+    w.pose('spit', 'tall', head=(0, 0, 'spit'), s1=(-2, 11), s2=(-1, 14), s3=(1, 14))
     w.pose('writhe', 'tall', head=(0, 0, 'hurt'), s1=(-11, 9), s2=(8, 11), s3=(10, 11), s4=(-6, 13)); w.pose('writhe_2', 'tall', head=(0, 0, 'spit'), s1=(5, 13), s2=(-9, 11), s3=(-9, 11), s4=(7, 12))
     w.pose('fall_1', 'flop', head=(0, 0, 'hurt'), s5=(-5, 13, None), s6=(0, 10, None), s7=(0, 10, None)); w.pose('fall_2', 'fall_1', s3=(-9, 3, None), s4=(0, 10, None)); w.pose('fall_3', 'fall_2', s1=(-9, 3, None), s2=(0, 10, None)); w.pose('gone', 'fall_3', head=(0, 0, None))
     w.walks = 1; w.order = ['head'] + S; H = 'head'

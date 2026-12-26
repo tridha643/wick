@@ -65,7 +65,7 @@ GHOSTS = ['through', 'coil', 'dash_2', 'roll_2', 'roll_3', 'roll_4', 'roll_5', '
 # ---- the finisher and the boss's last blow ----
 def through(big):
     """From under the target's feet to the blade he holds high on its far side; his feet are the middle."""
-    q = path([(-76, -1), (-44, -14), (-14, -32), (6, -39), (28, -31)] if big else [(-48, -1), (-26, -10), (-4, -23), (10, -29), (28, -30)])
+    q = path([(-76, -1), (-44, -14), (-14, -32), (6, -39), (28, -31)] if big else [(-46, -1), (-28, -10), (-12, -30), (9, -34), (28, -31)])
     return [trail(q, t, 1, (8 if not big else 13) * w, -1, True, white=.5, head=.5, lines=False) for t, w in ((0, 1), (0, .7), (.34, .55), (.68, .45))]
 def burst(f):
     """A boss coming apart: a white ball, a ragged one with fire in it, then smoke that opens."""
@@ -136,7 +136,7 @@ for n, R in (('ring_small', 12), ('ring', 20)): add(n, 4, 2, [ring(R, f) for f i
 for n, g in (('spark', 0), ('spark_high', -45), ('spark_up', -90), ('spark_low', 45)): add(n, 4, 2, [spark(g, f) for f in range(4)])
 add('ember', 8, 2, [ember(f) for f in range(4)])
 for n, h in (('puff_small', 5), ('puff', 6)): add(n, h, 1, smoke(n))
-add('through', 3, 2, through(False), 'feet')
+add('through', 2, 2, through(False), 'feet')
 add('spin', 3, 3, [spin(f) for f in range(4)], 'feet'); add('flame_line', 4, 2, [flame_line(f) for f in range(6)], 'floor'); add('snip', 4, 3, [snip(f) for f in range(4)]); add('catch', 3, 3, [catch(f) for f in range(4)])
 add('thorns', 4, 3, [thorns(f) for f in range(4)], 'floor'); add('toll', 4, 2, [toll(f) for f in range(4)]); add('snuff', 5, 3, [snuff(f) for f in range(3)], 'floor')
 for n in GHOSTS: add('ghost_' + n, 1, 2, [ghost(n)], 'feet')
