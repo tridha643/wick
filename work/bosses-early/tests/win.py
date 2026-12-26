@@ -11,5 +11,5 @@ def run(a):
         if g.c('boss_phase')!=2: break
     return a,'%.0f s'%(i/60),'hurts',hurts,'left',g.hp(),'damage by state',log,'px',g.c('px'),'range',g.c('rig_min'),g.c('rig_max')
 if __name__=='__main__':
-    with Pool(8) as p:
+    with Pool(4) as p:
         for r in p.imap(run,[(f,x,s) for f in(0,1) for x in SIDES for s in(0,7)]): print(*r)

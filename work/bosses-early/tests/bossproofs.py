@@ -177,6 +177,6 @@ def one(n):
 if __name__=='__main__':
     from multiprocessing import Pool
     names=[f.__name__ for f in T if not sys.argv[2:] or f.__name__ in sys.argv[2:]]; bad=0
-    with Pool(8) as pool:
+    with Pool(4) as pool:
         for n,r,o in pool.imap(one,names): bad+=r!='PASS'; print(r[:4],n,r[5:]); print(o,end='',flush=True)
     print('failed:',bad,'of',len(names))
