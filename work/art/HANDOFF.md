@@ -9,7 +9,7 @@ Every picture is drawn by a Python script in `draw/`. An exporter writes the Blo
 | File | What | State |
 |---|---|---|
 | `knight_scenery.blood` | six areas, dark and lit | finished, in the project |
-| `knight_hero.blood` | hero: @F frames, @A animations, flames, and the kicks (dust, ring, wings) | finished, in the project, with the air and landings redrawn |
+| `knight_hero.blood` | hero: 122 frames, 51 animations, flames, and the kicks (dust, ring, wings) | finished, in the project, with the air and landings redrawn |
 | `knight_creatures.blood` | 13 creatures and tough versions | finished, in the project |
 | `knight_weapons.blood` | 16 weapons, slashes redrawn to FEEL.md | finished, in the project |
 | `knight_boss_art.blood` | five bosses and their rigs | finished, in the project; worm gaps and folded moth redrawn |
@@ -35,7 +35,7 @@ draw/check_all.sh rebuild    # first writes every knight_*.blood again from the 
 
 If a rebuild differs from the committed Blood files, a different numpy or Pillow may have moved a pixel: trust the committed files and look at the diff.
 
-Pictures compared: hero 1582, weapons 343, creatures 333, bosses 221 and 17 backgrounds, toys 101, UI 808, effects 206. Scenery has no verifier of its own; `mock.py` draws its contact sheet from compiled bytes.
+Pictures compared: hero 1830, weapons 343, creatures 333, bosses 221 and 17 backgrounds, toys 101, UI 808, effects 206. Scenery has no verifier of its own; `mock.py` draws its contact sheet from compiled bytes.
 
 **After a change:** run the exporter, then the verifier, look at the picture, copy the one Blood file into the project, and run `blood check` and `blood test` there. `hero_make.sh` and `ui_make.sh` do the first half for hero plus weapons and for the UI.
 

@@ -41,14 +41,15 @@ def the_landing_shows():
             down=next(i for i in range(n+4,len(log)) if log[i][2] and max(l[1] for l in log[i-3:i])>=26); assert abs(on[0]-down)<=1,(on[0],down)
     g=yard((13,140,64)); g.w('py',62); g.w('vy',0); g.w('ground',0); log=play(g,[N]*90); print('   long drop',runs(log)); assert 'plunge' in runs(log) and 'slam' in runs(log)
 def slash_roll_and_shot_cut_in_at_once():
-    for at in range(2,40,3):
-        for keys,var,want in ((('b',),'cut',None),(('select',),None,None)):
-            if var is None: continue
-            g=yard(); play(g,[A]*min(at,20)+[N]*max(0,at-20)); up=('a',) if at<20 else ()
-            for f in range(5):
-                g.hold(*up,*keys); g.step(1)
-                if g.r('cut'): break
-            assert g.r('cut') and AN[g.r('anim_now')].startswith(('air','up','down','quick','thrust','slash')),(at,AN[g.r('anim_now')])
+    JUMPS=[A]*20+[N]*2+[A]*22+[N]*30; shots=0
+    for at in range(2,64,4):                                                     # a slash anywhere in both jumps, and the button held on until he shoots
+        g=yard(); play(g,JUMPS[:at]); cut=fired=0
+        for f in range(40):
+            g.hold('b',*JUMPS[at] if at<44 else ()); g.w('glow',9); g.step(1); a=AN[g.r('anim_now')]
+            if g.r('cut') and not cut: cut=1; assert a.startswith(('air','quick','thrust','slash')) and not g.r('kick_left') ,(at,f,a); assert f<=2,(at,f)
+            if g.r('want_gun') and not g.r('ground') and not 0<g.r('cut')<9: fired=1; assert a.startswith('fire'),(at,f,a)
+        assert cut,at; shots+=fired
+    print('   jumps with a shot in the air',shots); assert shots>=4
     for d in range(0,13,2):                                                       # out of the landing
         for keys,want in ((('down','a'),'roll'),(('b',),'slash_a'),(('a',),'take_off')):
             g=yard((13,20,160)); play(g,[R]*16+[RA]*3+[R]*20)
