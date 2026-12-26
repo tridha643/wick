@@ -1,4 +1,5 @@
 """The hero as a posable rig, drawn at pixel size. Faces right. The body's 16x16 box sits at (OX, OY) in a 64x56 canvas."""
+from tempfile import gettempdir
 from kit import *
 W, H, OX, OY = 64, 56, 24, 24
 
@@ -407,6 +408,6 @@ if __name__ == '__main__':
             draw(c, n, f'{m}_{i % len(MOODS[m][0]) + 1}', 12, 17, outfit=o)
             out.paste(c, (i % cols * 40, i // cols * 36))
         out.resize((out.width * 5, out.height * 5), 0).save(f)
-    sheet_of([(k, m, n, 'plain') for k, (m, l, st) in A.items() for n in dict.fromkeys(q for q, _ in st)], 10, '/tmp/hero.png')
+    sheet_of([(k, m, n, 'plain') for k, (m, l, st) in A.items() for n in dict.fromkeys(q for q, _ in st)], 10, f'{gettempdir()}/hero.png')
     look = [('idle', 'calm', 'idle_1'), ('run', 'run', 'run_1'), ('run', 'run', 'run_3'), ('rise', 'rise', 'rise_1'), ('fall', 'fall', 'fall_2'), ('q', 'swing', 'quick_2'), ('h', 'flare', 'heavy_1'), ('f', 'spit', 'fire_1'), ('d', 'spit_up', 'fire_down_1'), ('d', 'dash', 'dash_1')]
-    sheet_of([(*l, o) for o in OUTFITS for l in look], 10, '/tmp/outfits.png')
+    sheet_of([(*l, o) for o in OUTFITS for l in look], 10, f'{gettempdir()}/outfits.png')

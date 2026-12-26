@@ -1,5 +1,6 @@
 from edk import Ed
-K=Ed('/tmp/wk/knight.blood')
+import os
+K=Ed(os.environ['WORK']+'/knight.blood')
 K.r("""    p.jump_if(.NZ, "rolled_through")
     p.op([0x47])
     p.load("inv")

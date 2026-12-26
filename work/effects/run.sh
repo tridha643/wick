@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run this from a copy of the effects handoff. No writes to the game checkout.
 set -eu
-SRC=$(cd "${1:?usage: sh run.sh /path/to/wick-source}" && pwd)
+SRC=$(cd "${1:?usage: sh run.sh WICK_SOURCE}" && pwd)
 cd "$(dirname "$0")"
 P=${PYTHON:-python3}
 for d in v1 combined; do

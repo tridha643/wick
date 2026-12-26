@@ -1,4 +1,5 @@
 """The Snuffer: a black iron candle cap, a cloak like spilled wax, two hands that belong to nobody. Cloak is background; cap, hands and what's under the cap are the rig."""
+from tempfile import gettempdir
 from big import Big, np
 from kit import Pic, smooth
 PAL = [[(0, 0, 2), (10, 10, 14), (25, 26, 29)], [(5, 3, 6), (20, 16, 15), (31, 28, 22)], [(6, 1, 2), (28, 4, 5), (31, 27, 20)], [(1, 4, 10), (9, 19, 28), (27, 31, 31)]]   # iron; old wax; danger; the cold echo of your weapon
@@ -213,9 +214,9 @@ def scene():
     s.day = 1; s.boss.start('blind'); s.boss.snap(); s.now_do(('to', 134), ('face', 1), ('wait', 14), ('slash', 3)); s.play('blind'); s.now_do(('wait', 20), ('to', 118), ('face', 1)); s.play('death'); s.rest(30); s.worst(); return s
 if __name__ == '__main__':
     import sys; from view_big import show; from PIL import Image; from kit import to8
-    show([cap(), cap(-14), cap(100), cap(0, 1), face('shade'), face('blink'), face('dead'), face('ember'), face('lit'), face('low')] + [smoke(i) for i in range(3)] + [thread(0), thread(1), spark(0)], PAL[0], 8, f='/tmp/b1.png'); show([face('dead'), face('ember'), face('lit'), face('low')] + [hand(k) for k in ('hang', 'hang2', 'claw', 'flat', 'pinch', 'grip', 'push', 'limp')], PAL[1], 6, f='/tmp/b2.png')
+    show([cap(), cap(-14), cap(100), cap(0, 1), face('shade'), face('blink'), face('dead'), face('ember'), face('lit'), face('low')] + [smoke(i) for i in range(3)] + [thread(0), thread(1), spark(0)], PAL[0], 8, f=f'{gettempdir()}/b1.png'); show([face('dead'), face('ember'), face('lit'), face('low')] + [hand(k) for k in ('hang', 'hang2', 'claw', 'flat', 'pinch', 'grip', 'push', 'limp')], PAL[1], 6, f=f'{gettempdir()}/b2.png')
     row = lambda q, C: np.concatenate([np.array([to8(c) for c in [(4, 4, 5)] + C], np.uint8)[p.a] for _, p in q], 1)
-    o = np.concatenate([row(WALLS[:5], CLOAK), np.concatenate([row(WALLS[5:], CLOAK)[:48], row(WALLS[5:], EMBER)[48:]])]); Image.fromarray(o).resize((o.shape[1] * 2, o.shape[0] * 2), 0).save('/tmp/wall.png')
-    a = answer().a; o = np.concatenate([np.array([to8(c) for c in [(0, 0, 0)] + C], np.uint8)[a] for _, C in LIGHTS], 1); Image.fromarray(o).resize((o.shape[1] * 3, 192), 0).save('/tmp/answer.png')
+    o = np.concatenate([row(WALLS[:5], CLOAK), np.concatenate([row(WALLS[5:], CLOAK)[:48], row(WALLS[5:], EMBER)[48:]])]); Image.fromarray(o).resize((o.shape[1] * 2, o.shape[0] * 2), 0).save(f'{gettempdir()}/wall.png')
+    a = answer().a; o = np.concatenate([np.array([to8(c) for c in [(0, 0, 0)] + C], np.uint8)[a] for _, C in LIGHTS], 1); Image.fromarray(o).resize((o.shape[1] * 3, 192), 0).save(f'{gettempdir()}/answer.png')
     from stage import film
-    film(scene().frames, '/tmp/film.png', 32, 7)
+    film(scene().frames, f'{gettempdir()}/film.png', 32, 7)

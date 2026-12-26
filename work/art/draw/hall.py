@@ -1,5 +1,6 @@
 """The Crossing's own pieces and its people. Background tiles, in palettes every area has: GLOW (0 wall, 1 orange, 2 ink, 3 pale), ROCK (0 wall, 1 black, 2 stone, 3 lit edge), PROP.
 Only the lit windows and the seals on the door bring colours of their own: `COLOURS`, for the palettes SLICK and DANGER, which the Crossing doesn't use."""
+from tempfile import gettempdir
 from kit import *
 P = {}; M = {}      # pictures: name -> (drawing, palette); moves: name -> ([(picture, hold, mirrored)], loops)
 def near(m, n=1):
@@ -170,4 +171,4 @@ if __name__ == '__main__':
         ims = []
         for k in (0, 4):
             for n in sub: c = Image.new('RGB', (34, 42) if fn == 'people' else (50, 66), to8(W[k][0][0])); c.paste(look(n, k), (1, 1)); ims.append(c)
-        sheet(ims, col, sc, 2).save(f'/tmp/{fn}.png')
+        sheet(ims, col, sc, 2).save(f'{gettempdir()}/{fn}.png')

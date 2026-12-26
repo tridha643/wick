@@ -52,7 +52,7 @@ Every one of 77 saves over 58 visits on b4cd cold-booted with matching bytes and
 ## Reproduce from the repo root
 
 ```sh
-work/playthrough/run --start 95 --deaths --saves --record /tmp/wick.keys
+work/playthrough/run --start 95 --deaths --saves --record "${TMPDIR:-$HOME}/wick.keys"
 work/playthrough/run --start 90
 work/playthrough/run --start 91
 work/playthrough/run --layout2

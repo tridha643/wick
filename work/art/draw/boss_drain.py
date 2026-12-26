@@ -1,4 +1,5 @@
 """The drain: everything that ever went down it. Wet hair, coins for eyes, a comb for teeth. Its mouth is background; the head and two arms are the rig."""
+from tempfile import gettempdir
 from big import Big, np
 from kit import Pic, smooth
 PAL = [[(1, 2, 3), (9, 14, 10), (23, 28, 16)], [(4, 2, 1), (23, 15, 5), (31, 28, 15)]]           # hair; coins and comb
@@ -150,5 +151,5 @@ def scene():
 if __name__ == '__main__':
     from view_big import show; from stage import film; from PIL import Image; from kit import to8
     show([head(), head('O'), head('x'), head('o', 1), eyes(), eyes(1), hand(), hand('palm'), hand('fist'), hand('stuck'), hand('grip'), rope(), rope(-45), rope(-90), drop(0), suck(0)], PAL[0], 8)
-    o = np.concatenate([np.array([to8(c) for c in [(2, 1, 6)] + MOUTH], np.uint8)[p.a] for _, p in WALLS], 1); Image.fromarray(o).resize((o.shape[1] * 2, 160), 0).save('/tmp/wall.png')
-    film(scene().frames, '/tmp/film.png')
+    o = np.concatenate([np.array([to8(c) for c in [(2, 1, 6)] + MOUTH], np.uint8)[p.a] for _, p in WALLS], 1); Image.fromarray(o).resize((o.shape[1] * 2, 160), 0).save(f'{gettempdir()}/wall.png')
+    film(scene().frames, f'{gettempdir()}/film.png')

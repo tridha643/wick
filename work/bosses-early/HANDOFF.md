@@ -16,7 +16,7 @@ You own `knight_bosses.blood`, `knight_rig.blood` and this folder. The late boss
 export WORK=$(mktemp -d)            # private scratch build
 ./build.sh "$(git rev-parse --show-toplevel)"          # copies its sources to $WORK, adds these bosses, builds, checks banks. Never writes to the project
 cd tests; PY=~/.wick-py/bin/python
-$PY bossproofs.py worm               # all of them, 4 emulators at once, about 30 s a boss
+$PY bossproofs.py worm               # all of them, 3 emulators by default, about 30 s a boss
 $PY bossproofs.py drain sprites timing     # just some
 $PY win.py bell                      # 12 scripted wins: time, hits taken, damage by state
 HITS=150 $PY win.py bell             # the same with another health, without building

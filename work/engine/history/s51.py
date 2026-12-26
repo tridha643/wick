@@ -1,7 +1,8 @@
 "weapon numbers in knight_weapons' order"
 from edk import Ed
+import os
 import re
-K=Ed('/tmp/wk/knight.blood'); A=Ed('/tmp/wk/knight_art.blood')
+K=Ed(os.environ['WORK']+'/knight.blood'); A=Ed(os.environ['WORK']+'/knight_art.blood')
 K.r("""/// Weapon numbers, shared with `pepper.knight_sfx`: 0 Pin, 1 Match spear, 2 Twin needles, 3 Spark, 4 Scatter.
 /// Kept for later: 5 Scissors, 6 Fishhook, 7 Thorn whip, 8 Bell hammer, 9 Snuffer's cap, 10 Gob, 11 Long needle,
 /// 12 Wax mines, 13 Halo, 14 Drain jet, 15 Moth swarm.

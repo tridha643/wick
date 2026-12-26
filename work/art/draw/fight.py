@@ -1,4 +1,5 @@
 """One whole fight at true speed, ending in the finisher. No bar, 160x144, ten sprites a line, all pictures from the compiled files."""
+from tempfile import gettempdir
 import importlib, sys, re
 from gb import *
 from fx_floor import over, CELLS, AREAS
@@ -149,4 +150,4 @@ if __name__ == '__main__':
     print('frames where only sparks, numbers or ghosts lose a row:', sum(bool(q[1]) for q in L) - len(bad), '| most a line for hero, effect and creature', max(q[2] for q in L), '| most sprites', max(q[3] for q in L))
     save([Image.fromarray(s.frames[int(i * 1.2)]) for i in range(int(len(s.frames) / 1.2))], '../fight.gif', 3)
     st = [*range(a, b, 2)][:20]; o = Image.new('RGB', (5 * 162, 4 * 146), (60, 60, 60)); [o.paste(Image.fromarray(s.frames[k]), (i % 5 * 162, i // 5 * 146)) for i, k in enumerate(st)]; o.save('../finisher_1x.png'); o.resize((o.width * 2, o.height * 2), 0).save('../finisher.png')
-    st = [*range(0, a, max(1, a // 25))][:25]; o = Image.new('RGB', (5 * 162, 5 * 146), (60, 60, 60)); [o.paste(Image.fromarray(s.frames[k]), (i % 5 * 162, i // 5 * 146)) for i, k in enumerate(st)]; o.resize((o.width * 2, o.height * 2), 0).save('/tmp/fight.png')
+    st = [*range(0, a, max(1, a // 25))][:25]; o = Image.new('RGB', (5 * 162, 5 * 146), (60, 60, 60)); [o.paste(Image.fromarray(s.frames[k]), (i % 5 * 162, i // 5 * 146)) for i, k in enumerate(st)]; o.resize((o.width * 2, o.height * 2), 0).save(f'{gettempdir()}/fight.png')

@@ -1,4 +1,5 @@
 """Every toy in use, in its own area, with the hero for scale: six little rooms at true speed."""
+from tempfile import gettempdir
 from toys import *
 from gb import Hero, Screen, rgb
 from kit import room
@@ -65,5 +66,5 @@ if __name__ == '__main__':
         q = [r.tick() for r in R]; R[5].dark += .5 if t < 100 or t > 120 else -.7; o = np.zeros((2 * 128 + 4, 3 * 160 + 8, 3), np.uint8)
         for i, a in enumerate(q): y, x = i // 3 * 132, i % 3 * 164; o[y:y + 128, x:x + 160] = a
         fr.append(o)
-    Image.fromarray(np.concatenate([np.concatenate(fr[a:a + 2], 1) for a in (30, 62, 74, 100, 150)][:0] or [np.concatenate([fr[i] for i in p], 1) for p in ((8, 34), (50, 64), (78, 100), (130, 170))])).save('/tmp/film.png')
+    Image.fromarray(np.concatenate([np.concatenate(fr[a:a + 2], 1) for a in (30, 62, 74, 100, 150)][:0] or [np.concatenate([fr[i] for i in p], 1) for p in ((8, 34), (50, 64), (78, 100), (130, 170))])).save(f'{gettempdir()}/film.png')
     save([Image.fromarray(fr[int(i * 1.2)]) for i in range(180)], '../toys.gif', 2)

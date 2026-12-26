@@ -1,4 +1,5 @@
 """Rebuilds every page, the bar and every sprite from the compiled bytes, putting icons and words where `places` says, and compares them with the drawings."""
+from tempfile import gettempdir
 from ui_pack import *
 rom = open('../build/ui.rom', 'rb').read(); T = {l.split()[0]: tuple(map(int, l.split()[1:])) for l in open('../build/ui.txt')}
 def rd(at, n, bank): return rom[bank * 0x4000 + at - 0x4000:][:n]
@@ -68,7 +69,7 @@ def built(k, s):
     return s
 for i, (k, _, e) in enumerate(PAGES):
     s = built(k, load(i)); w = E_[e]; a, b = np.array(s.image(sprites=False)), np.array(w.image(sprites=False)); bad = (a != b).any(2)
-    if bad.any(): Image.fromarray(np.hstack([a, b])).resize((960, 432), 0).save('/tmp/bad.png'); ys, xs = np.nonzero(bad); raise SystemExit(f'{k}: {bad.sum()} pixels differ, first at tile {xs[0] // 8},{ys[0] // 8}')
+    if bad.any(): Image.fromarray(np.hstack([a, b])).resize((960, 432), 0).save(f'{gettempdir()}/bad.png'); ys, xs = np.nonzero(bad); raise SystemExit(f'{k}: {bad.sum()} pixels differ, first at tile {xs[0] // 8},{ys[0] // 8}')
     done += 1
 c = load(len(PAGES), 9); w = card(2, 0, 3, 1, (3, 5, 4), (5, 3, 7)); n, l = word(2); c.tiles(*at('card', 'big'), pic(blk('card_art', 2, 256), 4), 7); tall_(c, *at('card', 'title'), n, 7); small_(c, *at('card', 'kind'), ids('BLADE'), 7); small_(c, *at('card', 'level'), ids('III'), 7)
 for i in range(2): c.tiles(*at('card', 'tempers', i), base[ID['pip' if i else 'pip_full']], 7)

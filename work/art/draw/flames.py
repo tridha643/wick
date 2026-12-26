@@ -1,5 +1,6 @@
 """The hero's flame is his health: small and guttering (1), half (2), tall (3), and doubled at WICKED (4). Every mood keeps the four well apart,
 so a leap at half health is still shorter than standing at full."""
+from tempfile import gettempdir
 from hero_round import flame, MOODS, Pic, np
 RATIO = {1: .4, 2: .64, 3: 1, 4: 2.05}; FAT = {1: .5, 2: .74, 3: 1, 4: 1.12}
 def shape(size, curve, st, fat, hot, tip, dip=0):
@@ -42,4 +43,4 @@ if __name__ == '__main__':
                 a = one(m, i, s)
                 for yy, xx in np.argwhere(a): o.putpixel((x * 18 + int(xx) + 1, (s - 1) * 34 + 33 - a.shape[0] + int(yy)), to8(F_[a[yy, xx] - 1]))
             x += 1
-    o.resize((o.width * 3, o.height * 3), 0).save('/tmp/flames.png')
+    o.resize((o.width * 3, o.height * 3), 0).save(f'{gettempdir()}/flames.png')
