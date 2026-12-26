@@ -77,7 +77,7 @@ Health bar along the top. Every attack has a pose and a sound of its own at leas
 | Boss | Attacks | Opening | Below half | Drops |
 |---|---|---|---|---|
 | **Thorn worm** (Rootwell) | dust marks the burst, a low sweep crosses the room, thorns fall in alternating lanes | slash any coil, aim for the head for more damage. It rests after a burst and takes double at the head after a sweep | a quicker sweep and a shorter dust warning | Thorn whip |
-| **The great bell** (Belfry) | swings side to side; slams and sends a wave both ways; calls three flies | slash the clapper when the bell tips up; walls let you cling above the wave | the swing drops lower, waves come in pairs | Bell hammer |
+| **The great bell** (Belfry) | swings twice, slams with a wave each way, calls two flies | bronze takes half damage. Hit the clapper for double when the bell tips after a slam. Cling to a wall above the wave | a third, lower pass and waves in pairs | Bell hammer |
 | **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | an arm sticks after a slam, hurt it to bring the head up; double jump clears the sweep | the water rises above the floor, leaving the ledges and high shelves dry | Drain jet |
 | **The great moth** (Mothwood) | dives; shakes dust that hangs in the air; beats its wings to push you to the thorns | lands and folds after three dives; shots light the dust, and burning dust hurts it | the room goes dark but for your flame and its eyes | Moth swarm |
 | **The Snuffer** (Hall) | the cap slams down where you stood; two hands sweep and clap; throws back the arc of your equipped blade | hands stick after a clap; hit the cap while it is down | see below | Snuffer's cap joins the weapon pool at dawn |

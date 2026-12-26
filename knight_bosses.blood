@@ -37,7 +37,7 @@ pub fn emit(mut p: pepper.sm83.Asm) {
 
 // Health, in plain hits. The engine turns a row's `hits` into quarters itself.
 const WORM_HITS: u64 = 132
-const BELL_HITS: u64 = 98
+const BELL_HITS: u64 = 156
 const DRAIN_HITS: u64 = 230
 /// What a plain hit of one is worth when it gets to a boss's `hit`: damage is in quarters.
 const WHOLE: u8 = 4
@@ -137,7 +137,7 @@ const W_MID: u64 = 5
 
 fn worm_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
-        boss: 0, name: "worm", wince: true, floor: WORM_FLOOR, acts: COILS, exposed: true, at: [0, 16, 20, 24, 28, 32, 36, 40],
+        boss: 0, name: "worm", wince: true, floor: WORM_FLOOR, acts: COILS, at: [0, 16, 20, 24, 28, 32, 36, 40],
         stay: [("thorn_1", 44), ("thorn_2", 46), ("dust_1", 48), ("dust_2", 54), ("dust_3", 60), ("flower_1", 68), ("flower_2", 72), ("flower_3", 76)],
     }
 }
@@ -539,16 +539,16 @@ priv fn dust(mut p: pepper.sm83.Asm, frames: u8) {
 // ---- the great bell ----
 //
 // It hangs from the ceiling and swings through the hall like the pendulum it is, drops on you and sends a wave each way, or
-// rings for flies. Bronze only rings: its clapper is what hurts. That dangles under it while it hangs still, and when it has
+// rings for flies. Blows dent the bronze, but hurt the clapper most. It dangles within reach, and when the bell has
 // dropped it tips over with the clapper sticking out at you, for over a second. A slash into the swing stops it and tips it too.
 
 const BELL_FLOOR: u8 = 160
 /// Where the ring at its top is, from the floor: hanging, lifted, on the floor, tipped over, and at the end of a swing.
-const HANGS: i64 = -76
+const HANGS: i64 = -68
 const LIFTED: i64 = -98
 const DOWN: i64 = -46
 const TIPPED: i64 = -36
-const AWAY: i64 = -92
+const AWAY: i64 = -73
 
 // Its poses. All count from the ring, where the chain holds it.
 const B_POSES: u64 = 24
@@ -567,7 +567,9 @@ const SPLIT: u64 = 35
 const HEAP: u64 = 36
 const NO_BELL: u64 = 37
 
-const BRONZE: u8 = 7
+const WAIST: u8 = 2
+const LIP: u8 = 4
+const BRONZE: u8 = WAIST | LIP
 const CLAPPER: u8 = 8
 
 // Its cues.
@@ -604,12 +606,12 @@ const B_FLY: u64 = 8
 const SWAY: [i64; 33] = [74, 74, 73, 73, 73, 72, 72, 71, 70, 69, 67, 66, 64, 63, 61, 59, 57, 54, 51, 49, 46, 43, 39, 36, 32, 29, 25, 21, 17, 13, 8, 4, 0]
 const DROP: [i64; 33] = [68, 68, 68, 68, 69, 70, 71, 72, 73, 74, 76, 77, 79, 81, 82, 84, 86, 88, 90, 92, 94, 95, 97, 99, 100, 101, 103, 104, 104, 105, 106, 106, 106]
 /// How much lower it swings below half health.
-const LOWER: u8 = 10
+const LOWER: u8 = 6
 
 fn bell_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
         boss: 1, name: "bell", floor: BELL_FLOOR, at: [0, 14, 32, 26, 42, 42, 42], spare: [44, 58, 70], more: bell_poses(),
-        acts: BRONZE | CLAPPER, hard: BRONZE, bounces: BRONZE, rank: [3, 0, 1, 2], ahead: [3, 2], stay: [("link", 42)],
+        acts: BRONZE | CLAPPER, rank: [3, 1, 2], ahead: [3, 2, 0], stay: [("link", 42)],
     }
 }
 
@@ -623,7 +625,7 @@ priv fn bell_poses() -> Vec<Vec<i64>> {
         bell_pose(0, 0, 0, 0, 0, 0), bell_pose(0, 0, 3, 0, 0, 0),
         bell_pose(0, 0, 6, 0, 15, -3), bell_pose(0, 0, 6, 1, -15, -3),
         bell_pose(0, 0, 9, 0, 28, -10), bell_pose(0, 0, 9, 1, -28, -10),
-        bell_pose(0, 0, 12, 0, 42, -27),
+        bell_pose(0, 0, 12, 0, 38, -24),
         bell_pose(3, 2, 6, 0, 14, -4), bell_pose(-3, 2, 6, 1, -14, -4),
         bell_pose(-5, 0, 9, 0, 20, -20), bell_pose(0, 0, 9, 0, 10, -8),
         [-12, -20, 9, 0, 6, 4, 10, 0, -6, 10, 11, 0, 24, 10, 15, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0],
@@ -659,30 +661,30 @@ priv fn bell(mut p: pepper.sm83.Asm) {
 
     pepper.knight_rig.move_table(mut p, r, "enter", [bell_still(CALM, 40, 0), bell_still(GLARE, 40, C_WAKES), bell_still(CALM, 14, 0)])
     pepper.knight_rig.move_table(mut p, r, "hang", [pepper.knight_rig.Step { pose: CALM, frames: 24, vy: HANGS, flags: pepper.knight_rig.REACH, soft: CLAPPER, low: 12 }])
-    // Three passes of 48 frames, or four of 42.
+    // Two passes of 48 frames, or three of 42.
     for side in [("right", FAR), ("left", FAR_LEFT)] {
         pepper.knight_rig.move_table(mut p, r, "swing_${side.0}", [
             pepper.knight_rig.Step { pose: GLARE, frames: 12, vy: AWAY, flags: pepper.knight_rig.REACH, cue: C_CREAK },
             pepper.knight_rig.Step { pose: side.1, frames: 34, vy: AWAY, flags: pepper.knight_rig.REACH, low: 28 },
-            pepper.knight_rig.Step { pose: side.1, frames: 144, hurts: BRONZE, clash: BRONZE, low: 168 },
+            pepper.knight_rig.Step { pose: side.1, frames: 96, hurts: LIP, clash: BRONZE | CLAPPER, low: 126 },
             pepper.knight_rig.Step { pose: CALM, frames: 30, vy: HANGS, flags: pepper.knight_rig.REACH, soft: CLAPPER },
         ])
     }
     let slam: Vec<pepper.knight_rig.Step> = [bell_lifted(GLARE, 12, 9, true, C_AIMS)]
     for i in 0..4u64 { slam.push(bell_lifted(if i % 2 == 0 { RING } else { RING_BACK }, 6, 5, true, 0)) }
-    slam.push(bell_lifted(GLARE, 14, 0, false, 0))
-    slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 9, ay: 300, hurts: BRONZE })
-    slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, hurts: BRONZE, cue: C_LANDS })
+    slam.push(bell_lifted(GLARE, 18, 0, false, 0))
+    slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 9, ay: 300, hurts: LIP })
+    slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, hurts: LIP, cue: C_LANDS })
     slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN - 7, ay: 1, flags: pepper.knight_rig.REACH })
     slam.push(pepper.knight_rig.Step { pose: CALM, frames: 14, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH })
-    for s in bell_tips(56, 86, pepper.knight_rig.OPEN) { slam.push(s.clone()) }
+    for s in bell_tips(78, 102, pepper.knight_rig.OPEN) { slam.push(s.clone()) }
     pepper.knight_rig.move_table(mut p, r, "slam", slam)
     pepper.knight_rig.move_table(mut p, r, "call", [
         bell_still(RING, 9, C_CALLS), bell_still(RING_BACK, 9, 0), bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0),
         bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0), bell_still(GLARE, 14, C_FLIES), bell_still(CALM, 30, 0),
     ])
     let clashed: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: HIT, frames: 10, vy: AWAY, ay: 2, flags: pepper.knight_rig.REACH, cue: C_TOLLS }]
-    for s in bell_tips(56, 56, 0) { clashed.push(s.clone()) }
+    for s in bell_tips(72, 72, 0) { clashed.push(s.clone()) }
     pepper.knight_rig.move_table(mut p, r, "clashed", clashed)
     pepper.knight_rig.move_table(mut p, r, "death", [
         pepper.knight_rig.Step { pose: CRACK, frames: 20, vy: HANGS, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, cue: C_CRACKS },
@@ -700,8 +702,8 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     for n in 0..128u64 {
         let k = n % 64
         let q = if k > 32 { 64 - k } else { k }
-        let out = SWAY[q] * (if k > 32 { -1 } else { 1 }) * (if n > 63 { -1 } else { 1 })
-        p.op([((out + 256) % 256).to_u8(), DROP[q].to_u8()])
+        let out = (SWAY[q] * 60 / 74) * (if k > 32 { -1 } else { 1 }) * (if n > 63 { -1 } else { 1 })
+        p.op([((out + 256) % 256).to_u8(), ((DROP[q] + 106) / 2).to_u8()])
     }
 
     p.label("bell_start")
@@ -733,7 +735,11 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.sub(8)
     p.store("boss_x")
     p.set("boss_y", BELL_FLOOR - 16)
-    p.jump("bell_parts")
+    p.call("bell_parts")
+    // The waist and crown move as one. Cover both with a single check, leaving the dangerous lip separate.
+    p.addr(0x21, "parts", 9)
+    p.op([0x7E, 0xD6, 6, 0x22, 0x7E, 0xD6, 15, 0x22, 0x7E, 0xC6, 12, 0x22, 0x7E, 0xC6, 15, 0x77])
+    p.ret()
 
     // Where the bell itself is this frame: along its swing, falling, or gliding to `B_GOAL`.
     p.label("bell_swung")
@@ -870,14 +876,14 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.load("px")
     p.cp(120)
     p.when(.C) { p =>
-        p.op([0x79, 0xD6, 74])
+        p.op([0x79, 0xD6, 60])
         p.store_at("boss_ram", B_GOAL)
         p.a(64)
         p.store_at("boss_ram", B_SWING + 1)
         pepper.knight_rig.play(mut p, r, "swing_left")
         p.ret()
     }
-    p.op([0x79, 0xC6, 74])
+    p.op([0x79, 0xC6, 60])
     p.store_at("boss_ram", B_GOAL)
     p.op([0xAF])
     p.store_at("boss_ram", B_SWING + 1)
@@ -938,9 +944,9 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.op([0x47, 0x0E, BELL_FLOOR - 16])
     p.jump("wave_both")
 
-    // One from each side and one over the middle, high up.
+    // One from each side, high up.
     p.label("bell_flies")
-    for at in [(40u8, 30u8), (184, 30), (112, 22)] {
+    for at in [(40u8, 30u8), (184, 30)] {
         p.set("new_kind", pepper.knight.kind_of("fly"))
         p.set("new_x", at.0)
         p.set("new_y", at.1)
@@ -969,8 +975,7 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 
-    // Only the clapper is ever soft. It flies the way it's struck, and laid out it takes twice as much. A slash into the swing
-    // stops it dead, and over it goes.
+    // The clapper comes first. A slash into the swing tips it, leaving it safe to approach.
     p.label("bell_hit")
     p.op([0xCB, 0x49])
     p.when(.NZ) { p =>
@@ -984,6 +989,12 @@ priv fn bell(mut p: pepper.sm83.Asm) {
         p.store("rig_face")
         pepper.knight_rig.play(mut p, r, "clashed")
         p.ret()
+    }
+    p.load("part_hit")
+    p.test_a()
+    p.when(.NZ) { p =>
+        // Half damage through bronze, rounded up.
+        p.op([0xCB, 0x38, 0xD0, 0x04, 0xC9])
     }
     p.load("rig_flags")
     p.and(pepper.knight_rig.OPEN)
