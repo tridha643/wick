@@ -691,7 +691,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     }
     p.label("pg_bars")
     for i in 0..ALL { p.op([pepper.knight_arms.bars(i)[0]]) }
-    for pair in [("words_of",41*32u64),("slot_palettes",67u64),("book",864),("move_palettes",12)] {
+    for pair in [("words_of",41*32u64),("slot_palettes",67u64),("book",928),("move_palettes",12)] {
         let from = source(p,"ui_${pair.0}")
         p.label("pg_${pair.0}")
         for j in 0..pair.1 { p.op([p.rom[from+j]]) }
@@ -836,19 +836,20 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         p.label("pg_tip_$i")
         pepper.knight_power.word_art(mut p,TIPS[i])
     }
-    assert p.banks.get_cloned("pg_tip_0")==p.banks.get_cloned("pg_tip_21")
+    assert p.banks.get_cloned("pg_tip_0")==p.banks.get_cloned("pg_tip_${TIPS.len()-1}")
 }
 
-// Weapon order, then the five flares. No button is implicit in the wording.
-const TIPS: [str; 22] = [
+// Weapon order, then the five flares, the shelf and the first stars. No button is implicit in the wording.
+const TIPS: [str; 23] = [
     "ROLL THEN STAB","EIGHT QUICK HITS","THIRD HIT BURNS","STAB FROM BEHIND",
     "HOOK THEN HIT","HIT WITH THE TIP","HIT THE STUNNED","FINISH WEAK FOES",
     "SLASH THEN SHOOT","SHOOT UP CLOSE","DROP ON HEADS","LINE UP TWO",
     "SLASH THE MINE","SWAT THEN SHOOT","PIN TO A WALL","OPEN IN KILL RUSH",
     "FREE FAST SHOTS","DOUBLE SLASH","BLOCK THREE HITS","ROLL NONSTOP","DOUBLE WAX",
-    "START TO COMPARE",
+    "START TO COMPARE","DASH INTO STARS",
 ]
 pub const LOOK: u8 = 21
+pub const STARS: u8 = 22
 
 // Runs in the power bank, only when the existing delayed notice comes due.
 pub fn tips(mut p: pepper.sm83.Asm) {
@@ -3246,17 +3247,17 @@ fn keys(mut p: pepper.sm83.Asm, end: u64, y: u64, keys: str) {
 
 fn book(mut p: pepper.sm83.Asm) {
     p.label("pg_book_page")
-    p.set("pg_count",11)
+    p.set("pg_count",12)
     p.call("pg_skin_combos")
     copy(mut p,"pg_buttons",2*16,TOP+39*16,2)
     p.a(91)
     cell(mut p,1,1,1)
     p.a(92)
     cell(mut p,2,1,1)
-    text(mut p,16,1,1,"/11")
-    selected(mut p,10)
+    text(mut p,16,1,1,"/12")
+    selected(mut p,11)
     p.when(.Z) { p =>
-        text(mut p,14,1,1,"11")
+        text(mut p,14,1,1,"12")
         text(mut p,1,3,1,"STYLE KILLS")
         p.a(pepper.knight_ui.glyph('x'))
         cell(mut p,17,3,4)
@@ -3270,9 +3271,9 @@ fn book(mut p: pepper.sm83.Asm) {
         text(mut p,1,15,0,"DOUBLE THE POINTS")
         p.ret()
     }
-    selected(mut p,9)
+    selected(mut p,10)
     p.when(.Z) { p =>
-        text(mut p,14,1,1,"10")
+        text(mut p,14,1,1,"11")
         text(mut p,1,3,1,"CHAIN")
         text(mut p,12,3,1,"BEST")
         p.a(pepper.knight_ui.glyph('x'))
@@ -3291,9 +3292,12 @@ fn book(mut p: pepper.sm83.Asm) {
         text(mut p,1,15,0,"2 KILLS OR A COMBO")
         p.ret()
     }
-    p.load("pg_choice")
-    p.add(2)
-    cell(mut p,15,1,1)
+    selected(mut p,9)
+    p.when_else(.Z,{ p => text(mut p,14,1,1,"10") },{ p =>
+        p.load("pg_choice")
+        p.add(2)
+        cell(mut p,15,1,1)
+    })
     p.set("pg_extra",1)
     copy(mut p,"ui_moves_low",0,PICS,72)
     copy(mut p,"ui_rack",48*16,PICS+72*16,6)
@@ -3303,11 +3307,9 @@ fn book(mut p: pepper.sm83.Asm) {
     p.set("pg_row",3)
     p.label("pg_entry")
     p.load("pg_i")
-    p.cp(27)
+    p.cp(29)
     p.ret_if(.NC)
-    // The last four are kept in the top half of `run_version`.
-    p.cp(23)
-    p.when(.NC) { p => p.add(5) }
+    pepper.knight.call_far(mut p,"rx_combo_bit")
     p.op([0x47,0xE6,7])
     get(mut p,"pg_masks")
     p.op([0x4F,0x78,0x0F,0x0F,0x0F,0xE6,3])

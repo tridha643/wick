@@ -874,7 +874,7 @@ def his_flame_is_his_health():
     rom=open(ROOT+'.gbc','rb').read(); at=BANK['hero_frames']*0x4000+SYM['hero_flames']-0x4000
     for most in(5,6,9):
         for n in range(1,most+1):
-            g=arena(); g.w('masks_max',most); g.w('masks',n); g.step(20); size=(g.r('pictures',3*6)+g.r('pictures',3*6+1)*256-SYM['hero_flames'])//8-g.r('mood_first')-3*g.r('mood_step')
+            g=arena(); g.w('masks_max',most); g.w('masks',n); g.step(20); size=(g.r('pictures',3*6)+g.r('pictures',3*6+1)*256-SYM['hero_flames'])//8-3*(g.r('mood_first')+g.r('mood_step'))
             eq(size,0 if n==1 else 2 if n==most else 1,f'{n} of {most}')
 HOOKS='power_reset power_hit power_kill power_move power_hurt power_wax page_open arm_look arm_start arm_active arm_shot'.split()
 def listen(g):

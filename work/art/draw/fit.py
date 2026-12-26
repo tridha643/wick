@@ -6,7 +6,7 @@ from multiprocessing import Pool
 from wardrobe import *
 SIDE = 160                                                                 # a field of feet coordinates, its middle at 80
 TRAILS = ('beeswax', 'bell ringer')                                        # the outfits with something long enough to need bending
-ONE_SHAPE = ('idle', 'run', 'run_fire', 'fall', 'stream', 'plunge', 'cling', 'dash', 'bolt', 'blaze', 'leap', 'glide', 'swing', 'brake', 'sit', 'heal', 'slash_a', 'slash_b', 'slash_c')      # poses that follow each other bend alike
+ONE_SHAPE = ('idle', 'run', 'run_fire', 'fall', 'stream', 'plunge', 'cling', 'dash', 'bolt', 'blaze', 'leap', 'glide', 'carry', 'carry_run', 'carry_dash', 'aloft', 'swing', 'brake', 'sit', 'heal', 'slash_a', 'slash_b', 'slash_c')      # poses that follow each other bend alike
 
 CROWDED = ('air_b2',)                                                      # under the Thorn whip's slash, so no line may hold more of him than before
 

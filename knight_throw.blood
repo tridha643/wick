@@ -1,0 +1,1332 @@
+/// Catch and throw. A creature left dazed can be scooped up out of a dash, carried over his head and thrown.
+///
+/// `dazed` has a byte for each creature. 1 to 63 are the frames it stays dazed; the rest belong to the throw that met it. A
+/// caught creature is in one of two states of its own, which everything else leaves alone: HELD over his head, or HURLED
+/// and on its way. Both are alive, so doors and waves wait for them.
+///
+/// The hero's side is `th_hero`, once a frame after he has moved. Then the creatures take their turns: `th_marked` for one
+/// that's dazed or was struck by a throw, `th_turn` for the one that's caught, and `th_look` draws that one. All of it is in
+/// one bank with the pictures. The few places elsewhere that call in here say so by a name that begins with `th_`.
+namespace pepper.knight_throw
+
+pub const HELD: u8 = 8
+pub const HURLED: u8 = 9
+const CALM: u8 = 0
+const FLUNG: u8 = 5
+
+/// How long the stars go round, and the longest he can hold one.
+const DAZE: u8 = 50
+const DAZE_SHORT: u8 = 40
+const DAZE_CLASH: u8 = 40
+const CARRY: u8 = 90
+/// The frames of a scoop, the frame of a throw on which it leaves his hands, and the one that ends the throw.
+pub const SCOOP: u8 = 8
+const LETS_GO: u8 = 6
+const THROW_ENDS: u8 = 18
+/// Nothing can knock it out of his hands for so many frames.
+const GRACE: u8 = 24
+/// A throw to the side goes level for so many frames, then sinks so much a frame until it's just over a floor.
+const LEVEL: u8 = 4
+const SINK: u8 = 4
+/// A swing takes nobody after so many frames.
+const SWUNG: u8 = 9
+/// Pixels a frame.
+const FLIGHT: u8 = 6
+/// In `dazed`: met by the body in the air now, dying of it, and falling with everything paid.
+const MET: u8 = 0x40
+const DYING: u8 = 0x80
+const PAID: u8 = 0xC0
+const FELL: u8 = 8
+
+const KEY_RIGHT: u8 = 0x01
+const KEY_LEFT: u8 = 0x02
+const KEY_UP: u8 = 0x04
+const KEY_DOWN: u8 = 0x08
+
+const SIDE: u8 = 0
+const UP: u8 = 1
+const DOWN: u8 = 2
+
+const LEDGE: u8 = pepper.knight_rooms.LEDGE
+const SOLID: u8 = pepper.knight_rooms.SOLID
+const FIRE: u8 = 3
+const SMOKE: u8 = 4
+const M_KEY: u8 = 0
+const M_TILES: u8 = 4
+const M_BURNS: u8 = 14
+const O_AIR: u8 = 13
+
+pub fn memory(mut p: pepper.sm83.Asm) {
+    // `carry` counts the frames he has held one, from 1, and `carry_at` is its slot. `carry_x` and `carry_y` are how far it hangs from
+    // him, a little behind his moves. `carry_air`: caught in the air, and not down since. `throw_time` counts from the press.
+    p.vars("carry carry_at carry_x carry_y carry_air throw_time throw_aim throw_go carry_lost")
+    // The body in the air: its slot plus 1, its aim, side and age, how many it met, and whether that ends it.
+    p.vars("hurled hurl_aim hurl_dir hurl_time hurl_n hurl_over hurl_up hushed")
+    p.array("dazed", 12)
+}
+
+priv fn zero(mut p: pepper.sm83.Asm, names: str) {
+    p.op([0xAF])
+    for name in names.split(" ") { p.store(name) }
+}
+
+/// HL = byte `n` of what the engine keeps of this creature. Overwrites A.
+priv fn more(mut p: pepper.sm83.Asm, n: u8) {
+    p.hl("more")
+    p.load("m_i")
+    p.op([0xC6, n, 0x6F])
+}
+
+/// HL = this creature's byte in `dazed`. Overwrites A.
+pub fn mark(mut p: pepper.sm83.Asm) {
+    p.hl("dazed")
+    p.load("m_i")
+    p.op([0xCB, 0x37, 0x85, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+}
+
+/// `.NC` when the cell at the creature's corner plus (dx, dy) is solid. A = what's in it.
+priv fn cell(mut p: pepper.sm83.Asm, dx: u8, dy: u8) {
+    p.load("m_x")
+    p.add(dx)
+    p.store("qx")
+    p.load("m_y")
+    p.add(dy)
+    p.store("qy")
+    p.call("probe")
+    p.cp(SOLID)
+}
+
+pub fn emit(mut p: pepper.sm83.Asm) {
+    pictures(mut p)
+    daze(mut p)
+    hero(mut p)
+    held(mut p)
+    release(mut p)
+    flight(mut p)
+    ends(mut p)
+    struck(mut p)
+    look(mut p)
+}
+
+// ---- dazed ----
+
+priv fn daze(mut p: pepper.sm83.Asm) {
+    // The last hit of a string and an up slash daze whoever is light. So does any hit after the first, for a shorter while, and
+    // the first if the next would kill. A clash dazes anybody. The smoke has nothing to hold on to.
+    p.label("th_shove")
+    p.op([0x06, DAZE])
+    p.load("heavy")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("cut")
+        p.test_a()
+        p.ret_if(.Z)
+        p.load("cut_aim")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.load("cut_step")
+        p.test_a()
+        p.when(.Z) { p =>
+            // This blow hasn't been taken off yet.
+            p.load("w_steps")
+            p.sub(2)
+            p.load("w_heavy")
+            p.when(.NZ) { p => p.load("w_damage") }
+            p.op([0x4F])
+            p.load("w_damage")
+            p.op([0x81])
+            p.when(.C) { p => p.a(255) }
+            p.cp_var("m_hits")
+            p.ret_if(.C)
+        }
+        p.op([0x06, DAZE_SHORT])
+    }
+    p.jump("th_light")
+    p.label("th_daze")
+    p.op([0x06, DAZE])
+    p.label("th_light")
+    p.load("m_kind")
+    p.op([0x5F, 0x16, 0])
+    p.hl("th_tough")
+    p.op([0x19, 0x7E, 0xB7])
+    p.ret_if(.NZ)
+    p.jump("th_daze_for")
+    p.label("th_daze_clash")
+    p.op([0x06, DAZE_CLASH])
+    p.label("th_daze_for")
+    p.load("k_traits")
+    p.and(pepper.knight.ALIVE)
+    p.ret_if(.Z)
+    p.load("m_kind")
+    p.cp(pepper.knight.kind_of("smoke"))
+    p.ret_if(.Z)
+    mark(mut p)
+    p.op([0x70])
+    // The first ones ever are explained.
+    p.a(pepper.knight_pages.STARS)
+    p.jump("pg_queue_tip")
+
+    // The turn of one with something in `dazed`. `.C` when that was all of its turn.
+    p.label("th_marked")
+    mark(mut p)
+    p.op([0x7E, 0x47])
+    p.and(0xC0)
+    p.when(.NZ) { p =>
+        p.cp(MET)
+        p.jump_if(.NZ, "th_struck")
+        // The body that met it is gone.
+        p.load("hurled")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.op([0x77])
+        p.ret()
+    }
+    // Dead already.
+    p.load("m_state")
+    p.cp(FLUNG)
+    p.when(.Z) { p => p.op([0x36, 0]); p.op([0xB7]); p.ret() }
+    p.op([0x35])
+    p.ret_if(.Z)
+    // A light blow on top doesn't bring it round any sooner.
+    p.op([0x46])
+    p.load("m_open")
+    p.op([0xB8, 0x78])
+    p.store("steps")
+    p.when(.C) { p => p.store("m_open") }
+    p.call("th_stars")
+    // He takes it out of a dash or a leap with his hands free. A slash he has asked for goes first, but not the end of one that
+    // is over.
+    p.load("dash_time")
+    p.hl("leaping")
+    p.op([0xB6])
+    p.ret_if(.Z)
+    p.load("cut")
+    p.sub(1)
+    p.cp(SWUNG)
+    p.op([0x9F])
+    for busy in ["carry", "throw_time", "hurled", "cut_wait", "stagger", "roll_time", "push"] { p.hl(busy); p.op([0xB6]) }
+    p.ret_if(.NZ)
+    // And only if he goes towards it, a pixel or two past it at most. B = the way he goes.
+    p.load("dash_time")
+    p.test_a()
+    p.load("dash_dir")
+    p.when(.Z) { p => p.load("dir") }
+    p.op([0x47])
+    p.load("px")
+    p.sub_var("m_x")
+    p.op([0x05])
+    p.when(.Z) { p => p.op([0x2F, 0x3C]) }
+    p.add(13)
+    p.cp(13 + 3)
+    p.ret_if(.NC)
+    p.load("py")
+    p.sub_var("m_y")
+    p.add(10)
+    p.cp(33)
+    p.ret_if(.NC)
+    p.set("m_state", HELD)
+    zero(mut p, "m_open m_knock m_vy carry_lost throw_go cut")
+    mark(mut p)
+    p.op([0x36, 0])
+    // Whatever lifted it lets go.
+    p.load("m_i")
+    p.op([0xCB, 0x37, 0xF6, 0xD0, 0x6F, 0x26, 0xCA, 0x36, 0])
+    p.set("carry", 1)
+    p.assign("carry_at", "m_i")
+    p.load("ground")
+    p.xor(1)
+    p.store("carry_air")
+    p.load("m_x")
+    p.add(4)
+    p.store("qx")
+    p.load("m_y")
+    p.add(6)
+    p.store("qy")
+    p.call("burst")
+    p.call("say_bounce")
+    p.call("th_place")
+    p.op([0x37])
+    p.ret()
+
+    // Three stars go round over its head, the far half of the way behind it.
+    p.label("th_stars")
+    p.load("k_body_y")
+    p.add_var("m_y")
+    p.sub(12)
+    p.store("at_y")
+    p.op([0x0E, 0])
+    p.label("th_star")
+    p.op([0xC5])
+    p.load("steps")
+    p.op([0x81])
+    p.label("th_star_wrap")
+    p.cp(24)
+    p.when(.NC) { p => p.sub(24); p.jump("th_star_wrap") }
+    p.op([0x5F, 0x16, 0])
+    p.hl("th_star_x")
+    p.op([0x19])
+    p.load("m_x")
+    p.op([0x86, 0x47])
+    p.op([0x7B])
+    p.hl("th_star_y")
+    p.op([0x19])
+    p.load("at_y")
+    p.op([0x86, 0x4F])
+    p.load("steps")
+    p.and(4)
+    p.op([0x16, pepper.knight_art.sprite("daze"), 0x1E, FIRE])
+    p.when(.NZ) { p => p.op([0x16, pepper.knight_art.sprite("daze_b")]) }
+    p.call("add_back")
+    p.op([0xC1, 0x79, 0xC6, 8, 0x4F])
+    p.cp(24)
+    p.jump_if(.NZ, "th_star")
+    p.ret()
+    p.data("th_star_x", [14, 14, 13, 13, 11, 9, 7, 4, 1, 254, 252, 251, 250, 250, 251, 251, 253, 255, 1, 4, 7, 10, 12, 13])
+    p.data("th_star_y", [0, 1, 1, 2, 3, 3, 3, 3, 3, 3, 2, 1, 0, 255, 255, 254, 253, 253, 253, 253, 253, 253, 254, 255])
+}
+
+// ---- his hands ----
+
+priv fn hero(mut p: pepper.sm83.Asm) {
+    // The slash button with something over his head: where to, by the pad when he pressed, in B. The press is spent, so holding on is no shot.
+    p.label("th_press")
+    p.set("b_use", 3)
+    zero(mut p, "b_hold cut_wait")
+    p.load("throw_time")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.op([0x78])
+    p.and(KEY_UP)
+    p.a(UP)
+    p.jump_if(.NZ, "th_wind_up")
+    p.op([0x78])
+    p.and(KEY_DOWN)
+    p.a(DOWN)
+    p.jump_if(.NZ, "th_wind_up")
+    p.label("th_let_go")
+    p.a(SIDE)
+    p.label("th_wind_up")
+    p.store("throw_aim")
+    p.set("throw_time", 1)
+    p.ret()
+
+    p.label("th_hero")
+    p.load("throw_time")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3C])
+        p.store("throw_time")
+        p.cp(LETS_GO)
+        p.when(.Z) { p =>
+            p.load("carry")
+            p.test_a()
+            p.when(.NZ) { p => p.set("throw_go", 1) }
+        }
+        p.load("throw_time")
+        p.cp(THROW_ENDS)
+        p.when(.Z) { p => zero(mut p, "throw_time") }
+    }
+    p.load("carry")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x3C])
+    p.store("carry")
+    p.load("ground")
+    p.test_a()
+    p.when(.NZ) { p => zero(mut p, "carry_air") }
+    p.load("throw_time")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("carry")
+    p.cp(CARRY - LETS_GO + 1)
+    p.jump_if(.NC, "th_let_go")
+    // It won't go through a door. Close to one he's running at, he throws it ahead of him.
+    p.load("keys")
+    p.and(KEY_LEFT | KEY_RIGHT)
+    p.ret_if(.Z)
+    p.load("dir")
+    p.test_a()
+    p.when_else(.Z, { p =>
+        p.load("room_right")
+        p.sub_var("px")
+        p.cp(40)
+        p.ret_if(.NC)
+        p.load_at("run_exits", 1)
+        p.op([0x47])
+        p.load("room_right")
+        p.add(8)
+    }, { p =>
+        p.load("px")
+        p.cp(40)
+        p.ret_if(.NC)
+        p.load_at("run_exits", 0)
+        p.op([0x47])
+        p.a(8)
+    })
+    p.store("qx")
+    p.op([0x78, 0x3C])
+    p.ret_if(.Z)
+    p.load("py")
+    p.add(8)
+    p.call("probe_row")
+    p.cp(SOLID)
+    p.ret_if(.NC)
+    p.jump("th_let_go")
+
+    // A blow that would have cost a mask: what he carries takes it.
+    p.label("th_shield")
+    // Whoever stands behind the one he scoops up can't knock it out of his hands before he has had time to throw, nor out of
+    // the throw itself.
+    p.load("throw_time")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("carry")
+    p.cp(GRACE)
+    p.ret_if(.C)
+    p.set("carry_lost", 1)
+    p.set("inv", 40)
+    p.set("stop", 4)
+    p.ret()
+}
+
+// ---- over his head ----
+
+priv fn held(mut p: pepper.sm83.Asm) {
+    p.label("th_turn")
+    p.load("m_state")
+    p.cp(HURLED)
+    p.jump_if(.Z, "th_fly")
+    let dropped = p.fresh()
+    let kept = p.fresh()
+    p.load("carry")
+    p.test_a()
+    p.jump_if(.Z, dropped)
+    p.load("carry_at")
+    p.cp_var("m_i")
+    p.jump_if(.Z, kept)
+    p.label(dropped)
+    p.set("m_open", 20)
+    zero(mut p, "m_state")
+    p.jump("unleap")
+    p.label(kept)
+    p.load("carry_lost")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("m_hits")
+        p.op([0xD6, 1, 0x9F])
+    }
+    p.when(.NZ) { p =>
+        zero(mut p, "carry carry_lost m_hits throw_time hurl_n")
+        p.assign("qx", "m_x")
+        p.assign("qy", "m_y")
+        p.jump("th_bursts")
+    }
+    p.load("resting")
+    p.hl("throw_go")
+    p.op([0xB6])
+    p.jump_if(.NZ, "th_release")
+
+    // Where he holds it. It comes up over his shoulder in an arc, then follows him a pixel a frame: pressed down when he jumps,
+    // floating when he falls, and dragged behind when he runs.
+    p.label("th_place")
+    p.load("carry")
+    p.cp(SCOOP + 1)
+    p.when_else(.C, { p =>
+        p.hl("th_scoop")
+        p.call("th_table")
+    }, { p =>
+        p.load("throw_time")
+        p.test_a()
+        p.when_else(.NZ, { p =>
+            p.load("throw_aim")
+            p.op([0x87, 0x87, 0x4F])
+            p.load("throw_time")
+            p.op([0x3D, 0x81])
+            p.hl("th_wind")
+            p.call("th_table")
+        }, { p => p.call("th_follow") })
+    })
+    p.load("carry_x")
+    p.op([0x47])
+    p.load("px")
+    p.op([0x80])
+    p.op([0x4F])
+    // Never past the room's sides.
+    p.load("room_right")
+    p.op([0xB9, 0x79])
+    p.when(.C) { p =>
+        p.load("px")
+        p.op([0x07, 0x3E, 0])
+        p.when(.C) { p => p.load("room_right") }
+    }
+    p.store("m_x")
+    p.load("carry_y")
+    p.op([0x47])
+    p.load("py")
+    p.op([0x90])
+    p.when(.C) { p => p.a(0) }
+    p.store("m_y")
+    p.assign("m_dir", "dir")
+    // Under a low roof it comes down as far as it must.
+    cell(mut p, 8, 1)
+    p.when(.NC) { p =>
+        p.load("m_y")
+        p.op([0xE6, 0xF0, 0xC6, 16])
+        p.store("m_y")
+    }
+    // His flame is at its back: it smokes.
+    p.load("m_timer")
+    p.and(15)
+    p.op([0x4F, 0x16, pepper.knight_art.sprite("singe"), 0x1E, SMOKE])
+    p.cp(8)
+    p.when(.NC) { p => p.op([0x16, pepper.knight_art.sprite("singe_b")]) }
+    p.load("m_y")
+    p.sub(6)
+    p.op([0x91, 0x4F])
+    p.ret_if(.C)
+    p.load("m_timer")
+    p.op([0xE6, 16, 0xCB, 0x3F, 0x47])
+    p.load("m_x")
+    p.op([0x80, 0x47])
+    p.jump("add_back")
+
+    // Row A - 1 of the table at HL goes into `carry_x`, turned to his side, and `carry_y`.
+    p.label("th_table")
+    p.op([0x3D, 0x87, 0x5F, 0x16, 0, 0x19, 0x2A, 0x4F, 0x7E])
+    p.store("carry_y")
+    p.load("dir")
+    p.test_a()
+    p.op([0x79])
+    p.when(.NZ) { p => p.op([0x2F, 0x3C]) }
+    p.store("carry_x")
+    p.ret()
+    p.data("th_scoop", [13, 2, 13, 5, 12, 11, 9, 18, 5, 24, 1, 28, 254, 28, 254, 26])
+    // The wind-up, four frames each way: back behind his shoulder, down on his chest, and up as high as he reaches.
+    p.data("th_wind", [252, 25, 247, 22, 245, 19, 250, 25, 0, 21, 0, 18, 0, 17, 0, 21, 0, 27, 0, 30, 0, 31, 0, 27])
+
+    p.label("th_follow")
+    p.load("speed")
+    p.op([0xCB, 0x37, 0xE6, 15, 0x87, 0x4F])
+    p.load("dash_time")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0x0E, 5]) }
+    p.load("dir")
+    p.test_a()
+    p.op([0x79])
+    p.when(.Z) { p => p.op([0x2F, 0x3C]) }
+    p.hl("carry_x")
+    p.call("th_ease")
+    p.op([0x0E, 24])
+    p.load("ground")
+    p.test_a()
+    p.when_else(.NZ, { p =>
+        p.load("speed")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("m_timer")
+            p.op([0xCB, 0x3F, 0xCB, 0x3F, 0xE6, 1, 0x81, 0x4F])
+        }
+    }, { p =>
+        p.load("vy")
+        p.op([0x07, 0x0E, 27])
+        p.when(.C) { p => p.op([0x0E, 21]) }
+    })
+    p.op([0x79])
+    p.hl("carry_y")
+    // (HL) goes one nearer to A.
+    p.label("th_ease")
+    p.op([0x96])
+    p.ret_if(.Z)
+    p.op([0x07])
+    p.when_else(.C, { p => p.op([0x35]) }, { p => p.op([0x34]) })
+    p.ret()
+}
+
+// ---- the throw ----
+
+priv fn release(mut p: pepper.sm83.Asm) {
+    p.label("th_release")
+    zero(mut p, "carry throw_go hurl_time hurl_n hurl_over hurl_up")
+    p.set("m_state", HURLED)
+    p.load("m_i")
+    p.op([0x3C])
+    p.store("hurled")
+    p.load("grip")
+    p.test_a()
+    p.load("dir")
+    p.when(.NZ) { p => p.xor(1); p.store("face") }
+    p.store("hurl_dir")
+    p.store("m_dir")
+    p.assign("hurl_aim", "throw_aim")
+    p.call("say_slam")
+    // It starts from where he is himself, so never inside a wall.
+    p.assign("m_x", "px")
+    p.load("hurl_aim")
+    p.cp(DOWN)
+    p.when(.Z) { p =>
+        p.load("ground")
+        p.test_a()
+        p.jump_if(.NZ, "th_slam")
+    }
+    p.load("py")
+    p.sub(12)
+    p.when(.C) { p => p.a(0) }
+    p.store("m_y")
+    p.load("hurl_aim")
+    p.test_a()
+    p.jump_if(.NZ, "th_fly")
+    // To the side it comes down over his shoulder to the height of his chest.
+    cell(mut p, 8, 1)
+    p.when(.NC) { p =>
+        p.load("py")
+        p.sub(4)
+        p.store("m_y")
+        p.set("hurl_time", 2)
+    }
+    // Out of his hands, so it never hides behind him.
+    p.a(6)
+    p.call("th_out")
+    p.jump("th_fly")
+
+    // At his feet: as far in front of him as there's room.
+    p.label("th_slam")
+    p.assign("m_y", "py")
+    p.a(10)
+    p.call("th_out")
+    // Whoever stands close is knocked away from it.
+    p.op([0x16, 40, 0x1E, 81])
+    p.call("th_meet")
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.load("m_y")
+    p.add(16)
+    p.store("qy")
+    p.jump("th_end")
+
+    // A steps to the side he throws to, or as many as there's room for.
+    p.label("th_out")
+    p.store("steps")
+    p.assign("go", "hurl_dir")
+    p.label("th_out_step")
+    p.call("go_step")
+    p.ret_if(.NC)
+    p.dec("steps")
+    p.jump_if(.NZ, "th_out_step")
+    p.ret()
+}
+
+priv fn flight(mut p: pepper.sm83.Asm) {
+    p.label("th_fly")
+    p.load("hurl_over")
+    p.hl("m_hits")
+    p.op([0xB7])
+    p.when(.Z) { p => p.op([0x7E, 0xD6, 1, 0x9F]) }
+    p.jump_if(.NZ, "th_over")
+    p.inc("hurl_time")
+    p.load("hurl_aim")
+    p.cp(UP)
+    p.jump_if(.Z, "th_fly_up")
+    p.cp(DOWN)
+    p.jump_if(.Z, "th_fly_down")
+    p.load("hurl_time")
+    p.cp(3)
+    p.when(.C) { p => p.load("m_y"); p.add(4); p.store("m_y") }
+    // Level at first, for whoever is up there with him. Then it comes down to those on the ground and goes on along it.
+    p.load("hurl_time")
+    p.cp(LEVEL)
+    p.when(.NC) { p =>
+        p.load("m_x")
+        p.add(8)
+        p.store("qx")
+        p.load("m_y")
+        p.add(15 + 4 + SINK)
+        p.store("qy")
+        p.call("probe")
+        p.cp(LEDGE)
+        p.when(.NZ) { p =>
+            p.cp(SOLID)
+            p.when(.C) { p => p.load("m_y"); p.add(SINK); p.store("m_y") }
+        }
+    }
+    p.load("hurl_dir")
+    p.test_a()
+    p.when_else(.Z, { p =>
+        p.load("m_x")
+        p.add(FLIGHT)
+        p.jump_if(.C, "th_wall")
+        p.op([0x47])
+        p.load("room_right")
+        p.op([0xB8])
+        p.jump_if(.C, "th_wall")
+        p.op([0x78, 0xC6, 14])
+    }, { p =>
+        p.load("m_x")
+        p.sub(FLIGHT)
+        p.jump_if(.C, "th_wall")
+        p.op([0x47])
+        p.add(1)
+    })
+    p.store("qx")
+    p.op([0xC5])
+    p.load("m_y")
+    p.add(8)
+    p.store("qy")
+    p.call("probe")
+    p.op([0xC1])
+    p.cp(SOLID)
+    p.jump_if(.NC, "th_end")
+    p.op([0x78])
+    p.store("m_x")
+    p.jump("th_flew")
+
+    p.label("th_fly_up")
+    p.load("m_y")
+    p.sub(FLIGHT)
+    p.jump_if(.C, "th_wall")
+    p.op([0x47, 0xC6, 2])
+    p.store("qy")
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.op([0xC5])
+    p.call("probe")
+    p.op([0xC1])
+    p.cp(SOLID)
+    p.jump_if(.NC, "th_end")
+    p.op([0x78])
+    p.store("m_y")
+    p.jump("th_flew")
+
+    p.label("th_fly_down")
+    p.load("m_y")
+    p.add(FLIGHT)
+    p.op([0x47])
+    p.load("room_bottom")
+    p.op([0xB8])
+    p.when(.C) { p => p.store("m_y"); p.jump("th_wall") }
+    p.op([0x78, 0xC6, 15])
+    p.store("qy")
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.op([0xC5])
+    p.call("probe")
+    p.op([0xC1])
+    p.cp(SOLID)
+    p.when(.C) { p =>
+        p.cp(LEDGE)
+        p.op([0x37])
+        p.when(.Z) { p =>
+            // Only what it comes down on, not what it's already inside.
+            p.load("m_y")
+            p.add(15)
+            p.op([0x4F])
+            p.load("qy")
+            p.op([0xA9, 0xE6, 0xF0, 0xD6, 1])
+        }
+    }
+    p.when(.NC) { p =>
+        p.load("qy")
+        p.op([0xE6, 0xF0, 0xD6, 16])
+        p.store("m_y")
+        p.jump("th_shock_down")
+    }
+    p.op([0x78])
+    p.store("m_y")
+
+    // What's in its way, then what it leaves behind.
+    p.label("th_flew")
+    p.op([0x16, 13, 0x1E, 27])
+    // It comes from behind his shoulder, so whoever stands against him is in its way too.
+    p.load("hurl_time")
+    p.cp(4)
+    p.when(.C) { p => p.op([0x16, 26, 0x1E, 53]) }
+    p.call("th_meet")
+    p.load("hurl_over")
+    p.test_a()
+    p.jump_if(.NZ, "th_over")
+    // Out of sight is as good as a wall.
+    p.load("hurl_time")
+    p.cp(5)
+    p.when(.NC) { p => p.call("in_view"); p.jump_if(.NC, "th_wall") }
+    p.jump("th_trail")
+
+    p.label("th_shock_down")
+    p.op([0x16, 40, 0x1E, 81])
+    p.call("th_meet")
+    p.jump("th_end")
+
+    // Everybody within D each side of it, E = 2 x D + 1. Each is met once by a throw.
+    p.label("th_meet")
+    p.op([0x21, 0x00, 0xC4])
+    p.label("th_meet_loop")
+    // The straw dummy comes before the smoke, and neither is one to throw at.
+    p.op([0x7E, 0x3D])
+    p.cp(pepper.knight.kind_of("straw dummy") - 1)
+    p.jump_if(.NC, "th_meet_next")
+    p.op([0xE5, 0x2C])
+    p.load("m_x")
+    p.op([0x96, 0x82, 0xBB])
+    p.jump_if(.NC, "th_meet_pop")
+    p.op([0x2C])
+    p.load("m_y")
+    p.op([0x96, 0xC6, 14])
+    p.cp(33)
+    p.jump_if(.NC, "th_meet_pop")
+    // Alive, and nobody who is caught or thrown.
+    p.op([0x2C, 0x2C, 0x7E, 0xB7])
+    p.jump_if(.Z, "th_meet_pop")
+    p.op([0x2C, 0x2C, 0x7E])
+    p.cp(FLUNG)
+    p.when(.NC) { p => p.cp(7); p.jump_if(.NZ, "th_meet_pop") }
+    p.op([0xE1, 0xE5, 0x7D, 0xCB, 0x37])
+    p.hl("dazed")
+    p.op([0x85, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+    p.op([0x7E, 0xE6, 0xC0])
+    p.jump_if(.NZ, "th_meet_pop")
+    p.op([0x36, MET, 0x44, 0x4D, 0xE1, 0xE5, 0xD5])
+    p.call("th_hits")
+    p.op([0xD1])
+    p.label("th_meet_pop")
+    p.op([0xE1])
+    p.label("th_meet_next")
+    p.op([0x7D, 0xC6, 16, 0x6F])
+    p.cp(12 * 16)
+    p.jump_if(.NZ, "th_meet_loop")
+    p.ret()
+
+    // HL = whom, BC = its byte in `dazed`.
+    p.label("th_hits")
+    p.op([0xC5, 0xE5])
+    p.set("settled", 1)
+    p.inc("hurl_n")
+    p.load("hurl_n")
+    p.cp(1)
+    p.when_else(.Z, { p =>
+        // The only freeze and the only shake of the whole throw.
+        p.set("stop", 5)
+        p.set("shake", 6)
+        p.set("shake_by", 2)
+    }, { p =>
+        p.cp(2)
+        p.when(.Z) { p => p.op([0x0E, 27]); pepper.knight.call_far(mut p, "pw_named") }
+    })
+    p.load("hurl_n")
+    p.cp(1)
+    p.when(.Z) { p =>
+        p.load("carry_air")
+        p.test_a()
+        p.when(.NZ) { p => zero(mut p, "carry_air"); p.op([0x0E, 28]); pepper.knight.call_far(mut p, "pw_named") }
+    }
+    p.op([0xE1, 0xE5, 0x2C, 0x2A])
+    p.store("fx_x")
+    p.add(4)
+    p.store("qx")
+    p.op([0x7E])
+    p.store("fx_y")
+    p.store("qy")
+    p.set("fx_kind", 0)
+    p.call("add_fx")
+    p.call("burst")
+    p.call("say_wall")
+    p.call("th_force")
+    p.op([0x47, 0xE1, 0x5D, 0x54])
+    // B = the damage. HL = its row again: hits, state, flash, knock and its side, open.
+    p.op([0x7D, 0xC6, 4, 0x6F, 0x7E, 0x90])
+    p.when(.C) { p => p.a(0) }
+    p.op([0x22, 0x23, 0xB7, 0xC1])
+    p.when(.Z) { p => p.op([0x3E, DYING, 0x02]) }
+    // Whether it's a tough one: that ends the throw. The rest are thrown aside.
+    p.op([0x1A, 0x4F, 0x06, 0, 0xE5])
+    p.hl("th_tough")
+    p.op([0x09, 0x7E, 0xE1, 0xB7])
+    p.when(.NZ) { p =>
+        p.set("hurl_over", 1)
+        p.op([0x23, 0x36, 8, 0x23, 0x36, 2, 0x23])
+        p.jump("th_away")
+    }
+    p.op([0x36, CALM, 0x23, 0x36, 8, 0x23, 0x36, 7, 0x23])
+    p.call("th_away")
+    p.op([0x7B, 0xC6, 15, 0x6F, 0x36, 24, 0x7B, 0xC6, 12, 0x6F, 0x36, 0])
+    // It's in flames.
+    p.op([0x26, 0xDC, 0x7B, 0xC6, M_BURNS, 0x6F, 0x36, 3, 0x26, 0xDD, 0x7B, 0xC6, O_AIR, 0x6F, 0x36, 0])
+    p.ret()
+    // (HL) = the side it's knocked to: on with the body, or away from where that comes down. DE = its row.
+    p.label("th_away")
+    p.load("hurl_aim")
+    p.test_a()
+    p.load("hurl_dir")
+    p.when(.NZ) { p =>
+        p.op([0x1C, 0x1A, 0x1D, 0x47])
+        p.load("m_x")
+        p.op([0x4F, 0x78, 0xB9, 0x3E, 0, 0x17])
+    }
+    p.op([0x77])
+    p.ret()
+
+    // A = what a throw does: twice the last swing of the chain in his hand, and what his powers make of that.
+    p.label("th_force")
+    p.load("w_heavy")
+    p.op([0x87])
+    p.when(.C) { p => p.a(255) }
+    p.op([0x4F])
+    p.load("power_cut_scale")
+    p.op([0x47])
+    p.label("th_force_loop")
+    p.op([0xCB, 0x38, 0x79])
+    p.ret_if(.C)
+    p.op([0x87])
+    p.when(.C) { p => p.a(255) }
+    p.op([0x4F, 0x78, 0xB7, 0x79])
+    p.ret_if(.Z)
+    p.jump("th_force_loop")
+    p.data("th_tough", [if c.colour == pepper.knight.GRAND { 1u8 } else { 0 } for c in pepper.knight.creatures()])
+
+    // A soft part of a boss, which is in `m_` and `part_i` now. A body in the air that's in it strikes it once.
+    p.label("th_part")
+    p.load("hurled")
+    p.op([0x3D, 0x6F, 0x26, 0xC4, 0x2C, 0x2A, 0xC6, 14, 0x57, 0x7E, 0xC6, 14, 0x5F])
+    // Its far corner against the part's near one, 12 pixels a side.
+    for axis in [("x", "w", 0x7Au8), ("y", "h", 0x7B)] {
+        p.load("k_body_${axis.1}")
+        p.add(12)
+        p.op([0x47])
+        p.load("m_${axis.0}")
+        p.op([0x4F, axis.2, 0x91, 0xB8])
+        p.ret_if(.NC)
+    }
+    p.load("hurl_over")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("hurl_over", 1)
+    p.inc("hurl_n")
+    p.op([0x7A, 0xD6, 14])
+    p.store("fx_x")
+    p.op([0x7B, 0xD6, 14])
+    p.store("fx_y")
+    p.set("blow", pepper.knight.BLOW_BURN)
+    p.call("th_force")
+    p.op([0x47, 0x0E, 0, 0x1E, 0])
+    p.load("hurl_n")
+    p.op([0x3D])
+    p.store("hushed")
+    pepper.knight.call_far(mut p, "tell_boss")
+    zero(mut p, "hushed")
+    p.ret()
+}
+
+// ---- how it ends ----
+
+priv fn ends(mut p: pepper.sm83.Asm) {
+    // Against the room's edge, or out of sight: nothing there to break.
+    p.label("th_wall")
+    p.label("th_over")
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.load("m_y")
+    p.add(8)
+    p.store("qy")
+    // The body stops here. (qx, qy) is what stopped it.
+    p.label("th_end")
+    zero(mut p, "hurled")
+    p.load("hurl_n")
+    p.test_a()
+    p.jump_if(.NZ, "th_bursts")
+    // It met nobody: half as much again as a plain swing, and it may live to tell.
+    p.load("w_damage")
+    p.op([0x4F, 0xCB, 0x3F, 0x81, 0x47])
+    p.load("m_hits")
+    p.op([0x90])
+    p.when(.C) { p => p.a(0) }
+    p.store("m_hits")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.call("th_comes_down")
+        p.jump_if(.C, "th_lives")
+    }
+    p.label("th_bursts")
+    // Gone, with a burst. If the throw has struck anybody, that was its event, and this holds nothing up.
+    p.load("qx")
+    p.op([0x47])
+    p.load("qy")
+    p.op([0x4F, 0xC5])
+    p.load("stop")
+    p.op([0x47])
+    p.load("shake")
+    p.op([0x4F, 0xC5])
+    p.assign("hushed", "hurl_n")
+    zero(mut p, "m_hits crit m_open")
+    p.set("blow", pepper.knight.BLOW_BODY)
+    pepper.knight.call_far(mut p, "kill")
+    zero(mut p, "hushed")
+    p.op([0xC1, 0xD1, 0xC5, 0x7A])
+    p.store("qx")
+    p.op([0x7B])
+    p.store("qy")
+    pepper.knight.call_far(mut p, "body_lands")
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.load("m_y")
+    p.add(8)
+    p.store("qy")
+    p.call("burst")
+    p.call("burst")
+    p.op([0xC1])
+    p.load("hurl_n")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x78])
+    p.store("stop")
+    p.op([0x79])
+    p.store("shake")
+    p.ret()
+
+    p.label("th_lives")
+    zero(mut p, "m_state crit m_vy")
+    p.set("m_open", 24)
+    p.set("m_rest", 40)
+    p.set("m_knock", 2)
+    p.load("hurl_dir")
+    p.xor(1)
+    p.store("m_knock_dir")
+    p.call("unleap")
+    p.assign("fx_x", "m_x")
+    p.assign("fx_y", "m_y")
+    p.a(pepper.knight.HIT)
+    p.jump("ladder")
+
+    // `.C` when it can go on from here. It's put clear of the rock around it. One that walks and has nothing to land on, or
+    // spikes, is lost.
+    p.label("th_comes_down")
+    let lost = p.fresh()
+    let down = p.fresh()
+    let safe = p.fresh()
+    p.load("qx")
+    p.op([0x57])
+    p.load("qy")
+    p.op([0x5F, 0xD5])
+    cell(mut p, 8, 14)
+    p.when(.NC) { p => p.load("m_y"); p.op([0xE6, 0xF0]); p.store("m_y") }
+    cell(mut p, 8, 2)
+    p.when(.NC) { p => p.load("m_y"); p.op([0xE6, 0xF0, 0xC6, 16]); p.store("m_y") }
+    cell(mut p, 14, 8)
+    p.when(.NC) { p => p.load("m_x"); p.op([0xE6, 0xF0]); p.store("m_x") }
+    cell(mut p, 1, 8)
+    p.when(.NC) { p => p.load("m_x"); p.op([0xE6, 0xF0, 0xC6, 16]); p.store("m_x") }
+    p.load("k_traits")
+    p.and(pepper.knight.FALLS)
+    p.jump_if(.Z, safe)
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.load("m_y")
+    p.add(8)
+    p.store("qy")
+    p.label(down)
+    p.call("probe")
+    p.cp(SOLID)
+    p.jump_if(.NC, safe)
+    p.cp(LEDGE)
+    p.jump_if(.Z, safe)
+    p.cp(pepper.knight_rooms.SPIKES)
+    p.jump_if(.Z, lost)
+    p.cp(pepper.knight_rooms.HOT_WAX)
+    p.jump_if(.Z, lost)
+    p.load("qy")
+    p.add(16)
+    p.jump_if(.C, lost)
+    p.store("qy")
+    p.op([0x47])
+    p.load("room_bottom")
+    p.add(16)
+    p.jump_if(.C, down)
+    p.op([0xB8])
+    p.jump_if(.Z, lost)
+    p.jump_if(.NC, down)
+    p.label(lost)
+    p.op([0xD1, 0x7A])
+    p.store("qx")
+    p.op([0x7B])
+    p.store("qy")
+    p.op([0xB7])
+    p.ret()
+    p.label(safe)
+    p.op([0xD1, 0x37])
+    p.ret()
+}
+
+// ---- those it struck ----
+
+priv fn struck(mut p: pepper.sm83.Asm) {
+    // One that died of a throw: it's knocked flying at once, and counted and paid for on a frame with time for it. `.C` when
+    // that's its turn. B = its byte in `dazed`.
+    p.label("th_struck")
+    p.op([0x78])
+    p.cp(DYING)
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p, "is_full")
+        p.ret_if(.C)
+        p.set("settled", 1)
+        p.set("hushed", 1)
+        p.set("blow", pepper.knight.BLOW_BODY)
+        zero(mut p, "crit m_open")
+        pepper.knight.call_far(mut p, "kill")
+        zero(mut p, "hushed")
+        p.set("m_wait", 1)
+        // Each goes up by a height of its own, like pins.
+        p.load("m_i")
+        p.op([0xE6, 0x30, 0xCB, 0x37, 0x87, 0x87, 0x87, 0xC6, 28, 0x2F, 0x3C])
+        p.store("m_vy")
+        p.op([0x37])
+        p.ret()
+    }
+    p.load("m_state")
+    p.cp(FLUNG)
+    p.when(.NZ) { p =>
+        // It has come down. The last frames of its burst are the last chance to pay.
+        p.op([0x78])
+        p.cp(PAID)
+        p.when(.NZ) { p =>
+            p.load("m_wait")
+            p.cp(4)
+            p.when(.NC) { p =>
+                pepper.knight.call_far(mut p, "is_full")
+                p.op([0x3F])
+                p.ret_if(.NC)
+            }
+            p.call("th_pay")
+        }
+        mark(mut p)
+        p.op([0x36, 0, 0xB7])
+        p.ret()
+    }
+    p.op([0x78])
+    p.cp(PAID)
+    p.when(.NZ) { p =>
+        pepper.knight.call_far(mut p, "is_full")
+        p.when(.NC) { p => p.call("th_pay") }
+    }
+    p.inc("m_wait")
+    p.assign("go", "m_knock_dir")
+    for _ in 0..2u64 { p.call("go_step") }
+    more(mut p, M_BURNS)
+    p.load("m_vy")
+    p.call("drift")
+    p.load("m_vy")
+    p.add(5)
+    p.store("m_vy")
+    let on = p.fresh()
+    p.load("m_wait")
+    p.cp(9)
+    p.jump_if(.C, on)
+    p.cp(26)
+    p.when(.C) { p =>
+        p.load("m_vy")
+        p.op([0x07])
+        p.jump_if(.C, on)
+        cell(mut p, 8, 14)
+        p.jump_if(.C, on)
+    }
+    p.a(0)
+    p.store("qx")
+    p.store("qy")
+    p.load("stop")
+    p.op([0x47, 0xC5])
+    pepper.knight.call_far(mut p, "body_lands")
+    p.op([0xC1, 0x78])
+    p.store("stop")
+    p.label(on)
+    p.op([0x37])
+    p.ret()
+
+    // Counts the kill in this byte of `dazed`, and pays for it.
+    p.label("th_pay")
+    p.set("settled", 1)
+    mark(mut p)
+    p.op([0x7E, 0xE6, 0x1F, 0x4F, 0x36, PAID])
+    pepper.knight.call_far(mut p, "pay_kill")
+    p.ret()
+
+    // A kill that holds nothing up. C = FELL and how it went, for later.
+    p.label("th_fell")
+    mark(mut p)
+    p.op([0x79, 0xF6, DYING, 0x77])
+    p.ret()
+}
+
+// ---- what it looks like ----
+
+/// Six pictures of each creature: two struggling, then a quarter turn of tumbling in four.
+priv fn pictures(mut p: pepper.sm83.Asm) {
+    p.label("th_pictures")
+    for k in 0..25u64 { for q in pepper.knight_creatures.caught(k) { p.op(q) } }
+    assert p.rom.len() % 16 == 0
+}
+
+priv fn look(mut p: pepper.sm83.Asm) {
+    p.label("th_arts")
+    for c in pepper.knight.creatures() { p.op([if c.art == ' ' { 0u8 } else { pepper.knight_creatures.kind(c.art) }]) }
+
+    // Steps its picture, asks for the tiles, and leaves what to draw. While the tiles have to wait it keeps the old picture.
+    p.label("th_look")
+    more(mut p, M_KEY)
+    p.load("m_state")
+    p.op([0xBE, 0x5F, 0x0E, 0])
+    p.when(.Z) { p =>
+        p.op([0x23, 0x23, 0x35])
+        p.jump_if(.NZ, "th_show")
+        p.op([0x2B, 0x7E, 0x3C, 0xE6, 7, 0x4F])
+    }
+    p.op([0xC5])
+    // C = the step, E = the state. B = which of its pictures.
+    p.op([0x79, 0xE6, 3, 0xC6, 2, 0x47, 0x7B])
+    p.cp(HELD)
+    p.when(.Z) { p => p.op([0x79, 0xE6, 1, 0x47]) }
+    // HL = `th_pictures` + 384 for each creature + 64 for each picture.
+    p.load("m_kind")
+    p.op([0x5F, 0x16, 0])
+    p.hl("th_arts")
+    p.op([0x19, 0x7E, 0x57, 0x1E, 0, 0x62, 0x6B, 0xCB, 0x3C, 0xCB, 0x1D, 0x19])
+    p.op([0x78, 0x0F, 0x0F, 0x5F, 0xE6, 0x3F, 0x57, 0x7B, 0xE6, 0xC0, 0x5F, 0x19])
+    p.de("th_pictures")
+    p.op([0x19, 0xE5])
+    more(mut p, M_TILES)
+    p.op([0x5E, 0xE1, 0x06, 4])
+    p.a((p.banks.get_cloned("th_pictures") ?? 0).to_u8())
+    p.call("send_soon")
+    p.op([0xC1])
+    p.when_else(.NC, { p =>
+        more(mut p, M_KEY + 2)
+        p.op([0x36, 1])
+        // Not caught until there's a picture of it.
+        p.load("m_state")
+        p.op([0x2B, 0x2B, 0xBE])
+        p.ret_if(.NZ)
+    }, { p =>
+        more(mut p, M_KEY)
+        p.load("m_state")
+        p.op([0x22, 0x47, 0x79, 0x22])
+        // It turns fast in the air. In his hands it kicks faster when it's nearly free.
+        p.op([0x16, 2, 0x78])
+        p.cp(HELD)
+        p.when(.Z) { p =>
+            p.op([0x16, 5])
+            p.load("carry")
+            p.cp(60)
+            p.when(.NC) { p => p.op([0x16, 3]) }
+        }
+        p.op([0x72, 0x23, 0x36, 0xFE])
+    })
+    p.label("th_show")
+    more(mut p, M_KEY + 1)
+    p.op([0x4E])
+    more(mut p, M_TILES)
+    p.op([0x56])
+    p.load("k_colour")
+    p.op([0x5F])
+    p.load("m_state")
+    p.cp(HURLED)
+    p.when_else(.Z, { p =>
+        p.op([0x1E, FIRE, 0xCB, 0x51])
+        p.when(.NZ) { p => p.op([0x1E, FIRE | 0x60]) }
+    }, { p =>
+        // The flame licks at it.
+        p.load("m_timer")
+        p.and(15)
+        p.cp(3)
+        p.when(.C) { p => p.op([0x1E, FIRE]) }
+    })
+    p.load("m_dir")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0x7B, 0xEE, 0x20, 0x5F]) }
+    p.load("m_x")
+    p.op([0x47])
+    p.load("m_y")
+    p.op([0x4F])
+    p.jump("show")
+
+    // The fire behind it: three sprites on end, and a spark now and then.
+    p.label("th_trail")
+    p.load("m_timer")
+    p.and(3)
+    p.when(.Z) { p =>
+        p.load("m_x")
+        p.add(6)
+        p.store("qx")
+        p.load("m_y")
+        p.add(8)
+        p.store("qy")
+        p.call("burst")
+    }
+    p.load("hurl_aim")
+    p.test_a()
+    p.jump_if(.NZ, "th_trail_up")
+    p.load("hurl_dir")
+    p.test_a()
+    p.a(FIRE | 0x20)
+    p.when(.NZ) { p => p.a(FIRE) }
+    p.op([0x5F])
+    p.load("m_timer")
+    p.and(2)
+    p.op([0x16, pepper.knight_art.sprite("comet")])
+    p.when(.NZ) { p => p.op([0x16, pepper.knight_art.sprite("comet_b")]) }
+    p.load("m_y")
+    p.op([0x4F])
+    p.load("hurl_dir")
+    p.test_a()
+    p.load("m_x")
+    p.when_else(.Z, { p =>
+        for i in 0..3u64 {
+            p.sub(8)
+            p.ret_if(.C)
+            p.op([0x47])
+            if i > 0 { p.op([0x14, 0x14]) }
+            p.op([0xC5, 0xD5])
+            p.call("add_back")
+            p.op([0xD1, 0xC1, 0x78])
+        }
+    }, { p =>
+        p.add(8)
+        for i in 0..3u64 {
+            p.add(8)
+            p.ret_if(.C)
+            p.op([0x47])
+            if i > 0 { p.op([0x14, 0x14]) }
+            p.op([0xC5, 0xD5])
+            p.call("add_back")
+            p.op([0xD1, 0xC1, 0x78])
+        }
+    })
+    p.ret()
+    p.label("th_trail_up")
+    p.cp(UP)
+    p.a(FIRE)
+    p.when(.NZ) { p => p.a(FIRE | 0x40) }
+    p.op([0x5F])
+    p.load("m_timer")
+    p.and(2)
+    p.when(.NZ) { p => p.op([0xCB, 0xEB]) }
+    p.load("m_x")
+    p.add(4)
+    p.op([0x47])
+    p.load("hurl_aim")
+    p.cp(UP)
+    p.load("m_y")
+    p.op([0x16, pepper.knight_art.sprite("plume")])
+    p.when_else(.Z, { p => p.add(14) }, { p => p.sub(14); p.ret_if(.C) })
+    p.op([0x4F])
+    p.op([0xC5, 0xD5])
+    p.call("add_back")
+    p.op([0xD1, 0xC1, 0x14, 0x14])
+    p.load("hurl_aim")
+    p.cp(UP)
+    p.op([0x79])
+    p.when_else(.Z, { p => p.add(16) }, { p => p.sub(16); p.ret_if(.C) })
+    p.op([0x4F])
+    p.jump("add_back")
+}

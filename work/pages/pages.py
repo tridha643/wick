@@ -1186,9 +1186,9 @@ def menus():
     assert read(g,'pg_choice') == 2
     turn(g,'right')
     entries = []
-    for i in range(9):
+    for i in range(10):
         assert read(g,'pg_choice') == i
-        assert f"{i+1}/11" in line(g,1)
+        assert f"{i+1}/12" in line(g,1)
         alignment(g,BOOK,f'Leaf {i+1}')
         shot(g,BOOK,'Book' if i==0 else None)
         for row in (3,8,13):
@@ -1197,9 +1197,9 @@ def menus():
                 entries.append(name)
 
         turn(g,'down')
-    assert len(set(entries))==27, entries
-    for i,name in enumerate(('Chain','Style kills'),10):
-        assert f'{i}/11' in line(g,1)
+    assert len(set(entries))==29, entries
+    for i,name in enumerate(('Chain','Style kills'),11):
+        assert f'{i}/12' in line(g,1)
         shot(g,BOOK,name)
         art_match(g,'combos.png')
         turn(g,'down')
@@ -1320,7 +1320,7 @@ def hints():
 def first_tips():
     # The first use has its own battery flag beyond the two run records.
     def seen(g):
-        return {i for i,b in enumerate(ram(g)[0x400:0x416]) if b==0x5a}
+        return {i for i,b in enumerate(ram(g)[0x400:0x417]) if b==0x5a}
 
     uploads = []
     def watch_tips(g):

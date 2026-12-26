@@ -266,8 +266,9 @@ priv fn modifiers(mut p: pepper.sm83.Asm) {
 // T turn, I body impact, F finisher, L floor slam, ? any landed blow.
 // Generate the suffix tests by last move and descending length at build time.
 // A signature wins a tie. Air strings take priority over plain triples.
-// The last four come out of a dash and are asked for by name, in `pw_through`, `pw_dashing` and `pw_wildfire`, so they have no moves here.
-const BOOK: [(str,str,u8);27] = [
+// The last six are asked for by name, so they have no moves here: four come out of a dash, in `pw_through`, `pw_dashing` and
+// `pw_wildfire`, and two are throws, in `knight_throw`.
+const BOOK: [(str,str,u8);29] = [
     ("TRIPLE","SSS",10), ("BEHIND YOU","RS",20), ("UPPERCUT","SSU",20),
     ("JUGGLE","??",30), ("HANGTIME","SSS",30), ("PINBALL","BBB",40),
     ("DRIVE-BY","GGG",20), ("SKEET","UG",30), ("NO LOOK","SG",40),
@@ -277,6 +278,7 @@ const BOOK: [(str,str,u8);27] = [
     ("SCISSORS","RSS",50), ("FISHHOOK","SUG",50), ("THORN WHIP","SUD",50),
     ("BELL HAMMER","LS",50), ("SNUFFER'S CAP","SSD",50),
     ("SKEWER","",30), ("WILDFIRE","",50), ("LEAPFROG","",20), ("PARTING SHOT","",30),
+    ("STRIKE","",40), ("ALLEY OOP","",50),
 ]
 const MOVES: str = "SUDG-RB-T--FLI"
 
@@ -569,7 +571,15 @@ priv fn payment(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z,"pw_chain_up")
     // NEW has its own chord. WICKED must still turn the drums on.
     p.cp(5)
-    p.when(.NZ) { p => p.hl("pw_new"); p.op([0xCB,0x46]); p.ret_if(.NZ) }
+    p.when(.NZ) { p =>
+        p.hl("pw_new")
+        p.op([0xCB,0x46])
+        p.ret_if(.NZ)
+        p.op([0x47])
+        p.call("pw_thrown")
+        p.jump_if(.Z,"pw_chain_up")
+        p.op([0x78])
+    }
     p.add(BOOK.len().to_u8()-1)
     p.call("pw_word")
     p.load("pw_badge")
@@ -577,6 +587,15 @@ priv fn payment(mut p: pepper.sm83.Asm) {
     p.hl("bank_now")
     p.op([0x4E])
     p.jump("sfx_reward")
+    // Z while a throw's own word is up. It stays, whatever dies of the throw. Keeps B.
+    p.label("pw_thrown")
+    p.load("pw_badge")
+    p.sub(BOOK.len().to_u8()-2)
+    p.and(0xFE)
+    p.ret_if(.NZ)
+    p.load("power_pop")
+    p.cp(3)
+    p.ret()
     p.label("pw_chain_up")
     p.hl("bank_now")
     p.op([0x4E])
@@ -604,6 +623,8 @@ priv fn payment(mut p: pepper.sm83.Asm) {
     p.load("pw_new")
     p.test_a()
     p.ret_if(.NZ)
+    p.call("pw_thrown")
+    p.ret_if(.Z)
     p.load("power_pop")
     p.cp(3)
     p.when(.Z) { p => p.load("pw_life"); p.cp(45); p.ret_if(.NC) }
@@ -1003,6 +1024,11 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     p.a(24)
     p.jump("pw_win")
 
+    // For a win outside a blow. C = its number.
+    p.label("pw_named")
+    p.op([0x79])
+    p.jump("pw_win")
+
     p.label("pw_launch")
     p.load("pw_target")
     p.cp(192)
@@ -1016,6 +1042,7 @@ priv fn fight(mut p: pepper.sm83.Asm) {
         p.set("m_open",42)
     })
     clear(mut p,"m_vy m_knock m_state")
+    pepper.knight.call_far(mut p, "th_daze")
     p.jump("unleap")
 
     // Run before gravity on an ALIVE actor. Pick up zero HP through the engine's
@@ -1128,11 +1155,16 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.a(8) }
     p.cp(BODY)
     p.when(.NC) { p =>
+        p.op([0x47])
+        p.call("pw_thrown")
+        p.jump_if(.Z,"pw_word_stays")
+        p.op([0x78])
         p.sub(BODY)
         p.add(BOOK.len().to_u8()+5)
         p.call("pw_word")
         sound(mut p,"style")
     }
+    p.label("pw_word_stays")
     p.call("pw_wildfire")
     p.load("pw_bits")
     p.and(3)
@@ -2003,8 +2035,15 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.assign("pw_shown","pw_wide")
     clear(mut p,"pw_at")
     p.op([0x5F])
+    // Over whoever he holds up, too.
+    p.load("carry")
+    p.cp(16)
+    p.when(.NC) { p => p.a(16) }
+    p.op([0x47])
     p.load("py")
     p.sub_var("cam_y")
+    p.op([0x90])
+    p.when(.C) { p => p.a(0) }
     p.op([0x4F])
     p.load("pw_split")
     p.test_a()

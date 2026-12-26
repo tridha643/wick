@@ -52,7 +52,7 @@ for ai, (name, (mood, loops, st)) in enumerate(A.items()):
                 put(c, row, 0, 0, left)
                 if md != 255:
                     first, ns, hold, _ = rd(T['hero_moods'][0] + md * 4, 4); i = tick // hold % ns
-                    if row[7] != 128: put(c, rd(T['hero_flames'][0] + (first + i * 3 + size) * 8, 8), row[6], row[7], left)
+                    if row[7] != 128: put(c, rd(T['hero_flames'][0] + ((first + i) * 3 + size) * 8, 8), row[6], row[7], left)
                 w = want(fn, mood, i, size + 1, (name, q) if q < 3 else None)
                 if left: w = {(y, -1 - x): v for (y, x), v in w.items()}
                 assert c == w, (name, fn, tick, left, len(set(c.items()) ^ set(w.items())))

@@ -231,7 +231,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     let first: u64 = 0
     for m in moods() {
         p.op([first.to_u8(), m.steps.to_u8(), m.hold.to_u8(), 0])
-        first += m.steps * 3
+        first += m.steps
     }
     p.label("hero_animations")
     for a in animations() {
@@ -294,7 +294,7 @@ test "each size of flame stands clear of the next" {
         }
         at += m.steps
     }
-    assert flame.len() == at * 3 && at * 3 < 256
+    assert flame.len() == at * 3 && at < 256
 }
 
 test "never more than seven sprites on a line, or eight in a dash" {

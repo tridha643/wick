@@ -297,7 +297,7 @@ pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
         ("run_smoke_ember_temper", 1), ("run_smoke_ember_kills", 1), ("run_found", pepper.knight_rack.SET), ("run_shelf", SHELF * 2),
         ("run_shelf_points", POINTS_BYTES), ("run_shelf_best", 1), ("run_best_points", 3), ("run_runs", 2),
         ("run_wins", 1), ("run_kills", 3), ("run_total", 3), ("run_last_time", 2), ("run_best", 2), ("run_seed", 2),
-        ("power_book", 3), // 23 discoveries, low bit first. The next four are the top half of `run_version`, so old saves still load.
+        ("power_book", 3), // 23 discoveries, low bit first. `rx_combo_bit` has the others, five of them in `run_version`, so old saves still load.
         // This run.
         ("run_fresh", 0), ("power_best", 1), ("run_area", 1), ("run_step", 1), ("run_visited", 1), ("run_node", 1), ("run_arrive", 1), ("run_branch", 1),
         ("run_sold", 1), ("run_had", 1), ("run_knew", 1), ("run_held", 2), ("run_pool", pepper.knight_rack.SET), ("blade", 1), ("run_blade_level", 1),
@@ -3500,14 +3500,24 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
     let weapons = pepper.knight_rack.WEAPONS
     p.data("run_grades", [0, 0, 0, 0, 3, 3, 6, 6, 10, 15])
     code(mut p, "
+        ; The bit that keeps row A: 23 to 26 have the top half of `run_version`, 27 the bit `power_book` had left, and 28 the
+        ; one below that half.
+        rx_combo_bit:
+            cp 23
+            ret c
+            add 5
+            cp 32
+            ret c
+            ld a,23
+            ret z
+            ld a,27
+            ret
+
         ; Discover row A. Carry only on the first payment, even across runs.
         rx_combo:
-            cp 27
+            cp 29
             jp nc,rx_no
-            cp 23
-            jp c,.old
-            add 5
-        .old:
+            call rx_combo_bit
             ld b,a
             call rx_bit
             ld c,a
@@ -4594,7 +4604,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             cp $SAVE_MARK
             ret nz
             ld a,[hl-]
-            and 0x0F
+            and 7
             ld bc,$total
             cp $SAVE_VERSION
             jp z,.adds
@@ -4678,14 +4688,14 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             jp .span
         .late:
             ; Its version is in memory by now. The next save is a new one.
-            ; Its top half is the last four discoveries.
+            ; Its other five bits are discoveries.
             ld a,[run_version]
             ld b,a
-            and 0x0F
+            and 7
             cp $SAVE_VERSION
             jp z,.span
             ld a,b
-            and 0xF0
+            and 0xF8
             or $SAVE_VERSION
             ld [run_version],a
             xor a

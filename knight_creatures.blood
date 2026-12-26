@@ -8142,6 +8142,54 @@ pub fn tiles(kind: u8, pose: u64) -> Vec<u8> {
     cut(all[pose].px, 16)
 }
 
+// ---- caught, and thrown ----
+
+/// A picture of 16 by 16 turned an eighth of the way round to the right.
+fn turned(px: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0..16i64 {
+        for x in 0..16i64 {
+            let dx = 2 * x - 15
+            let dy = 2 * y - 15
+            let sx = ((dx + dy) * 181 + 15 * 256 + 256 * 64) / 512 - 32
+            let sy = ((dy - dx) * 181 + 15 * 256 + 256 * 64) / 512 - 32
+            out.push(if sx < 0 || sx > 15 || sy < 0 || sy > 15 { 0 } else { px[(sy * 16 + sx).to_u64()] })
+        }
+    }
+    out
+}
+
+/// And a quarter of the way, to the pixel.
+fn quarter(px: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0..16u64 { for x in 0..16u64 { out.push(px[(15 - x) * 16 + y]) } }
+    out
+}
+
+/// Upside down, with its ends pushed `lean` pixels one way and the other.
+fn kicking(px: Vec<u8>, lean: i64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0..16i64 {
+        let by = if y < 5 { lean } else if y > 10 { 0 - lean } else { 0 }
+        for x in 0..16i64 { out.push(if x - by < 0 || x - by > 15 { 0 } else { px[((15 - y) * 16 + x - by).to_u64()] }) }
+    }
+    out
+}
+
+/// The tiles of a creature in his hands, two pictures of it kicking, and then of it thrown: an eighth of a turn each, up to
+/// half way round. The other half is those four with both flips. A small one kicks with its own legs, an acolyte is a ball.
+pub fn caught(kind: u64) -> Vec<Vec<u8>> {
+    let all = poses(kind)
+    let body = all[8].px.clone()
+    let out: Vec<Vec<u8>> = []
+    if kind < 10 { for i in 0..2u64 { out.push(cut(kicking(all[i].px, 0), 16)) } }
+    else if kind == 10 || kind == 22 { for i in 11..13u64 { out.push(cut(all[i].px, 16)) } }
+    else { for lean in [0i64, 1] { out.push(cut(kicking(body, lean), 16)) } }
+    let eighth = turned(body.clone())
+    for q in [body.clone(), eighth.clone(), quarter(body.clone()), quarter(eighth.clone())] { out.push(cut(q.clone(), 16)) }
+    out
+}
+
 fn signed(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
 
 fn put(mut p: pepper.sm83.Asm, mut n: u64, name: str, bytes: Vec<u8>) {

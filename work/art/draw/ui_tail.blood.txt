@@ -143,7 +143,7 @@ test "the lists and the tables are the same length" {
     assert size("signs") == SIGNS.split(" ").len() * 128 && size("sign_frames") == FRAME * 32
     assert size("points") == POINTS * 96 && size("point_wide") == POINTS && size("pairs") == 260 * 32 && size("stamps") == 24 * 128 && size("point_of") == 72
     assert size("words_of") == 41 * 32 && size("big") == 34 * 256
-    assert size("book") == 27 * 32 && size("stamp_rows") == 28 * 4 && size("dummy") == 11 * 32 && size("moves") == 12 * 64
+    assert size("book") == 29 * 32 && size("stamp_rows") == 28 * 4 && size("dummy") == 11 * 32 && size("moves") == 12 * 64
     assert size("names") == 36 * 256 && size("name_wide") == 36 && size("name_marks") == 128 && size("times") == 8 * 64 && size("tiny") == 16 * 32 && size("full") == 256 && size("empty") == 320
     assert size("palettes") == 72
     assert size("arms") == 16 * 128 && size("flare_bar") == 45 * 32
