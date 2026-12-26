@@ -97,7 +97,8 @@ def alignment(g, n, name):
                 if bounds(y,x,x+1):
                     assert line(g,y)[x] in '<>', (name,'margin',x,y)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
-        centered(0,5 if n in (BOOK,CONTROLS) else 1,15 if n in (BOOK,CONTROLS) else 19,2)
+        edge = 6 if n==CABINET else 5 if n in (BOOK,CONTROLS) else 1
+        centered(0,edge,20-edge,2)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS):
         count = 5 if read(g,'run_met')&1 else 4
         centers = list(range(80-(count-1)*8,81+(count-1)*8,16))
@@ -146,9 +147,11 @@ def alignment(g, n, name):
         centered(14)
         centered(16)
     if n==CABINET:
-        centered(12)
-        centered(14)
-        edges(16)
+        assert bounds(1,14,19)[1]>=148
+        assert bounds(3,1,19,9)==(8,151)
+        assert bounds(13)[0]<=10 and bounds(15)[0]<=10
+        gap(img,88,104)
+        gap(img,104,120)
     if n==SHOP:
         assert bounds(12)[0]<=10 and bounds(14)[0]<=10 and bounds(16)[1]>=148
         assert not bounds(6,9,11,2) and not bounds(10,9,11)
@@ -172,8 +175,14 @@ def alignment(g, n, name):
         edges(16)
     if n==TITLE:
         assert [bounds(y,6,14)[0] for y in (12,14,16)]==[49]*3
-    if n in (DEATH,ENDING):
-        for r in (11,12,14 if n==DEATH else 13):
+    if n==DEATH:
+        for r in (12,14,16):
+            assert bounds(r)[0]<=10
+        assert bounds(16,18,19)
+        gap(img,80,96)
+        assert gap(img,96,112,8,48)==gap(img,112,128,8,48)
+    if n==ENDING:
+        for r in (11,12,13):
             edges(r)
         centered(16)
 
@@ -570,8 +579,9 @@ def check_death():
     g.w('lost',1)
     wait_for(g,DEATH)
     g.step(15)
-    assert line(g,11).split()==['CANDLE','65279']
-    assert line(g,12).strip()=='FELL TO' and line(g,13).strip()=='TOUGH SHIELD GUARD'
+    assert line(g,16)[1:18].strip()=='LIGHT NO. 65280'
+    assert line(g,12).strip()=='TOUGH SHIELD GUARD'
+    shot(g,DEATH,'Long name')
     tap(g,'a',40)
     load_state(g,state)
     g.w('masks',1)
@@ -584,7 +594,7 @@ def check_death():
     wait_for(g,DEATH)
     g.step(13)
     shot(g,DEATH,'Death')
-    assert line(g,11).split()==['CANDLE','1'] and line(g,12).split()==['FELL','TO','CRAWLER']
+    assert line(g,16)[1:18].strip()=='LIGHT CANDLE 2' and line(g,12).split()==['FELL','TO','CRAWLER']
     tap(g,'a',28)
     x = g.r('px')
     g.hold('left')
@@ -694,12 +704,48 @@ def stall():
     finish(g)
 
 
-def art_match(g, ref):
-    # Keep the common ROM heading. Compare the art in RGB555.
+def art_match(g, ref, box=(0,24,160,144), omit=()):
+    """Match RGB555 artwork. Specify any dynamic fields separately."""
     with Image.open(ROOT/'work/art/menus/new'/ref) as art:
         expected = art.convert('RGB').point(lambda t:t&248)
-    box = (0,24,160,144)
-    assert g.p.screen.image.convert('RGB').crop(box).tobytes()==expected.crop(box).tobytes(), ref
+    actual = g.p.screen.image.convert('RGB')
+    for rect in omit:
+        expected.paste(actual.crop(rect),rect)
+    assert actual.crop(box).tobytes()==expected.crop(box).tobytes(), ref
+
+
+def accounts():
+    g = rest()
+    forge(g)
+    for i,value in enumerate((2,1,1,0,0,0,0,0)):
+        g.w('run_up',value,i)
+    for i,v in enumerate('0940'):
+        g.w('run_bank',int(v),i)
+    g.w('run_shards',2)
+    visit(g,5)
+    shot(g,CABINET,'Cupboard')
+    # The centred heading, three steps and 320 quote supersede the mockup.
+    art_match(g,'cabinet.png',(0,0,160,144),((48,0,112,16),(24,48,40,56),(128,104,152,112)))
+    assert line(g,13)[16:19]=='320'
+    for i in (0,1,3,4,5,6,7):
+        assert read(g,'pg_choice')==i
+        brackets(g.p.screen.image.convert('RGB'),24+32*(i%4),32+32*(i//4))
+        turn(g,'right')
+    tap(g,'b',14)
+    finish(g)
+    for count,killer,bank,ref in ((14,CRAWLER,'0148','death.png'),
+                                  (9,K['tough_shield_bearer'],'1480','death_2.png')):
+        g = game(1)
+        for j,d in enumerate(bank):
+            g.w('run_bank',int(d),j)
+        g.w('run_runs',count-1)
+        g.w('killer',killer)
+        g.w('lost',1)
+        wait_for(g,DEATH)
+        g.step(16)
+        art_match(g,ref,(0,0,160,144))
+        tap(g,'a',40)
+        finish(g)
 
 
 def leaves():
@@ -980,11 +1026,13 @@ def payments():
     assert g.r('run_ember_temper') == 1<<chosen
     visit(g,5)
     shot(g,CABINET,'Cabinet')
+    assert line(g,13)[16:19]=='140'
     tap(g,'down')
     assert read(g,'pg_choice')==4
     tap(g,'up')
     tap(g,'a')
     shot(g,CABINET,'Upgrade')
+    assert line(g,13)[16:19]=='220' and line(g,1)[15:19]=='0860'
     tap(g,'b',12)
     assert g.r('run_up')==1 and g.wax('run_bank')==860
     finish(g)
@@ -1070,7 +1118,17 @@ def stock():
     finish(g)
     g = rest()
     forge(g)
-    g.w('run_bank',0)
+    g.w('run_shards',2)
+    visit(g,5)
+    for i,cost in enumerate((140,220,320)):
+        assert line(g,13)[16:19]==str(cost)
+        tap(g,'a',12)
+        assert read(g,'run_up')==i+1
+    assert not line(g,13)[16:19].strip() and line(g,1)[1:5]=='____'
+    shot(g,CABINET,'Three steps')
+    tap(g,'b',12)
+    for i in range(4):
+        g.w('run_bank',0,i)
     g.w('run_up',3)
     visit(g,5)
     assert read(g,'pg_choice')==1
@@ -1088,6 +1146,7 @@ def stock():
 
 
 def play():
+    accounts()
     stall()
     stock()
     take()
