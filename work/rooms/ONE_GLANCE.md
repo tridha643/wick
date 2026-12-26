@@ -86,3 +86,26 @@ The opening and Crossing have a fixed orientation in play. Optional treasure roo
 | The last drain | The central island and two high ledges frame the fight. | Keep. Victory lights the Great Lamp. |
 | Strongroom | Dropping to a switch and doubling back opened a barred pocket. | Jump across one shallow pond for both prizes and back over the lunger. |
 | Dry pipes | The spike points up to the first bare wall. | Keep the optional climb. |
+
+## Mothwood
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| Garden gate | An old candle marks the safe ground between two soft webs. | Keep. |
+| The loom | The hanging shelves cross a bowl of webs. | Keep. |
+| Fallen log | A high cache and an open path below both lead to the far bank. | Keep. |
+| Stump and ditch | Two stumps and the middle ledge span the spikes. | Keep. |
+| Hollow over hollow | The low fight ended in a corner on the right. | Add a ledge back up from the spitter to the hanging roots. |
+| Bark chimney | Two small gaps in a dark ceiling made the first step hard to spot. | Widen the one over the entrance. |
+| Root cellar | Steps on both sides lead to the upper floor. | Keep. |
+| Gnawed trunk | The way up was at the opposite end from both the entrance and exit. | Add a thin shelf directly above the entrance. |
+| Where the path splits | The higher branch was off screen. | Show both branches at once. |
+| The teeth | The floor continues under the droppers. | Keep. |
+| Moth's larder | Descending shelves point to the fight below. | Keep. |
+| Hollow tree | The gift was overhead and two hard webs blocked the caches. | Open the entire lower floor. Put the gift on the way out and the caches on top of the branch. |
+| Down the roots | The first shelf leads down between the two root systems. | Keep the optional high jump. |
+| Thread bridge | The bridge looked continuous. | Open a two-cell gap in front of the first dropper. |
+| The glade | The path rises past the lamp. | Keep. |
+| The moth's bed | Two ledges frame the boss and lead over the spikes. | Keep. Victory lights the Great Lamp. |
+| Inside the trunk | The narrow central shaft leads to the pots. | Keep the optional climb. |
+| There and back | Two stretches of wax lead to a high return ledge. | Keep the optional return trip. |

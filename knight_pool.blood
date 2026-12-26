@@ -1011,7 +1011,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Two hollows, one over the other, with everything hanging from the floor of the upper one.
+        // Climb the left stair. The hanging roots shelter a spitter on the far side.
         room(MOTHWOOD, FIGHT, "hollow over hollow", LEFT, UP, """
             ##..############
             #.......#.......
@@ -1025,13 +1025,13 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #...p..####.p..#
             #---.....P.....#
             #..............#
-            #---..--.......#
+            #---..--...----#
             .....--........#
             ........i..i.s.#
             ################
         """).door(RIGHT, CLING),
 
-        // The way up is through trapdoors of root, and a chimney of bare bark beside it goes to the top in one go.
+        // The wide ledge over the entrance starts a stair up the trunk. A bare chimney climbs even higher.
         room(MOTHWOOD, FIGHT, "bark chimney", LEFT, UP, """
             ###..###########
             #......###......
@@ -1043,7 +1043,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #.--...#....####
             #...--......####
             #........s..####
-            ###--###--######
+            ##----##--######
             #....p......P..#
             #.....---......#
             ...--.....--...#
@@ -1066,13 +1066,13 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ######..########
         """),
 
-        // Each floor of this trunk has a hole gnawed through it, and something hangs over every hole.
+        // Both gaps in the trunk lead to the top. The thin shelf is right over the entrance.
         room(MOTHWOOD, FIGHT, "gnawed trunk", DOWN, RIGHT, """
             ##############
             #..p.....P...#
             #.............
             #....i...s....
-            ###..#########
+            ###..###----##
             #.......p....#
             #..--........#
             #............#
@@ -1081,20 +1081,17 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ##########..##
         """),
 
-        // A dead tree with a path past its foot and another out through its top branches.
+        // One path leads straight into the branches. The other runs level with the fork.
         room(MOTHWOOD, FORK, "where the path splits", DOWN, RIGHT, """
-            ########..####
-            ####........##
-            ##..........##
-            ##.....----..#
-            #............#
-            #..----......#
-            #............#
-            #.......---...
-            #.............
-            #...--...#####
-            #........#####
-            ###..#########
+            #####..###
+            ##......##
+            #........#
+            #...---..#
+            #.........
+            #.--......
+            #.....####
+            #..--.####
+            ###..#####
         """).door(UP, 0),
 
         // The ceiling is all teeth and there's a dropper behind every one, and webs wait where you'd roll.
@@ -1127,7 +1124,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ##############
         """).waves("s4a s9a w23/p58 p88 wb3/P64 w23 wb3 s2a"),
 
-        // Wax glints inside a hollow tree with webs over both holes, and the fire to burn them is in its crown.
+        // Go straight under the high branch to the gift, with wax above among the droppers.
         room(MOTHWOOD, SHRINE, "hollow tree", LEFT, RIGHT, """
             ##############
             #....p..P....#
@@ -1135,10 +1132,10 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #.w........w.#
             #............#
             #............#
-            #.....*......#
+            #...$....$...#
             #...######...#
-            ..--%....%--..
-            ....%$..$%....
+            ..--......--..
+            ............*.
             ##############
         """),
 
@@ -1162,13 +1159,13 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #######..#######
         """).door(RIGHT, WINGS),
 
-        // A bridge of threads with a web where the middle should be, wax at the far end and spitters underneath.
+        // A clear drop through the threads leads to the fight below. The far end of the bridge holds wax.
         room(MOTHWOOD, FIGHT, "thread bridge", LEFT, DOWN, """
             ################
             #......P.......#
             ...............#
             .............$.#
-            ###----i--~~~~~~
+            ###..--i--~~~~~~
             #.....p--p~.....
             #.........~.....
             #..---....~..~~~
@@ -1736,7 +1733,7 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("root cellar", "bough", 12, 12, 1),
     ("gnawed trunk", "cobweb", 20, 10, 1), ("gnawed trunk", "moth", 9, 10, 1), ("gnawed trunk", "cocoon", 13, 2, 1),
     ("gnawed trunk", "bough", 5, 2, 1),
-    ("where the path splits", "cobweb", 8, 2, 1), ("where the path splits", "moth", 16, 6, 1),
+    ("where the path splits", "cobweb", 8, 2, 1), ("where the path splits", "moth", 7, 6, 1),
     ("where the path splits", "cocoon", 4, 4, 1),
     ("the teeth", "moth", 19, 6, 1), ("the teeth", "bough", 14, 2, 1), ("the teeth", "cocoon", 4, 6, 1),
     ("moth's larder", "cobweb", 6, 2, 1), ("moth's larder", "moth", 16, 6, 1), ("moth's larder", "cocoon", 17, 2, 1),
@@ -1828,11 +1825,10 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
 ]
 
 /// Rooms with something in them that only an ability reaches: room, ability. The solver proves both halves.
-const BEYOND: [(str, u8); 4] = [
+const BEYOND: [(str, u8); 3] = [
     ("hollow husk", DASH), // beyond
     ("heart of the tower", CLING), // beyond
     ("dry fountain", WINGS), // beyond
-    ("hollow tree", FLARE), // beyond
 ]
 
 priv fn add(mut out: Vec<PoolRoom>, move more: Vec<PoolRoom>) { for r in move more { out.push(move r) } }
