@@ -1,0 +1,149 @@
+// Run the cartridge's own knight_run bank at host speed. Only the SM83
+// instructions emitted by its assembler are needed. No devices or interrupts.
+// Return zero on a trap, otherwise 1 + carry. AF is on the stack as on hardware.
+namespace host
+
+@inline
+priv fn pair(r: [u8], i: u64) -> u64 { r[i].to_u64() * 256 + r[i+1].to_u64() }
+
+@inline
+priv fn put(mut r: [u8], i: u64, v: u64) {
+    r[i] = (v >> 8 & 255).to_u8()
+    r[i+1] = (v & 255).to_u8()
+}
+
+@export("invoke")
+@overflow(wrap)
+pub fn invoke(mut m: [u8], start: u64, a: u8) -> u32 {
+    let pc = start
+    let r: [u8; 8] = [0,0,0,0,0,0,0,a] // BC DE HL [HL] A
+    let sp = 0xDFFFu64
+    let z = false
+    let c = false
+    let half = false
+    let sub = false
+    for _ in 0..200000u64 {
+        let op = m[pc].to_u64()
+        pc += 1
+        let x = op >> 3 & 7
+        let y = op & 7
+        let i = x & 6
+        let hl = pair(r, 4)
+        let arg = m[pc].to_u64() + 256 * m[pc+1].to_u64()
+        let cond = (if x & 2 == 0 { z } else { c }) == (x & 1 != 0)
+        if op >= 64 && op < 128 {
+            assert op != 0x76
+            let v = if y == 6 { m[hl] } else { r[y] }
+            if x == 6 { m[hl] = v } else { r[x] = v }
+        } else if op >= 128 && op < 192 || op >= 192 && y == 6 {
+            let b = if op >= 192 { pc += 1; m[pc-1] } else if y == 6 { m[hl] } else { r[y] }
+            let old = r[7]
+            let carry: u8 = if c && (x == 1 || x == 3) { 1 } else { 0 }
+            sub = x == 2 || x == 3 || x == 7
+            let v = if x <= 1 {
+                c = old > 255 - b || carry == 1 && old == 255 - b
+                half = (old & 15) + (b & 15) + carry > 15
+                old + b + carry
+            } else if sub {
+                c = old < b || carry == 1 && old == b
+                half = (old & 15) < (b & 15) + carry
+                old - b - carry
+            } else {
+                c = false
+                half = x == 4
+                if x == 4 { old & b } else if x == 5 { old ^ b } else { old | b }
+            }
+            z = v == 0
+            if x != 7 { r[7] = v }
+        } else if op < 64 && y >= 4 && y <= 6 {
+            let v = m[pc]
+            if y == 6 { pc += 1 } else {
+                v = if x == 6 { m[hl] } else { r[x] }
+                sub = y == 5
+                half = (v & 15) == (if sub { 0 } else { 15 })
+                v = if sub { v - 1 } else { v + 1 }
+                z = v == 0
+            }
+            if x == 6 { m[hl] = v } else { r[x] = v }
+        } else if op < 64 && y == 1 {
+            if x & 1 == 0 { put(mut r, i, arg); pc += 2 }
+            else {
+                let v = hl + pair(r,i)
+                c = v > 65535
+                put(mut r,4,v)
+            }
+        } else if op < 64 && y == 3 {
+            let prev = pair(r,i)
+            put(mut r,i,prev + (if x & 1 == 0 { 1 } else { 65535 }))
+        } else if op < 64 && y == 2 {
+            let at = if i < 4 { pair(r,i) } else { hl }
+            if x & 1 == 0 { m[at] = r[7] } else { r[7] = m[at] }
+            if i >= 4 { put(mut r,4,hl + (if i == 4 { 1 } else { 65535 })) }
+        } else if op == 0xFA || op == 0xEA {
+            if op == 0xFA { r[7] = m[arg] } else { m[arg] = r[7] }
+            pc += 2
+        } else if op == 0xCB {
+            let t = m[pc].to_u64()
+            pc += 1
+            let j = t & 7
+            let v = if j == 6 { m[hl] } else { r[j] }
+            let k = t >> 3
+            if k >= 8 {
+                assert k < 16
+                z = v & (1u8 << (k-8).to_u8()) == 0
+                half = true
+            } else {
+                let bit: u8 = if c { 1 } else { 0 }
+                c = if k == 6 { false } else if k & 1 == 0 { v >= 128 } else { v & 1 != 0 }
+                v = match k {
+                    0 => v << 1 | v >> 7, 1 => v >> 1 | v << 7,
+                    2 => v << 1 | bit, 3 => v >> 1 | bit << 7,
+                    4 => v << 1, 5 => v >> 1 | v & 128,
+                    6 => v << 4 | v >> 4, _ => v >> 1,
+                }
+                z = v == 0
+                half = false
+                if j == 6 { m[hl] = v } else { r[j] = v }
+            }
+            sub = false
+        } else if op == 0xC9 || op < 0xE0 && y == 0 {
+            if op == 0xC9 || cond {
+                if sp == 0xDFFF { return if c { 2 } else { 1 } }
+                pc = m[sp].to_u64() + 256 * m[sp+1].to_u64()
+                sp += 2
+            }
+        } else if op == 0xCD || op == 0xC3 || op < 0xE0 && (y == 2 || y == 4) {
+            pc += 2
+            if op == 0xCD || op == 0xC3 || cond {
+                if y == 4 || op == 0xCD {
+                    sp -= 2
+                    m[sp] = (pc & 255).to_u8()
+                    m[sp+1] = (pc >> 8).to_u8()
+                }
+                pc = arg
+            }
+        } else if x & 1 == 0 && (y == 1 || y == 5) {
+            if y == 5 {
+                sp -= 2
+                if i == 6 {
+                    m[sp+1] = r[7]
+                    m[sp] = (if z {128u8} else {0}) | (if sub {64u8} else {0}) |
+                            (if half {32u8} else {0}) | (if c {16u8} else {0})
+                } else { m[sp+1] = r[i]; m[sp] = r[i+1] }
+            } else {
+                if i == 6 {
+                    r[7] = m[sp+1]
+                    z = m[sp] & 128 != 0
+                    sub = m[sp] & 64 != 0
+                    half = m[sp] & 32 != 0
+                    c = m[sp] & 16 != 0
+                } else { r[i] = m[sp+1]; r[i+1] = m[sp] }
+                sp += 2
+            }
+        } else if op == 0x2F { r[7] ^= 255; sub = true; half = true }
+        else if op == 0x37 || op == 0x3F { c = op == 0x37 || !c; sub = false; half = false }
+        else if op == 7 { c = r[7] >= 128; r[7] = r[7] << 1 | r[7] >> 7; z = false; sub = false; half = false }
+        else { return (pc - 1).to_u32() }
+    }
+    0
+}
