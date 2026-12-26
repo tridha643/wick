@@ -293,12 +293,12 @@ class Player(Route):
         assert self.page() == 12
         self.play('s2 58')
         r = self.r
-        # Follow the low passage, leaping the single block in Waking.
+        # Follow the low passage, leaping the single block in Waking. From on top of it he would reach the wax shelf.
         wall = self.grid().g[-3].rindex('#', 0, -1)*16
         for _ in range(100):
             if r('room') == 94 and r('doors_on') and r('px') >= r('room_right')-16:
                 break
-            if r('room') == 92 and wall-60 <= r('px') <= wall and r('ground'):
+            if r('room') == 92 and wall-60 <= r('px') <= wall and r('ground') and r('py') >= 96:
                 self.play('rb12 r3')
             else:
                 self.play('ra7 r8')

@@ -181,7 +181,7 @@ def alignment(g, n, name):
         for x in range(1,18,4):
             if bounds(10,x,x+2):
                 centered(10,x,x+2)
-    if n==BOOK and read(g,'pg_choice')>=9:
+    if n==BOOK and read(g,'pg_choice')>=10:
         for r in range(3,14,2):
             edges(r)
             gap(img,8*r,8*r+16)
@@ -813,11 +813,11 @@ def revised(g, ref, art):
         mark(8,8,up)
         mark(16,8,down)
         leaf = read(g,'pg_choice')+1
-        write(112,8,f'{leaf:2}/11')
-        if leaf<10:
+        write(112,8,f'{leaf:2}/12')
+        if leaf<11:
             return
         art.paste(bg,(0,24,160,144))
-        if leaf==10:
+        if leaf==11:
             write(8,24,'CHAIN')
             write(96,24,'BEST')
             write(136,24,'x1',gold)
@@ -1137,7 +1137,7 @@ def menus():
     for key,n in [('run_found',2),('pg_book_bits',3)]:
         for i in range(n):
             g.w(key,255,i)
-    g.w('run_version',0xf0|read(g,'run_version'))                         # the last four combos
+    g.w('run_version',0xf8|read(g,'run_version'))                         # five of the last six combos
     for i in range(3):
         g.w('run_oils',i,i)
     g.w('lit',g.r('lit')|0x80)  # the bow is his

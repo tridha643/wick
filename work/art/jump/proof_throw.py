@@ -1,7 +1,7 @@
 """Catch and throw on the real ROM: who sees stars, the scoop, what he can do with somebody over his head, and the throw.
 WORK="$(git rev-parse --show-toplevel)" [JOBS=2] python proof_throw.py [name...]"""
 import os,sys,re; W=os.environ['WORK']; sys.path.insert(0,W+'/work/engine/tools')
-import proofs,arms,ledge
+import proofs,arms,ledge,bow
 from proofs import *
 SRC=open(W+'/knight_hero.blood').read(); AN=re.findall(r'Animation \{ name: "(\w+)"',SRC)
 HELD,HURLED,FLUNG,DEAD=8,9,5,6; HIM='px py vy ground dash_time carry throw_time hurled hurl_n stop shake masks cut stagger anim_now dir'.split()
@@ -225,6 +225,130 @@ def a_boss_takes_it_like_a_strong_hit():
             assert g.r('boss_phase')==0 and g.find(WEAPON)
     # Its end, with somebody still in his hands.
     g,i=_boss(8); c=g.r('carry'); g.w('boss_hp',0); play(g,[()]*300); assert not g.r('carry') and not g.r('hurled') and g.r('boss_phase') in (0,2,3)
+def _hall(area):
+    "behind the doors of a boss's hall, with the fight on"
+    g=G(boot=150); g.crossing(area); g.walk(node_of(g,BOSS)); g.s=0; g.calm=set(); g.w('run_novice',0); g.w('abilities',255); g.hold('right' if g.r('px')<100 else 'left'); n=0
+    while g.r('boss_phase')!=2 and n<300: g.w('inv',99); g.step(1); n+=1
+    g.hold(); return g
+def _throws_at(area,most=12,seconds=70,only=range(8)):
+    "all through its fight he throws somebody at the nearest part, from beside it or from under it. For each: the part it met and what that cost"
+    g=_hall(area); m=g.p.memory; hp=lambda: m[SYM['boss_hp']]+256*m[SYM['boss_hp']+1]; full=hp(); took=[]; missed=0; hits=[]
+    g.p.hook_register(BANK['tell_boss'],SYM['tell_boss'],lambda _: hits.append((m[SYM['part_i']],m[SYM['hurled']])),None)
+    for _ in range(seconds*60):
+        if g.r('boss_phase')!=2 or len(took)==most: break
+        g.w('inv',250); g.w('masks',5); x,y=g.r('px'),g.r('py'); soft=[p for p in ([m[0xC4C0+i*8+j] for j in range(5)] for i in only) if p[0]&2 and p[3]]
+        if soft and not any(g.r(n) for n in ('carry','hurled','throw_time','stop')):
+            _,a,b,w,h=min(soft,key=lambda p:abs(p[1]+p[3]//2-8-x)+abs(p[2]+p[4]//2-8-y)); dx=a+w//2-8-x; high=b+h<y-6; side=int(dx<0); free=[k for k in range(12) if not g.a(k,'kind')]
+            if free and abs(dx)<(14 if high else 70) and (high or b<y+14):
+                # As a scoop leaves it: over his head.
+                i=free[-1]; g.put(i,CRAWLER,x,max(y-26,8),24,0); g.a(i,'state',HELD)
+                for n,v in dict(carry_lost=0,throw_go=0,carry_x=0,carry_y=24,carry_at=i*16,dir=side,face=side,carry=9).items(): g.w(n,v)
+                was=hp(); hits.clear(); n=0
+                while n<3 or g.r('carry') or g.r('hurled') or g.r('stop') or g.r('part_late'):
+                    if n%8<2 and (n<2 or g.r('carry') and not g.r('throw_time')): g.hold('up' if high else ('right','left')[side],'b')
+                    else: g.hold()
+                    g.w('inv',250); g.step(1); n+=1; assert n<120,(area,'never ends',g.info())
+                mine=[p for p,h in hits if h]; assert len(mine)<=1,(area,'struck twice',mine)
+                if mine: took.append((mine[0],was-hp()))
+                else: missed+=1
+                continue
+            g.hold(*([] if abs(dx)<10 else [('right','left')[side]]))
+        g.step(1)
+    print(f'     area {area}: (part, quarters)',took,'missed',missed,'of',full); return took,full
+def _one_blow_each(area,parts,least):
+    took,full=_throws_at(area); assert len(took)>=least and len({p for p,_ in took})>=parts and all(0<q<=80 and q*6<full for _,q in took),took
+def the_worm_takes_a_body(): _one_blow_each(1,3,8)
+def the_bell_takes_a_body():
+    "the clapper all of it, the bronze half"
+    took,_=_throws_at(2); assert len(took)>=8 and {q for p,q in took if p}<={16,20} and {q for p,q in took if not p}<={32,40,64,80} and len({p for p,_ in took})>1,took
+def the_drains_arms_take_a_body(): _one_blow_each(3,2,8)
+def the_moths_wings_take_a_body(): _one_blow_each(4,2,8)
+def the_snuffers_cap_and_hands_take_a_body(): _one_blow_each(5,2,8)
+def the_snuffers_cloak_takes_half():
+    took,_=_throws_at(5,8,only=(6,)); cloth=[q for p,q in took if p==6]; other=[q for p,q in took if p!=6]; assert len(cloth)>2 and set(cloth)=={20} and min(other,default=40)>=40,took
+def _draws(g,n,s,keys=('b',)):
+    "with the bow drawn for `n` frames he dashes into somebody dazed"
+    g.w('abilities',1); g.w('dash_rest',0); g.s=s; g.calm=set(); g.put(0,CRAWLER,g.r('px')+(1-2*s)*26,g.r('py'),240,1-s,rest=250); g.step(1); g.w('dazed',45,0); g.a(0,'open',45); play(g,[keys]*n)
+    o=play(g,[k+keys for k in tap(s)]+[way(s)+keys]*3)
+    while not g.r('carry') and len(o)<30: o+=play(g,[keys])
+    assert g.r('carry'); return o
+def a_drawn_bow_comes_to_rest():
+    "no arrow while he carries, whenever he lets go of the string, nor before his arms are down. Then it shoots again by itself"
+    for s in (0,1):
+        for n in (1,4,7,10):
+            for keep in (0,3,99):
+                g=bow.armed(d=s); m=g.p.memory; _draws(g,n,s); bad=[]; seen=lambda _: bad.append((m[SYM['carry']],m[SYM['throw_time']],m[SYM['bow_draw']]))
+                for name in ('bow_shoot','bow_loose_sun'): g.p.hook_register(BANK[name],SYM[name],seen,None)
+                b=lambda i: ('b',) if i<keep else (); o=play(g,[b(i) for i in range(30)]); assert g.r('carry') and not bad and not g.r('bow_draw') and not g.r('bow_pose'),(s,n,keep,bad)
+                o=play(g,[b(30)+('a',)]*2+[b(30)]*30); assert max(flat(o,'hurled')) and all(not c and not 0<t<12 for c,t,_ in bad) and bool(bad)==(keep==99),(s,n,keep,bad)
+def a_beam_goes_on_over_his_head():
+    "the sun arrow he had loosed burns out on the frame it always does, and the wall is whole again"
+    for s in (0,1):
+        lasts=[]
+        for scoop in (0,1):
+            g=bow.armed(d=s); g.s=s; g.calm={0}; g.w('abilities',1); g.w('dash_rest',0); g.put(0,CRAWLER,g.r('px')+(1-2*s)*24,g.r('py'),240,1-s,rest=250); g.step(2); g.w('bow_count',3); g.hold('b')
+            while not g.r('bow_sun'): g.step(1)
+            g.hold(); o=[]; g.w('dazed',45,0); g.a(0,'open',45)
+            for i in range(40):
+                if scoop and not g.r('carry') and g.r('dash_time')<9: g.w('dash_rest',0); k=tap(s)[i%4]
+                else: k=()
+                o.append((play(g,[k])[0]['carry'],g.r('bow_sun')))
+            lasts.append(sum(b>0 for _,b in o)); assert any(c and b for c,b in o)==bool(scoop) and not o[-1][1],(s,scoop,o); bow.wall_is_whole(g,'after a beam')
+        assert lasts[0]==lasts[1],lasts
+def _with(gun,s=0,at=26):
+    "on flat rock with another gun, somebody dazed in front of him"
+    g=arms.equip(gun,s); g.goto(LAST,40,176,exits=(255,255,0,0)); g.clear()
+    for n,v in dict(waves=0,ambush=0,abilities=255,layout=1,glow=9,px=ledge.side(60,s),py=176,dir=s,face=s,dash_rest=0).items(): g.w(n,v)
+    for y in range(1,14):
+        for x in range(16): g.w('cells',0x80 if y>=12 else 0,y*16+x)
+    g.s=s; g.calm=set(); g.step(4); foe(g,0,CRAWLER,60+at,240); return g
+def _catch(g):
+    g.w('dazed',45,0); g.a(0,'open',45); o=play(g,tap(g.s)+[way(g.s)]*3)
+    while not g.r('carry') and len(o)<30: o+=play(g,[()])
+    assert g.r('carry') and g.a(0,'state')==HELD; return o
+def moths_leave_whom_he_holds():
+    "those about to bite the one he scoops up go for somebody else, and bite"
+    for s in (0,1):
+        g=_with(15,s); _catch(g); foe(g,1,CRAWLER,150,240); hit=[]
+        for j in range(3):
+            for k,v in enumerate((40,g.r('px'),g.r('py')-30,0,0,0,0,0)): g.w('shots',v,j*8+k)
+            g.w('swarm_locks',0,j)
+        for f in range(40):
+            play(g,[()]); hit.append([g.r('swarm_locks',j) for j in range(3) if 0<g.r('shots',j*8)<46])
+            assert f<2 or 0 not in hit[-1],(s,f,hit)
+        assert g.r('carry') and g.a(0,'hits')==240 and g.a(1,'hits')<240 and any(16 in h for h in hit),(g.a(0,'hits'),g.a(1,'hits'),hit)
+def a_mine_goes_off_on_whom_he_holds():
+    "it was stuck to the body when he scooped that up. It bursts over his head and hurts the others only, and he throws as ever"
+    for s in (0,1):
+        g=_with(12,s); foe(g,1,CRAWLER,112,240); _catch(g)
+        for k,v in enumerate((19,g.r('px'),g.r('py')-24,0,0,0,1,0)): g.w('shots',v,k)
+        l,t=g.logic,g.t; o=play(g,[()]*24); assert g.r('carry') and g.r('masks')==4 and g.a(0,'hits')==240 and g.a(1,'hits')<240,(s,g.a(1,'hits'),g.r('masks'))
+        o=play(g,[way(s)+('a',)]*2+[()]*40); assert max(flat(o,'hurl_n'))==1 and (g.t-t)==(g.logic-l)
+def swarm_and_mines_in_a_crowd():
+    "as many of either as there can be, five creatures, and somebody over his head, then through them all: no late frame"
+    for gun in (12,15):
+        for s in (0,1):
+            g=_with(gun,s); _catch(g); [foe(g,i,CRAWLER,112+i*14,240) for i in range(1,6)]; worst=[0]
+            def end(_): worst[0]=max(worst[0],(g.p.memory[0xFF44]-144)%154)
+            g.p.hook_register(BANK['wait_frame'],SYM['wait_frame'],end,None)
+            for j in range(6):
+                for k,v in enumerate((17+j*7 if gun==12 else 44,ledge.side(100+j*14,s),170,0,0,0,0,0)): g.w('shots',v,j*8+k)
+            l,t=g.logic,g.t; o=play(g,[way(s)]*10+[way(s)+('a',)]*2+[way(s)]*50); late=(g.t-t)-(g.logic-l); print('    ',gun,s,'late',late,'ends at line',worst[0],'met',max(flat(o,'hurl_n'))); assert not late and worst[0]<150 and max(flat(o,'hurl_n'))>2
+def old_saves_keep_every_combo():
+    "one from before the bow's sets, and one from before the throw: every discovery and all else comes back, and the two new names are still to find"
+    g=G(boot=150); g.walk(0x80); g.walk(2); all4=(255,255,127)
+    for i,v in enumerate(all4): g.w('power_book',v,i)
+    book=lambda g: [g.r('power_book',i) for i in range(3)]+[g.r('run_version')]
+    for top in (0xF0,0x50,0): 
+        g.w('run_version',top|4); g.step(2); g.walk(1); g.walk(2); new=ram(g); old=bow.as_before(new); at=[a for a in (0,0x200) if new[a+1]&7==4]; assert at
+        o=bytearray(old)
+        for a in (0,0x200):
+            size=SYM['run_save_bytes']-3; body=o[a+1:a+1+size-2]; body[0]=top|3; d,e=0xA5,0x5A
+            for b in body: d=(d+b)&255; e=((e<<1|e>>7)&255)^b
+            o[a+1:a+1+size]=body+bytes((d,e))
+        for save in (new,bytes(o)): h=G(ram=save,boot=200); assert book(h)==[*all4,top|4] and h.r('masks')==g.r('masks') and h.r('glow')==g.r('glow'),(hex(top),book(h))
+    # And with both of the new ones.
+    g.w('power_book',255,2); g.w('run_version',0xFC); g.step(2); g.walk(1); h=G(ram=ram(g),boot=200); assert book(h)==[255,255,255,0xFC]
 def _lines(g):
     oam=[bytes(g.p.memory[0xFE00+i*4:0xFE04+i*4]) for i in range(40)]; line=[0]*144; part={}
     for y,x,t,c in oam:

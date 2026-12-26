@@ -18,6 +18,8 @@ def enter(g, boss, flip):
     if g.r('room_flip') != flip:
         g.goto(room, flip=flip, side=flip, kind=BOSS, reward=g.r('run_reward'),
                exits=[g.r('run_exits', i) for i in range(4)])
+        g.w('dir', flip)  # facing into the room, as when he walks in
+        g.w('face', flip)
     assert g.r('boss_phase') == 1 and g.r('room_flip') == flip
     assert g.r('masks') == g.r('masks_max')
     return room
