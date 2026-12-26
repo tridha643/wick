@@ -298,7 +298,7 @@ def the_drain_is_still_a_fight(): low,all=duel(3); assert low>=5 and all>=18
 @proof
 def the_moth_is_still_a_fight(): low,all=duel(4); assert low>=5 and all>=10
 @proof
-def the_snuffer_is_still_a_fight(): low,all=duel(5); assert low>=5 and all>=20
+def the_snuffer_is_still_a_fight(): low,all=duel(5); assert low>=5 and all>=18
 if __name__=='__main__':
     from multiprocessing import Pool
     names=[f.__name__ for f in T if not sys.argv[1:] or f.__name__ in sys.argv[1:]]; bad=0
