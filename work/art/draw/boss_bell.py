@@ -1,4 +1,5 @@
 """The great bell: forty pixels of bronze with an eye cast in its waist, on a chain, with a clapper that lags behind."""
+from tempfile import gettempdir
 from big import Big, np
 PAL = [[(3, 1, 3), (19, 10, 5), (31, 24, 11)], [(3, 1, 3), (12, 12, 18), (27, 28, 31)]]           # bronze; iron for the chain and clapper
 def bell(tilt=0, half=0, eye='-'):
@@ -99,4 +100,4 @@ def scene():
 if __name__ == '__main__':
     from view_big import show; from stage import film
     show([bell(t, h, e) for h in (0, 1) for t, e in ((0, '-'), (0, 'O'), (20, 'o'), (40, 'O'), (74, '-'))] + [clap(), link(0), toll(0), toll(1), shard(0)], PAL[0], 8)
-    film(scene().frames, '/tmp/film.png')
+    film(scene().frames, f'{gettempdir()}/film.png')

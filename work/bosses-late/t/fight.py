@@ -89,7 +89,10 @@ class MothHero(Hero):
             return s.slash(hx)
         if v('rig_hurts'):
             if s.fight and s.clash and abs(d)<34 and hy>108: return s.slash(hx)
-            if s.ready() and abs(d)<44 and hy>92 and not 121<x<135: return s.roll('right' if x<128 else 'left')
+            if s.ready() and abs(d)<44 and hy>92:
+                # Dust can strand him in the middle. Step out far enough to roll back across safely.
+                if 121<x<135: return s.go(108 if x<128 else 148)
+                return s.roll('right' if x<128 else 'left')
             return s.dodge(*s.FLOOR,500)
         if s.things(): return s.dodge(*s.FLOOR,300 if kind in(0,4) else 40)
         if v('late_push_wait'):

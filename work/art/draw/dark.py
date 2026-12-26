@@ -1,4 +1,5 @@
 """Zoomed frames on the darkest backgrounds of the six areas."""
+from tempfile import gettempdir
 import sys, importlib
 from fighter import *
 AR = ['crossing', 'rootwell', 'belfry', 'cistern', 'mothwood', 'snuffer']
@@ -13,9 +14,9 @@ def strip(names, f, cols=8, scale=6, cw=48, ch=44, look='suit', bg=None, x0=20):
     im.resize((im.width * scale, im.height * scale), 0).save(f)
 if __name__ == '__main__' and len(sys.argv) > 1:
     n = [k for k in F if any(k.startswith(p) for p in sys.argv[2].split(','))]
-    strip(n, '/tmp/d.png', cols=int(sys.argv[1]), scale=int(sys.argv[3]) if len(sys.argv) > 3 else 9, ch=42)
+    strip(n, f'{gettempdir()}/d.png', cols=int(sys.argv[1]), scale=int(sys.argv[3]) if len(sys.argv) > 3 else 9, ch=42)
 elif __name__ == '__main__':
     print(BG)
     n = list(F)
     print(len(n))
-    for k in range(0, len(n), 28): strip(n[k:k + 28], f'/tmp/d{k // 28}.png', cols=7, scale=6)
+    for k in range(0, len(n), 28): strip(n[k:k + 28], f'{gettempdir()}/d{k // 28}.png', cols=7, scale=6)

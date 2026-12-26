@@ -1,5 +1,6 @@
 from edk import Ed
-K=Ed('/tmp/wk/knight.blood')
+import os
+K=Ed(os.environ['WORK']+'/knight.blood')
 K.r("""    p.load("wound_by")
     p.cp(SPARK)
     p.when(.NC) { p => p.op([0xCB, 0xC9]) }

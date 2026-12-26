@@ -281,7 +281,20 @@ pub fn creatures() -> Vec<Creature> {
         Creature { letter: 'C', name: "brute", hits: 20, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
         Creature { letter: 'F', name: "needle fly", hits: 14, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
     ]
-    for c in pepper.knight_beasts.creatures() { all.push(c.clone()) }
+    // The opening's brute never drops loot. Give the hook to the Cistern's lunger.
+    for row in pepper.knight_beasts.creatures() {
+        let c = row.clone()
+        match c.name {
+            "tough hopper" => c.drops = "Scatter",
+            "tough charger" => c.drops = "Match spear",
+            "shield bearer" | "tough shield bearer" => c.drops = "Scissors",
+            "lunger" => c.drops = "Fishhook",
+            "spitter" => c.drops = "Gob",
+            "wisp" | "lit wisp" => c.drops = "Halo",
+            _ => {},
+        }
+        all.push(move c)
+    }
     for c in [
         Creature { letter: ' ', name: "smoke", hits: 8, think: "think_smoke", look: "look_smoke", dies: "die_smoke", body: Body { x: 2, w: 12, y: 2, h: 12 }, traits: HURTS | SOFT | ALIVE },
         Creature { letter: ' ', name: "weapon", think: "think_weapon", look: "look_weapon", traits: FALLS },
@@ -1772,7 +1785,6 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.call("area_is_lit")
     p.when(.NZ) { p => p.call("open_gates") }
     p.call("set_doors")
-    p.call("open_prizes")
     // The whole map goes out anyway.
     zero(mut p, "q_read q_write")
     // Nothing to win first, so what the room gives is there already.
@@ -1854,42 +1866,6 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.op([0x4F, 0x7D, 0xC6, 16, 0x6F, 0x79, 0x05])
     p.jump_if(.NZ, "find_actor_loop")
     p.op([0x04])
-    p.ret()
-
-    // In a rest room, the gate in front of each prize that's been earned is open. Door 0 is drawn on the left.
-    p.label("open_prizes")
-    p.load("run_kind")
-    p.cp(pepper.knight_run.REST)
-    p.ret_if(.NZ)
-    p.load("run_met")
-    p.and(pepper.knight_run.MET_PRIZES)
-    p.ret_if(.Z)
-    for door in 0..2u8 {
-        p.load("run_prize")
-        p.and(2 - door)
-        p.when(.NZ) { p =>
-            // B = the half of the room it's in: 0 left, 1 right.
-            p.load("room_flip")
-            p.xor(door)
-            p.op([0x47, 0x0E, 0])
-            let gate = p.fresh()
-            p.label(gate)
-            p.hl("cells")
-            p.op([0x69, 0x7E])
-            p.cp(pepper.knight_rooms.LEVERGATE)
-            p.when(.Z) { p =>
-                p.load("room_w")
-                p.op([0xCB, 0x3F, 0x57, 0x79, 0xE6, 15, 0xBA, 0x3E, 1, 0xDE, 0, 0xB8])
-                p.when(.Z) { p =>
-                    p.op([0xC5])
-                    p.call("clear_cell")
-                    p.op([0xC1])
-                }
-            }
-            p.op([0x0C])
-            p.jump_if(.NZ, gate)
-        }
-    }
     p.ret()
 
     // What boss A brings, whether or not it's still here: its share of the tiles, its arena's scenery and its colours.
@@ -1976,6 +1952,23 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
 
     // Three pages of palettes an area: dark, lit, and the change between them.
     p.label("pick_palette")
+    // Count the four Great Lamps, ignoring the opening's lamp.
+    p.load("run_kind")
+    p.cp(pepper.knight_run.CROSSING)
+    p.when(.Z) { p =>
+        p.load("lit")
+        p.and(0x1E)
+        p.op([0x06, 0])
+        p.label("count_great_lamps")
+        p.op([0xCB, 0x3F])
+        p.when(.C) { p => p.op([0x04]) }
+        p.test_a()
+        p.jump_if(.NZ, "count_great_lamps")
+        p.hl("crossing_pages")
+        p.op([0x48, 0x06, 0, 0x09, 0x7E])
+        p.store("palette_page")
+        p.ret()
+    }
     p.call("area_is_lit")
     p.when(.NZ) { p => p.a(1) }
     p.op([0x47])
@@ -1983,6 +1976,9 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.op([0x4F, 0x87, 0x81, 0x80])
     p.store("palette_page")
     p.ret()
+
+    let first = (AREAS * 3).to_u8()
+    p.data("crossing_pages", [0, first, first + 1, first + 2, 1])
 
     // Opens every lamp gate in the room, or every cell of kind A.
     p.label("open_gates")
@@ -6968,13 +6964,16 @@ priv fn emit_throws(mut p: pepper.sm83.Asm) {
     p.label("throws_loop")
     p.op([0x7E, 0xB7])
     p.when(.NZ) { p =>
-        p.op([0x35, 0xE5])
+        p.op([0x35])
+        p.jump_if(.Z, "next_throw") // draw_throws skips it from this frame on
+        p.op([0xE5])
         p.call("one_throw")
         p.op([0xE1])
         p.op([0xE5])
         p.inc("throws_n")
         p.op([0xE1])
     }
+    p.label("next_throw")
     p.op([0x7D, 0xC6, 16, 0x6F])
     p.jump_if(.NZ, "throws_loop")
     p.ret()
@@ -7246,7 +7245,12 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
         p.cp_var("boss_cut")
         p.when(.NZ) { p =>
             p.call("overlaps_hit")
-            p.when(.C) { p => p.call("strike_part") }
+            p.when(.C) { p =>
+                p.call("strike_part")
+                p.load("m_kind")
+                p.test_a()
+                p.ret_if(.Z)
+            }
         }
     }
     p.load("shots_n")
@@ -7424,6 +7428,8 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.label("boss_falls")
     p.op([0x0E, 13])
     p.call("tell_kill")
+    // Retire the current part too. 'gone' stops the remaining shots and it can no longer hurt on contact.
+    zero(mut p, "m_kind part_does")
     p.set("boss_phase", DYING)
     p.set("boss_wait", DEATH_FRAMES)
     p.set("stop", 24)
@@ -8415,7 +8421,7 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.op([0xC6, pepper.knight_ui.icon("oil_0")])
     p.jump("gift_is")
 
-    // The two prizes behind their gates, three oils, and the forge or else the cabinet.
+    // The two prizes on the high shelves, three oils, and the forge or else the cabinet.
     p.label("rest_place")
     p.load("lay_n")
     p.cp(5)
@@ -10752,6 +10758,17 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(3)
     p.label("area_palettes")
     for a in art { p.op(pepper.knight_art.area_palettes(a)) }
+    // The first and last are the Crossing's usual dark and lit pages. Bake the three in between
+    // with the same fade as every other room, so palette upload costs exactly the same.
+    let paints = pepper.sm83.Asm.new()
+    pepper.knight_toys.art(mut paints, 1)
+    let warmth = pepper.knight_rooms.place(paints, "toy_warmth")
+    for lamps in 1..4u64 {
+        let hub = pepper.knight_scenery.area(0)
+        for i in 0..64u64 { hub.dark.items.set(i, paints.rom[warmth + lamps * 64 + i]) }
+        let pages = pepper.knight_art.area_palettes(hub)
+        for i in 0..256u64 { p.op([pages[i]]) }
+    }
     p.label("sprite_palettes")
     for outfit in 0..pepper.knight_hero.OUTFITS { for n in 0..AREAS { p.op(pepper.knight_art.sprite_palettes(outfit, n)) } }
     p.bank(SHEET_BANK.to_u64())

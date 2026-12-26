@@ -17,12 +17,12 @@ Glow ties it together: slashes earn it, shots and healing spend it. So the way o
 
 ## The campaign: why there is a next run
 1. **Rootwell** holds the air dash. Its boss room exit needs the dash, and you have it by then.
-2. The rest room after Rootwell has two doors: **Belfry** (cling) or **Cistern** (wings, now a second jump in the air: everyone can double jump from the start, see MOVEMENT.md). Both need the dash.
+2. The rest room after Rootwell has two doors: **Belfry** (cling restores the air jump and dash on contact with a wall) or **Cistern** (wings, now a second jump in the air: everyone can double jump from the start, see MOVEMENT.md). Both need the dash.
 3. After either, the way to **Mothwood** (Flare) opens. Its main path needs only the air dash.
 4. The **entrance to Snuffer's Hall** appears after all four area bosses fall. Each victory lights that area’s Great Lamp automatically. Lamps stay lit between runs. If one is still dark, the rest room after Mothwood offers the missing area instead, so a superb first run can still go all the way.
 5. Each victory also opens a shortcut to that area from the Crossing.
-6. Beating the Snuffer rolls the ending and unlocks **Colder nights** 1 to 3: tougher creatures in earlier areas, less healing, better weapons. Each win opens the next.
-So a normal player needs several runs, and every run leaves something behind: a lamp, an ability, a weapon in the pool, wax, or a candle on the shelf.
+6. Beating the Snuffer rolls the ending and unlocks **Colder nights** 1 to 3: tougher creatures in earlier areas, less healing, better weapons. Beat the coldest available night to open the next. Press A on the Crossing map to cycle through unlocked nights.
+So a normal player needs several runs, and every run leaves something behind: a lamp, an ability, a weapon in the pool or banked wax.
 
 ## A run is a chain of nodes
 | Area | Nodes on the main path | Side doors |
@@ -34,27 +34,27 @@ So a normal player needs several runs, and every run leaves something behind: a 
 | Snuffer's Hall | entrance, chase, fight, ambush, chase, lamp, boss | treasure (Flare) |
 - **Fork.** Both exits work. A picture over each shows the reward. Choosing a route removes the other opening. Both routes rejoin.
 - **Shrine.** Defeat the guard, then walk through the gift on the exit floor to learn the move. Touch works even in a jump. If you already have the move, the shrine offers a weapon instead.
-- **Trial:** a small room of pure movement or a no-damage fight. Pays a wax shard.
-- **Main paths only ever need the dash**, and only after Rootwell's shrine. An optional door appears only when the run offers it and you have the move. Otherwise the wall is plain rock. A visible closed door opens as soon as the fight ends.
+- **Trial.** From the third distinct area onward, a movement challenge pays a wax shard.
+- **Main paths only ever need the dash**, and only after Rootwell's shrine. An optional door appears only when the run offers it and you have the move. Otherwise the wall is plain rock and the map omits the side room. A visible closed door opens as soon as the fight ends.
 - **Which way rooms run:** each room has one entrance and one exit side: left to right, up, or down. A room's exit side must match the next room's entrance. Every room may also be used mirrored, which doubles the pool. Rooms with carved words never mirror.
 
 ## Room pool
-The 97 rooms include 18 in Rootwell, 17 in the Belfry, 16 in the Cistern, 18 in Mothwood and 15 in the Hall. The remaining 13 are the five opening rooms, three rooms in the Crossing, two rest rooms and three shops. The opening and Crossing face one way. Every other room can be mirrored.
+The 96 playable rooms include 17 in Rootwell, 17 in the Belfry, 16 in the Cistern, 18 in Mothwood and 15 in the Hall. The remaining 13 are the five opening rooms, three rooms in the Crossing, two rest rooms and three shops. The opening and Crossing face one way. Every other room can be mirrored. A spare Rootwell trial, Thorn Hurdles, stays out of the rotation.
 
 ## The areas
-Each has its own creatures, one toy no other area has, and a boss that tests its ability. A toy is something to hit or use in a fight, not scenery.
+Each area has something to hit or use in a fight. The Crossing is quiet between runs.
 
 | Area | Toy | Weak creatures | Tough | Fights feel like |
 |---|---|---|---|---|
-| Crossing | hanging lanterns to bounce on | crawler, fly | tough crawler | learning |
+| Opening | bounce off the hanging lantern in Needle Pit | crawler, fly | tough crawler | learning |
 | Rootwell | breakable walls and floors; thrown bodies break them too | crawler, hopper, charger | tough charger, tough hopper | a scrum in a tunnel |
 | Belfry | **bells**: slash one and the ring stuns everything within three cells | fly, diver, shield bearer | tough fly, ringer | a fight on a staircase |
 | Cistern | **shallow black water** slows the run and stops shots. Jump over it or wade through | spitter, hopper, lunger | tough shield bearer | picking your ground |
-| Mothwood | **webs** hold you or a creature for a moment; Flare burns them. Some rooms are dark but for your flame | wisp, dropper, spitter | tough dropper | hunting and being hunted |
+| Mothwood | **webs** hold you or a creature for a moment; Flare burns them | wisp, dropper, spitter | tough dropper | hunting and being hunted |
 | Snuffer's Hall | **the dark**: a wall of smoke crosses the room behind you. Every kill pushes it back | acolyte, gunner, shield bearer | tough acolyte | running forward because you must |
 
 ## Creatures
-Letters go in room grids; a capital is the tough one with a weapon to drop.
+Capital letters in the room grids mark tough creatures. Weapons start dropping in Rootwell. Shield bearers drop Scissors, lungers drop Fishhook, spitters drop Gob and wisps drop Halo. Weapon treasure gives Long needle and Wax mines priority until found.
 | Letter | Creature | Its one trick | Answer |
 |---|---|---|---|
 | c | crawler | walks at you, short lunge | slash it |
@@ -78,13 +78,13 @@ Health bar along the top. Every attack has a pose and a sound of its own at leas
 |---|---|---|---|---|
 | **Thorn worm** (Rootwell) | bursts from the floor under you, dust first; sweeps across at head height; rains thorns | the head rests on the ground after a sweep; dash over the body to reach it | two bursts in a row | Thorn whip |
 | **The great bell** (Belfry) | swings side to side; slams and sends a wave both ways; calls three flies | slash the clapper when the bell tips up; walls let you cling above the wave | the swing drops lower, waves come in pairs | Bell hammer |
-| **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | an arm sticks after a slam, hurt it to bring the head up; double jump clears the sweep | the water rises to leave two ledges | Drain jet |
+| **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | an arm sticks after a slam, hurt it to bring the head up; double jump clears the sweep | the water rises above the floor, leaving the ledges and high shelves dry | Drain jet |
 | **The great moth** (Mothwood) | dives; shakes dust that hangs in the air; beats its wings to push you to the thorns | lands and folds after three dives; shots light the dust, and burning dust hurts it | the room goes dark but for your flame and its eyes | Moth swarm |
-| **The Snuffer** (Hall) | the cap slams down where you stood; two hands sweep and clap; throws your own last weapon's attack | hands stick after a clap; hit the cap while it is down | see below | Snuffer's cap |
+| **The Snuffer** (Hall) | the cap slams down where you stood; two hands sweep and clap; throws back the arc of your equipped blade | hands stick after a clap; hit the cap while it is down | see below | Snuffer's cap joins the weapon pool at dawn |
 **The Snuffer has three parts.** Half health: he puts the room's lamps out one by one, each darkening part of the floor; finishers relight them. Last tenth: he snuffs you. The screen goes black, your flame is one spark, and the four Great Lamps you lit answer, one by one. You come back with full glow for the last blow. That is the ending's payoff for the whole campaign.
 
 ## Between areas
-**Rest room:** full health; the Great Lamp's light on the wall; choose one of three oils; the chandler's cabinet for permanent upgrades; two open shelves. Earn a bonus by beating the area's time or making 15 kills in a row unhurt. Only earned bonuses appear.
+**Rest room:** full health; choose one of three oils; the chandler's cabinet for permanent upgrades; two open shelves. From the second distinct area onward, beat the area time for one bonus and make 15 kills in a row unhurt for the other. One shelf pays a weapon and the other pays 40 wax. Only earned bonuses appear.
 **Permanent upgrades, bought with banked wax:**
 | Upgrade | Steps | Price |
 |---|---|---|
@@ -99,13 +99,13 @@ Four wax shards also make one free step of taller candle.
 
 ## The Crossing
 Rootwell is the opening in the floor beside the lamp. The Belfry shortcut appears overhead. The passage right appears once the Cistern or Mothwood shortcut is available at the far end. The middle room has a flat floor and a plain ceiling. After all four bosses fall, the way into Snuffer's Hall appears in the ceiling above the middle shelf.
-The shelf of burnt candles shows your last eight runs: how far, and what beat you. A mirror changes outfits. An old candle gives one line that depends on how the last run ended. The room is dead at first and warmer with each lamp.
+A mirror changes outfits. An old candle gives one line that depends on how the last run ended. The room is dead at first and warmer with each lamp.
 
 ## Words
 Under 40 short lines in the whole game. Old candles speak in one line of at most two rows of 18 letters. No text ever stops a fight.
 
 ## Screens
-Title (dithered hall, one flame; continue, new, erase with a hold), a bare play screen (SCREEN.md), pause (map with a strip of totals, weapons, oils held, combos, layout), map of this run's nodes, rest room choice, chandler, death (which candle, what beat it, what you keep, press to go again: back in control within two seconds), ending with time and percent, credits.
+Title (dithered hall, one flame; continue, new, erase with a hold), a bare play screen (SCREEN.md), pause (map with health, glow, wax, points, best chain, both weapons and any active flare, plus tabs for weapons, oils held, combos and layout), map of this run's nodes, rest room choice, chandler, death (which candle, what beat it, what you keep, press to go again: back in control within two seconds), ending with time and percent, credits.
 
 ## Who owns which file
 | File | Holds | Owner |
@@ -156,7 +156,7 @@ Four kinds, each on its own clock, so there is always something to pick up next.
 | **Oils** (perks) | this run, hold three | rest rooms, chandler, some treasure rooms |
 | **Candle upgrades** | for good | the chandler's cabinet, wax shards |
 
-**Flares.** Walk through one to take it: no button, no menu. The hero's flame changes colour while it burns, and its icon drains in the status bar, so it costs no extra sprites. One at a time; a new one replaces the old.
+**Flares.** Walk through one to take it: no button, no menu. The hero's flame changes colour while it burns. Press Start for its name and seconds left. A new flare replaces the old one.
 | Flare | Flame | For 10 seconds |
 |---|---|---|
 | Wildfire | orange-red | shots cost no glow and fire twice as fast |
@@ -164,7 +164,7 @@ Four kinds, each on its own clock, so there is always something to pick up next.
 | Hard wax | gold | hits cost no health; three hits end it early |
 | Quicksilver | blue | the kill rush stays on and the roll has no rest |
 | Magnet | green | all wax flies to you and counts double; every kill gives +1 glow |
-Where they come from, so good play earns them: every 12th kill in a row without being hurt always drops one; a tough creature drops one a quarter of the time; ambushes drop one at the start of the last wave. Never the one burning now. They fade after 8 seconds on the floor. A flare never changes how far you can jump, so rooms stay proven.
+In the second distinct area, the first kill in each room drops White heat until you take a flare. After that, every 12th kill in a row without being hurt always drops one; a tough creature drops one a quarter of the time; ambushes drop one at the start of the last wave. Never the one burning now. They fade after 8 seconds on the floor. A flare never changes how far you can jump, so rooms stay proven.
 
 **Tempering.** The forge offers two cards for the weapon you choose; take one. Each also raises its level by one (up to V). A weapon holds two tempers, shown as pips on its card.
 | Temper | Does |
@@ -180,5 +180,5 @@ Where they come from, so good play earns them: every 12th kill in a row without 
 Tempers stay with the weapon if you drop it, and go with it to your smoke.
 
 **More candle upgrades:** Longer flares (10 to 14 seconds, 180 wax); Forge offers a third card (220 wax); First oil free at the start of a run (350 wax).
-**Fork signs are now:** weapon, chandler, oil, forge. Two different ones each time.
+**Fork signs.** Start with weapon or wax. Oil, forge and chandler join as you progress. Each fork offers two different rewards.
 **Treasure rooms** hold one of: weapon, oil, wax cache, wax shard.

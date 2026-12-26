@@ -1442,6 +1442,6 @@ def leave_with_parent():
 if __name__=='__main__':
     from multiprocessing import Pool
     names=[f.__name__ for f in T if not sys.argv[1:] or f.__name__ in sys.argv[1:]]; bad=0
-    with Pool(4,leave_with_parent) as pool:
+    with Pool(int(os.environ.get("JOBS", 4)),leave_with_parent) as pool:
         for n,r,o in pool.imap(one,names): bad+=r!='PASS'; print(r[:4],n,r[5:]); print(o,end='',flush=True)
     print('failed:',bad,'of',len(names))

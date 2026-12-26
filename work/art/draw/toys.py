@@ -1,4 +1,5 @@
 """The toy each area is built round, as background tiles in the areas' own palettes. PICS: name -> (drawing, palette, in front of sprites). TOYS: name -> frames (picture, hold, mirrored), loops."""
+from tempfile import gettempdir
 import importlib
 from big import Big, np
 from kit import *
@@ -97,4 +98,4 @@ if __name__ == '__main__':
     for n, (a, pal, _) in list(PICS.items())[:-len(hall.P)]:
         area = n.split('_')[1] if n.startswith('crumble') else at[n.split('_')[0]]
         for m in ('dark', 'lit'): im = np.zeros((48, 48, 3), np.uint8) + np.array(to8(CELLS[area][m][0][0]), np.uint8); h, w = a.shape; im[:h, :w] = np.array([to8(c) for c in CELLS[area][m][pal]], np.uint8)[a]; ims.append(Image.fromarray(im))
-    sheet(ims, 16, 2, 2).save('/tmp/toys.png'); print(len(PICS), len(TOYS))
+    sheet(ims, 16, 2, 2).save(f'{gettempdir()}/toys.png'); print(len(PICS), len(TOYS))

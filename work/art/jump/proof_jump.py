@@ -1,4 +1,4 @@
-"""The jump's poses on the real ROM. WORK=<repo root> python proof_jump.py [OLDROM without .gbc]
+"""The jump's poses on the real ROM. WORK="$(git rev-parse --show-toplevel)" python proof_jump.py [OLDROM without .gbc]
 With the ROM from before the poses it also plays the same buttons on both and compares every step of the physics."""
 import os,sys,random,json,subprocess,tempfile; W=os.environ['WORK']; sys.path.insert(0,W+'/work/engine/tools')
 from klib import *

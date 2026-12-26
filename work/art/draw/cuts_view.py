@@ -1,4 +1,5 @@
 """Every slash in the hero's hand, in the order it is seen: the frame before, its three pictures, the frame after."""
+from tempfile import gettempdir
 import sys
 from arms import *
 from fighter import F, A, draw as hero_draw, FL, MOODS, paint, FIRE, STEEL
@@ -22,4 +23,4 @@ if __name__ == '__main__':
     ns = [int(v) for v in sys.argv[1]]; ms = [int(v) for v in sys.argv[2]]; o = Image.new('RGB', (5 * 92 * (2 if len(ms) * len(ns) > 5 else 1), 76 * (-(-len(ns) * len(ms) // 2) if len(ms) * len(ns) > 5 else len(ns) * len(ms))))
     for i, (n, m) in enumerate((n, m) for n in ns for m in ms):
         for k in range(5): o.paste(cell(n, m, k), ((i % 2 * 460 if o.width > 460 else 0) + k * 92, (i // 2 if o.width > 460 else i) * 76))
-    o.resize((o.width * (2 if o.width > 460 else 3), o.height * (2 if o.width > 460 else 3)), 0).save('/tmp/cuts.png')
+    o.resize((o.width * (2 if o.width > 460 else 3), o.height * (2 if o.width > 460 else 3)), 0).save(f'{gettempdir()}/cuts.png')

@@ -1,3 +1,4 @@
+from tempfile import gettempdir
 from ui_hud import *
 import importlib
 HEAD=[(2,2,4),(31,30,24),(31,21,9)]; ST=[(2,2,5),(18,22,27),(31,31,31)]; DG=[(5,0,2),(28,4,5),(31,27,20)]
@@ -14,4 +15,4 @@ for k,(n,lit) in enumerate([(n,l) for n in 'crossing rootwell belfry cistern mot
     for i in range(4): put(2+i*18,34,stamp2(2+(i+k*4)%8),HEAD)
     d=2+k%8; put(78,34,stamp2(d,1),DG); put(80,36,stamp2(d,2),DG); put(100,33,stamp2(d,1),ST); put(106,38,stamp2(d,2),ST); [put(130+f*10,34,pair(p,1),HEAD) for f,p in enumerate(('27','84','60'))]
     o.paste(im,(k%3*160,k//3*68))
-o.save('/tmp/pops1.png'); o.resize((o.width*3,o.height*3),0).save('/tmp/pops.png')
+o.save(f'{gettempdir()}/pops1.png'); o.resize((o.width*3,o.height*3),0).save(f'{gettempdir()}/pops.png')

@@ -1,4 +1,5 @@
 """Combos: name stamps, chain words, move icons, the combo book, NEW, and the straw dummy."""
+from tempfile import gettempdir
 from block import word, fit, stack
 from ui_hud import *
 from big import Big
@@ -74,7 +75,7 @@ if __name__ == '__main__':
     for i, t in enumerate(COMMON + CHAIN): im.paste(q(stamp_of(t), BAR), (2 + i % 2 * 165, 2 + i // 2 * 17))
     y = 174
     for i in range(8): a = signature(i); im.paste(q(a, BAR), (2 + i % 2 * 130, y + i // 2 * 34)) if i < 4 else im.paste(q(a, BAR), (2 + i % 2 * 130, y + i // 2 * 34)) if 0 else None
-    im.save('/tmp/combo1.png'); im.resize((im.width * 4, im.height * 4), 0).save('/tmp/combo.png')
+    im.save(f'{gettempdir()}/combo1.png'); im.resize((im.width * 4, im.height * 4), 0).save(f'{gettempdir()}/combo.png')
     o = Image.new('RGB', (328, 250), to8((21, 12, 2)))
     for i in range(8): a = signature(i); o.paste(q(a, BAR), (2 + i % 2 * 130, 2 + i // 2 * 34))
     for i in range(12): o.paste(q(move_slot(i), PALS[MOVE_PAL[i]]), (2 + i * 18, 142))
@@ -85,5 +86,5 @@ if __name__ == '__main__':
         for j, i in np.argwhere(a > 0):
             if 0 <= X + x + i < 328 and 0 <= 180 + yy + j < 250: o.putpixel((int(X + x + i), int(180 + yy + j + (34 if k == 'up_4' else 20 if k == 'up_3' else 0))) if 180 + yy + j + 34 < 260 else (0, 0), to8(HEAD[a[j, i]]))
         X += 29
-    o.save('/tmp/combo2_1.png'); o.resize((o.width * 4, o.height * 4), 0).save('/tmp/combo2.png')
-    for i, s in enumerate((book_page({0, 1, 2, 5, 10, 12}, 0, 1, {1}), book_page({0, 15, 17, 20}, 15, 0))): s.image(4).save(f'/tmp/book{i}.png')
+    o.save(f'{gettempdir()}/combo2_1.png'); o.resize((o.width * 4, o.height * 4), 0).save(f'{gettempdir()}/combo2.png')
+    for i, s in enumerate((book_page({0, 1, 2, 5, 10, 12}, 0, 1, {1}), book_page({0, 15, 17, 20}, 15, 0))): s.image(4).save(f'{gettempdir()}/book{i}.png')

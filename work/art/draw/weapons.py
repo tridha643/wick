@@ -1,5 +1,6 @@
 """The first five weapons: Pin, Match spear, Twin needles, Spark, Scatter. Each has an icon, a held sprite if it is a blade,
 its arc or shot, and an impact. Drawn facing right."""
+from tempfile import gettempdir
 from hero_round import *
 
 
@@ -176,4 +177,4 @@ if __name__ == '__main__':
     for j, r in enumerate(row):
         for i, (p, pl) in enumerate(r):
             c = Image.new('RGB', (36, 44), to8(bg[(i // 3 + j) % 4])); paint(c, p.a, 2, 2, pl); im.paste(c, (i * 36, j * 44))
-    im.resize((im.width * 4, im.height * 4), 0).save('/tmp/weapons.png')
+    im.resize((im.width * 4, im.height * 4), 0).save(f'{gettempdir()}/weapons.png')

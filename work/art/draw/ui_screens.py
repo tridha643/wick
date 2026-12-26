@@ -1,4 +1,5 @@
 """The full-page screens. Each is a fixed page (its own tiles and map) with places the engine fills in: words, icons, prices. `fill` shows one with an example in it."""
+from tempfile import gettempdir
 from ui_hud import *
 from play import *
 from ui_icons import SIGN_PAL
@@ -191,5 +192,5 @@ def examples():
 if __name__ == '__main__':
     e = examples(); fl = [(14, 6, 1), (31, 19, 3), (31, 31, 24)]; ims = []
     for k, s in e.items():
-        im = s.image(); print('%-12s own %3d with icons %3d' % (k, uniq(s), uniq(s, True)), 'sprites', len(s.spr)); im.save(f'/tmp/ui_{k.replace(" ", "_")}.png'); ims.append(im)
-    W = 4; o = Image.new('RGB', (W * 164, -(-len(ims) // W) * 148), (60, 60, 60)); [o.paste(m, (i % W * 164, i // W * 148)) for i, m in enumerate(ims)]; o.save('/tmp/screens1.png'); o.resize((o.width * 3, o.height * 3), 0).save('/tmp/screens3.png')
+        im = s.image(); print('%-12s own %3d with icons %3d' % (k, uniq(s), uniq(s, True)), 'sprites', len(s.spr)); im.save(f'{gettempdir()}/ui_{k.replace(" ", "_")}.png'); ims.append(im)
+    W = 4; o = Image.new('RGB', (W * 164, -(-len(ims) // W) * 148), (60, 60, 60)); [o.paste(m, (i % W * 164, i // W * 148)) for i, m in enumerate(ims)]; o.save(f'{gettempdir()}/screens1.png'); o.resize((o.width * 3, o.height * 3), 0).save(f'{gettempdir()}/screens3.png')

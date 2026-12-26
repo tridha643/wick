@@ -23,7 +23,7 @@ ENGINE.md section 9 says how the run, rewards and music work. STEPB.md says who 
 
 ## Tools
 ```
-export PATH=$HOME/.blood/bin:$PATH WORK=<repo root> PY=~/.wick-py/bin/python
+export PATH=$HOME/.blood/bin:$PATH WORK="$(git rev-parse --show-toplevel)" PY=~/.wick-py/bin/python
 blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py && ./py banks.py $WORK
 ./py proofs.py speed walls_break       # only some
 ./py spots.py                          # some minutes. After moving anything in a fight or ambush room without a `*`

@@ -1,5 +1,5 @@
 """Boss test helpers. ROM defaults to the scratch build."""
-import os; WORK=os.environ.get('WORK','/tmp/bosswork'); os.environ.setdefault('ROM',WORK+'/build/wick-knight')
+import os; WORK=os.environ.get('WORK',os.path.expanduser('~/.cache/wick/bosswork')); os.environ.setdefault('ROM',WORK+'/build/wick-knight')
 from bossroom import *
 START=dict(worm=(70,128),bell=(60,144),drain=(60,144))
 DIRS=('left','right')

@@ -37,7 +37,7 @@ pub fn player(mut p: pepper.sm83.Asm) {
     // Before the power module joins, the book has no saved discoveries.
     p.place("pg_book_bits",p.labels.get_cloned("power_book") ?? 0xCA10)
     // run_far always restores the engine's home bank. Re-select this caller before returning.
-    for n in ["map","quote","upgrade","buy","claim","forge","temper","open_prize","percent","save","power"] {
+    for n in ["map","quote","upgrade","buy","claim","forge","temper","open_prize","percent","save","power","set_night"] {
         p.label("pg_$n")
         p.op([0xF5,0x3E,1,0xE0,0x70,0xF1])
         p.call("run_$n")
@@ -794,7 +794,7 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.and(0x10)
     p.jump_if(.Z,"pg_idle")
     p.load("pg_id")
-    for action in [(SHOP,"buy_item"),(CABINET,"improve"),(FORGE,"smith"),(TEMPER,"strike"),(CHOOSE,"accept"),(PRIZES,"door"),(SWAP,"replace"),(MIRROR,"wear"),(CONTROLS,"layout")] {
+    for action in [(MAP,"night"),(SHOP,"buy_item"),(CABINET,"improve"),(FORGE,"smith"),(TEMPER,"strike"),(CHOOSE,"accept"),(PRIZES,"door"),(SWAP,"replace"),(MIRROR,"wear"),(CONTROLS,"layout")] {
         p.cp(action.0)
         p.jump_if(.Z,"pg_${action.1}")
     }
@@ -879,6 +879,23 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.jump("pg_redraw")
 
     p.data("pg_stocks",[1,2,4,8,16])
+    // A cycles only the nights already won, and only before leaving the Crossing.
+    p.label("pg_night")
+    p.load("run_area")
+    p.test_a()
+    p.jump_if(.NZ,"pg_idle")
+    p.load("run_nights")
+    p.test_a()
+    p.jump_if(.Z,"pg_idle")
+    p.load("run_night")
+    p.cp_var("run_nights")
+    p.when_else(.C,{ p => p.op([0x3C]) },{ p => p.a(0) })
+    p.call("pg_set_night")
+    p.jump_if(.NC,"pg_idle")
+    p.call("pg_save")
+    sound(mut p,"choose")
+    p.jump("pg_redraw")
+
     p.label("pg_layout")
     p.load("layout")
     p.xor(1)
@@ -1252,6 +1269,47 @@ fn chart(mut p: pepper.sm83.Asm) {
     }
 
     p.label("pg_totals")
+    // The Crossing fits on the upper row of the map.
+    p.load("run_area")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("run_nights")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("run_night")
+            p.test_a()
+            p.when_else(.Z,{ p => center(mut p,10,1,"NORMAL NIGHT") },{ p =>
+                text(mut p,3,10,1,"COLDER NIGHT")
+                p.load("run_night")
+                p.add(1)
+                cell(mut p,16,10,4)
+            })
+            center(mut p,12,4,"A  CHANGE NIGHT")
+        }
+    }
+    // The timer counts four-frame steps. Round up while the flare is burning.
+    let flares = ["WILDFIRE","WHITE HEAT","HARD WAX","QUICKSILVER","MAGNET"]
+    p.load("run_flare")
+    p.cp(flares.len().to_u8())
+    p.when(.C) { p =>
+        text(mut p,0,2,1,"                    ")
+        for i in 0..flares.len() {
+            p.load("run_flare")
+            p.cp(i.to_u8())
+            p.when(.Z) { p => text(mut p,2,2,4,flares[i]) }
+        }
+        word(mut p,0x11,pos(15,2))
+        p.load("run_flare_time")
+        p.op([6,0,14,4,0x3D])
+        p.label("pg_flare_seconds")
+        p.op([4])
+        p.sub(15)
+        p.jump_if(.NC,"pg_flare_seconds")
+        p.op([0x78])
+        p.call("pg_number_a")
+        p.a(glyph('S'))
+        p.call("pg_cell")
+    }
     p.load("pg_cursor")
     p.test_a()
     p.when(.NZ) { p =>
@@ -1286,8 +1344,8 @@ fn chart(mut p: pepper.sm83.Asm) {
         p.set("pg_color",1+hand.to_u8())
         picture(mut p,strip.x.to_u64()+hand*strip.dx.to_u64(),strip.y.to_u64(),2,2,64+hand.to_u8()*4)
     }
-    text(mut p,5,15,2,"HP")
-    word(mut p,0x11,pos(8,15))
+    text(mut p,0,15,2,"HP")
+    word(mut p,0x11,pos(3,15))
     p.op([14,4])
     p.load("masks")
     p.call("pg_number_a")
@@ -1295,12 +1353,22 @@ fn chart(mut p: pepper.sm83.Asm) {
     p.call("pg_cell")
     p.load("masks_max")
     p.call("pg_number_a")
+    text(mut p,7,15,1,"GLOW")
+    word(mut p,0x11,pos(12,15))
+    p.op([14,4])
+    p.load("glow")
+    p.call("pg_number_a")
     copy(mut p,"ui_base",pepper.knight_ui.piece("wax").to_u64()*16,PICS+16,1)
     p.a(129)
-    cell(mut p,purse.x.to_u64(),15,4)
-    draw_digits(mut p,"wax",15,15,4)
-    text(mut p,5,17,1,"POINTS")
-    draw_score(mut p,"run_points",13,17)
+    cell(mut p,purse.x.to_u64()+1,15,4)
+    draw_digits(mut p,"wax",16,15,4)
+    text(mut p,4,17,1,"POINTS")
+    draw_score(mut p,"run_points",11,17)
+    p.a(pepper.knight_ui.glyph('x'))
+    cell(mut p,18,17,1)
+    p.load("power_best")
+    p.add(1)
+    cell(mut p,19,17,4)
     p.ret()
 }
 
