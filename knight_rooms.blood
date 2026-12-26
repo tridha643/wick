@@ -7,7 +7,7 @@
 /// row is left out.
 ///
 /// A baked room is: cells (one byte per 16x16 block), tiles, tile colours, eight 4-byte spawns, then three waves
-/// of six 3-byte creatures. Nothing in it says which rooms come before or after.
+/// of six 3-byte creatures and tile changes for each unused exit. Nothing in it says which rooms come before or after.
 namespace pepper.knight_rooms
 
 pub struct Room {
@@ -42,7 +42,7 @@ pub const NO_ROOM: u8 = 0xFF
 pub const MAX_SPAWNS: u64 = 7
 const MAX_WAVES: u64 = 3
 const WAVE_SIZE: u64 = 6
-/// Bytes of spawns and waves at the end of a baked room.
+/// Bytes of spawns and waves after the picture.
 pub const LIVES: u64 = 32 + MAX_WAVES * WAVE_SIZE * 3
 /// Bit 3 of a tile's colour byte picks the second tile bank, where area tiles live.
 const AREA_BANK: u8 = 8
@@ -491,6 +491,12 @@ pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: peppe
         if mine[n] {
             let cells = rooms[n].width() * rooms[n].height()
             for i in 0..rooms[n].width() * rooms[n].picture_rows() * 4 { wanted.push(baked[n][cells + i]) }
+            let at = cells + rooms[n].width() * rooms[n].picture_rows() * 8 + LIVES
+            for _ in 0..4u64 {
+                let count = baked[n][at].to_u64()
+                at += 1
+                for _ in 0..count { wanted.push(baked[n][at + 2]); at += 4 }
+            }
         }
     }
     for t in wanted {
@@ -514,6 +520,12 @@ pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: peppe
             let cells = rooms[n].width() * rooms[n].height()
             let room = baked[n].clone()
             for i in 0..rooms[n].width() * rooms[n].picture_rows() * 4 { room.items.set(cells + i, now[room[cells + i].to_u64()]) }
+            let at = cells + rooms[n].width() * rooms[n].picture_rows() * 8 + LIVES
+            for _ in 0..4u64 {
+                let count = baked[n][at].to_u64()
+                at += 1
+                for _ in 0..count { room.items.set(at + 2, now[room[at + 2].to_u64()]); at += 4 }
+            }
             baked.items.set(n, move room)
         }
     }
@@ -720,6 +732,38 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
     }
     assert out.len() <= end
     out.resize_u8(end, 0)
+
+    // Paint each missing doorway as ordinary rock. Include the adjoining floor, jambs
+    // and ceiling: their exposed edges change too. The loader applies these before turning.
+    for side in 0..4u64 {
+        let sealed = r.clone()
+        let grid = ""
+        for y in 0..h {
+            if y > 0 { grid.push(" ") }
+            for x in 0..w {
+                let edge = [x == 0, x + 1 == w, y == 0, y + 1 == h]
+                let i = y * (w + 1) + x
+                if edge[side] && r.grid.byte(i) == '.' { grid.push("#") }
+                else { grid.push(r.grid[i..i + 1]) }
+            }
+        }
+        let start = out.len()
+        out.push(0)
+        if grid == r.grid { continue }
+        sealed.grid = move grid
+        let wall = paint(sealed, art)
+        for i in 0..canvas.tiles.len() {
+            if wall.tiles[i] == canvas.tiles[i] && wall.colours[i] == canvas.colours[i] { continue }
+            let at = i / canvas.wide * 32 + i % canvas.wide
+            out.push((at & 255).to_u8())
+            out.push((at >> 8).to_u8())
+            out.push(wall.tiles[i])
+            out.push(wall.colours[i])
+        }
+        let count = (out.len() - start - 1) / 4
+        assert count < 64
+        out.items.set(start, count.to_u8())
+    }
     out
 }
 

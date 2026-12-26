@@ -2602,10 +2602,35 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
         p.call("copy_rows")
     }
 
-    // What lives here comes last: eight spawns, then the waves.
+    // Eight spawns, then the waves.
     p.de("lives")
     copy(mut p, pepper.knight_rooms.LIVES)
+    // Four lists of tile changes, one per edge in the unturned room.
+    for side in 0..4u8 {
+        if side < 2 {
+            p.load("room_flip")
+            if side == 1 { p.xor(1) }
+        } else { p.a(side) }
+        p.call("wall_if_unused")
+    }
     own_bank(mut p)
+    p.ret()
+
+    // A = side in the run. HL = count, then (tile offset, picture, colour).
+    p.label("wall_if_unused")
+    p.op([0x5F, 0x16, 0, 0x2A, 0xB7])
+    p.ret_if(.Z)
+    p.op([0x47, 0xE5])
+    p.hl("run_exits")
+    p.op([0x19, 0x7E, 0x3C, 0xE1])
+    p.when(.NZ) { p =>
+        p.op([0x78, 0x87, 0x87, 0x5F, 0x19])
+        p.ret()
+    }
+    p.label("wall_tile")
+    p.op([0x2A, 0x5F, 0x2A, 0xC6, 0xD0, 0x57, 0x2A, 0x12])
+    p.op([0x14, 0x14, 0x14, 0x14, 0x2A, 0x12, 0x05])
+    p.jump_if(.NZ, "wall_tile")
     p.ret()
 
     // Copies `rows` rows of `wide` bytes from HL to DE, starting each row C bytes after the last.
@@ -2942,20 +2967,10 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.label("shut_cell")
     p.hl("cells")
     p.op([0x69, 0x36, pepper.knight_rooms.SHUT])
-    // E is the side. Unused edges keep the arrival marker but wear the room's
-    // own corner rock. The whole map goes out on entry, already mirrored.
+    // An unused edge already has its wall. Only a temporary stop gets bars.
     p.hl("run_exits")
     p.op([0x16, 0, 0x19, 0x7E, 0x3C])
-    p.when(.Z) { p =>
-        p.call("cell_corner")
-        for page in [0xD0u8, 0xD4] {
-            if page == 0xD4 { p.op([0x7C, 0xC6, 4, 0x67]) }
-            p.op([0x11, 0, page, 0x1A, 0x22, 0x13, 0x1A, 0x77])
-            p.op([0x7D, 0xC6, 31, 0x6F, 0x1E, 32, 0x1A, 0x22, 0x13, 0x1A, 0x77])
-            if page == 0xD0 { p.call("cell_corner") }
-        }
-        p.ret()
-    }
+    p.ret_if(.Z)
     p.load("tile_set")
     p.op([0x87, 0x87, 0x87, 0x5F, 0x16, 0])
     p.hl("door_tiles")

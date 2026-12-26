@@ -650,13 +650,13 @@ def nobody_jumps_over_the_shrines_gift():
     eq(missed,[],'left without the dash')
 @proof
 def doors_go_where_the_run_says():
-    # A missing exit keeps its arrival marker and looks like the corner rock.
+    # A missing exit keeps its arrival marker and continues the wall above it.
     g=G(boot=150); g.goto(STANDS,120,144,exits=(255,255,0,0)); c=lambda x,y: g.p.memory[0xC700+y*16+x]
     eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0))
     for page in (0xD000,0xD400):
         for dy in (0,32):
             i=page+dy
-            for y in (8,9): eq(g.p.memory[i+y*64:i+y*64+2],g.p.memory[i:i+2],'plain rock')
+            for y in (8,9): eq(g.p.memory[i+y*64:i+y*64+2],g.p.memory[i+(y-3)*64:i+(y-3)*64+2],'continuous rock')
     g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
     # Only the guardian closes the shrine. Touch the gift without pressing a button.
     g=rootwell(); g.walk(node_of(g,SHRINE)); shut=lambda:[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut()
