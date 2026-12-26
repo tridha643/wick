@@ -23,8 +23,6 @@ Open `build/wick-knight.gbc` in a Game Boy Color emulator, or open `build/arcade
 | Map | Select | Shift |
 | Menu | Start | Enter |
 
-**On a real console:** a Game Boy Color only starts cartridges that carry Nintendo's boot logo. It's a trademark, so it isn't in this repo. `rgbfix -v build/wick-knight.gbc` from [RGBDS](https://rgbds.gbdev.io) adds it to your own copy.
-
 ![Kicking off a wall](art/wall.gif) ![Fighting the Great Bell](art/fight_bell.gif)
 
 ## Build and test
