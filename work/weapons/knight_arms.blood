@@ -106,7 +106,7 @@ fn truth(mut p: pepper.sm83.Asm) {
 pub fn fixed(mut p: pepper.sm83.Asm) {
     for item in [("arm_hand",0u64),("arm_gun",1),("arm_arc",2),("arm_delay",3),("arm_flash",4),("arm_near",5),
                  ("arm_blast",6),("arm_halo",7),("arm_second",8),("arm_dy",9),("arm_slot",10),("arm_tip",11),
-                 ("arm_last",12),("arm_count",13),("arm_full",16),("arm_drag",32)] {
+                 ("arm_last",12),("arm_count",13),("arm_body",14),("arm_extras",15),("arm_full",16),("arm_drag",32)] {
         p.place(item.0, 0xCF00 + item.1)
     }
 
@@ -738,6 +738,8 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     // already enforces the same first-ten rule. Never delay VBlank to repeat it.
     p.label("arm_lines")
     p.load("arm_count")
+    p.test_a()
+    p.ret_if(.Z)
     p.cp(3)
     p.ret_if(.NC)
     p.op([0xF0,0x44,0xFE,76])
@@ -745,9 +747,23 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.load("oam_i")
     p.cp(41)
     p.ret_if(.C)
-    p.op([0x47,0x21,0x30,0xCF,0xAF])
+    p.op([0x21,0x30,0xCF,0xAF])
     for _ in 0..80u64 { p.op([0x22]) }
-    p.op([0x11,0,0xC0])
+    // Budget body and both neighbours first, then the stroke, then effects.
+    // Preserve OAM order for overlaps. E and B are the start and end offsets.
+    p.load("arm_body")
+    p.op([0x5F,0x16,0xC0])
+    p.load("arm_extras")
+    p.call("arm_range")
+    p.op([0x1E,0])
+    p.load("arm_body")
+    p.call("arm_range")
+    p.load("arm_extras")
+    p.op([0x5F])
+    p.load("oam_i")
+    p.label("arm_range")
+    p.op([0x47,0xBB])
+    p.ret_if(.Z)
     p.label("arm_sprite")
     p.op([0x1A,0x3D,0xFE,159])
     p.jump_if(.NC,"arm_next")
@@ -755,13 +771,19 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.op([0x3C,0xCB,0x3F,0xFE,72])
     p.when(.NC) { p => p.a(71) }
     p.op([0xC6,0x30,0x6F,0x4F])
-    for _ in 0..9u64 {
+    for _ in 0..8u64 {
         p.op([0x7E,0xFE,10])
         p.jump_if(.NC,"arm_over")
         p.op([0x2C])
     }
+    p.op([0x1A,0xE6,1])
+    p.when(.NZ) { p =>
+        p.op([0x7E,0xFE,10])
+        p.jump_if(.NC,"arm_over")
+        p.op([0x34])
+    }
     p.op([0x69])
-    for _ in 0..9u64 { p.op([0x34,0x2C]) }
+    for _ in 0..8u64 { p.op([0x34,0x2C]) }
     p.jump("arm_next")
     p.label("arm_over")
     p.op([0xAF,0x12])
