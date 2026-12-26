@@ -1499,8 +1499,8 @@ priv fn snuffer_cues(mut p: pepper.sm83.Asm) {
     p.load_at("rig_parts", 33)
     p.op([0xD6, 8, 0x47, 0x0E, (FLOOR - 21).to_u8()])
     p.load("px")
-    p.op([0xB8, 0x16, 40])
-    p.when(.C) { p => p.op([0x16, 0xD8]) }
+    p.op([0xB8, 0x16, ECHO_SPEED])
+    p.when(.C) { p => p.op([0x16, (256 - ECHO_SPEED.to_u64()).to_u8()]) }
     p.op([0x1E, 0, 0x3E, pepper.knight.BOLT])
     p.call("throw")
     p.ret_if(.NZ)
@@ -1510,6 +1510,9 @@ priv fn snuffer_cues(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
+/// Sixteenths of a pixel a frame. Faster than a roll over its whole length, so rolling away from one that starts on top of you
+/// lets it pass: at 40 it kept pace, and hit whoever rolled the wrong way.
+const ECHO_SPEED: u8 = 62
 /// What an echo does to him when it's sent back.
 const SENT_BACK: u8 = 10
 

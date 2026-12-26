@@ -6,4 +6,4 @@ for i in range(b):
     h.frame(); g.step(1)
     if g.c('masks')<3: g.w('masks',5)
     if i>=a and (i-a)%ev==0: g.shot()
-g.sheet('/tmp/late/t/look.png',8,1)
+g.sheet(OUT+'/look.png',8,1)

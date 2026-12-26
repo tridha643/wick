@@ -1,5 +1,5 @@
 """Fights in the real arenas: B('moth'), B('snuffer', flip=1)."""
-import os; os.environ.setdefault('ROM','/tmp/late/build/wick-knight')
+import os; WORK=os.environ['WORK']; OUT=os.environ['OUT']
 from klib import *; import poolview, sys
 ROOM=dict(moth="the moth's bed",snuffer='his room'); FLOOR_Y=144
 class B(G):

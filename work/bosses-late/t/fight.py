@@ -1,5 +1,5 @@
-from late import *; import re
-SND=[s.strip() for s in re.search(r'IDS[^=]*= \[(.*?)\]',open('/tmp/late/knight_sfx_world.blood').read(),16)[1].replace('"','').replace('\n',' ').split(',') if s.strip()]
+from late import *; import re, numpy as np
+SND=[x for l in re.search(r'IDS[^=]*= \[(.*?)\n\]',open(WORK+'/knight_sfx_world.blood').read(),16)[1].split('\n') for x in re.findall(r'"(.*?)"',l.split('//')[0])]
 s8=lambda v:v-256*(v>127)
 class Log:
     """What happened on every logic frame of a fight."""
@@ -26,6 +26,12 @@ class Hero:
         need=x is not None and (s.v('face')==0)!=(x>s.x())
         s.queue=[s.face(x)]*2+[k]*2 if need else [k]*2+[()]
         return s.queue.pop(0)
+    def ahead(s,bank):
+        "The steps left in the move being played: (frames until it starts, flags, hurts, soft, cue). What a player who has seen it once knows."
+        m=s.g.p.memory; b=BANK[bank]; v=s.v; low=v('boss_low'); t=v('rig_time'); at=v('rig_at')|v('rig_at',1)<<8; out=[(0,v('rig_flags'),v('rig_hurts'),v('rig_soft'),0)]
+        for _ in range(v('rig_left')):
+            q=[m[b,at+i] for i in range(17)]; at+=17; out.append((t,q[3],q[10],q[11],q[13])); t+=q[14] if low and q[14] else q[0]
+        return out
     def jump(s,n=14,d=()): s.queue=[('a',*d)]*n+[d]*2; return s.queue.pop(0)
     def frame(s):
         s.t+=1; s.cool-=1
@@ -35,38 +41,45 @@ class Hero:
     def things(s,only=lambda q:True):
         v=s.v; T=[]
         for i in range(8):
-            q=[v('throws',i*16+j) for j in range(9)]
-            if q[0] and only(q): T.append([q[1]*16+(q[2]>>4),q[3]*16+(q[4]>>4),s8(q[5]),s8(q[6]),q[7]])
+            q=[v('throws',i*16+j) for j in range(10)]
+            if q[0] and only(q): T.append([q[1]*16+(q[2]>>4),q[3]*16+(q[4]>>4),s8(q[5]),s8(q[6]),q[7],13 if q[9]&16 else 6,q[0]])
         return T
-    def dodge(s,lo,hi,extra=()):
-        """Plays the next 60 frames of standing, walking or rolling, and takes the one that's hit least."""
-        T=s.things()+list(extra); x0=s.x(); sp=s.v('speed'); way=1 if s.v('dir')==0 else -1; py=s.v('py')
+    def dodge(s,lo,hi,roll_costs=0,n=100):
+        """Tries walking to every spot between lo and hi, now or a little later, and rolling, against where every throw will be for
+        the next n frames. Takes the way that's hit least, and latest."""
+        T=s.things()
+        if not T: return ()
+        x0=s.x(); v0=s.v('speed')/16*(1 if s.v('dir')==0 else -1); py=s.v('py'); f=np.arange(1,n+1)
         P=[]
-        for t in T:
-            q=list(t); path=[]
-            for f in range(60):
-                if q[4]&1 and q[3]<60: q[3]+=2
-                q[0]+=q[2]; q[1]+=q[3]; path.append((q[0]/16+4,q[1]/16))
-            P.append(path)
-        def risk(kind,d,n):
-            x=x0; v=sp if d==way else 0; bad=0
-            for f in range(60):
-                if kind=='roll' and f<24: x+=d*(3 if f<11 else 2); safe=True
-                else:
-                    v=min(21,max(8,v+3)) if kind=='walk' and d and f<n else max(0,v-9); x+=d*v/16; safe=False
-                if x<lo or x>hi: bad+=30; x=max(lo,min(hi,x))
-                if not safe:
-                    for p in P:
-                        if py-4<p[f][1]+15 and p[f][1]+4<py+17 and abs(p[f][0]-x)<9: bad+=60-f
-            return bad
-        opt=[('stand',0,0)]+[('walk',d,n) for n in(5,10,16,24,34,46) for d in(1,-1)]
-        if s.ready(): opt+=[('roll',1,0),('roll',-1,0)]
-        r=[(risk(*o),k,o) for k,o in enumerate(opt)]; b=min(r)[2]
-        if b[0]=='stand': return ()
-        w='right' if b[1]>0 else 'left'
-        return s.roll(w) if b[0]=='roll' else (w,)
+        for q in T:                                              # each throw's middle and top, frame by frame
+            vy=np.minimum(q[3]+2*f,60) if q[4]&1 else np.full(n,q[3]); P.append((np.floor((q[0]+q[2]*f)/16)+1,(q[1]+np.cumsum(vy))/16+5,q[5],q[6]))
+        def walk(x,v,to,wait,k):
+            out=[]
+            for i in range(k):
+                d=to-x
+                if i>=wait and abs(d)>2: w=1 if d>0 else -1; v=w*min(1.31,max(.5,abs(v)+.19)) if v*w>=0 else 0
+                else: v=max(0,abs(v)-.56)*(1 if v>0 else -1)
+                x+=v; out.append(x)
+            return out
+        opts=[((),x0,0)]+[('w',to,wait) for to in range(lo,hi+1,5) for wait in (0,12,26)]
+        if s.ready(): opts+=[('r',d,to) for d in(1,-1) for to in(0,-24,24)]
+        best=None
+        for k,o in enumerate(opts):
+            if o[0]=='r':
+                r=[x0+o[1]*(3*i if i<=11 else 33+2*(i-11)) for i in range(1,25)]; X=np.array(r+walk(r[-1],0,r[-1]+o[2],0,n-24)); safe=24; cost=roll_costs
+            else: X=np.array(walk(x0,v0,o[1],o[2],n)); safe=0; cost=.01*abs(o[1]-x0)
+            if X.min()<lo-2 or X.max()>hi+2: cost+=1000
+            for tx,ty,w,life in P:                               # a pixel to spare on each side
+                hit=(tx+w>X-5)&(tx<X+5)&(ty+9>py-4)&(ty<py+16)&(f<life); hit[:safe]=False
+                if hit.any(): cost+=2*n-int(hit.argmax())+int(hit.sum())
+            if best is None or cost<best[0]: best=(cost,k,o)
+        o=best[2]
+        if o[0]=='r': return s.roll('right' if o[1]>0 else 'left')
+        if o[0]=='w' and o[2]==0 and abs(o[1]-x0)>2: return ('right',) if o[1]>x0 else ('left',)
+        return ()
 class MothHero(Hero):
-    LO,HI=88,168
+    LO,HI=88,168                                                 # where he likes to stand; FLOOR is all of it between the thorns
+    FLOOR=(80,176)
     def think(s):
         v=s.v; x=s.x(); hx=v('rig_x_2'); hy=v('rig_y_2'); kind=v('late_kind'); state=v('boss_state'); d=hx-x
         if v('boss_phase')!=2: return ()
@@ -76,44 +89,50 @@ class MothHero(Hero):
             return s.slash(hx)
         if v('rig_hurts'):
             if s.fight and s.clash and abs(d)<34 and hy>108: return s.slash(hx)
-            if s.ready() and abs(d)<44 and hy>92: return s.roll('right' if x<128 else 'left')
-            return ()
-        if s.things(): return s.dodge(s.LO-3,s.HI+3)
+            if s.ready() and abs(d)<44 and hy>92 and not 121<x<135: return s.roll('right' if x<128 else 'left')
+            return s.dodge(*s.FLOOR,500)
+        if s.things(): return s.dodge(*s.FLOOR,300 if kind in(0,4) else 40)
         if v('late_push_wait'):
             t='right' if d>0 else 'left'
             if s.ready() and (x<s.LO+10 or x>s.HI-10): return s.roll(t)
             return (t,) if abs(d)>12 else ()
+        if 116<x<140: return s.go(108 if x<128 else 148)          # a roll from the very middle ends in thorns, either way
         if state and kind in (0,4) and s.LO<x<s.HI: return ()
         return s.go(108 if x<128 else 148,8)
     clash=False
 class SnufferHero(Hero):
-    LO,HI=30,226; clash=False
-    def away(s,x): return 'left' if (s.x()<x and s.x()>s.LO+30) or s.x()>s.HI-30 else 'right'
+    clash=False; run=None
+    def out(s,x): return 'right' if x<128 else 'left'            # towards the side with more room
     def think(s):
         v=s.v; x=s.x(); end=v('snuf_end')
         if v('boss_phase')!=2: return ()
         if end==3:
             hx=v('rig_x_2'); return s.go(hx,16) if abs(hx-x)>18 else s.slash(hx)
-        for t in s.things():                                     # an echo
+        if end or v('boss_state')==3: return s.go(max(60,min(196,x)),2)
+        fl=v('rig_flags'); kind=v('snuf_kind'); cap=v('rig_parts',9); lh=v('rig_parts',25); rh=v('rig_parts',33); A=s.ahead('snuf_think')
+        for t in s.things():                                     # an echo on its way: send it back, roll through it, or jump it
             d=t[0]//16+8-x; near=(d<0)==(t[2]>0)
-            if near and abs(d)<60:
+            if near and abs(d)<64:
                 if s.fight and s.clash: return s.slash(x+d) if abs(d)<38 else s.face(x+d) if (v('face')==0)!=(d>0) else ()
-                if abs(d)<34 and s.ready(): return s.roll('right' if d>0 else 'left')
-                return ()
-        fl=v('rig_flags'); hurts=v('rig_hurts'); kind=v('snuf_last'); cap=v('rig_parts',9); lh=v('rig_parts',25); rh=v('rig_parts',33)
-        if fl&2:
-            if not s.fight: return ()
+                if s.ready(): return s.roll('right' if d>0 else 'left') if abs(d)<30 else ()
+                return s.jump(20) if abs(d)<44 and v('ground') and not v('roll_time') else ()
+        if fl&2 and s.fight:                                     # his cap or his hands are stuck
             t=cap if v('rig_soft')&2 else min(lh,rh,key=lambda q:abs(q-x))
             return s.go(t,18) if abs(t-x)>24 else s.slash(t)
-        if hurts&24:
-            n=min(lh,rh,key=lambda q:abs(q-x))
-            if s.fight and s.clash and abs(n-x)<34: return s.slash(n)
-            if abs(n-x)<46 and s.ready(): return s.roll('right' if n>x and x<200 or x<56 else 'left')
+        if v('rig_soft')&8 and s.fight: return s.go(lh,16) if abs(lh-x)>22 else s.slash(lh)
+        hot=next((q[0] for q in A if q[2]),None); echo=next((q[0] for q in A if q[0] and q[4]==10),None)
+        if kind==0 and hot is not None:                          # the cap follows him, then falls: be on the run by then
+            aim=[q[0] for q in A if q[1]&4 and q[0]<=hot]; lock=max(aim) if aim else 0
+            if hot==0 or lock<9:
+                if s.run is None: s.run=s.out(x)
+                if (s.run=='right' and x>216) or (s.run=='left' and x<40): s.run=None; return ()
+                return (s.run,)
+        else: s.run=None
+        if kind==1 and hot is not None:                          # the hands: through one of them as they start
+            if hot<=2 and s.ready(): return s.roll(s.out(x))
             return ()
-        if hurts&6: return s.roll(s.away(cap)) if abs(cap-x)<30 and s.ready() else (s.away(cap),) if abs(cap-x)<34 else ()
-        if v('rig_soft')&8 and s.fight: 
-            return s.go(lh,16) if abs(lh-x)>22 else s.slash(lh)
-        if v('snuf_kind')==0 and v('boss_state')==0 and abs(cap-x)<40 and v('rig_parts',11)<130 and not fl&4 and v('rig_time')<10:   # it's about to fall
-            return (s.away(v('rig_spot')),)
-        if v('snuf_kind')==0 and abs(v('rig_spot')-x)<34 and not fl&4 and v('rig_parts',8+3)<150 and v('rig_left')>5 and v('boss_state')==0: return (s.away(v('rig_spot')),)
+        if kind==2 and echo is not None and abs(rh-x)<44:        # an echo from right beside him: go through the hand it leaves
+            if echo<=2 and s.ready(): return s.roll('right' if rh>x else 'left')
+            if echo<=12 and not s.ready() and v('ground') and not v('roll_time'): return s.jump(20)
+            return ()
         return s.go(max(60,min(196,x)),2)

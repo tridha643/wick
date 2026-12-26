@@ -6,4 +6,4 @@ for i in range(b):
     h.frame() if g.c('boss_phase')==2 else g.hold(); g.step(1)
     if g.c('snuf_end') and s is None: s=i; print('finale from',i)
     if s is not None and i-s>=a and (i-s-a)%ev==0: g.shot()
-g.sheet('/tmp/late/t/look.png',8,1); print([x for x in L.snd if x[0]>300][-30:], 'phase',g.c('boss_phase'),'end',g.c('snuf_end'),'room',g.c('room'),'masks',g.c('masks'))
+g.sheet(OUT+'/look.png',8,1); print([x for x in L.snd if x[0]>300][-30:], 'phase',g.c('boss_phase'),'end',g.c('snuf_end'),'room',g.c('room'),'masks',g.c('masks'))
