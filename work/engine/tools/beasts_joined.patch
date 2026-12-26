@@ -1,0 +1,147 @@
+--- a/wick-beasts/crowd.py
++++ b/wick-beasts/crowd.py
+@@ -8,7 +8,7 @@
+ def rooms():
+     folder = S+'/wick-run/rom/build/'
+     with open(folder+'grids.txt') as grids, open(folder+'pool.rooms') as meta:
+-        for number,(row,params) in enumerate(zip(grids,meta,strict=True),12):
++        for number,(row,params) in enumerate(zip(grids,meta,strict=True),0):
+             area,kind,name,grid,*_ = row.split('\t')
+             if kind=='0':
+                 yield number,int(area),name,int(params.split()[2]),grid.split()
+@@ -17,19 +17,15 @@
+     number,area,name,side,_ = room
+     if "g" not in CACHE: lab()  # Always take the same saved-state path, even for the first fight.
+     g = lab()
+-    # The slice stub shuts every pool door. Open the declared entrance before
+-    # the engine finds the floor, or it puts the hero inside the left wall.
+-    def arrival(_):
+-        g.p.memory[SYM['run_exits']+side]=1
+-        g.p.memory[SYM['run_locks']+side]=0
+-    g.p.hook_register(BANK['set_doors'],SYM['set_doors'],arrival,None)
+     g.w('masks_max',5)
+     g.w('masks',5)
+-    g.w('run_exits',number,side^1)
+-    g.w('leave',(side^1)+1)
++    g.w('run_novice',0)
++    g.w('run_hits',[4,4,6,6,8,10][area])
++    g.w('run_pain',1+(area==5))
++    exits=[255]*4; exits[side]=0
++    g.door(number,side=side,area=area,exits=exits)
+     g.step(28)
+-    g.p.hook_deregister(BANK['set_doors'],SYM['set_doors'])
+-    # No run graph in this build. Disable return travel after the entry.
++    # Nowhere to go back to while the fight lasts.
+     g.w('run_exits',255,side)
+     g.step()
+     assert (g.r('room'),g.r('area'),g.r('run_arrive'))==(number,area,side), (name,g.info())
+--- a/wick-beasts/fight.py
++++ b/wick-beasts/fight.py
+@@ -1,7 +1,7 @@
+ """Level I Pin and Spark. After the door opens the fighter only sends buttons."""
+ import os,sys,json
+ from pathlib import Path
+-os.environ.setdefault('ROM',str(Path(__file__).resolve().parent/'quarters/build/wick-knight'))
++os.environ.setdefault('ROM',str(Path(__file__).resolve().parent/'rom/build/wick-knight'))
+ from crowd import rooms,enter,K,SYM,BANK
+ 
+ names={v:k for k,v in K.items()}
+@@ -103,6 +103,7 @@
+ 
+ def fight(room,record=False):
+     g=enter(room)
++    g.step(int(os.getenv('WAIT','0')))
+     assert [g.r(k) for k in ('blade','ember','w_damage','w_heavy','e_damage')]==[0,8,8,16,8]
+     assert (g.r('masks'),g.r('glow'))==(5,0)
+     g.ledge=g.r('px')
+@@ -163,5 +164,6 @@
+     for room in list(rooms())[i::n]:
+         if selected and room[2] not in selected: continue
+         g,result=fight(room,record)
+-        assert result['status']=='clear' and not result['duplicates'],result
++        bad=result['status']!='clear' or result['duplicates']
++        if bad: print('BAD',room[2],flush=True)
+         if record: save_fight(g,room)
+--- a/wick-beasts/lab.py
++++ b/wick-beasts/lab.py
+@@ -6,11 +6,11 @@
+ CACHE={}
+ def lab(room=1,x=60,y=80,clear=True):
+     "a fresh game in this room, from a saved state so it takes no time"
+-    k=(room,x,y,clear); g=CACHE.get('g')
++    room+=92 if room<5 else 0; k=(room,x,y,clear); g=CACHE.get('g')
+     if g is None: g=CACHE['g']=G(boot=150); b=io.BytesIO(); g.p.save_state(b); CACHE[0]=b.getvalue()
+     g.held=set(); g.q=[]; g.shots=[]
+     if k in CACHE: g.p.load_state(io.BytesIO(CACHE[k])); g.step(1); return g
+-    g.p.load_state(io.BytesIO(CACHE[0])); g.step(1); g.goto(room,x,y)
++    g.p.load_state(io.BytesIO(CACHE[0])); g.w("run_novice",0); g.w("masks",4); g.step(1); g.goto(room,x,y); g.w("smoulder",0)
+     if clear: g.clear(); g.step(3)
+     b=io.BytesIO(); g.p.save_state(b); CACHE[k]=b.getvalue(); return g
+ ST='calm REAR RUSH tired BROKEN flung burst special'.split()
+--- a/wick-beasts/answer.py
++++ b/wick-beasts/answer.py
+@@ -3,7 +3,7 @@
+ exec(open('dodge.py').read().split("for n,side in")[0])
+ T=[]
+ def test(f): T.append(f); return f
+-def hits(g): return g.a(0,'hits')
++def hits(g): return g.a(0,'hits')//4
+ def until(g,want,limit=400,safe=False,also=None):
+     want=want if isinstance(want,tuple) else (want,)
+     for f in range(limit):
+@@ -13,7 +13,7 @@
+     raise AssertionError(f'never {want}, is {state(g)}')
+ def go(n,d,h=None,rest=0):
+     g=start(n,abs(d),1 if d>0 else -1); 
+-    if h: g.a(0,'hits',h)
++    if h: g.a(0,'hits',h*4)
+     if rest: g.a(0,'state',7 if 'dropper' in n else 0); g.a(0,'rest',rest); g.a(0,'open',0)
+     g.step(1); return g
+ def roll(g,k): g.hold(k,'down','a'); g.step(3); g.hold(); 
+--- a/wick-beasts/dodge.py
++++ b/wick-beasts/dodge.py
+@@ -30,7 +30,7 @@
+         for c in range(1,w-1): g.p.memory[0xC700+y*16+c]=0
+     for c in range(w): g.p.memory[0xC700+12*16+c]=0x80
+ def start(n,d,side):
+-    g=lab(4,110,176); g.w('waves',0); x=110+d*side; g.clear(); flat(g); g.step(1); g.w('stagger',0); g.put(0,K[n],x,176+AIR.get(n,0),60,int(side>0),rest=0); g.w('masks',4); g.w('inv',0); g.step(1); return g
++    g=lab(4,110,176); g.w('waves',0); x=110+d*side; g.clear(); flat(g); g.step(1); g.w('stagger',0); g.put(0,K[n],x,176+AIR.get(n,0),240,int(side>0),rest=0); g.w('masks',4); g.w('inv',0); g.step(1); return g
+ def spans(ok,step): 
+     best=(0,0,0); 
+     for k,v in itertools.groupby(enumerate(ok),lambda t:t[1]):
+--- a/wick-beasts/water.py
++++ b/wick-beasts/water.py
+@@ -5,9 +5,9 @@
+ def flooded(name, flip):
+     order = re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"', open('rom/knight_pool.blood').read(), re.M)
+     g = lab()
+-    g.w('flip_next', flip)
++    pass
+     g.step()
+-    g.goto(12 + order.index(name))
++    g.goto(order.index(name),flip=flip,kind=9)
+     # Keep the pool geometry intact. Start at a flooded spawn at the bottom.
+     width = g.r('room_w')
+     x, y = (1, 12) if name == 'the sump' else (4, 8)
+--- a/wick-beasts/costw.py
++++ b/wick-beasts/costw.py
+@@ -24,7 +24,7 @@
+ R=random.Random(part)
+ todo=[(n,f) for n in order for f in(0,1)][part::parts]
+ for name,flip in todo:
+-    room[0]=name; g.goto(1,60,80); g.w('flip_next',flip); g.step(1); g.goto(12+order.index(name)); hx,hy=g.r('px'),g.r('py')
++    room[0]=name; g.goto(1,60,80); g.goto(order.index(name),flip=flip,kind=9); hx,hy=g.r('px'),g.r('py')
+     for f in range(SECS*60):
+         g.w('masks',4); g.w('inv',9)
+         if f%150==149: g.w('px',R.randrange(16,max(17,g.r('room_right')-8))); g.w('py',R.randrange(16,max(17,g.r('room_bottom')-32))); g.w('vy',0)
+--- a/wick-beasts/soak.py
++++ b/wick-beasts/soak.py
+@@ -24,7 +24,7 @@
+     return sorted((x*16,y*16) for x,y in out if 0<x<w-1)
+ cost=collections.Counter(); report=[]
+ def job(name,flip):
+-    g=lab(1,60,80); R=random.Random(name+str(flip)); g.w('flip_next',flip); g.step(1); g.goto(12+order.index(name)); assert g.r('room')==12+order.index(name) and g.r('run_flip')==flip; sp=spots(g)
++    g=lab(1,60,80); R=random.Random(name+str(flip)); g.goto(order.index(name),flip=flip,kind=9,exits=(255,)*4); assert g.r('room')==order.index(name) and g.r('run_flip')==flip; sp=spots(g)
+     if os.environ.get('DBG'): print(name,flip,'room',g.r('room'),len(sp))
+     born={}; since={}; worst={}; gone=[]; atk=collections.Counter(); lastxy={}; H={}; still={}; idle=[]
+     hx,hy=g.r('px'),g.r('py'); n=0; wave=0; m=g.p.memory

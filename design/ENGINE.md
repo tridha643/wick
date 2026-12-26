@@ -4,7 +4,7 @@ For whoever writes a creature, a boss, a weapon or a toy. You don't need to have
 
 | You write | In | Worked example in it |
 |---|---|---|
-| creatures | `knight_beasts.blood` | hopper: walks up, crouches, arcs over you |
+| creatures | `knight_beasts.blood` | all of them. Start from the hopper: walks up, crouches, arcs over you |
 | worm, bell, drain | `knight_bosses.blood` | the husk: rears, slams, sends a wave each way. Only for the test yard, where the engine's proofs fight it |
 | moth, Snuffer, ending | `knight_bosses_late.blood` | both, finished. The Snuffer's ending also wins the run |
 
@@ -379,6 +379,7 @@ Creature { letter: 'b', name: "bell", think: "think_bell", struck: "struck_bell"
 - `think_bell` counts byte 0 down.
 - To stun an actor: state (byte 6) = 0 if it's below 4, open (byte 15) = frames, and its `own` byte 13 = 0 so it drops out of a leap. Actors are 12 of 16 bytes at `actors`; byte 0 is the kind. Kinds from 1 up to, but not including, `kind_of("smoke")` are creatures that fight.
 - Its picture is painted into the background by `knight_rooms.blood`, so it costs no sprites. Something that moves needs a `look`.
+- Knocked, falling or leaping creatures stop at the lip of a way down. Only the hero leaves by it.
 - `remembered: true` gives it a bit of the room's `run_state`, in `m_flag`, at most four of them a room. `call "flag_at"` with A = `m_flag` gives HL = the byte, A = the bit. It lasts until the run ends. The **lever**, right after the bell, is the example of one that works once.
 - Still pictures come from `knight_toys.blood`: name one in `toys()` in `knight_rooms.blood` and it's a piece every area can stamp. There's room for the ones that don't move, not for their animations: those need streaming, which isn't written yet.
 

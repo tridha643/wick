@@ -217,11 +217,12 @@ def lamp_rests_saves_and_lights():
 @proof
 def layout_is_saved():
     g=arena(); g.p.button('start'); g.step(8); g.p.button('right'); g.step(6); g.p.button('start'); g.step(8); h=G(ram=ram(g),boot=200); eq(h.r('layout'),1)
+def living(g): return [i for i in range(12) if 0<g.a(i,'kind')<SMOKE and g.a(i,'state') not in(5,6)]
 def fight_it_out(g):
     "kills everyone, wave after wave. How many waves there were, and the most alive at once"
     seen=set(); most=0; shut=[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]
     for f in range(4000):
-        g.w('inv',50); live=[i for i in range(12) if 0<g.a(i,'kind')<SMOKE and g.a(i,'state') not in(5,6)]; most=max(most,len(live))
+        g.w('inv',50); live=living(g); most=max(most,len(live))
         if g.r('ambush'): seen.add(g.r('waves')); shut=shut or [a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut and all(g.p.memory[a]==0x85 for a in shut),'doors shut'
         if g.r('rain') and not g.r('ambush'): break
         if f%40==39:
@@ -581,7 +582,9 @@ def doors_go_where_the_run_says():
     g=G(boot=150); g.goto(STANDS,120,144,exits=(255,255,0,0)); c=lambda x,y: g.p.memory[0xC700+y*16+x]
     eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0)); g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
     # the shrine keeps him until he has what's in it
-    g=rootwell(); g.walk(node_of(g,SHRINE)); shut=lambda:[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut(); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),g.r('run_locks',1)),(0,1))
+    g=rootwell(); g.walk(node_of(g,SHRINE)); shut=lambda:[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut()
+    for i in living(g): g.a(i,'hits',0)
+    g.step(90); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),g.r('run_locks',1)),(0,1))
     g.w('px',g.a(i[0],'x')); g.w('py',g.a(i[0],'y')); g.w('vy',0); g.step(6); g.press('up',n=2); g.step(8); eq((g.r('abilities'),shut(),g.find(K['gift'])),(1,[],[]),'the dash, and the way on')
     # down one hole and out of the one in the next ceiling, wherever it is, and up through it again
     area=g.nodes(); top=next(n for n,(k,x) in area.items() if x[3]<0x80 and area[x[3]][1][2]==n); low=area[top][1][3]; g.walk(top); g.clear(); g.w('inv',255)

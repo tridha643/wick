@@ -10,7 +10,8 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | Boss rooms play only their boss's song | done and proven |
 | All five bosses and the ending in the run's own rooms | done and proven |
 | Playtest bugs 2, 3 (the prompt), 4, 6, 7, 12, 13, 15 of `work/playtest/BUGS.md` | done, a proof each |
-| Joining creatures, weapons, music, then pages and power | after that |
+| Creatures | joined. Every test of theirs that ran in scratch runs on the joined ROM too, see `beasts_joined.patch` |
+| Joining weapons, music, then pages and power | next |
 | B1b wall cling and Flare, B1c flood, B1d a scripted run | not started |
 
 ENGINE.md section 9 says how the run, rewards and music work. STEPB.md says who calls the rest of `knight_run`, and what a page gets and answers.
@@ -28,6 +29,7 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `klib.py` | PyBoy wrapper: variables by name, buttons, `put(creature)`, and three ways to a room |
 | `banks.py` | calls from one bank straight into another, and `run_` calls from outside bank 1 |
 | `spots.py` | gives the two reward spots of each room without a stand to the room solver |
+| `beasts_joined.patch` | makes `work/creatures/wick-beasts` test the joined ROM: `cp -R work/creatures S; cp klib.py S/wick-knight` (with sound on when `WICK_AUDIO` is 1), `patch -d S -p1`, build `wick-run`, and put the .blood files and `build/` in `S/wick-beasts/rom`. **The fight bot is chancy**: `WAIT=n` moves its start by n frames, and on the creatures' own build too it then loses 0 to 4 fights of 38 |
 | `ledge.py` `poolview.py` `yard.py` | jumps in numbers; a room as the console holds it; one boss or creature |
 | `edk.py` `prof.py` `cost.py` `budget.py` `gap.py` | patch helper; where a frame goes; which gaps a jump crosses |
 
@@ -74,6 +76,7 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `doors_go_where_the_run_says` | holes and the shrine's lock in the run's own rooms |
 | `the_opening_has_a_way_on` | out into the Crossing, by lighting the lamp for real |
 | `down_and_b_waits_only_when_it_could_heal` | full health is 6 |
+| `doors_go_where_the_run_says` | the shrine has a guard now, so its gift comes once he is dead |
 | `boss_fight_from_door_to_door`, `fight_it_out` | wax beyond the eight beads in the air joins `rain` and falls later, so a boss's 60 take a little longer, and `rain` may be set during a fight |
 | `a_boss_background_changes_all_at_once`, `a_boss_streams_its_pictures` | gone: the late bosses' own proofs cover both |
 

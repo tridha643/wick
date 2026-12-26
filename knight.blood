@@ -260,10 +260,10 @@ pub struct Creature {
 pub fn creatures() -> Vec<Creature> {
     let all = [
         Creature { letter: ' ', name: "nothing" },
-        Creature { letter: 'c', name: "crawler", hits: 4, wax: 2, think: "think_crawler", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
-        Creature { letter: 'f', name: "fly", hits: 2, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
-        Creature { letter: 'C', name: "brute", hits: 14, wax: 6, think: "think_crawler", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
-        Creature { letter: 'F', name: "needle fly", hits: 8, wax: 4, think: "think_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
+        Creature { letter: 'c', name: "crawler", hits: 6, wax: 2, think: "think_creeper", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
+        Creature { letter: 'f', name: "fly", hits: 4, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
+        Creature { letter: 'C', name: "brute", hits: 20, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
+        Creature { letter: 'F', name: "needle fly", hits: 14, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
     ]
     for c in pepper.knight_beasts.creatures() { all.push(c.clone()) }
     for c in [
@@ -649,6 +649,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.array("waves_at", 2)
         p.vars("qx qy q_read q_write rows wide oam_i draw_i s_x s_y s_tile s_attr arc_wide arc_high spark_half draw_first fx_next fx_x fx_y fx_kind count at_x at_y digit")
     for i in 0..FX_SLOTS { p.array("fx$i", 4) }
+    p.vars("drain_page")
 }
 
 /// A boss's own colours and its background: "wear", "unwear", "bg_place", "bg_show", "bg_stamp", "bg_wipe".
@@ -1533,6 +1534,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     // Unpacks room `run_room` into work memory, turned round when `run_flip` says so, and wakes what lives there.
     // Nothing reaches the screen yet.
     p.label("load_room")
+    zero(mut p, "drain_page")
     p.op([0x0E, 0])
     p.call("power_reset")
     p.assign("room_flip", "run_flip")
@@ -1888,6 +1890,11 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     // Pulls the lever in cell C: every lever gate opens and all the water goes. The map in memory is right afterwards,
     // and the screen once `send_map` is 2. Overwrites everything.
     p.label("pull_lever")
+    p.call("lever_cells")
+    p.hl("map_tiles")
+    p.jump("drain_from")
+
+    p.label("lever_cells")
     p.call("turn_cell")
     p.a(pepper.knight_rooms.LEVERGATE)
     p.call("open_all")
@@ -1898,10 +1905,16 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.op([0x36, 0]) }
     p.op([0x2C])
     p.jump_if(.NZ, "drain_cells")
-    // Every tile of water becomes the wall behind it, under ledges and levers too.
+    p.ret()
+
+    // During the lever's stop, replace a quarter of the picture per frame.
+    // Loading a room still drains the whole map before showing it.
+    p.label("drain_quarter")
+    p.load("drain_page")
+    p.op([0x67, 0x2E, 0])
+    p.label("drain_from")
     p.load("wet_tiles")
     p.op([0x4F])
-    p.hl("map_tiles")
     p.label("drain_tiles")
     p.op([0x7E, 0xD6, pepper.knight_rooms.TOY_TILES.to_u8(), 0xB9])
     p.when(.C) { p =>
@@ -1923,8 +1936,19 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         p.when(.NZ) { p => p.op([0xEE, 0x20]) }
         p.op([0x77, 0xCB, 0x94])
     }
-    p.op([0x23, 0x7C, 0xFE, 0xD4])
+    p.op([0x2C])
     p.jump_if(.NZ, "drain_tiles")
+    p.op([0x24, 0x7C, 0xFE, 0xD4])
+    p.when(.NZ) { p =>
+        p.load("drain_page")
+        p.test_a()
+        p.jump_if(.Z, "drain_tiles")
+        p.inc("drain_page")
+        p.ret()
+    }
+    p.load("drain_page")
+    p.test_a()
+    p.when(.NZ) { p => zero(mut p, "drain_page"); p.set("send_map", 2) }
     // The whole map goes out, so the cells waiting needn't.
     zero(mut p, "q_read q_write")
     p.ret()
@@ -3030,12 +3054,12 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.op([0xCB, 0x3F, 0x3C])
     p.store("steps")
     p.label("actor_fall_loop")
-    p.load("m_y")
-    p.cp_var("room_bottom")
-    p.when(.Z) { p =>
-        zero(mut p, "m_kind")
-        p.ret()
-    }
+    // Only the hero can take a floor exit. Keep knocked creatures on the lip.
+    p.load("room_bottom")
+    p.sub(16)
+    p.cp_var("m_y")
+    p.jump_if(.Z, "actor_lands")
+    p.when(.C) { p => p.store("m_y"); p.jump("actor_lands") }
     p.load("m_x")
     p.add(8)
     p.store("qx")
@@ -3501,12 +3525,9 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
         p.ret()
     }
     p.load("m_y")
-    p.cp_var("room_bottom")
-    p.when(.NC) { p =>
-        zero(mut p, "m_kind")
-        p.ret()
-    }
     p.add(16)
+    p.cp_var("room_bottom")
+    p.jump_if(.NC, "arc_lands")
     p.store("qy")
     p.call("probe")
     p.cp(pepper.knight_rooms.SOLID)
@@ -3613,10 +3634,13 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.and(1)
     p.ret_if(.NZ)
     // Each keeps its own distance, so a swarm spreads out instead of stacking.
-    p.load("m_i")
-    p.op([0xCB, 0x3F])
-    p.add_var("px")
+    p.load("px")
     p.sub(32)
+    p.when(.C) { p => p.a(0) }
+    p.op([0x47])
+    p.load("m_i")
+    p.op([0xCB, 0x3F, 0x80])
+    p.when(.C) { p => p.a(0xFF) }
     p.cp_var("m_x")
     p.when(.NZ) { p =>
         p.op([0x3E, 0, 0x8F])
@@ -3748,8 +3772,8 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.op([0xCB, 0x37, 0x4F])
     p.load("m_y")
     p.op([0xB1, 0x4F])
-    call_far(mut p, "pull_lever")
-    p.set("send_map", 2)
+    call_far(mut p, "lever_cells")
+    p.set("drain_page", 0xD0)
     p.a(2)
     p.ret()
 
@@ -8379,18 +8403,17 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     call_far(mut p, "hero_draw")
     p.call("draw_cut")
     p.call("draw_shots")
-    // Everything after the candle takes turns at going first, since a line holds ten sprites.
+    // Creatures and throws take turns ahead of hit flashes, even during hit stop.
     p.load("frame")
     p.and(1)
     p.when_else(.Z, { p =>
-        p.call("draw_fx")
         p.call("draw_extras")
         p.call("draw_actors")
     }, { p =>
         p.call("draw_actors")
         p.call("draw_extras")
-        p.call("draw_fx")
     })
+    p.call("draw_fx")
     p.call("draw_beads")
     p.call("draw_sparks")
     p.call("power_draw")
@@ -9380,6 +9403,18 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.load("shake")
     p.test_a()
     p.when(.Z) { p => p.set("shake_by", 2) }
+    // A later hit on the lever frame may have shortened the stop.
+    p.load("drain_page")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.cp(0xD0)
+        p.when(.Z) { p =>
+            p.load("stop")
+            p.cp(6)
+            p.when(.C) { p => p.set("stop", 6) }
+        }
+        call_far(mut p, "drain_quarter")
+    }
     p.load("stop")
     p.test_a()
     p.when(.NZ) { p =>
