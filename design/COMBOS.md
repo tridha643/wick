@@ -47,6 +47,15 @@ A dash counts for as long as he's in it and 16 frames after.
 | **PARTING SHOT** | dash, turn round and shoot what's behind, within 60 frames. Once a dash | +30 |
 | **WILDFIRE** | a kill out of one dash, then a kill out of a new one | +50 |
 
+## With somebody in his hands
+How he catches and throws is in MOVEMENT.
+| Name | Moves | Pays |
+|---|---|---|
+| **STRIKE** | one throw hits two | +40 |
+| **ALLEY OOP** | caught in the air, and the throw hits before he has landed | +50 |
+
+Their word stays over him while its victims die; no other word or number takes its place. FLUNG and BOWLING are as they were.
+
 ## One signature for each blade
 Shown as a bigger stamp in the weapon's colour. It ends in a special hit that counts as critical.
 | Blade | Moves | Special end |

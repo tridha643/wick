@@ -64,6 +64,15 @@ Measured with `work/engine/tools/ledge.py`. Air frames and distance read about 1
 - **For other code:** he's dashing while `dash_time` isn't 0. It never goes up in one dash, and waits at 4 during the long part. `dash_long` is what's left of that part, `dash_dir` the side (0 right), `dash_n` changes once a dash, and `dash_out` stays above 0 for 16 frames after. `cut_dash` is how a blow ends it.
 - Proofs: `work/art/jump/proof_dash.py`.
 
+## Catch and throw
+- **Stars** mean he can take it. A light creature gets them from any hit after a string's first (40 frames), from the last hit and an up slash (50), and from the first if the next would kill it, which is how it goes with the hook, whip, hammer and cap. Tough ones only from a clash (40). Bosses and the smoke never.
+- **Scoop:** dash into the stars, or leap into them out of a dash. Only towards it, and a slash asked for goes first. He moves exactly as if nobody had been there.
+- **Carry:** 90 frames at most, then he throws it ahead by himself. He does everything but slash, shoot, roll and heal. The body takes one blow for him, and none in its first 24 frames, or the next in a row would always knock it out of his hands. Close to an open door he throws it. Spikes and hot wax burn it.
+- **Throw:** the slash button, 5 frames before it leaves him. To the side it goes 6 px a frame. From frame 4 it sinks 4 a frame until it's just over a floor, so a throw from the air gets down to those on the ground. Up and, in the air, down it goes straight. Down on the ground slams it at his feet, 40 px each way.
+- **What it does:** two of the blade's last hits to everybody light in its way, and they burn. It ends at a wall, somebody tough, a boss or the edge of the screen. One freeze and one shake for the whole throw. It dies of it if it hits anybody. Into nothing it loses 12 quarters itself, half as much again as the Pin's plain hit.
+- **For other code:** `carry` counts the frames he has held it, `carry_at` is its slot, `throw_time` runs from the press for 18 frames, `hurled` is the slot plus one of the one in the air. Its own state is `HELD` or `HURLED`: leave those alone. `dazed` has a byte for each slot.
+- Proofs: `work/art/jump/proof_throw.py`.
+
 ## Easier jumping (decided 2026-12-26, replaces older numbers and words everywhere)
 - **Double jump from the start.** One more jump in the air at -50, always, with no ability bit. Any A press in the air does it, Down held or not, unless it's a dash.
 - **Bit 4, the Cistern's gift, is now a second flap:** two jumps in the air instead of one. Name, art, sound and shrine stay. Whatever gave the wings back gives back all of them.
