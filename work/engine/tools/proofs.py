@@ -1711,22 +1711,24 @@ def a_press_in_a_freeze_keeps_its_direction():
             assert log,event; eq([r for r in log if any(r)],[],f'{event}, layout {two+1}')
 @proof
 def needles_hold_the_world_lightly():
-    "An ordinary stab: one frame, at most once in 8 shown ones. The end of the string and every kill keep their freeze, and all that waits is paid"
+    "A stab stops nothing. The burst stops the world 4 frames, once, and hurts everyone it hits the same. The first kill of a stroke stops it 3, the last one in a room keeps its own, and all that waits is paid"
     def new(blade=1,**k):
         g=bare()
         if blade: g.put(0,WEAPON,96,176,blade); g.q.append((0xDD02,1)); g.step(3); g.press('up',n=2); g.step(12); eq(g.r('blade'),blade); g.clear()
         g.w('inv',250); g.w('glow',0); [g.w(n,v) for n,v in k.items()]; g.step(2); return g
-    for n in (1,6):
+    # Three strings of four stabs, the cross and the burst, and some stabs of a fourth. A burst is a blow like the cross, twice
+    # that with gold threads, after eight hits in a row. Four at most hang on threads, and each after the first adds 5 quarters.
+    for n,golden,stabs in ((1,1,4),(6,3,1)):
         g=new(); [g.put(i,CRAWLER,116+i*3,176,250,1,rest=250) for i in range(n)]; g.step(2); l,t=g.logic,g.t; log=[]
         for f in range(150):
             g.w('inv',250); [g.a(i,'x',116+i*3) for i in range(n)]
-            g.hold(*(['b'] if f%4==0 else [])); g.step(1); log.append((g.r('stop'),g.r('heavy')))
-        g.hold(); g.step(20); eq(g.logic-l,g.t-t,'no late frame'); eq(g.r('owing'),0); lost=[250-g.a(i,'hits') for i in range(n)]; assert min(lost)>=12*Q and len(set(lost))==1,lost
-        starts=[(f,s,h) for f,(s,h) in enumerate(log) if s and (not f or not log[f-1][0])]; light=[f for f,s,h in starts if not h]; heavy=[s for f,s,h in starts if h]
-        eq({s for f,s,h in starts if not h},{1},f'{n} met'); assert min(b-a for a,b in zip(light,light[1:]))>=8,light; assert set(heavy)<={2,4} and 4 in heavy,heavy
-        held=sum(s>0 for s,h in log); print('  ',n,'met, held',held,'of',len(log),'frames'); assert held<len(log)/4
-    # A kill on the frame of a stab, or just after one, still has all of its weight.
-    for kind,after,want in ((CRAWLER,0,4),(BRUTE,0,7),('last',0,10),('finish',0,9),(CRAWLER,3,4)):
+            g.hold(*(['b'] if f%4==0 else [])); g.step(1); log.append((g.r('stop'),g.r('burst_age')))
+        g.hold(); g.step(20); eq(g.logic-l,g.t-t,'no late frame'); eq(g.r('owing'),0)
+        lost=[250-g.a(i,'hits') for i in range(n)]; eq(lost,[3*(4*Q+2*Q)+(3+golden)*2*Q+3*5*(min(n,4)-1)+stabs*Q]*n,f'{n} met')
+        starts=[(s,b) for f,(s,b) in enumerate(log) if s and not log[f-1][0]]; eq([s for s,b in starts],[4]*3,f'{n} met'); assert all(b for s,b in starts),starts
+        held=sum(s>0 for s,b in log); print('  ',n,'met, held',held,'of',len(log),'frames')
+    # A kill stops the same whoever it is, on the frame of a stab or later. Only the last one in a room weighs more.
+    for kind,after,want in ((CRAWLER,0,3),(BRUTE,0,3),('last',0,10),('finish',0,3),(CRAWLER,3,3)):
         g=new(); k=kind if isinstance(kind,int) else CRAWLER
         if kind!='last': g.put(5,CRAWLER,30,176,250,0,rest=250)
         if after: g.put(1,CRAWLER,116,176,250,1,rest=250)
@@ -1735,10 +1737,15 @@ def needles_hold_the_world_lightly():
         g.step(1); top=0
         for f in range(24): g.hold(*(['b'] if f%4==0 else [])); g.step(1); top=max(top,g.r('stop'))
         eq(top,want,f'{kind} {after}')
-    # Six fall to one stab: counted, paid and glowing just as from the Pin.
+    # Six fall to one stab: one stop for them all, and they're counted, paid and glowing just as from the Pin.
     paid=[]
     for blade in (0,1):
-        g=new(blade); [g.put(i,CRAWLER,116+i*3,176,1,1,rest=250) for i in range(6)]; g.step(2); k,w=g.r('run_kills'),g.wax(); l,t=g.logic,g.t; g.press('b',n=2); g.step(150)
+        g=new(blade); [g.put(i,CRAWLER,116+i*3,176,1,1,rest=250) for i in range(6)]; g.step(2); k,w=g.r('run_kills'),g.wax(); l,t=g.logic,g.t; g.hold('b'); stops=[]
+        for f in range(152):
+            if f==2: g.hold()
+            g.step(1); stops.append(g.r('stop'))
+        # The first to fall stops it for 3, and the last in the room, a frame later, for its own 10.
+        if blade: eq([sum(s>0 for s in stops),sum(b>a for a,b in zip([0]+stops,stops))],[10,2],'one stop')
         eq(g.logic-l,g.t-t,'no late frame'); eq(g.r('owing'),0); paid.append((g.r('run_kills')-k,g.wax()-w,g.r('glow')))
     eq(paid[0],paid[1],'the same pay'); eq(paid[1][0],6)
 @proof

@@ -47,14 +47,14 @@ These were rebuilt, play and all. Everything is in `needles()` of `knight_arms.b
 
 - **String:** four stabs, each with a row and a pose of its own, then both needles cross. He creeps on while he stabs, unless someone is within 24 pixels.
 - **Threads:** a hit sews a creature on for 120 frames, four at most. `arm_drag` counts for each. A thread is four sprites from his hands to the farthest one on it, above the creatures' rows, which are full at ten sprites already. Slack or tight, it gives way to the stroke.
-- **The pull:** the cross, the stab upwards and the dash strike hold on their last frame while `pull` counts down. Light creatures go six pixels a frame to the middle by `go_step`, so walls and edges stop them. Heavy ones and bosses only jerk. Then `burst_age` runs: one blow for everyone on a thread and whoever is near, five quarter hits more for each thread after the first.
+- **The pull:** the cross, the stab upwards and the dash strike hold on their last frame while `pull` counts down. Light creatures go six pixels a frame to the middle by `go_step`, so walls and edges stop them. Heavy ones and bosses only jerk. Then `burst_age` runs: one blow for everyone on a thread and whoever is near, five quarter hits more for each thread after the first. The threads are counted when it begins, so it's as strong for the last one it hits.
 - **Critical:** only the burst, when the threads are gold: after 8 hits in a row, or 6 with Keen. Then the count starts again.
 - **Freezes:** stabs none, the first kill of a stroke 3 frames, the burst 4 and one short shake. The last kill in a room keeps its own.
 - **Where the burst opens:** where the threads meet, but on the ground at least 22 pixels ahead of him (`AHEAD`), so it never hides him. Its biggest picture comes as the freeze ends, then it thins out, nine frames in all.
 - **Crowds:** two sprites of a slim stab are only a loose slab, so among three or more `arm_yields` keeps up to four of theirs in front. `three_abreast` in `blade_write.py` lists them so that no more than three share a line.
 - **Too full a line**, for every blade: a sprite `arm_lines` has no room for goes to the end of the list (`arm_moves`) instead of vanishing, so its rows still show wherever a line has room. Outside boss rooms the guard may start until line 92.
 - **Late frames:** from line 108 on (`YIELDS_BY`) the threads aren't drawn, and what would move behind a crowd is left out. Sparks wait from line 118 on (`SPARKS_BY`). While the cross still hits, nobody is dragged (`watching`), so one frame never pays for both. For every blade, whoever comes after line 60 of a frame gets no stars and no flame (`CROWNS_BY`), and a picture that gets to its effects after scanline 130 ends there (`EFFECTS_BY`).
-- **Memory:** their variables are at `C0DA` to `C0EB`, right after the fists'.
+- **Memory:** their variables are at `C0DA` to `C0EC`, right after the fists'.
 
 ## B4 weapons ready to join
 

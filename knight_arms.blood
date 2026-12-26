@@ -283,7 +283,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     // Between the fists' and the variables: where the sprite list ended before `arm_lines` moved any of it, whether the blade
     // watches every creature, the needles' threads, their pull and the burst, and where that is.
     let at: u64 = 0xC0DA
-    for name in "arm_ends watching pull burst_age burst_heavy sewn sewn_gold boss_sewn mid_x mid_y x_low x_high y_low y_high far_off far_x far_y thread_look".split(" ") {
+    for name in "arm_ends watching pull burst_age burst_heavy sewn sewn_gold boss_sewn mid_x mid_y x_low x_high y_low y_high far_off far_x far_y thread_look burst_threads".split(" ") {
         p.place(name,at)
         at += 1
     }
@@ -1106,7 +1106,8 @@ pub fn combat(mut p: pepper.sm83.Asm) {
 /// The needles. Every stab leaves a thread on whoever it goes through, up to SEWN_MOST of them. The last stab of the string, the one
 /// upwards and the end of a strike out of a dash pull: he holds his stroke, the threads drag everyone on them to the middle, and
 /// there it bursts. `arm_drag` counts how long a creature's thread holds, `boss_sewn` a boss's, `sewn` how many there are.
-/// `pull` counts down while he pulls, `burst_age` up from 1 while it bursts: its first BURST_HURTS frames hit.
+/// `pull` counts down while he pulls, `burst_age` up from 1 while it bursts: its first BURST_HURTS frames hit, all of them with
+/// the strength of `burst_threads`, the threads there were when it began.
 fn needles(mut p: pepper.sm83.Asm) {
     // For `arms_active`. A stroke keeps its own box until its last frame, and that one waits for the pull.
     p.label("needles_active")
@@ -1188,6 +1189,10 @@ fn needles(mut p: pepper.sm83.Asm) {
     // What it hits: wider the more there are, and never less than everyone who still hangs on a thread.
     p.label("needles_reach")
     p.call("needles_extents")
+    // The first ones it hits lose their threads. Those count on for everyone who's hit a frame later.
+    p.load("burst_age")
+    p.op([0x3D])
+    p.when_else(.Z,{ p => p.assign("burst_threads","sewn") },{ p => p.assign("sewn","burst_threads") })
     for axis in [("x",8u8,16u8,6u8,4u8,12u8),("y",6,16,2,2,14)] {
         // B = half its size.
         p.load("sewn")
@@ -1382,7 +1387,7 @@ fn needles(mut p: pepper.sm83.Asm) {
         p.when(.Z) { p => p.a(0); p.store("boss_sewn"); p.ret() }
         slot(mut p,"arm_drag")
         p.op([0x36,0])
-        p.load("sewn")
+        p.load("burst_threads")
         p.op([0x3D])
         p.ret_if(.Z)
         p.op([0x47,0x87,0x87,0x80,0x47])
