@@ -13,6 +13,8 @@
 namespace pepper.knight_bow
 
 pub const BOW: u8 = 16
+/// `boss` while the thorn worm is about.
+const WORM: u8 = 2
 /// Its sounds, by weapon number: an arrow, and a sun arrow.
 pub const SUN_SOUND: u8 = pepper.knight_rack.WEAPONS.to_u8()
 /// Its first row in `weapon_guns`, and the icon's tiles in the second bank.
@@ -2521,14 +2523,31 @@ pub fn calm(mut p: pepper.sm83.Asm) {
             ret
 
         ; B = what a shot does to a boss. The bow does half until he's at half, or his first patterns would never play.
+        ; The worm can be hit all along its body, so it takes half to the end, and three eighths before that.
         bow_tames:
             ld a,[ember]
             cp $BOW
             ret nz
+            ld a,[boss]
+            cp $WORM
+            jp z,.worm
             ld a,[boss_low]
             or a
             ret nz
             srl b
+            ret
+        .worm:
+            srl b
+            ld a,[boss_low]
+            or a
+            ret nz
+            ld a,b
+            srl a
+            srl a
+            cpl
+            inc a
+            add b
+            ld b,a
             ret
     ")
 }

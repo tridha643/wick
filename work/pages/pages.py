@@ -806,7 +806,7 @@ def revised(g, ref, art):
         art.paste(art.crop((48,0,104,16)),(52,0))
         art.paste(bg,(48,0,52,16))
         write(8,8,'BLADE')
-        write(128,8,'GUN',grey)
+        write(120,8,'SHOT',grey)
         for y in range(32,96,2):
             art.putpixel((51,y),(24,40,72))
     elif ref.startswith('combos'):
@@ -1161,8 +1161,8 @@ def menus():
     for row in range(4):
         for col in range(4):
             assert read(g,'pg_choice')==row+4*col
-            assert line(g,1)[1:6]=='BLADE' and line(g,1)[16:19]=='GUN'
-            assert [g.p.memory[1,0x9c20+x] for x in (1,16)]==([1,3] if col<2 else [3,2])
+            assert line(g,1)[1:6]=='BLADE' and line(g,1)[15:19]=='SHOT'
+            assert [g.p.memory[1,0x9c20+x] for x in (1,15)]==([1,3] if col<2 else [3,2])
             if col<3:
                 turn(g,'right')
         for col in (2,1,0):

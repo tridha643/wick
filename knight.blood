@@ -11493,7 +11493,7 @@ priv fn pause_page(layout: u64) -> [str; 16] {
         [
             "",
             " LAYOUT 2 OF 2",
-            " BLADE AND GUN",
+            " BLADE AND SHOT",
             "",
             " JUMP            UP",
             " SLASH            A",
