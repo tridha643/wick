@@ -1,15 +1,36 @@
-from verify import boot,s
+from verify import boot,s,cmd,rom
 from songs import songs
-import numpy as np, wave, sys, os
+import numpy as np, wave, sys
 from pathlib import Path
+def blackout(p,bars):
+ # Allow a representative 96 frames of black for the map transfers.
+ # Each reveal then takes 3*6 + 36 flight + 10 rest (44 on the last).
+ samples=[]
+ for j,frames in enumerate([96,64,64,64,98]):
+  for t in range(frames):
+   if t==frames-1 and j<4:
+    cmd(p,'music_answer',j)
+   elif t or j:cmd(p)
+   m=p.memory
+   if t<48 or j==4 and t<96:
+    if t%3==0:
+     c,rows=bars[j+t//48]
+     assert m[s['mu_bar']]==t//3%16 and m[s['mu_step']]==0
+     lead=rows[t//3%16][0]
+     if lead>1:assert m[s['mu_low']]==rom[0x4000+s['mu_pitch']+2*(lead&63)]
+   elif t!=frames-1:assert not m[s['mu_wait']]
+   samples.append(p.sound.ndarray[:,0].copy())
+ assert not m[s['mu_wait']]
+ return samples
+
 def listen(i,lit=0,lamps=0):
  sp,duty,env,title,hook,bars,loop=songs[i]
  p=boot(i,lit,lamps)
- samples=[]
+ samples=blackout(p,bars) if i==18 else []
  m=p.memory
  def v(k):return m[s['mu_'+k]]
  n=0
- while True:
+ while i!=18:
   if v('step')==0:
    if not v('wait'):
     assert not loop and n==16*len(bars),(title,n)
