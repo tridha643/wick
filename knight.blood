@@ -4574,8 +4574,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.op([0xB0])
         p.when(.NZ) { p =>
             p.dec("dash_time")
-            p.op([0x7E, 0xE6, 1])
-            p.add(3)
+            p.op([0x7E])
+            p.hl("dash_speeds")
+            p.op([0x85, 0x6F, 0x8C, 0x95, 0x67, 0x7E])
             p.jump("walk_steps")
         }
         zero(mut p, "dash_time")
@@ -4660,6 +4661,8 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.store("face")
     zero(mut p, "dash_wait vy vfrac bounce")
     p.jump("say_dash")
+    // By the frames left: it bursts away and eases into his run. 42 pixels in all.
+    p.data("dash_speeds", [2, 2, 2, 2, 3, 3, 3, 4, 4, 5, 6, 6])
 
     // The roll starts on the frame it's asked for, whatever the swing was doing, and keeps the chain's place.
     p.label("start_roll")
