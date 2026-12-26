@@ -6867,13 +6867,16 @@ priv fn emit_throws(mut p: pepper.sm83.Asm) {
     p.label("throws_loop")
     p.op([0x7E, 0xB7])
     p.when(.NZ) { p =>
-        p.op([0x35, 0xE5])
+        p.op([0x35])
+        p.jump_if(.Z, "next_throw") // draw_throws skips it from this frame on
+        p.op([0xE5])
         p.call("one_throw")
         p.op([0xE1])
         p.op([0xE5])
         p.inc("throws_n")
         p.op([0xE1])
     }
+    p.label("next_throw")
     p.op([0x7D, 0xC6, 16, 0x6F])
     p.jump_if(.NZ, "throws_loop")
     p.ret()
@@ -7145,7 +7148,12 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
         p.cp_var("boss_cut")
         p.when(.NZ) { p =>
             p.call("overlaps_hit")
-            p.when(.C) { p => p.call("strike_part") }
+            p.when(.C) { p =>
+                p.call("strike_part")
+                p.load("m_kind")
+                p.test_a()
+                p.ret_if(.Z)
+            }
         }
     }
     p.load("shots_n")
@@ -7323,6 +7331,8 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.label("boss_falls")
     p.op([0x0E, 13])
     p.call("tell_kill")
+    // Retire the current part too. 'gone' stops the remaining shots and it can no longer hurt on contact.
+    zero(mut p, "m_kind part_does")
     p.set("boss_phase", DYING)
     p.set("boss_wait", DEATH_FRAMES)
     p.set("stop", 24)

@@ -2213,11 +2213,17 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.set("bg_on", pepper.knight.BG_NONE)
     p.set("bg_next", pepper.knight.BG_NONE)
     p.set("palette_page", 16)
+    // Keep servicing frames under the white flash. Unpacking and mirroring each take about 100 lines.
     pepper.knight.call_far(mut p, "unpack_room")
+    p.call("wait_frame")
     p.load("room_flip")
     p.test_a()
-    p.when(.NZ) { p => pepper.knight.call_far(mut p, "turn_room") }
+    p.when(.NZ) { p =>
+        pepper.knight.call_far(mut p, "turn_room")
+        p.call("wait_frame")
+    }
     pepper.knight.call_far(mut p, "set_doors")
+    p.call("wait_frame")
     // Everything burns but the Great Lamp: it has palette 3 to itself, and that's still unlit.
     p.op([0xAF])
     p.store("snuf_dim")
@@ -2225,7 +2231,12 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.label("snuf_burns")
     p.op([0x7D, 0xE6, 31, 0x5F, 0xCB, 0x94, 0x56, 0xCB, 0xD4, 0x7E])
     p.call("snuf_square")
-    p.op([0x22, 0x7C, 0xFE, 0xD7])
+    // Eight rows (one page of colours) per frame. Keep the new map off screen until it's complete.
+    p.op([0x22, 0x7D, 0xB7])
+    p.jump_if(.NZ, "snuf_burns")
+    p.op([0xE5])
+    p.call("wait_frame")
+    p.op([0xE1, 0x7C, 0xFE, 0xD7])
     p.jump_if(.NZ, "snuf_burns")
     p.op([0x06, MIDDLE / 8 - 6, 0x0E, 10])
     p.a(pepper.knight_boss_art.background_id(who, "calm"))
