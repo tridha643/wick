@@ -1,4 +1,24 @@
 from proofs import *
+
+# PyBoy may report a callback error as unraisable and continue ticking.
+hook_errors=[]
+def register(g,bank,address,callback,context):
+ def guard(arg):
+  try:callback(arg)
+  except Exception:hook_errors.append(traceback.format_exc())
+ g.p.hook_register(bank,address,guard,context)
+
+def check_hooks():
+ if hook_errors:
+  errors=hook_errors[:]
+  hook_errors.clear()
+  raise AssertionError('\n'.join(errors))
+
+def hit_log(g):
+ log=[];r=g.p.register_file
+ register(g,BANK['power_hit'],SYM['power_hit'],lambda n:log.append((n,r.C,r.B,r.E)),'power_hit')
+ return log
+
 def equip(i,d=0):
  g=arena(x=72)
  if i not in [0,8]:
@@ -12,17 +32,16 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
  g.put(0,k,x,80,240,1-d)
  g.w('inv',100);g.w('pin_flash',0);g.step(2)
  return x
-def bench(i):
- g=equip(i);x=practice(g,i)
- log=listen(g)
+def bench(i,d=0):
+ g=equip(i,d);x=practice(g,i,d)
  for f in range(600):
   for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
-  for n,v in [('x',x),('state',0),('dir',1),('rest',200),('knock',0)]:g.a(0,n,v)
+  for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(0,n,v)
   if i<8:
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
   g.step()
- print(i,(240-g.a(0,'hits'))/10,len(calls(log,'power_hit')),calls(log,'power_hit')[:10],flush=True)
+ return (240-g.a(0,'hits'))/10
 def lines(g):
  rows=[g.m(0xc000+j) for j in range(0,160,4) if g.m(0xc000+j)]
  return max([sum(1 for y in rows if t<=y<t+16) for t in rows] or [0])
@@ -39,7 +58,7 @@ def both_targets(i,d):
   else:
    x=practice(g,i,d,k,dist)
    g.a(0,'open',100);g.a(0,'x',x);g.step()
-  log=listen(g);shoot(g,i,24)
+  log=hit_log(g);shoot(g,i,24)
   damage=60-g.r('boss_hp') if k=='boss' else 240-g.a(0,'hits')
   assert damage>0,(i,d,k,damage,calls(log,'power_hit'),g.info(),g.r('arm_arc'),g.r('arm_delay'))
 def rule(i,d,yes):
@@ -60,9 +79,11 @@ def rule(i,d,yes):
  if i==14 and yes:g.w('cells',128,80+((x+16 if not d else x-1)//16))
  if i==15:g.w('haste',30 if yes else 0)
  g.step()
- log=listen(g);shoot(g,i)
+ if i<8:palette(g,i,d,yes and i!=4)
+ log=hit_log(g);shoot(g,i)
  if i==4 and yes:
   assert g.a(0,'x')!=x,(i,d,x,'no drag')
+  palette(g,i,d,True)
   shoot(g,i)
  hits=[b for _,b,_ in calls(log,'power_hit') if b&127<4]
  want=[False,True] if i in (4,11) and yes else [yes]
@@ -72,7 +93,7 @@ def frame(i,d):
  g=equip(i,d);g.step(20);log=[];m=g.p.memory
  def h(_):
   log.append(tuple(m[SYM[n]] for n in ['keys','cut','shots_n','roll_time','anim_now']))
- g.p.hook_register(BANK['draw_cut'],SYM['draw_cut'],h,None)
+ register(g,BANK['draw_cut'],SYM['draw_cut'],h,None)
  g.hold('a' if i<8 else 'b');g.step(3)
  k=16 if i<8 else 32
  t=next(j for j,r in enumerate(log) if r[0]&k)
@@ -83,13 +104,17 @@ def frame(i,d):
 def pair(i,d):
  g=equip(i,d);g.step(25)
  for j,x in enumerate((48,96)):g.put(j,BRUTE,x,80,220,j);g.a(j,'open',100)
- g.w('inv',112);g.step(2)
+ g.w('inv',129);g.step(2)
  for t in range(70):
+  g.w('inv',129)  # Keep the hero visible throughout the attack.
   if i<8:
    g.hold('a') if not t%2 else g.hold()
   else:g.hold('b')
   g.step()
   assert lines(g)<=10,(i,d,t,lines(g),g.r('oam_i'))
+  o=g.p.memory[0xFE00:0xFEA0]
+  actors={o[k+2]//8 for k in range(0,160,4) if 0<o[k]<160 and 0<o[k+1]<168 and o[k+2]<56 and not o[k+3]&8}
+  eq(actors,{0,1},f'both neighbours {i}/{d} frame {t}')
 def pixels(i,d):
  g=equip(i,d);g.step(24);m=g.p.memory;seen=set()
  g.p.hook_deregister(0,SYM['after_vblank'])
@@ -110,19 +135,144 @@ def pixels(i,d):
   err=[abs(a-b) for a,b in zip(box,got)]
   assert max(err)<=2,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err)
   seen.add(g.r('arm_arc')//3)
- g.p.hook_register(0,SYM['after_vblank'],check,None)
+ register(g,0,SYM['after_vblank'],check,None)
  for j in range(g.r('w_steps')):
   g.press('a',n=2);g.step((g.r('w_every') if j+1<g.r('w_steps') else g.r('w_pause'))-2)
  g.step(4);g.w('layout',0);g.step(2);g.press('up','b',n=2);g.step(34)
  g.w('py',49);g.w('vy',0);g.step(2);g.press('down','b',n=2);g.step(18)
+ check_hooks()
  eq(seen,{i*5+j for j in ([0,2,3,4] if i==4 else range(5))},f'poses {i}/{d}')
+def palette(g,i,d,ready):
+ # Read the palette in actual handheld OAM on both halves of the pulse.
+ colours=set()
+ for t in range(10):
+  g.w('inv',129)
+  g.step()
+  for j in range(0,160,4):
+   y,x,tile,attr=g.p.memory[0xFE00+j:0xFE04+j]
+   if 0<y<160 and 0<x<168 and 200<=tile<212:
+    colours.add(attr&7)
+ eq(colours,{2,4} if ready else {4},f'held blade {i}/{d} ready={ready}')
+
+def crowd(i,slots):
+ g=equip(i);g.goto(2,100,144);g.clear();g.step()
+ actors=list(zip(slots,(40,58,76,126,144,162)))
+ for n,(j,x) in enumerate(actors):
+  g.put(j,CRAWLER,x,144,240,1,rest=250)
+  g.a(j,'open',250)
+  g.q.append((0xDC00+j*16+4,n*8))
+ g.w('layout',1);g.step(20)
+ missing=[0]*6;peak=0
+ for f in range(96):
+  if i>=8:g.hold('b')
+  elif f%2:g.hold()
+  else:g.hold('a')
+  g.w('px',100);g.w('inv',129);g.w('glow',9)
+  for j,x in actors:
+   g.a(j,'x',x);g.a(j,'knock',0);g.a(j,'open',200);g.a(j,'hits',240)
+  g.step()
+  # Keep the first ten OAM entries on the common line, including other sprites.
+  o=g.p.memory[0xFE00:0xFEA0]
+  line=[o[k:k+4] for k in range(0,160,4) if o[k]-16<=108<o[k]]
+  for n in range(6):
+   seen=any(0<x<168 and tile//8==n and not attr&8 for _,x,tile,attr in line[:10])
+   missing[n]=0 if seen else missing[n]+1
+   assert missing[n]<=2,(i,slots,f,n,missing,line)
+   peak=max(peak,missing[n])
+ return peak
+
+def path(i,d):
+ g=equip(i,d);s=1-2*d
+ if i==15:
+  g.put(0,FLY,72+48*s,52,200,1-d);g.a(0,'open',100)
+ g.step(15);g.press('b',n=2)
+ frames=[]
+ for _ in range(30):
+  shots=[tuple(g.r('shots',at+j) for j in range(8)) for at in range(0,48,8) if g.r('shots',at)]
+  if shots:frames.append(shots)
+  g.step()
+ assert frames,(i,d,'no shot')
+ first=frames[0]
+ eq(len(first),3 if i in (9,15) else 1)
+ x=[((a[0][1]-76)*s+128)%256-128 for a in frames]
+ y=[a[0][2] for a in frames]
+ if i in (8,9,11,14):
+  speed={8:5,9:4,11:7,14:3}[i]
+  assert len(x)>=5 and all(b-a==speed for a,b in zip(x,x[1:])) and set(y)=={72},(i,d,x,y)
+ if i in (9,15):
+  eq(sorted(a[4] for a in first),[0,2,254],'the fan opens')
+  assert frames[2][1][2]>frames[2][0][2]>frames[2][2][2]
+ if i==10:
+  assert min(y)<y[0]<y[-1] and frames[-1][0][7]&128,(i,d,x,y,frames[-1])
+ if i==12:
+  assert len(x)==30 and max(x)<0 and len(set(x))==1 and set(y)=={80},(i,d,x,y)
+ if i==13:
+  assert x[0]<max(x) and x[-1]<=4 and len(x)<30 and y[-1]==80,(i,d,x,y)
+ if i==15:
+  assert min(y)<y[0] and g.a(0,'hits')<200,(i,d,x,y,g.a(0,'hits'))
+
+def stun(i,d):
+ g=equip(i,d);practice(g,i,d,CRAWLER)
+ g.a(0,'rest',240);g.step()
+ # Observe the actor at the end of the first damaging tick, before its next countdown.
+ g.hold('b')
+ for _ in range(25):
+  g.step()
+  if g.a(0,'hits')<240:break
+ assert g.a(0,'hits')<240,(i,d,'miss')
+ eq(g.a(0,'open'),14,f'ember stagger {i}/{d}')
+
+def healing():
+ for layout,button in enumerate(('b','a')):
+  g=equip(7);g.w('layout',layout);g.w('masks',2);g.step(4)
+  g.hold('down',button);g.step(80)
+  eq(fields(g,'masks','glow','kindle'),(2,9,0),'Cap blocks spending glow on healing')
+ g=equip(7);x=practice(g,7)
+ g.w('masks',2);g.w('smoulder',120);g.w('relight',3);g.step()
+ log=hit_log(g)
+ for _ in range(3):
+  g.a(0,'x',x);g.a(0,'knock',0);g.w('px',72);g.step()
+  shoot(g,7,24)
+ assert len(calls(log,'power_hit'))==3
+ eq(fields(g,'masks','relight'),(2,3),'Cap blocks smoulder recovery')
+ g.goto(1,70,80);g.w('layout',0);g.w('masks',2);g.step(4)
+ assert g.r('near_lamp') and g.r('blade')==7
+ g.press('up',n=2);g.step(30)
+ eq(fields(g,'masks','resting','lamp_room'),(2,1,1),'rest still saves without healing')
+
+def icons(i):
+ g=equip(i);g.step(12);g.p.button('start');g.step(8)
+ assert g.r('page_up')
+ for slot,weapon in enumerate(fields(g,'blade','ember')):
+  source=0x8000+18*16+weapon*64
+  dest=0x9000+44*16+slot*64
+  eq(g.p.memory[0,dest:dest+64],g.p.memory[1,source:source+64],f'pause icon {weapon}')
+
 def one_test(i):
- import traceback
  for d in (0,1):
-  for f,args in [(frame,()),(rule,(False,)),(rule,(True,)),(both_targets,()),(pair,())]+([(pixels,())] if i<8 else []):
-   try:f(i,d,*args)
-   except Exception as e:print('FAIL',f.__name__,i,d,type(e).__name__,str(e),flush=True)
- print('done',i,flush=True)
+  frame(i,d)
+  rule(i,d,False)
+  rule(i,d,True)
+  both_targets(i,d)
+  pair(i,d)
+  if i<8:pixels(i,d)
+  else:
+   path(i,d)
+   stun(i,d)
+  check_hooks()
+ if i==7:healing()
+ icons(i)
+ peak=max(crowd(i,slots) for slots in ((0,1,3,6,9,11),range(6)))
+ rates=[bench(i,d) for d in (0,1)]
+ check_hooks()
+ print('PASS',i,'DPS',*rates,'max consecutive misses',peak,flush=True)
+ return rates
+
 if __name__=='__main__':
  from multiprocessing import Pool
- with Pool(4) as p:p.map(one_test,list(range(16)))
+ with Pool(4) as p:rates=p.map(one_test,range(16))
+ for name,group in [('blades',rates[:8]),('embers',rates[8:])]:
+  values=[v for pair in group for v in pair]
+  ratio=max(values)/min(values)
+  print(name,'max/min',ratio)
+  assert ratio<1.25
