@@ -757,8 +757,12 @@ pub fn area_palettes(art: pepper.knight_scenery.Scenery) -> Vec<u8> {
     out
 }
 
-/// Letters and digits for carving into walls, after the scenery's own tiles. Colour 3 on the wall itself.
+/// Letters and digits for carving into walls, after the scenery's own tiles. Colour 3 on the wall itself. No sign uses
+/// Q, V, X, Y or Z: a plus has the first one's tile, and the wax cache the others'.
 pub const CARVED: u8 = 160
+pub const PLUS: u8 = CARVED + 26
+/// The wax cache's four tiles on the wall, row by row, in the colours of GLOW.
+pub const CACHE_TILES: [u8; 4] = [CARVED + 31, CARVED + 33, CARVED + 34, CARVED + 35]
 pub fn carved_letters() -> Vec<u8> {
     let out: Vec<u8> = []
     for glyph in 0..36u64 {
@@ -766,6 +770,25 @@ pub fn carved_letters() -> Vec<u8> {
             let bits: u8 = if row > 0 { font_row(glyph, row - 1) } else { 0 }
             out.push(bits)
             out.push(bits)
+        }
+    }
+    let plus = [0u8, 0, 0x10, 0x10, 0x7C, 0x10, 0x10, 0]
+    for row in 0..8u64 { for plane in 0..2u64 { out.items.set((PLUS - CARVED).to_u64() * 16 + row * 2 + plane, plus[row]) } }
+    // Outline and orange, 1 and 2 as a sprite, are 2 and 1 there.
+    let pixels: Vec<u8> = []
+    for i in 0..CACHE.len() { if CACHE.byte(i) == '.' || CACHE.byte(i) >= '1' && CACHE.byte(i) <= '3' { pixels.push(CACHE.byte(i)) } }
+    assert pixels.len() == 256
+    for n in 0..4u64 {
+        for row in 0..8u64 {
+            let (low, high) = (0u8, 0u8)
+            for x in 0..8u64 {
+                let c = pixels[(n / 2 * 8 + row) * 16 + n % 2 * 8 + x]
+                if c == '2' || c == '3' { low |= 0x80u8 >> x.to_u8() }
+                if c == '1' || c == '3' { high |= 0x80u8 >> x.to_u8() }
+            }
+            let at = (CACHE_TILES[n] - CARVED).to_u64() * 16 + row * 2
+            out.items.set(at, low)
+            out.items.set(at + 1, high)
         }
     }
     out

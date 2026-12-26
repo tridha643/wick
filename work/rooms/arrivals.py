@@ -74,10 +74,10 @@ def opening():
     g.step(60)
     assert not g.r('ambush')
     g.walk(3)
-    assert g.r('room') == 95 and len(living(g)) == 1
-    assert all(g.r('cells', 0x80+x) >= 0x80 for x in range(6))
+    assert g.r('room') == 95 and not living(g)
+    assert all(g.r('cells', 0x80+x) >= 0x80 for x in range(5))
     g.p.stop(save=False)
-    print('Broken Hall opens after two then three, Needle Pit has six safe cells and one fly')
+    print('Broken Hall opens after two then three, Needle Pit has five safe cells and no creature')
 
 
 if __name__ == '__main__':

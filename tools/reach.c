@@ -2,7 +2,8 @@
 //
 // Two answers, wrong in opposite directions on purpose:
 //   explore() is careful. It plays real button presses with a slower run and a lower jump than the game has, and
-//     treats any touch of spikes or wax as failure. What it reaches, a player reaches. Used for "can be crossed".
+//     treats any touch of spikes or wax as failure. A lantern bounces it once a flight, from right above. What it
+//     reaches, a player reaches. Used for "can be crossed".
 //   flood() is generous. Best jump, kill rush, last coyote frame, pogo off anything that can be pogoed.
 //     What it can't reach, nobody reaches. Used for "is really locked" and for every place someone may end up.
 //
@@ -19,7 +20,7 @@ enum { LEFT, RIGHT, UP, DOWN };
 
 // In the pocket check he can finish a roll already in progress but cannot start another.
 static int W, H, can, quick, onfoot;
-static u8 cell[16][16], mark[16][16];  // mark: 1 can be pogoed
+static u8 cell[16][16], mark[16][16];  // mark: bit 0 can be pogoed, bit 1 is a lantern
 static int run_cap, jump_v, wing_v, careful_dash, slow_cap;
 
 static int at(int x, int y) {
@@ -81,10 +82,17 @@ void setup(const u8 *cells, const u8 *marks, int w, int h, int abilities, int ca
     careful_dash = careful; slow_cap = 9;
 }
 
-typedef struct { int px, py, fx, fy, speed, face, vy, low; } Body;
+typedef struct { int px, py, fx, fy, speed, face, vy, low, sprung; } Body;
 // How a flight is steered: `d1` until frame t1, `d2` until t2, then hands off. The jump is held for `hold` frames.
 // At frame `special` it dashes (kind 1, towards `aim`) or beats its wings (kind 2).
 typedef struct { int d1, t1, d2, t2, hold, special, kind, aim, push, again, dash; } Plan;
+
+static void launch(Body b, int vy, int push, int tricks);
+static int over_lantern(int px, int py) {
+    int x = (px + 8) >> 4, y = (py + 26) >> 4;
+    return x < W && y < H && (mark[y][x] & 2) && abs(px - x * 16) <= 6 && y * 16 >= py + 16;
+}
+static int sprung_at[256][256];  // one bounce from each place is enough for a node
 
 static void fly(Body b, Plan p) {
     static const int dash_speed[] = {6, 6, 5, 4, 4, 3, 3, 3, 2, 2, 2, 2};
@@ -147,6 +155,10 @@ static void fly(Body b, Plan p) {
             int slide = 5 + grip / 4 - grip / 16;
             if (b.vy > slide) b.vy = slide;
         } else if (b.vy > 40) b.vy = 40;
+        if (b.vy >= 0 && !b.sprung && over_lantern(b.px, b.py)) {
+            b.sprung = 1;
+            if (sprung_at[b.px][b.py] != tick) { sprung_at[b.px][b.py] = tick; launch(b, -46, 0, 1); }
+        }
         if (touches(b.px, b.py, b.low, STICKY)) { if (b.vy < 0) b.vy = 0; b.speed = 0; p.kind = p.again = p.dash = 0; }
         b.fy += abs(b.vy);
         int fall = b.fy >> 4; b.fy &= 15;

@@ -1,6 +1,6 @@
 """Power proofs against the joined cart. Positions, loadouts and HP are fixtures.
 After the first input the combo scripts only press/release buttons and observe."""
-from proofs import (G, arena, ram, eq, LAMP_ROOM, FIGHT, AMBUSH, REST,
+from proofs import (G, arena, ram, eq, ARENA, FIGHT, AMBUSH, REST,
                     BRUTE, FLY, CRAWLER, WEAPON)
 import sys
 
@@ -95,7 +95,7 @@ def fight(oil=0,blade=0,gun=0,flare=255,hp=240,y=80,slots=(82,),**flags):
     g=arena()
     for n,v in dict(run_blade_temper=blade,run_ember_temper=gun,run_flare=flare,run_flare_time=150 if flare<5 else 0).items():g.w(n,v)
     g.w("run_oil_mask",oil);g.w('run_oil_mask',oil>>8,1)
-    g.goto(LAMP_ROOM,60,y,kind=FIGHT,area=1)
+    g.goto(ARENA,60,y,kind=FIGHT,area=1)
     g.clear()
     for n,v in (dict(layout=1,inv=240,glow=5,run_novice=0,run_met=0)|flags).items():g.w(n,v)
     for i,x in enumerate(slots):
@@ -110,7 +110,7 @@ def battle(mix,count,tough):
     g.crossing(1)
     g.walk(1)
     rest=next(i for i in range(16) if g.r('run_nodes',8*i)==REST)
-    g.goto(LAMP_ROOM,60,80,kind=FIGHT,area=1)
+    g.goto(ARENA,60,80,kind=FIGHT,area=1)
     g.clear()
     g.w('layout',1)
     g.w('glow',9)
@@ -183,9 +183,9 @@ def book_save():
     eq((book(h),h.wax(),h.r('power_best')),(0x408001,10,3))
     h.clear()
     h.w('px',60)
-    h.w('py',80)
+    h.w('py',112)
     h.w('layout',1)
-    h.put(0,BRUTE,82,80,240,1)
+    h.put(0,BRUTE,82,112,240,1)
     h.a(0,'open',200)
     h.step(2)
     press(h,'a 13 a 13 a 20')

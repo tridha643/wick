@@ -752,13 +752,17 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.ret_if(.C)
     p.op([0x21,0x30,0xCF,0xAF])
     for _ in 0..80u64 { p.op([0x22]) }
-    // Budget body and both neighbours first, then the stroke, then effects.
+    // Budget the name of a new combo first, body and both neighbours next, then the stroke, then effects.
     // Preserve OAM order for overlaps. E and B are the start and end offsets.
+    p.op([0x11,0,0xC0])
+    p.load("pw_front")
+    p.call("arm_range")
     p.load("arm_body")
-    p.op([0x5F,0x16,0xC0])
+    p.op([0x5F])
     p.load("arm_extras")
     p.call("arm_range")
-    p.op([0x1E,0])
+    p.load("pw_front")
+    p.op([0x5F])
     p.load("arm_body")
     p.call("arm_range")
     p.load("arm_extras")

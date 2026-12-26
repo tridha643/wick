@@ -307,16 +307,26 @@ class Player(Route):
         self.exit(1)
         assert self.visited == [92, 93, 94, 95], self.visited
 
-        # Launch from the last two solid cells before each bed of spikes.
-        for _ in range(40):
+        # Jump from the edge, strike down on the lantern over the spikes, and jump again off the bounce.
+        while r('px') < 70:
+            self.step('r')
+        self.step('rb', 20)
+        for _ in range(60):
+            if r('px') >= 106 and r('vy') < 128:
+                break
+            self.step('r')
+        self.step('rda', 6)
+        for _ in range(30):
+            if r('bounce'):
+                break
+            self.step('r')
+        assert r('bounce'), self.state()
+        self.step('r', 14)
+        self.step('rb', 20)
+        for _ in range(120):
             if r('room') != 95 or r('leave'):
                 break
-            x = r('px')
-            if r('ground') and any(12 <= i*16-x <= 30 and c == '^'
-                                   for i, c in enumerate(self.grid().g[-1])):
-                self.play('rb18 r2 rb18')
-            else:
-                self.play('ra6 r7')
+            self.step('r')
         self.step('', 35)
         assert r('room') == 96, self.state()
         for _ in range(40):

@@ -43,7 +43,10 @@ pub fn memory(mut p: pepper.sm83.Asm) {
     }
     assert at <= 0xCA64
     p.place("pw_causes",0xCA64)
+    let pop: u64 = 0
     p.place("pw_tiles", 0xCA70) // up to eight pairs of digits or marks
+    // Sprites in a name's upper row, the end of a banner in the sprite table, and where and how many the last pop has.
+    for name in ["pw_split","pw_front","pw_at","pw_shown"] { p.place(name, 0xCA78+pop); pop += 1 }
     p.place("pw_moves", 0xCA80) // mirrored ring, newest first
     p.place("pw_frames", 0xCA90)
     p.place("pw_ids", 0xCAA0)
@@ -607,7 +610,29 @@ priv fn slot(mut p: pepper.sm83.Asm, id: str, base: u8) {
 }
 
 priv fn fight(mut p: pepper.sm83.Asm) {
+    // The picture is drawn by now. A pop that changes here sends its tiles before the next one, so what's on screen
+    // of the old pop goes. Else its last sprites would show between the new ones.
     p.label("pw_tick")
+    p.load("pw_dirty")
+    p.op([0xF5])
+    clear(mut p,"pw_dirty")
+    p.call("pw_moment")
+    p.op([0xC1])
+    p.load("pw_dirty")
+    p.test_a()
+    p.when(.Z) { p => p.op([0x78]); p.store("pw_dirty"); p.ret() }
+    p.load("pw_shown")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.load("pw_at")
+    p.op([0x6F,0x26,0xC0,0x11,4,0,0xAF])
+    p.label("pw_hide")
+    p.op([0x77,0x19,0x05])
+    p.jump_if(.NZ,"pw_hide")
+    p.ret()
+
+    p.label("pw_moment")
     p.inc("pw_clock")
     p.load("run_flare")
     p.cp_var("power_active")
@@ -1366,7 +1391,7 @@ priv fn pair(mut p: pepper.sm83.Asm, a: u8, b: u8) {
 priv fn words() -> Vec<str> {
     let rows: Vec<str> = []
     for row in BOOK { rows.push("NEW ${row.0}") }
-    for word in ["WARM","LIT","BURNING","BLAZING","WICKED","BODY","BELL","WALL","CLASH","BACK"] { rows.push(word.clone()) }
+    for word in ["WARM","LIT","BURNING","BLAZING","WICKED","FLUNG","BELL","WALL","CLASH","BACK"] { rows.push(word.clone()) }
     for mark in ["^","v","NEW"] {
         for i in 15..23u64 { rows.push("$mark ${BOOK[i].0}") }
         for word in ["SPARK","SCATTER","GOB","LONG NEEDLE","WAX MINES","HALO","DRAIN JET","MOTH SWARM"] { rows.push("$mark $word") }
@@ -1425,9 +1450,11 @@ pub fn word_width(word: str) -> u64 {
     w
 }
 
-pub fn word_art(mut p: pepper.sm83.Asm, word: str) {
-    let w = word_width(word)
-    let tiles = (w+7)/8
+pub fn word_art(mut p: pepper.sm83.Asm, word: str) { word_row(mut p,word,(word_width(word)+7)/8,4) }
+
+/// `top` is the word's first line of the sprites' 16.
+priv fn word_row(mut p: pepper.sm83.Asm, word: str, tiles: u64, top: u64) {
+    let w = std.num.min(word_width(word),tiles*8)
     // Pad both ends so the outline continues across sprite boundaries.
     let columns: Vec<u8> = Vec.filled(tiles*8+2,0)
     let x = (tiles*8-w)/2+2
@@ -1447,10 +1474,10 @@ pub fn word_art(mut p: pepper.sm83.Asm, word: str) {
         for y in 0..16u64 {
             let ink: u8 = 0
             let edge: u8 = 0
-            if y >= 4 && y <= 10 {
+            if y >= top && y <= top+6 {
                 for dx in 0..8u64 {
                     let at = tile*8+dx+1
-                    let mask = 1u8 << (y-4).to_u8()
+                    let mask = 1u8 << (y-top).to_u8()
                     let near = columns[at-1] | columns[at] | columns[at+1]
                     if (columns[at] << 1 & mask) != 0 { ink |= 128u8 >> dx.to_u8() }
                     if ((near | (near << 1) | (near << 2)) & mask) != 0 { edge |= 128u8 >> dx.to_u8() }
@@ -1461,12 +1488,34 @@ pub fn word_art(mut p: pepper.sm83.Asm, word: str) {
     }
 }
 
+/// Half a name may lose the last column of its outline.
+priv fn sprites(word: str) -> u64 { (word_width(word)+6)/8 }
+
+/// A line of the screen holds ten sprites. A NEW name of more than five goes on two rows, cut where the wider one is
+/// narrowest and both fit the nine sprites a pop has. "" and the whole word when it stays on one.
+priv fn halves(n: u64, word: str) -> (str,str) {
+    let best = (word_width(word)+7)/8
+    let (upper,lower) = ("",word.clone())
+    if best <= 5 || n >= BOOK.len() { return (upper,lower) }
+    for i in 0..word.len() {
+        if word.byte(i) != ' ' { continue }
+        let (a,b) = (sprites(word[0..i]),sprites(word[i+1..word.len()]))
+        if a+b <= 9 && std.num.max(a,b) < best {
+            best = std.num.max(a,b)
+            upper = word[0..i].clone()
+            lower = word[i+1..word.len()].clone()
+        }
+    }
+    (upper,lower)
+}
+
 pub fn pictures(mut p: pepper.sm83.Asm) {
     let start = p.rom.len()
     let names = words()
     for i in 0..names.len() {
         p.label("pw_text$i")
-        word_art(mut p,names[i])
+        let (upper,lower) = halves(i,names[i])
+        if upper.len() > 0 { word_row(mut p,upper,sprites(upper),8); word_row(mut p,lower,sprites(lower),1) } else { word_art(mut p,lower) }
     }
     assert p.rom.len()-start <= 0x4000
     p.label("power_pictures_end")
@@ -1544,8 +1593,10 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.store("pw_wide")
     p.op([0x2A])
     p.store("pw_src")
-    p.op([0x7E])
+    p.op([0x2A])
     p.store("pw_src_hi")
+    p.op([0x7E])
+    p.store("pw_split")
     p.set("pw_follow",1)
     p.assign("pw_draw_at","frame")
     p.set("pw_life",60)
@@ -1557,8 +1608,11 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.label("pw_words")
     let names = words()
     for i in 0..names.len() {
-        p.addr(((word_width(names[i])+7)/8).to_u8(),"pw_text$i",0)
-        p.op([0])
+        let (upper,lower) = halves(i,names[i])
+        let above = if upper.len() > 0 { sprites(upper) } else { 0 }
+        let below = if above > 0 { sprites(lower) } else { (word_width(lower)+7)/8 }
+        p.addr((above+below).to_u8(),"pw_text$i",0)
+        p.op([above.to_u8()])
     }
 
     // m_hits is the ground weapon. Leave a full sprite row for the layout prompt.
@@ -1801,7 +1855,9 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.when_else(.C,{ p => p.add(160); p.op([0x22]) },{ p => p.op([0x36,170,0x2C,0x22]) })
     p.ret()
 
-    p.label("pw_draw")
+    // Before anything else is drawn. The first ten sprites of a line are the ones that show, and a NEW name comes once.
+    p.label("pw_banner")
+    clear(mut p,"pw_front pw_shown")
     p.load("pw_delay")
     p.test_a()
     p.when(.NZ) { p =>
@@ -1816,6 +1872,70 @@ priv fn notices(mut p: pepper.sm83.Asm) {
             })
         }
     }
+    p.load("power_pop")
+    p.cp(3)
+    p.ret_if(.NZ)
+    p.load("pw_badge")
+    p.cp(BOOK.len().to_u8())
+    p.ret_if(.NC)
+    p.assign("pw_shown","pw_wide")
+    clear(mut p,"pw_at")
+    p.op([0x5F])
+    p.load("py")
+    p.sub_var("cam_y")
+    p.op([0x4F])
+    p.load("pw_split")
+    p.test_a()
+    p.when_else(.Z,{ p =>
+        p.op([0x79])
+        p.sub(34)
+        p.when(.C) { p => p.a(0) }
+        p.add(16)
+        p.op([0x4F])
+        p.load("pw_wide")
+    },{ p =>
+        // Two rows over his flame, or under his feet where there's no room.
+        p.op([0x79])
+        p.cp(34)
+        p.when_else(.C,{ p => p.add(18+16) },{ p =>
+            p.sub(50)
+            p.when(.C) { p => p.a(0) }
+            p.add(16)
+        })
+        p.op([0x4F])
+        p.load("pw_split")
+        p.call("pw_row")
+        p.op([0x79,0xC6,16,0x4F])
+        p.load("pw_split")
+        p.op([0x47])
+        p.load("pw_wide")
+        p.op([0x90])
+    })
+    p.call("pw_row")
+    p.assign("pw_front","oam_i")
+    p.ret()
+
+    // A sprites from tile E on, around his middle, at height C.
+    p.label("pw_row")
+    p.op([0x57])
+    p.load("px")
+    p.sub_var("cam_x")
+    p.add(8)
+    p.op([0x47,0x7A,0x87,0x87,0x6F,0x78,0x95])
+    p.when(.C) { p => p.a(0) }
+    p.op([0x47,0x7D,0x87,0x67,0x3E,160,0x94,0xB8])
+    p.when(.C) { p => p.op([0x47]) }
+    p.op([0x78,0xC6,8,0x47])
+    p.load("oam_i")
+    p.op([0x6F,0x26,0xC0])
+    p.label("pw_letter")
+    p.op([0x71,0x2C,0x70,0x2C,0x73,0x2C,0x36,15,0x2C,0x1C,0x1C,0x78,0xC6,8,0x47,0x15])
+    p.jump_if(.NZ,"pw_letter")
+    p.op([0x7D])
+    p.store("oam_i")
+    p.ret()
+
+    p.label("pw_draw")
     p.load("pw_drop_left")
     p.test_a()
     p.when(.NZ) { p =>
@@ -1842,6 +1962,9 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.op([0x90])
     p.when(.C) { p => clear(mut p,"pw_life power_pop"); p.ret() }
     p.store("pw_life")
+    p.load("pw_front")
+    p.test_a()
+    p.ret_if(.NZ)
     p.load("pw_follow")
     p.test_a()
     p.when(.NZ) { p => p.assign("pw_x","px"); p.assign("pw_y","py") }
@@ -1948,7 +2071,11 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.cp(161)
     p.ret_if(.NC)
     p.store("oam_i")
-    p.op([0x95,0x6F,0x26,0xC0,0xAF])
+    p.op([0x95])
+    p.store("pw_at")
+    p.op([0x6F,0x26,0xC0])
+    p.assign("pw_shown","pw_wide")
+    p.op([0xAF])
     p.label("pw_oam")
     p.op([0x71,0x2C,0x70,0x2C,0x22,0x73,0x2C,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x3C,0x3C,0xBA])
     p.jump_if(.C,"pw_oam")

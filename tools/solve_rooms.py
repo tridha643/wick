@@ -134,7 +134,7 @@ class Space:
                 cells.append(SLICK if shut and (x, y) in doors else ROCK if c == '#' else SLICK if c == '~' else LEDGE if c == '-' else HAZARD if c in '^v'
                              else (AIR if (x, y) in broken else ROCK) if c == '=' else SLICK if c == '|' else (AIR if lever else SLICK) if c == ':'
                              else (AIR if burnt else SLICK) if c == '%' else (AIR if lever else WATER) if c in 'ue' else (AIR if burnt else STICKY) if c == 'i' else AIR)
-                marks.append(c in '^obdpDP')
+                marks.append((c in '^obdpDP') + 2 * (c == 'o'))
         s.cells = bytes(cells)
         s.L = lib()
         s.L.setup(s.cells, bytes(marks), r.w, r.h, can & 7, int(careful), int(quick), int(onfoot))

@@ -37,6 +37,7 @@ Step A is in the project, and so is the run: `knight_run` and all 97 rooms are w
 | `power_move` | a move starts to count | C = the move | |
 | `power_hurt` | the hero is hurt, before he loses anything, so `kills` is still there | C = damage, `run_pain`. In B3's own routine call nothing that changes `masks`: the engine asks `run_hurt` right after | |
 | `power_wax` | a drop reaches him, just before it's counted. At a doorway, the drops still flying all arrive at once | C = 1 | |
+| `power_banner` | first of all sprites, for the `NEW …` name, which shows once and must be whole. Freezes too | | |
 | `power_draw` | last of all sprites, so the first to be dropped. Freezes too. `call "sprite"` with `s_x` `s_y` `s_tile` `s_attr` draws one 8x16 | | |
 | `page_open` | a press that opens a page | C = the page. Return when it closes, with room, picture and colours back. **Today it goes to the engine's stand-in, `plain_pages`**, which buys or takes the thing without showing anything | A, see below |
 | `arm_look` | a weapon was taken in hand, and at every start | C = weapon | |
@@ -48,7 +49,7 @@ Step A is in the project, and so is the run: `knight_run` and all 97 rooms are w
 |---|---|---|---|---|---|
 | 0 SLASH, 1 UP, 2 DOWN | the blade | 0 THROUGH | rolled through something that would have hurt, once a roll | 0 START | |
 | 3 SHOT | | 1 BOUNCE | off anything | 1 WEAPON | Start beside a weapon |
-| 4 BODY | a thrown body hit it | 2 THROW | a kill sent a body flying | 2 STALL, 3 FORGE, 4 OILS | |
+| 4 BODY, "FLUNG" on the screen | a thrown body hit it | 2 THROW | a kill sent a body flying | 2 STALL, 3 FORGE, 4 OILS | |
 | 5 BELL | a bell was rung: damage 0, DE = the bell | 3 TURN | | 5 CABINET, 6 PRIZE, 7 MIRROR | |
 | 6 WALL | only in `power_kill` | 4 JUMP | wings too | 8 TITLE, 9 DEATH, 10 ENDING | |
 | 7 FINISH | damage = what it had left; the answer is ignored | 5 RETURN | a throw slashed back | | |

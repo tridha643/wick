@@ -50,10 +50,10 @@ const AREA_BANK: u8 = 8
 pub fn slice() -> Vec<Room> {
     [
         Room { name: "waking", area: 0, map_x: 0, map_y: 0, left: "", right: "small lamp", up: "", down: "", grid: "################ #..............# #..............# #......$....ccc# ###...---...---# #.=............. #$=.....#....... ################ ################" },
-        Room { name: "small lamp", area: 0, map_x: 1, map_y: 0, left: "waking", right: "broken hall", up: "", down: "", grid: "########## #........# #........# #........# .......... .....L.... ########## ##########" },
+        Room { name: "small lamp", area: 0, map_x: 1, map_y: 0, left: "waking", right: "broken hall", up: "", down: "", grid: "########## #........# #........# #........# #........# #........# .......... .....L.... ########## ##########" },
         Room { name: "broken hall", area: 0, map_x: 2, map_y: 0, left: "small lamp", right: "needle pit", up: "", down: "", grid: "################ ##............## #..............# #.....$........# #...#####......# #..............# #.........---..# #............... ......---....... ................ ################ ################", waves: "c69 c99/f73 F93 c89" },
-        Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# ...........f...# ................ .......o........ ######...###.### ######^^^###^###" },
-        Room { name: "great hall", area: 0, map_x: 4, map_y: 0, left: "needle pit", right: "area 0", up: "", down: "", grid: "################ #..............# #..............# #..............# #..............# #......G.......# #....#####.....# #..............# ####.......##### #............### .....----....... ..............$. ################ ################", waves: "c7b c9b/fa7 f59 cbb/Cbb c3b f59 fa9" },
+        Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# ...............# ................ .......o........ #####.......#### #####^^^^^^^####" },
+        Room { name: "great hall", area: 0, map_x: 4, map_y: 0, left: "needle pit", right: "area 0", up: "", down: "", grid: "################ #..............# #..............# #..............# #..............# #......G.......# #....#####.....# #..............# ####.......##### #............### .....----....... .............$.. ################ ################", waves: "c7b c9b/fa7 f59 cbb/Cbb c3b f59 fa9" },
     ]
 }
 
@@ -101,12 +101,14 @@ pub const CARVINGS: [(str, u64, u64, str, str); 17] = [
     ("needle pit",3,6,"DOWN A TO",""),
     ("needle pit",3,8,"BOUNCE ON",""),
     ("needle pit",3,10,"LANTERN",""),
-    ("great hall",9,15,"HOLD DOWN",""),
-    ("great hall",9,17,"A TO HEAL",""),
+    ("great hall",9,15,"DOWN + A",""),
+    ("great hall",9,17,"HOLD TO HEAL",""),
 ]
 
 pub fn carving(line: str, i: u64) -> u8 {
     if i>=line.len() || line.byte(i)==' ' { return 0 }
+    if line.byte(i)=='+' { return pepper.knight_art.PLUS }
+    assert !"QVXYZ".contains(line[i..i+1])
     pepper.knight_art.CARVED+pepper.knight_art.glyph_index(line.byte(i))
 }
 
@@ -542,7 +544,7 @@ pub fn add_beams(mut tiles: Vec<u8>, hall: bool) {
 }
 
 /// Per side: count, then each cell's location and four tiles and colours for each state.
-/// A floor beam stays below the lip. Keep shelves, signs and lamps in front of the light.
+/// A floor beam stays below the lip. Keep shelves, signs, lamps and wax caches in front of the light.
 priv fn beams(mut out: Vec<u8>, r: Room, c: Canvas) {
     let w = r.width()
     let h = r.height()
@@ -560,7 +562,7 @@ priv fn beams(mut out: Vec<u8>, r: Room, c: Canvas) {
                 let x = [depth, w-1-depth, k, k][side]
                 let y = [k, k, depth, h-1-depth][side]
                 let letter = r.letter(x, y)
-                if letter != '.' && letter != '*' && letter != '$' { continue }
+                if letter != '.' && letter != '*' { continue }
                 out.push((16*y + x).to_u8())
                 let tiles: Vec<u8> = []
                 let attrs: Vec<u8> = []
