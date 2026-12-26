@@ -94,7 +94,7 @@ def alignment(g, n, name):
                 if bounds(y,x,x+1):
                     assert line(g,y)[x] in '<>', (name,'margin',x,y)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
-        centered(0,5 if n==BOOK else 1,15 if n==BOOK else 19,2)
+        centered(0,5 if n in (BOOK,CONTROLS) else 1,15 if n in (BOOK,CONTROLS) else 19,2)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS):
         count = 5 if read(g,'run_met')&1 else 4
         centers = list(range(80-(count-1)*8,81+(count-1)*8,16))
@@ -102,6 +102,8 @@ def alignment(g, n, name):
         for i,x in enumerate(centers):
             assert bounds(2,x//8-1,x//8+1)==(x-2,x+1), (name,x)
             assert (img.getpixel((x,19))==(248,232,160))==(active==i), (name,x,i)
+    if n in (BOOK,CONTROLS):
+        gap(img,16,24)
     if n==MAP:
         for r in (14,16):
             edges(r)
@@ -117,9 +119,13 @@ def alignment(g, n, name):
             edges(r,1,8)
             edges(r,9,19)
     if n==CONTROLS:
-        for r in range(3,16):
-            edges(r)
-        centered(16)
+        spaces = []
+        for r in range(3,16,2):
+            edges(r,1,10)
+            edges(r,11,19)
+            if r!=15:
+                spaces.append(gap(img,r*8,(r+2)*8,8,56))
+        assert len(set(spaces))==1, spaces
     if n==ARMS:
         assert bounds(14)[0]<=10, name
         gap(img,88,112)
@@ -140,8 +146,15 @@ def alignment(g, n, name):
             if bounds(10,x,x+2):
                 centered(10,x,x+2)
     if n==BOOK:
-        for r in (4,7,10,13):
-            edges(r)
+        for r in (3,8,13):
+            if not line(g,r).strip():
+                continue
+            assert bounds(r)[0]<=10
+            if '+' in line(g,r):
+                edges(r)
+            gap(img,8*r,8*r+8)
+            if r<13 and line(g,r+5).strip():
+                gap(img,8*r+8,8*r+40)
     if n==CARD:
         centered(12)
     if n==FORGE:
@@ -616,7 +629,7 @@ def maps():
         assert line(g,16)[13:19]=='003100'
         m = g.p.memory
         assert m[1,0x9c00+5*32+3]==4  # both rooms visited
-        assert m[0xfe04:0xfe0c]==[140,62,196,1,140,70,198,1]
+        assert m[0xfe04:0xfe0c]==[138,62,196,1,138,70,198,1]
         frames = []
         for _ in range(32):
             frames.append(m[0xfe02])
@@ -627,6 +640,40 @@ def maps():
         tap(g,'start',14)
         finish(g)
     print('Crossing 1/2/3 rooms, five area maps, five flares, two candle frames')
+
+
+def art_match(g, ref):
+    # Keep the common ROM heading. Compare the art in RGB555.
+    with Image.open(ROOT/'work/art/menus/new'/ref) as art:
+        expected = art.convert('RGB').point(lambda t:t&248)
+    box = (0,24,160,144)
+    assert g.p.screen.image.convert('RGB').crop(box).tobytes()==expected.crop(box).tobytes(), ref
+
+
+def leaves():
+    g = game(1)
+    g.w('pg_book_bits',7)
+    g.w('pg_book_bits',0xd0,1)
+    g.w('pg_book_bits',2,2)
+    g.w('pg_read0',7)
+    g.w('pg_read0',0x90,1)
+    g.w('pg_read0',2,2)
+    g.step(3)
+    tap(g,'start')
+    turn(g,'left')
+    turn(g,'left')
+    art_match(g,'combos.png')
+    for _ in range(4):
+        turn(g,'down')
+    shot(g,BOOK,'New combo')
+    art_match(g,'combos_2.png')
+    turn(g,'down')
+    shot(g,BOOK,'Signatures')
+    art_match(g,'combos_3.png')
+    turn(g,'up')
+    assert g.p.memory[1,0x9c00+13*32+1]==1
+    tap(g,'start',14)
+    finish(g)
 
 
 def rack():
@@ -642,11 +689,7 @@ def rack():
     turn(g,'right')
     for ref in ('weapons_2.png','weapons.png'):
         turn(g,'down')
-        # Keep the common ROM heading. Compare the art in RGB555.
-        with Image.open(ROOT/'work/art/menus/new'/ref) as art:
-            expected = art.convert('RGB').point(lambda t:t&248)
-        box = (0,24,160,144)
-        assert g.p.screen.image.convert('RGB').crop(box).tobytes()==expected.crop(box).tobytes(), ref
+        art_match(g,ref)
     shot(g,ARMS,'In hand')
     marks = []
     for _ in range(32):
@@ -694,11 +737,12 @@ def menus():
     assert read(g,'pg_choice') == 2
     turn(g,'right')
     entries = []
-    for i in range(6):
+    for i in range(8):
         assert read(g,'pg_choice') == i
-        assert f"{i+1}/6" in line(g,1)
+        assert f"{i+1}/8" in line(g,1)
+        alignment(g,BOOK,f'Leaf {i+1}')
         shot(g,BOOK,'Book' if i==0 else None)
-        for row in range(4,16,3):
+        for row in (3,8,13):
             name = line(g,row)[1:14].strip()
             if name:
                 entries.append(name)
@@ -708,13 +752,8 @@ def menus():
     turn(g,'right')
     shot(g,CONTROLS,'Controls 1')
     def controls(layout):
-        assert line(g,3).split()==['JUMP',('B','UP')[layout]]
-        assert line(g,6).split()==(['SHOOT','HOLD','A'] if not layout else ['SHOOT','B'])
-        assert line(g,10).split()==['WALL','KICK',('B','UP')[layout]]
-        assert line(g,11).split()==['SHELF','DROP','DOWN','B']
-        assert line(g,13).split()==['HEAL','HOLD','DOWN','A']
-        assert line(g,14).split()==['TAKE/REST',('UP','SELECT')[layout]]
-        assert line(g,16).strip()=='A CHANGE BUTTONS'
+        assert line(g,1)[16:19]==f"{layout+1}/2"
+        art_match(g,('controls.png','controls_2.png')[layout])
     for key in ('up','down'):
         turn(g,key)
         controls(0)
@@ -955,6 +994,7 @@ def play():
     stock()
     menus()
     rack()
+    leaves()
     maps()
     hints()
     payments()

@@ -26,7 +26,7 @@ const CREDITS: u8 = 17
 // Returns A = 0 cancel, 1 done/continue, 2 new, 3 erased, 4 drop B/C/D.
 pub fn player(mut p: pepper.sm83.Asm) {
     let at: u64 = 0xCF80
-    for name in "pg_id pg_arg pg_level pg_bits pg_result pg_choice pg_count pg_hand pg_source pg_index pg_swap pg_hold pg_note pg_next pg_keys pg_first pg_extra pg_item pg_row pg_col pg_mask pg_n pg_x pg_y pg_i pg_mark_y pg_k pg_cost pg_cost2 pg_low pg_high pg_rem pg_digit pg_layout_was pg_now pg_fork_col pg_color pg_timer pg_max pg_slot pg_temp pg_held pg_code pg_tone pg_film pg_delay pg_frame pg_countdown pg_limit pg_offset pg_saved_split pg_initial pg_unread pg_seen pg_can_wear pg_marks pg_saved_marks".split(" ") {
+    for name in "pg_id pg_arg pg_level pg_bits pg_result pg_choice pg_count pg_hand pg_source pg_index pg_swap pg_hold pg_note pg_next pg_keys pg_first pg_extra pg_item pg_row pg_col pg_mask pg_n pg_x pg_y pg_i pg_mark_y pg_k pg_cost pg_cost2 pg_low pg_high pg_rem pg_digit pg_layout_was pg_now pg_fork_col pg_color pg_timer pg_max pg_slot pg_temp pg_held pg_code pg_tone pg_film pg_delay pg_frame pg_countdown pg_limit pg_offset pg_saved_split pg_initial pg_unread pg_seen pg_can_wear pg_marks pg_saved_marks pg_read0 pg_read1 pg_read2".split(" ") {
         p.place(name, at)
         at += 1
     }
@@ -245,7 +245,7 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
         for v in 0..2u64 {
             for y in 0..8u64 {
                 let k = (dot.to_u64()-52+v)*16+y*2
-                let bits: u8 = if y==3 || y==4 { 3 } else if y==2 || y==5 { 1 } else { 0 }
+                let bits: u8 = if y==2 || y==3 { 3 } else if y==1 || y==4 { 1 } else { 0 }
                 upper.items.set(k,if v==0 { 255-bits } else { 255 })
                 upper.items.set(k+1,bits)
             }
@@ -272,12 +272,7 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
         let frame = source(p,"ui_rooms")
         for k in 0..64u64 { upper.items.set(35*16+k,p.rom[frame+k]) }
     }
-    if name=="controls" {
-        for y in 3..18u64 {
-            for x in 0..20u64 { plane.items.set(y*32+x,0) }
-        }
-    }
-    if name=="weapons" {
+    if name=="weapons" || name=="controls" || name=="combos" {
         // Keep the plate above the brass line. The rack is in weapon order.
         for y in 3..18u64 {
             for x in 0..20u64 {
@@ -459,7 +454,9 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             continue
         }
         copy(mut p,"pg_${n}_top",0,TOP,41)
-        if n=="weapons" {
+        if n=="controls" {
+            copy(mut p,"ui_keys",0,PICS,14)
+        } else if n=="weapons" {
             copy(mut p,"pg_frame_edge",0,FRAME_A,8)
             copy(mut p,"pg_frame_edge",128,FRAME_B,8)
             copy(mut p,"ui_marks",0,PICS,2)
@@ -1724,6 +1721,13 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.set("pg_hold",1)
     p.jump("pg_redraw")
     p.label("pg_start_game")
+    // On continue, only discoveries made this session can be new.
+    clear(mut p,"pg_read0 pg_read1 pg_read2")
+    p.load("pg_choice")
+    p.test_a()
+    p.when(.Z) { p =>
+        for i in 0..3u64 { p.load_at("pg_book_bits",i); p.store_at("pg_read0",i) }
+    }
     p.load("pg_choice")
     p.op([0x3C])
     p.store("pg_result")
@@ -1807,26 +1811,34 @@ fn pages(mut p: pepper.sm83.Asm) {
     p.jump("pg_choices")
     p.label("pg_controls")
     p.call("pg_skin_controls")
+    // Each key digit is one tile of ui_keys, including the three
+    // contiguous parts of START (89A) and SELECT (BCD).
     let moves = [
-        ("JUMP","B","UP"), ("HIGHER","B B","UP UP"), ("SLASH","A","A"),
-        ("SHOOT","HOLD A","B"), ("ROLL","DOWN B","DOWN B"), ("DASH","TAP SIDE 2X","TAP SIDE 2X"),
-        ("SLIDE","HOLD TO WALL","HOLD TO WALL"), ("WALL KICK","B","UP"),
-        ("SHELF DROP","DOWN B","DOWN B"), ("BOUNCE","AIR DOWN A","AIR DOWN A"),
-        ("HEAL","HOLD DOWN A","HOLD DOWN A"), ("TAKE/REST","UP","SELECT"), ("COMPARE","START","START")
+        ("JUMP","1","2"), ("SLASH","0","0"),
+        ("HIGHER","11","22"), ("SHOOT","05","1"),
+        ("BOUNCE","30","30"), ("HEAL","305","305"),
+        ("ROLL","31","31"), ("TAKE","2","BCD"),
+        ("DASH","44","44"), ("LOOK","89A","89A"),
+        ("SLIDE","645","645"), ("DROP","731","731"),
+        ("KICK","61","62"), ("HOLD","5","5")
     ]
+    keys(mut p,15,1,"0")
+    p.load("layout")
+    p.add(2)
+    cell(mut p,16,1,1)
+    text(mut p,17,1,1,"/2")
     for i in 0..moves.len() {
         let m = moves[i]
-        let y = i+3
-        text(mut p,LEFT,y,LABEL,m.0)
-        if m.1==m.2 { text(mut p,RIGHT+1-m.1.len(),y,VALUE,m.1) }
+        let y = 3+i/2*2
+        let end = if i%2==0 { 9u64 } else { RIGHT }
+        text(mut p,LEFT+10*(i%2),y,if m.0=="HOLD" { 0u8 } else { 1u8 },m.0)
+        if m.1==m.2 { keys(mut p,end,y,m.1) }
         else {
             p.load("layout")
             p.test_a()
-            p.when_else(.Z,{ p => text(mut p,RIGHT+1-m.1.len(),y,VALUE,m.1) },
-                { p => text(mut p,RIGHT+1-m.2.len(),y,VALUE,m.2) })
+            p.when_else(.Z,{ p => keys(mut p,end,y,m.1) },{ p => keys(mut p,end,y,m.2) })
         }
     }
-    center(mut p,FOOT,VALUE,"A CHANGE BUTTONS")
     p.ret()
     chart(mut p)
     choices(mut p)
@@ -1861,14 +1873,14 @@ fn map_art(mut p: pepper.sm83.Asm) {
     p.label("ui_pg_flare")
     for i in 0..5u64 {
         let at = source(p,"ui_flares")+i*192
-        // Twelve visible lines at y=124 leave the same eight-pixel
+        // Fourteen visible lines at y=122 leave the same eight-pixel
         // bottom margin as the digits alongside.
         for half in 0..2u64 {
-            for y in [0u64,1,3,4,5,7,8,10,11,12,14,15] {
+            for y in [0u64,1,2,3,4,5,7,8,9,10,11,12,14,15] {
                 let start = at+half*32+y*2
                 p.op([p.rom[start],p.rom[start+1]])
             }
-            for _ in 0..8u64 { p.op([0]) }
+            for _ in 0..4u64 { p.op([0]) }
         }
     }
 }
@@ -2050,15 +2062,17 @@ fn chart(mut p: pepper.sm83.Asm) {
         p.load("run_nights")
         p.test_a()
         p.when(.NZ) { p =>
+            copy(mut p,"ui_keys",0,PICS+68*16,1)
+            p.a(196)
+            cell(mut p,RIGHT,12,2)
             p.load("run_night")
             p.test_a()
-            p.when_else(.Z,{ p => center(mut p,10,1,"NORMAL NIGHT") },{ p =>
-                text(mut p,3,10,1,"COLDER NIGHT")
+            p.when_else(.Z,{ p => text(mut p,LEFT,12,1,"NORMAL NIGHT") },{ p =>
+                text(mut p,LEFT,12,1,"COLDER NIGHT")
                 p.load("run_night")
                 p.add(1)
-                cell(mut p,16,10,4)
+                cell(mut p,14,12,1)
             })
-            center(mut p,12,4,"A CHANGE NIGHT")
         }
     }
     let areas = ["crossing","rootwell","belfry","cistern","mothwood","the_hall"]
@@ -2124,7 +2138,7 @@ fn chart(mut p: pepper.sm83.Asm) {
     tile_set(mut p,"pg_flare",4,68)
     p.io(0x70,3)
     word(mut p,0x21,0xD004)
-    for v in [140u8,62,196,1,140,70,198,1] { p.op([0x36,v,0x23]) }
+    for v in [138u8,62,196,1,138,70,198,1] { p.op([0x36,v,0x23]) }
     p.io(0x70,2)
     word(mut p,0x11,pos(9,FOOT))
     p.load("run_flare_time")
@@ -2675,20 +2689,33 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
+fn keys(mut p: pepper.sm83.Asm, end: u64, y: u64, keys: str) {
+    for j in 0..keys.len() {
+        let c = keys.byte(j)
+        let id = if c<='9' { c-'0' } else { c-'A'+10 }
+        p.a(128+id)
+        cell(mut p,end+1-keys.len()+j,y,match id { 0=>2u8, 1=>7u8, 6=>3u8, 7=>4u8, _=>1u8 })
+    }
+}
+
 fn book(mut p: pepper.sm83.Asm) {
     p.label("pg_book_page")
-    p.set("pg_count",6)
+    p.set("pg_count",8)
     p.call("pg_skin_combos")
-    copy(mut p,"ui_moves",0,PICS,48)
-    copy(mut p,"ui_slots",pepper.knight_ui.icon("unknown").to_u64()*64,PICS+48*16,4)
+    p.set("pg_extra",1)
+    copy(mut p,"ui_moves_low",0,PICS,72)
+    copy(mut p,"ui_rack",48*16,PICS+72*16,6)
+    copy(mut p,"ui_keys",3*16,TOP+40*16,1)
+    p.a(92)
+    cell(mut p,15,1,1)
     p.load("pg_choice")
-    p.op([0x87,0x87])
+    p.op([0x47,0x87,0x80])
     p.store("pg_i")
     p.load("pg_choice")
     p.add(2)
-    cell(mut p,16,1,4)
-    text(mut p,17,1,3,"/6")
-    p.set("pg_row",4)
+    cell(mut p,16,1,1)
+    text(mut p,17,1,1,"/8")
+    p.set("pg_row",3)
     p.label("pg_entry")
     p.load("pg_i")
     p.cp(23)
@@ -2696,8 +2723,16 @@ fn book(mut p: pepper.sm83.Asm) {
     p.op([0x47,0xE6,7])
     get(mut p,"pg_masks")
     p.op([0x4F,0x78,0x0F,0x0F,0x0F,0xE6,3])
+    p.op([0x47])
     get(mut p,"pg_book_bits")
-    p.op([0xA1])
+    p.op([0xA1,0x4F,0x78])
+    get(mut p,"pg_read0")
+    // 0 locked, 1 already seen, 2 first look. Mark only this leaf.
+    p.op([0xA1,0x47,0x79,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xB6,0x77,0x78,0xB7,0x3E,1])
+        p.when(.Z) { p => p.a(2) }
+    }
     p.store("pg_mask")
     p.load("pg_i")
     p.op([0x6F,0x26,0,0x29,0x29,0x29,0x29,0x29])
@@ -2705,23 +2740,23 @@ fn book(mut p: pepper.sm83.Asm) {
     p.op([0x19])
     p.load("pg_row")
     p.call("pg_row_de")
-    p.op([0x13,6,13,14,LABEL])
+    p.op([0x13,6,13])
     p.load("pg_mask")
     p.test_a()
-    p.when_else(.NZ,{ p => p.call("pg_line") },{ p =>
+    p.when_else(.NZ,{ p =>
+        p.op([0x4F])
+        p.call("pg_line")
+        p.op([14,4])
+    },{ p =>
         p.op([14,3])
-        p.label("pg_secret")
-        p.op([0x2A,0xB7])
-        p.when(.NZ) { p => p.a(glyph('?')) }
-        p.call("pg_cell")
-        p.op([5])
-        p.jump_if(.NZ,"pg_secret")
+        for _ in 0..3u64 { p.a(glyph('?')); p.call("pg_cell") }
+        p.op([1,13,0,9,0x7B,0xC6,10,0x5F,14,3])
     })
     p.op([0x23,0x2A,0xE5,0xB7])
     p.when(.NZ) { p =>
         p.cp(100)
         p.when(.C) { p => p.op([0x13]) }
-        p.op([0x67,0x13,14,VALUE])
+        p.op([0x67,0x13])
         p.a(glyph('+'))
         p.call("pg_cell")
         p.op([0x7C])
@@ -2742,22 +2777,22 @@ fn book(mut p: pepper.sm83.Asm) {
         p.set("pg_color",3)
         p.load("pg_k")
         p.test_a()
-        p.when(.NZ) { p => p.op([6,12]) }
+        p.when(.NZ) { p => p.set("pg_color",11); p.op([6,0]) }
     },{ p =>
         p.op([0x78])
         get(mut p,"pg_move_palettes")
         p.store("pg_color")
     })
-    p.op([0x78,0x87,0x87,0xC6,128,6,2,14,2,0xD1,0xD5])
+    p.op([0x78,0x87,0x80,0x87,0xC6,128,6,2,14,3,0xD1,0xD5])
     p.call("pg_picture")
-    p.op([0xD1,0x13,0x13])
+    p.op([0xD1,0x13,0x13,0x13])
     p.inc("pg_k")
     p.dec("pg_n")
     p.op([0xE1])
     p.jump_if(.NZ,"pg_move_icon")
     p.inc("pg_i")
     p.load("pg_row")
-    p.add(3)
+    p.add(5)
     p.store("pg_row")
     p.cp(16)
     p.jump_if(.C,"pg_entry")
