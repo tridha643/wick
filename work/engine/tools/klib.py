@@ -54,14 +54,14 @@ class G:
         s.w('run_room',room); s.w('run_flip',flip); s.w('run_arrive',side); s.w('run_kind',kind); s.w('run_reward',reward); s.w('run_smoke_here',0); s.w('run_state',state,s.r('run_node'))
         for i in range(4): s.w('run_exits',exits[i],i); s.w('run_locks',0,i); s.w('run_offer',offer[i],i)
         if area is not None: s.w('run_area',area)
-        s.w('leave',0x81+side)
+        s.w('begun',1); s.w('leave',0x81+side)
     def goto(s,room,x=None,y=None,**k):
         s.door(room,**k); s.step(45); s.w('dir',0); s.w('face',0)
         if x is not None: s.w('px',x); s.w('py',y); s.w('safe_x',x); s.w('safe_y',y); s.w('vy',0)
         s.step(20)
     def walk(s,to,side=1,wait=60):
         "through a door of the run itself, to node `to` or, from the opening or the Crossing, to 0x80 + an area"
-        s.w('run_exits',to,side); s.w('run_locks',0,side); s.w('leave',side+1); s.step(wait)
+        s.w('run_exits',to,side); s.w('run_locks',0,side); s.w('begun',1); s.w('leave',side+1); s.step(wait)
     def crossing(s,area=None):
         "from the opening to the Crossing, and through one of its doors. All but the first open only once a Great Lamp is lit"
         s.walk(0x80)

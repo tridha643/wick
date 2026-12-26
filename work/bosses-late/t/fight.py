@@ -12,7 +12,7 @@ class Log:
         g.p.hook_register(0,SYM['sfx_world'],lambda _: s.snd.append((s.n+1,SND[reg.A] if reg.A<len(SND) else reg.A)),None)
 class Hero:
     """Keys for one frame. Presses are edges, so slashes let go in between."""
-    def __init__(s,g): s.g=g; s.cool=0; s.t=0; s.queue=[]; s.fight=True
+    def __init__(s,g): s.g=g; s.cool=0; s.t=0; s.queue=[]; s.held=(); s.fight=True
     def v(s,n,o=0): return s.g.p.memory[SYM[n]+o]
     def x(s): return s.v('px')+8
     def ready(s): return s.v('roll_time')==0 and s.v('roll_wait')==0 and s.v('ground')
@@ -33,11 +33,16 @@ class Hero:
             q=[m[b,at+i] for i in range(17)]; at+=17; out.append((t,q[3],q[10],q[11],q[13])); t+=q[14] if low and q[14] else q[0]
         return out
     def jump(s,n=14,d=()): s.queue=[('a',*d)]*n+[d]*2; return s.queue.pop(0)
+    def steady(s,keys):
+        """A quick second step is a dash now. These bots walk and roll, so they wait for the first tap to run out."""
+        for side,bit in (('right',1),('left',2)):
+            if side in keys and side not in s.held and 'down' not in keys and s.v('tap_wait') and s.v('tap_side')==bit: keys=tuple(k for k in keys if k!=side)
+        s.held=keys; return keys
     def frame(s):
         s.t+=1; s.cool-=1
         if s.v('stop')==0 or not s.queue: k=s.queue.pop(0) if s.queue else (s.think() or ()); s.last=k
         else: k=s.last
-        s.g.hold(*k)
+        s.g.hold(*s.steady(k))
     def things(s,only=lambda q:True):
         v=s.v; T=[]
         for i in range(8):

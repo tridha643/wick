@@ -24,7 +24,7 @@ class Log:
         g.p.hook_register(0,SYM['wait_frame'],wf,None)
 class Hero:
     """Keys for one frame. Presses are edges, so `tap` lets go in between."""
-    def __init__(s,g): s.g=g; s.cool=0; s.t=0; s.rolling=0; s.queue=[]; s.stat={}
+    def __init__(s,g): s.g=g; s.cool=0; s.t=0; s.rolling=0; s.queue=[]; s.held=(); s.stat={}
     def v(s,n,o=0): return s.g.p.memory[SYM[n]+o]
     def x(s): return s.v('px')+8
     def seen(s,r): return True
@@ -39,9 +39,14 @@ class Hero:
         s.queue=[s.face(x)]*2+[k]*2 if need else [k]*2+[()]*1
         return s.queue.pop(0)
     def jump(s,n=14,d=()): s.queue=[('a',*d)]*n+[d]*2
+    def steady(s,keys):
+        """A quick second step is a dash now. These bots walk and roll, so they wait for the first tap to run out."""
+        for side,bit in (('right',1),('left',2)):
+            if side in keys and side not in s.held and 'down' not in keys and s.v('tap_wait') and s.v('tap_side')==bit: keys=tuple(k for k in keys if k!=side)
+        s.held=keys; return keys
     def frame(s):
         s.t+=1; s.cool-=1
         if s.queue: k=s.queue.pop(0)
         else: k=s.think() or ()
-        s.g.hold(*k)
+        s.g.hold(*s.steady(k))
     def think(s): return ()
