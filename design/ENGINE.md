@@ -334,7 +334,7 @@ Three lines of health along the top edge, white flash when hit, the half-way mom
 
 **Songs elsewhere:** `song_here` picks the region's, `new_song` runs at every doorway, and `area_song` starts it over. The Crossing's grows with each lit lamp. `cue` plays a short tune (a rest room, the shrine's gift) and the region's song comes back when it ends or at the next doorway. `song_tick` sets `mu_heat` every 16 frames: 0 calm, 1 while anything lives, 2 from a chain of four, 3 at WICKED. The tunes for the Great Lamp, the gift and a run's death replace the old long effects there, so the two never sound together. The effects play over the songs as before. Drums and plucks take the pulse and noise voices only while no effect has them (`mu_borrow`).
 
-**What waits for the picture:** `run_tick`, `power_tick` and `song_tick` run after `draw_sprites`. The weapons thin overfull lines only when drawing is done by line 76, and the busiest frame gets there at 74, so put nothing before it that can wait.
+**What waits for the picture:** `run_tick`, `power_tick` and `song_tick` run after `draw_sprites`. The weapons thin overfull lines only when drawing is done by line 76, and their busiest frame only just makes it, so put nothing before it that can wait.
 
 **Music:** a room with a boss never plays the area's song. It's quiet from the moment he comes in, the row's `song` starts as the doors shut, after the win comes the Great Lamp's short tune, and then it's quiet until he leaves the room. That holds after dying, loading and coming back too. `area_song` sees to it, so call that and never `music_start` with an area's number.
 
@@ -353,7 +353,7 @@ p.ret_if(.NZ)
 
 ### Rules
 - Every attack: its own pose and its own sound, both on the same frame, **24 frames before it hurts**. The sounds are there already: `worm_burst worm_sweep thorn_rain bell_swing bell_slam call_flies arm_sweep arm_slam inhale moth_dive dust wings_push cap_slam clap mimic snuff blackout`.
-- Time: `think` and `draw` together may take 15 lines, 3,400 machine cycles. The husk takes 2. With six shots, eight throws and three creatures on top, a boss fight was at 113 of 154 lines without your boss, measured while there was still a status bar to draw. Backgrounds and streaming come out of your 15.
+- Time: `think` and `draw` together may take 15 lines, 3,400 machine cycles. The husk takes 2. With six shots, eight throws and three creatures on top the bell's fight reaches 151 of 154 lines, so there is nothing to spare. Backgrounds and streaming come out of your 15.
 - Test with `./py yard.py boss AREA`, then in the real arena. For backgrounds copy the proof `a_boss_background_changes_all_at_once`: it compares every dot on every frame.
 
 ## 6. The feedback ladder
@@ -369,7 +369,7 @@ One routine, one table, for every creature, boss and weapon. You rarely call it:
 | `LAST_KILL` | 5 | 10 | 6 | 3 | 8 | then 20 frames at half speed |
 | `CLINK` | 6 | 2 | | 1 | | refused |
 
-Several on one frame share the longest freeze. A swing freezes once, whatever it hits. Sparks and stars go on through a freeze, and buttons pressed in it are kept. Points and the number that pops up come in Step B; the last byte of each row is kept for them.
+Several on one frame share the longest freeze. A swing freezes once, whatever it hits. The same event twice on one frame makes its sound and its sparks once, but everything hit flashes and has its picture. Sparks and stars go on through a freeze, and buttons pressed in it are kept. Points and the number that pops up come in Step B; the last byte of each row is kept for them.
 
 ## 7. A weapon
 All 16 are in `knight_arms.blood`, with their art in the hand, their shots and their rules. `work/engine/tools/arms.py` proves every one. A weapon is:

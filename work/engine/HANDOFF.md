@@ -15,7 +15,7 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | Power, pages, map and shops | joined |
 | The wall: grip, slide and kick | done, seven proofs. ENGINE.md, On a wall |
 | Select opens the map; a fork's two pictures (`forks.png`) | done, a proof each |
-| Music | joined: 19 songs by `work/music/HANDOFF.md`. Not used yet: `music_duck`, `music_ping` and the hooks. They belong to the new effects |
+| Music | joined: 19 songs by `work/music/HANDOFF.md`. Not used: `music_duck`, `music_ping` and the hooks. They were for new effects, and the current ones stay |
 | B1b Flare, B1c flood, B1d a scripted run | not started |
 
 ENGINE.md section 9 says how the run, rewards and music work. STEPB.md says who calls the rest of `knight_run`, and what a page gets and answers.
@@ -92,4 +92,4 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `a_boss_background_changes_all_at_once`, `a_boss_streams_its_pictures` | gone: the late bosses' own proofs cover both |
 
 # Nobody owns these yet
-The wall of smoke in the Hall's chase rooms (`smoke_wall`), the old candle's line, and a letter for the mirror: no room opens PAGE_MIRROR.
+The wall of smoke in the Hall's chase rooms (`smoke_wall`) and the old candle's line.
