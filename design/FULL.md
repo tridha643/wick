@@ -90,7 +90,7 @@ After the first death, walk right from the mirror to the cabinet in the second r
 
 | Upgrade | Wax per step |
 |---|---|
-| Taller candle (health 5 to 9, plus one on the first run) | 60, 140, 220, 320 |
+| Taller candle (health 6 to 9 on every run) | 140, 220, 320 |
 | Deeper glow (9 to 15) | 60, 120, 180 |
 | Choose between two found weapons at the start | 120 |
 | Chandler stocks a third weapon | 100 |
@@ -113,21 +113,21 @@ After that split, the cabinet checks the cheapest available step once. If the ba
 
 | Death | Rest income | Purse at death | Cabinet credit | Bank before buying | Bought | Left |
 |---|---:|---:|---:|---:|---|---:|
-| 1 | 0 | 165 | 0 | 82 | Health 1 | 22 |
-| 2 | 0 | 38 | 38 | 60 | Keep half | 0 |
-| 3 | 151 | 52 | 0 | 177 | Health 2 | 37 |
-| 4 | 143 | 65 | 0 | 212 | Glow 1 and 2 | 32 |
-| 5 | 169 | 87 | 0 | 244 | Health 3 | 24 |
-| 6 | 326 | 80 | 0 | 390 | Health 4 | 70 |
-| 7 | 344 | 103 | 0 | 465 | Glow 3, starting choice, longer flares | 25 |
-| 8 | 504 | 35 | 0 | 546 | Starting oil, third card, third weapon | 96 |
+| 1 | 0 | 165 | 0 | 82 | Keep half | 22 |
+| 2 | 0 | 38 | 19 | 60 | Glow 1 | 0 |
+| 3 | 132 | 52 | 0 | 158 | Health 1 | 18 |
+| 4 | 143 | 65 | 0 | 193 | Glow 2 | 73 |
+| 5 | 169 | 87 | 0 | 285 | Health 2 | 65 |
+| 6 | 326 | 80 | 0 | 431 | Health 3, third weapon | 11 |
+| 7 | 344 | 103 | 0 | 406 | Glow 3, starting choice | 106 |
+| 8 | 504 | 35 | 0 | 627 | Starting oil, longer flares, third card | 137 |
 
-**Before the first rest.** Both examples use the same buying order and assume no smoke recovery. The first three steps are health, Keep half and glow. With no earnings, the next step costs 120 and stays out of reach. With modest earnings, the fourth loss leaves 57 in the bank, 63 short. The fifth adds 70 from the purse, enough to buy glow 2 without credit.
+**Before the first rest.** Both examples use the same buying order and assume no smoke recovery. The first two steps are Keep half and glow. With no earnings, the next step costs 120 and stays out of reach. With modest earnings, the third loss leaves 47 in the bank. Credit covers the last 16 for glow 2 on the fourth loss and the last 50 for starting choice on the fifth.
 
 | Example | Purses at death | Steps owned after each loss | Final bank |
 |---|---|---|---:|
-| 13 immediate deaths | 0 each time | 1, 2, then 3 through death 13 | 0 |
-| Five losses before a rest | 70, 85, 95, 115, 140 | 1, 2, 3, 3, 4 | 7 |
+| 13 immediate deaths | 0 each time | 1, then 2 through death 13 | 0 |
+| Five losses before a rest | 70, 85, 95, 115, 140 | 1, 2, 2, 3, 4 | 0 |
 
 ## The Crossing
 Rootwell is the opening in the floor beside the lamp. The Belfry shortcut appears overhead. The passage to the middle room opens after the first death or when a shortcut opens at the far end. The last room waits for the Cistern or Mothwood shortcut. The middle room has a flat floor and a plain ceiling. After all four bosses fall, the way into Snuffer's Hall appears in the ceiling above the middle shelf.
