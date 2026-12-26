@@ -337,7 +337,8 @@ def hero_pixels_match_the_frame():
         for i in range(5):
             r=[m[SYM['pictures']+i*6+k] for k in range(6)]; at=r[0]+r[1]*256
             if r[2] or not at: continue
-            row=rom[BANK['hero_frames']*0x4000+at-0x4000:][:4]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=row[3]*32; to=0x8000+T5[i]*16
+            held=i<2 or i==2 and at<SYM['weapon_effects']  # what he holds, and his strokes, are in a bank of their own
+            row=rom[BANK['weapon_held' if held else 'hero_frames']*0x4000+at-0x4000:][:4]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=row[3]*32; to=0x8000+T5[i]*16
             if bytes(m[0,to:to+n])!=rom[src:src+n]: bad.append((i,hex(at)))
             seen.add((i,at))
     g.p.hook_register(BANK['wait_frame'],SYM['wait_frame'],check,None)

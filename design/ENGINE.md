@@ -68,13 +68,14 @@ Traps:
 | Bank | Holds | Free |
 |---|---|---|
 | 0 | shared routines | 8 KB, engine only |
-| 26 | swings, shots and most of `knight_arms.blood` | 11 KB |
-| 29 | who hits whom | 3 KB |
-| 30 | crawler, fly, smoke, lamps, toys | 15 KB |
-| 31 | **all of `knight_beasts.blood`** | 11 KB |
-| 32 | the husk | 16 KB |
-| 33-35 | **`knight_bosses.blood`** | 6 to 8 KB each |
-| 37, 38 | **`knight_bosses_late.blood`** | 5 KB, 1 KB |
+| 26 | the hero's tables and drawing | 5 KB |
+| 27 | what he holds: weapon tables, `arm_pose`, `draw_held` | 8 KB |
+| 28 | his moves, swings and shots | 11 KB |
+| 31 | who hits whom | 3 KB |
+| 32 | crawler, fly, smoke, lamps, toys | 15 KB |
+| 33 | **all of `knight_beasts.blood`** | 11 KB |
+| 34-37 | the husk and **`knight_bosses.blood`** | 6 to 16 KB each |
+| 39, 40 | **`knight_bosses_late.blood`** | 5 KB, 1 KB |
 
 Numbers move as the game grows; labels don't care.
 

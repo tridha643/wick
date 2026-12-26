@@ -57,4 +57,11 @@ for ai, (name, (mood, loops, st)) in enumerate(A.items()):
                 assert c == w, (name, fn, tick, left, len(set(c.items()) ^ set(w.items())))
                 checked += 1
         t += h
+for k, (name, (pal, hold, rides, pics)) in enumerate(KICKS.items()):
+    for i, (a, x, y) in enumerate(pics):
+        row = rd(T['hero_kicks'][0] + (k * 3 + i) * 8, 8); assert row[6] == hold and row[7] == (i < 2) + 2 * rides, name
+        for left in (0, 1):
+            c = {}; put(c, row, 0, 0, left); w = {(int(yy) + y, int(xx) + x): ({'STEEL': 3, 'FIRE': 2}[pal], int(a[yy, xx])) for yy, xx in zip(*np.nonzero(a))}
+            assert c == ({(yy, -1 - xx): v for (yy, xx), v in w.items()} if left else w), (name, i, left); checked += 1
+assert list(rd(T['hero_kick_of'][0], len(A))) == [list(KICKS).index(KICK_OF[n]) * 3 if n in KICK_OF else 255 for n in A]
 print('pictures compared', checked, '| frames', len(E.order), '| animations', len(A), '| tile bytes', sum(rd(T[k][0] + i * s, 6)[3] * 32 for k, n_, s in (('hero_frames', len(E.order), 16), ('hero_flames', len(E.flames), 8), ('hero_blades', len(E.blades), 8), ('hero_guns', 3, 8), ('hero_arcs', len(E.arcs), 8)) for i in range(n_)))

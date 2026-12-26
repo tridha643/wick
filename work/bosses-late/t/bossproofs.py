@@ -1,4 +1,4 @@
-"""bossproofs.py moth|snuffer [name...]: the last bosses proven on the real ROM, four proofs at a time. After work/bosses-early/tests/bossproofs.py.
+"""bossproofs.py moth|snuffer [name...]: the last bosses proven on the real ROM, three proofs at a time. After work/bosses-early/tests/bossproofs.py.
 WORK is a built copy (see b.sh). Frames are logic frames of the running game; nothing here is worked out from the source."""
 from fight import *; import fight, contextlib, io, itertools, traceback
 b=sys.argv[1]; H=getattr(fight,b.capitalize()+'Hero'); MOTH=b=='moth'; T=[]
@@ -13,17 +13,15 @@ def only(name):
         return f
     return deco
 def fight_on(flip,x,n,fighting=True,clash=False,low=False,until_dead=True,each=None):
-    g=B(b,flip,x=x); L=Log(g); h=H(g); h.fight=fighting; h.clash=clash; lost=[]; last=5
+    g=B(b,flip,x=x); L=Log(g); h=H(g); h.fight=fighting; h.clash=clash; lost=[]; last=g.c('masks')
     for i in range(n):
         if low and i==60: g.w('boss_low',1)
         h.frame(); g.step(1); m=g.c('masks')
         if each: each(g,L,h,i)
         if m<last: lost.append((i,h.x(),g.c('py'),g.c('rig_x_2'),g.c('snuf_kind' if not MOTH else 'late_kind')))
         last=m
-        if m<4: g.w('masks',5); last=5
         if until_dead and g.c('boss_phase')!=2: break
     return g,L,h,lost,i
-def hp_is(g,n): g.w('boss_hp',n&255); g.w('boss_hp',n>>8,1)
 def hurting(r): return any(q[0]&1 for q in r['parts']) or any(t[0] for t in r['throws'])
 def picture(g): return g.p.screen.image.convert('RGB').tobytes()
 
@@ -77,7 +75,7 @@ def beaten():
     for flip,x in RUNS:
         for clash in(0,1):
             g,L,h,lost,i=fight_on(flip,x,10500,clash=clash); fight_time=next((r['n'] for r in L.rows if r['end']),i)
-            print('   flip',flip,'from',x,'clashing' if clash else 'openings only','won in %.0f s'%(i/60),'' if MOTH else 'last tenth at %.0f s'%(fight_time/60),'hits taken',len(lost)); assert g.c('boss_phase')!=2 and i>1200
+            print('   flip',flip,'from',x,'clashing' if clash else 'openings only','won in %.0f s'%(i/60),'' if MOTH else 'last tenth at %.0f s'%(fight_time/60),'hits taken',len(lost)); assert g.c('boss_phase')==3 and g.hp()==0 and g.c('masks')>0 and i>1200
 
 @proof
 def openings():
@@ -130,7 +128,7 @@ def sprites():
             h.frame(); g.step(1)
             if g.c('masks')<4: g.w('masks',5)
             if g.c('boss_phase')!=2: break
-            if g.hp()<60 and i<3000: g.w('boss_hp',100)
+            if g.hp()<60*Q and i<3000: hp_is(g,100*Q)
             if g.c('rig_turn')==turn or g.c('stop'): continue            # a freeze shows the same picture again
             turn=g.c('rig_turn'); frames+=1; cx,cy=m[0xFF43],m[0xFF42]
             oam=[bytes(m[0xFE00+k*4:0xFE04+k*4]) for k in range(40)]; rows=[0]*144; shown={}
@@ -161,10 +159,11 @@ def timing():
         for i in range(3000):
             if low and i==60: g.w('boss_low',1)
             if g.c('masks')<4: g.w('masks',5)
-            if g.hp()<60: g.w('boss_hp',100)
+            if g.hp()<60*Q: hp_is(g,100*Q)
             mark.clear(); h.frame(); g.step(1)
             if len(mark)==3: solo.append((mark['parts_loop']-mark[b[:4]+'_think'])%154)
-        solo.sort(reverse=True); print('   below half' if low else '   above half','think and draw: mean %.1f lines,'%(sum(solo)/len(solo)),'one frame in a hundred over',solo[len(solo)//100],'most',solo[0],'; whole frame at most',max(g.lines[60:]))
+        if not MOTH: assert sum(solo)<15*len(solo),sum(solo)/len(solo)
+        solo.sort(reverse=True); print('   below half' if low else '   above half','think and draw: mean %.3f lines,'%(sum(solo)/len(solo)),'one frame in a hundred over',solo[len(solo)//100],'most',solo[0],'; whole frame at most',max(g.lines[60:]))
     for parked,creatures in((0,0),(1,0),(0,3),(1,3))[:4 if MOTH else 2]:                                                  # shots all over the room; then all six side by side, and eight throws parked where he swings: worse than a fight can be
         g=B(b,0,x=100); h=H(g); g.step(300); g.w('boss_low',1); g.step(200); g.lines.clear(); miss=[]; m=g.p.memory; calls=[]; load=[]
         def ready(_):                                                        # who waits, and when: a fade waits too, and isn't a frame of the game
@@ -173,7 +172,7 @@ def timing():
         for i in range(2400):
             # As full as it gets, all the time: whatever has gone is put back, one thing a frame, as things come in the game.
             k=i%17
-            if k<3: k<creatures and not g.a(k,'kind') and g.put(k,CRAWLER,90+k*24,144,30,1,rest=1)
+            if k<3: k<creatures and not g.a(k,'kind') and g.put(k,CRAWLER,90+k*24,144,30*Q,1,rest=1)
             elif k<9:
                 if not g.c('shots',(k-3)*8):
                     for j,v in enumerate((40,90,60+(k-3)*8 if parked else 30+(k-3)*34,0,0)): g.w('shots',v,(k-3)*8+j)
@@ -181,7 +180,7 @@ def timing():
                 for j,v in enumerate((60,60+(k-9)*20,0,40+(k-9)*8,0,0,0,1,14,6)): g.w('throws',v,(k-9)*16+j)
             load.append((sum(bool(g.c('shots',q*8)) for q in range(6)),sum(bool(g.c('throws',q*16)) for q in range(8))))
             g.w('masks',5); g.w('inv',100); g.w('glow',9)
-            if g.hp()<60: g.w('boss_hp',100)
+            if g.hp()<60*Q: hp_is(g,100*Q)
             g.hold(*([('b','right'),('b',),('left',),()][i//6%4])); g.step(1)
         main=max({c for _,c in calls},key=lambda c:sum(q[1]==c for q in calls)); played=[(p,q) for p,q in zip(calls,calls[1:]) if p[1]==q[1]==main]; miss=[q[0] for p,q in played if q[0]-p[0]>1]
         print('   the busiest fight,','shots and eight throws heaped up' if parked else 'shots about the room','and three creatures, which no moth fight has' if creatures else '',': at most',max(g.lines),'of 154 lines,',len(played),'frames of play, missed',len(miss),'; frames spent in fades',len(calls)-1-len(played),'; shots and throws about: mean',[round(sum(q)/len(load),1) for q in zip(*load)],'most',[max(q) for q in zip(*load)]); assert len(played)>1500 and (not miss or creatures or MOTH and parked)   # the moth's heaped case is told, not asked: six things bursting on one frame cost the engine 48 lines
@@ -199,12 +198,13 @@ def console(g):
 def compare(a,c,what):
     (l,p,k),(l2,p2,k2)=a,c; cells=[i for i,(q,r) in enumerate(zip(l,l2)) if (q[1]&0x67,p[q])!=(r[1]&0x67,p2[r])]; used=sorted({q[1]&7 for q in l2}); pal=[u for u in used if k[u*8:u*8+8]!=k2[u*8:u*8+8]]
     print('  ',what,'squares that differ',len(cells),'palettes that differ',pal); return not cells and not pal
-def calm(n,flip=0):
-    "Room n as a fresh game shows it"
-    if n==0: return G(boot=400)                                          # where a game begins: going there by hand puts him in its door
-    r=G(boot=150)
-    if flip: r.w('flip_next',1); r.step(1)
-    r.goto(n); return r
+def calm(flip):
+    r=G(boot=150); enter(r,b,flip); return r
+def waking(g):
+    # A clean boot of the new candle in the Crossing, with the same lamps and gates.
+    r=G(ram=ram(g),boot=400)
+    assert g.c('run_area')==r.r('run_area')==0 and g.c('room')==r.r('room')
+    return r
 STAGES=dict(moth=[('above half',lambda g:g.step(420)),('motes about',lambda g:until(g,lambda:sum(bool(g.c('throws',i*16)) for i in range(8))>3)),('room going out',lambda g:(g.w('boss_low',1),g.step(55))),('in the dark',lambda g:(g.w('boss_low',1),g.step(330)))],
  snuffer=[('coming in',lambda g:g.step(60)),('above half',lambda g:g.step(420)),('an echo out',lambda g:until(g,lambda:g.c('throws'))),('under the floor',lambda g:until(g,lambda:g.t>400 and g.c('boss_state')==3)),('a lamp out',lambda g:(g.w('boss_low',1),until(g,lambda:g.c('snuf_lamps')<3),g.step(70))),('both lamps out',lambda g:(g.w('boss_low',1),until(g,lambda:g.c('snuf_lamps')==0,4000),g.step(70))),('called to the middle',lambda g:(g.step(300),hp_is(g,1),until(g,lambda:g.c('snuf_end')==2)))])[b]
 def until(g,f,n=3000):
@@ -225,27 +225,25 @@ def hero_dies():
                 if _>60: g.w('masks',1); g.w('inv',0); g.p.memory[SYM['lost']]=1
                 g.step(1)
             assert g.c('boss_phase')!=2,name; g.hold(); g.step(330); left={k:v for k,v in leftovers(g).items() if v}; n=g.c('room')
-            if n not in ref: ref[n]=console(calm(n))
+            if n not in ref: ref[n]=console(waking(g))
             ok=compare(console(g),ref[n],f'flip {flip} {name}: woke in room {n}, left over {left};'); assert ok and not left and n!=g.num,(name,left)
-            if flip: g.w('flip_next',1); g.step(1)
-            g.goto(g.num); g.place(100); g.step(40); most=g.c('boss_most')|g.c('boss_most',1)<<8; assert g.c('boss_phase')==2 and g.hp()==most and not g.c('boss_low') and g.c('boss_state')<=3,(name,g.c('boss_phase'),g.hp())
+            enter(g,b,flip); g.place(100); g.step(40); most=g.c('boss_most')|g.c('boss_most',1)<<8; assert g.c('boss_phase')==2 and g.hp()==most and not g.c('boss_low') and g.c('boss_state')<=3,(name,g.c('boss_phase'),g.hp())
             if not MOTH: assert g.c('snuf_end')==0 and g.c('snuf_lamps')==3
 
 @only('moth')
 def room_restored():
     "after the last blow the room is lit and whole again, from the light and from the dark"
     for flip in(0,1):
-        ref=calm(poolnum(),flip); a=console(ref)
+        ref=calm(flip); a=console(ref)
         for low in(0,1):
             g=B(b,flip,x=100); h=H(g); g.step(200)
             if low: g.w('boss_low',1)
-            g.step(260); hp_is(g,2)
+            g.step(260); hp_is(g,2*Q)
             for i in range(6000):
                 h.frame(); g.step(1); g.w('masks',5)
                 if g.c('boss_phase')==3: break
             assert g.c('boss_phase')==3; g.hold(); g.step(560); left={k:v for k,v in leftovers(g).items() if v}
             ok=compare_open(g,a,f'flip {flip} killed {"in the dark" if low else "in the light"}: left over {left};'); assert ok and g.c('boss_phase')==0 and not left
-def poolnum(): return poolview.number(ROOM[b])
 def compare_open(g,a,what):
     "The same, but the doors may be open, and the row of the health line isn't the room's"
     l,p,k=console(g); l2,p2,k2=a; w=g.c('room_w')*2; cells=[(i//w,i%w) for i,(q,r) in enumerate(zip(l,l2)) if (q[1]&0x67,p[q])!=(r[1]&0x67,p2[r])]; walls=[c for c in cells if 2<=c[1]<w-2]
@@ -279,9 +277,17 @@ def clash_and_bounce():
         for i in range(4200):
             h.frame(); g.step(1)
             if g.c('masks')<4: g.w('masks',5)
-            if g.hp()<60: g.w('boss_hp',100)
+            if g.hp()<60*Q: hp_is(g,100*Q)
+        # The final clash can fall on the very last sample. Observe its
+        # full 60 logic frames too, including any intervening hit-stop.
+        if clashes:
+            g.hold()
+            for _ in range(120):
+                if L.n>=clashes[-1][0]+60: break
+                g.step()
         for n,part,masks in clashes:
-            after=L.rows[n:n+60]; k='hands' if part>2 else 'cap'; k='dive' if MOTH else k; q=seen.setdefault(k,[0,0]); q[0]+=1; q[1]+=any(r['flags']&2 for r in after); assert not any(p[0]&1 for r in after[1:4] for p in r['parts'])
+            after=L.rows[n:n+60]; assert len(after)==60
+            k='hands' if part>2 else 'cap'; k='dive' if MOTH else k; q=seen.setdefault(k,[0,0]); q[0]+=1; q[1]+=any(r['flags']&2 for r in after); assert not any(p[0]&1 for r in after[1:4] for p in r['parts'])
     print('   clashes, and how many opened him within a second:',seen); assert seen and all(q[0]==q[1] for q in seen.values())
 
 @only('snuffer')
@@ -298,7 +304,9 @@ def echo_from_on_top():
                     g.w('px',max(24,min(216,g.c('rig_parts',33)-8))); armed=True
                 if armed and left is not None and left<=2: h.queue=[('down','a',way)]*3+[(way,)]*3; got+=1; armed=False; was=g.c('masks'); end=i+50; h.queue+=[()]*44
                 h.frame(); g.step(1)
-                if got and g.c('masks')<5: hurt.append((way,i)) if i<end else 0; g.w('masks',5)
+                if got and g.c('masks')<was:
+                    if i<end: hurt.append((way,i))
+                    g.w('masks',was)
         print('   rolled',way,got,'times, hit',len(hurt),hurt[:4]); assert got>=6 and not hurt
 
 @only('snuffer')
@@ -306,10 +314,10 @@ def last_tenth_holds():
     "no blow skips the finale: any damage, by any road, leaves him his last tenth until the lights have answered"
     want=None
     for how in('plain','255 a blow','changed after his answer','most is four times as much','health gone between frames'):
-        g=B(b,0,x=100); h=H(g); m=g.p.memory; g.step(300); reg=g.p.register_file; most=260
-        if how.startswith('most'): most=1040
+        g=B(b,0,x=100); h=H(g); m=g.p.memory; g.step(300); reg=g.p.register_file; most=g.c('boss_most')|g.c('boss_most',1)<<8
+        if how.startswith('most'): most*=4
         t=most//16+most//32
-        if most!=260:
+        if how.startswith('most'):
             for n,o,v in(('boss_most',0,most&255),('boss_most',1,most>>8),('snuf_tenth',0,t&255),('snuf_tenth',1,t>>8)): g.w(n,v,o)
         near=t+(3 if how=='plain' else 40); g.w('boss_hp',near&255); g.w('boss_hp',near>>8,1); g.w('boss_low',1); g.step(2)
         if how[:3] in('255','mos'): g.p.hook_register(BANK['snuf_hit'],SYM['snuf_hit'],lambda _:setattr(reg,'B',255) if not reg.C&2 else None,None)
@@ -323,7 +331,7 @@ def last_tenth_holds():
             if not ends or ends[-1]!=e: ends.append(e)
             if e==3 and black is False: black=i
             if g.c('boss_phase')==3 and e==3: break
-        print('  ',how+': least he had before the lights',low,'of a tenth',t,'; stages',ends,'; dead after them',g.c('boss_phase')==3); assert black and g.c('boss_phase')==3 and (low>=t or how[:2] in('ch','he')) and ends[-3:]==[1,2,3] or ends[-2:]==[2,3]
+        print('  ',how+': least he had before the lights',low,'of a tenth',t,'; stages',ends,'; dead after them',g.c('boss_phase')==3); assert black and g.c('boss_phase')==3 and (low>=t or how[:2] in('ch','he')) and (ends[-3:]==[1,2,3] or ends[-2:]==[2,3])
 
 @only('snuffer')
 def cannot_be_lost():
@@ -337,7 +345,7 @@ def cannot_be_lost():
             for _ in range(2):                                           # the pause page over the black, and back
                 for keys in(('start',),()): g.hold(*keys); g.step(20); paused+=g.c('page_up')
             assert paused==2 and not g.c('page_up') and g.c('snuf_end')==3 and g.c('boss_phase')==2
-            g.hold(); g.step(1500); assert g.c('masks')==1 and g.c('boss_phase')==2 and g.c('snuf_end')==3 and g.c('glow')==g.c('glow_most')
+            g.hold(); g.step(1500); assert g.c('masks')==1 and g.c('boss_phase')==2 and g.c('snuf_end')==3 and g.c('glow')==g.c('run_glow_max')
             for i in range(600):
                 x=g.c('rig_x_2'); d=x-g.c('px')-8; g.hold(*(('right',) if d>18 else ('left',) if d<-18 else ('b',) if (i%16<3 if aim=='b' else i%60<45) else ())); g.step(1)
                 if g.c('boss_phase')==3: break
@@ -370,7 +378,7 @@ def lamps_and_dark():
         # A finisher in that half, at the next opening.
         lit=False; h=H(g)
         for i in range(5000):
-            g.w('masks',5); g.w('inv',9); g.w('boss_hp',100); side=1 if g.c('px')<120 else 2
+            g.w('masks',5); g.w('inv',9); hp_is(g,100*Q); side=1 if g.c('px')<120 else 2
             h.frame()
             if g.c('rig_flags')&2: g.w('heavy',1)
             before=g.c('snuf_lamps'); g.step(1)
@@ -388,12 +396,12 @@ def next_candle():
     "Start on the credits: the next candle wakes in a whole room, with nothing of this one left over"
     from credits import to_credits
     for flip in(0,1):
-        g,h=to_credits(flip); g.hold(); g.step(90); assert g.c('page_up')==1; g.press('start',n=4); g.step(200); n=g.c('room'); left={k:v for k,v in leftovers(g).items() if v}; r=calm(n)
+        g,h=to_credits(flip); g.hold(); g.step(90); assert g.c('page_up')==1; g.press('start',n=4); g.step(200); n=g.c('room'); left={k:v for k,v in leftovers(g).items() if v}; r=waking(g)
         same=compare(console(g),console(r),f'flip {flip}: woke in room {n}, left over {left};'); names='boss boss_phase split page_up near_lamp waves ambush run_flip room_flip snuf_end stop leave lost burned lighting tile_set'.split()
         odd={q:(g.p.memory[SYM[q]],r.p.memory[SYM[q]]) for q in names if g.p.memory[SYM[q]]!=r.p.memory[SYM[q]]}
         doors=[(g.p.memory[SYM['run_exits']+i],g.p.memory[SYM['run_locks']+i])==(r.p.memory[SYM['run_exits']+i],r.p.memory[SYM['run_locks']+i]) for i in range(4)]; x=g.c('px'); g.press('right',n=30); print('   not the same as a fresh game:',odd,'doors the same',doors,'he walks',g.c('px')-x); assert same and not left and not odd and all(doors) and g.c('px')>x and g.c('masks')
         # And the Snuffer can be fought again.
-        g.w('flip_next',flip); g.step(1); g.goto(g.num); g.place(100); g.step(60); print('   back in his room: phase',g.c('boss_phase'),'health',g.hp()); assert g.c('boss_phase')==2 and g.hp()==260 and g.c('snuf_end')==0
+        enter(g,b,flip); g.place(100); g.step(60); print('   back in his room: phase',g.c('boss_phase'),'health',g.hp()); assert g.c('boss_phase')==2 and g.hp()==scaled_hp(g) and g.c('snuf_end')==0
 
 @proof
 def pictures_are_whole():
@@ -405,7 +413,7 @@ def pictures_are_whole():
         for i in range(3000):
             if low and i==60: g.w('boss_low',1)
             h.frame(); g.step(1); g.w('masks',5) if g.c('masks')<4 else 0
-            if g.hp()<60: g.w('boss_hp',100)
+            if g.hp()<60*Q: hp_is(g,100*Q)
             for k in range(len(at)):
                 pic=g.c('rig_shown',k)
                 if pic==255: continue
@@ -422,11 +430,11 @@ def cloak_is_whole():
     for q in names:
         px=wall_px('SNUFFER',q); art[q]=[tuple(v for r in px[y*8:y*8+8] for v in r[x*8:x*8+8]) for y in range(len(px)//8) for x in range(len(px[0])//8)]
     for flip,low in((0,0),(1,1)):
-        room=[c[0] for c in screen_cells(calm(poolnum(),flip),0,0,32,24)]; g=B(b,flip,x=100); h=H(g); seen={}; bad=[]; spots=set()
+        room=[c[0] for c in screen_cells(calm(flip),0,0,32,24)]; g=B(b,flip,x=100); h=H(g); seen={}; bad=[]; spots=set()
         for i in range(2400):
             if low and i==60: g.w('boss_low',1)
             h.frame(); g.step(1); g.w('masks',5) if g.c('masks')<4 else 0
-            if g.hp()<60: g.w('boss_hp',100)
+            if g.hp()<60*Q: hp_is(g,100*Q)
             x,y,w,t=(g.c(q) for q in('bg_x','bg_y','bg_w','bg_h')); spots.add(x)
             if not w: continue
             now=[c[0] for c in screen_cells(g,x,y,w,t)]; bare=[room[(y+r)*32+x+c] for r in range(t) for c in range(w)]
@@ -445,6 +453,6 @@ def one(n):
 if __name__=='__main__':
     from multiprocessing import Pool
     names=[f.__name__ for f in T if not sys.argv[2:] or f.__name__ in sys.argv[2:]]; bad=0
-    with Pool(int(os.environ.get("JOBS","4"))) as pool:
+    with Pool(int(os.environ.get("JOBS","3"))) as pool:
         for n,r,o in pool.imap(one,names,chunksize=1): bad+=r!='PASS'; print(r[:4],n,r[5:]); print(o,end='',flush=True)
     print('failed:',bad,'of',len(names)); sys.exit(bool(bad))

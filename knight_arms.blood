@@ -1,5 +1,5 @@
 /// Wick's two hands. The row number is the number on the art, the save and the card.
-/// Emit fixed in bank zero, tables beside hero_frames, combat beside player, fight beside strike.
+/// Emit fixed in bank zero, tables in a bank of their own with `draw_held`, combat beside player, fight beside strike.
 /// The engine handles input, swing clocks, glow, knock, burn, the ladder and all level scaling.
 namespace pepper.knight_arms
 
@@ -396,7 +396,9 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.addr(0x01,"pictures",12)
     p.set("p_tile",pepper.knight_art.HERO_TILES[2])
     p.call("show_picture")
-    p.jump("draw_body")
+    // Kicks use the same tiles.
+    p.set("kick_left",0)
+    p.ret()
 }
 
 fn picture(mut p: pepper.sm83.Asm, name: str) {
