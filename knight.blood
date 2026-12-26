@@ -2300,7 +2300,6 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         p.cp(255)
         p.when(.Z) { p =>
             p.assign("glow", "run_glow_max")
-            p.set("pin_flash", 14)
             p.load("run_area")
             p.cp(2)
             p.when(.NC) { p =>
@@ -8699,7 +8698,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
 
     p.label("boss_dying")
     boss_hook(mut p, "bk_draw")
-    p.set("inv", 2)
+    p.set("inv", 1) // protected, without the white flash on bit 1
     p.load("boss_wait")
     p.and(7)
     p.when(.Z) { p =>

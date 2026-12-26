@@ -792,6 +792,32 @@ def every_pool_room_loads_both_ways_round():
             before=now
     eq([n for n,x in looks if x!=looks[0][1]],[],'their wax caches look like something else'); print('   caches in',len(looks)//2,'rooms')
 @proof
+def entry_and_victory_keep_the_hero_colours():
+    g=G(boot=150); g.crossing(); g.walk(0x81,3,wait=33)
+    eq(fields(g,'pin_flash','stagger','ground'),(0,0,0))
+    g.goto(pool_room('the bell chamber'),100,144,kind=BOSS,area=2)
+    g.w('boss_phase',3); g.w('boss_wait',65); g.step(20)
+    eq(fields(g,'boss_phase','p_paint'),(3,0))
+@proof
+def white_heat_fades_with_the_room():
+    g=G(boot=150); g.goto(pool_room('the last drain'),72,144,kind=BOSS,area=3)
+    g.w('boss_phase',3); g.w('boss_wait',5); g.step(27)
+    eq(fields(g,'wet','power_active'),(1,255))
+    g.w('run_flare',1); g.w('run_flare_time',90); g.step(8)
+    g.door(YARD,kind=REST,area=3); g.step(10)
+    for _ in range(8):
+        eq(g.r('shade_obj'),0); eq(g.p.screen.image.convert('RGB').getbbox(),None); g.step()
+    g.step(20); eq(fields(g,'wet','power_active'),(0,1))
+    g.step(380); eq(g.r('power_active'),255)
+@proof
+def interrupted_guns_leave_no_muzzle():
+    from arms import equip
+    for gun in range(8,17):
+        g=equip(gun); g.step(50); g.hold('b'); g.step(3); eq(g.r('gun_age'),1,gun)
+        if gun==16: g.hold(); g.step(2)
+        g.put(0,CRAWLER,72,80); g.step(3); g.hold(); g.clear(); g.step(38)
+        assert g.r('masks')==3 and g.r('gun_age')>20 and not g.r('gun_busy')&1,gun
+@proof
 def black_water_slows_and_stops_shots():
     g=G(boot=150); g.goto(LAMP_ROOM,24,112); g.clear(); g.hold('right'); g.step(20); eq(g.r('speed'),21)
     g.goto(pool_room('the sump'),32,192); g.clear(); g.w('glow',5); g.step(3); eq(g.r('wet'),1); x=g.r('px'); g.hold('right'); g.step(32); eq(g.r('speed'),9); assert 14<=g.r('px')-x<=19,g.r('px')-x

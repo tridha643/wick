@@ -1704,6 +1704,10 @@ priv fn transfer(mut p: pepper.sm83.Asm) {
     p.op([0x87,0x87,0x87])
     p.hl("pw_colours")
     p.op([0x85,0x6F,0x8C,0x95,0x67])
+    // A flare must not repaint the faded FIRE palette between rooms.
+    p.load("shade_obj")
+    p.cp(3)
+    p.ret_if(.NZ)
     p.load("run_flare_time")
     p.cp(31)
     p.when(.C) { p =>
