@@ -275,7 +275,7 @@ const K_BYTES: u64 = 30
 const K_LIT: u8 = 13
 const BEAD_SLOTS: u8 = 8
 const SPARK_SLOTS: u64 = 8
-const FX_SLOTS: u64 = 6
+pub const FX_SLOTS: u64 = 6
 
 /// Doorways, in the order of the exits in a room's record.
 const LEAVE_LEFT: u8 = 1
@@ -399,8 +399,8 @@ pub struct Blade {
     pub arc: Arc,
     pub big_arc: Arc,
     pub effect: u8 = PLAIN,
-    /// The hero's animations: one swing, the next, the heavy one, then the first two again for in the air.
-    pub moves: [str; 5],
+    /// The hero's animations: one swing, the next, the heavy one, then all three again for in the air, then up and down.
+    pub moves: [str; 8],
     /// Whether its side swings are the three strokes drawn with the hero, not `arc`.
     pub strokes: bool = false,
 }
@@ -434,7 +434,7 @@ const WEAPONS: u8 = pepper.knight_rack.WEAPONS.to_u8()
 const READY_WEAPONS: u64 = (1 << pepper.knight_rack.WEAPONS) - 1
 /// A row is 64 bytes: 0 for a blade or 1 for an ember, then the bytes copied to `w_` or `e_`.
 const PICTURE_BYTES: u64 = 6
-const BLADE_BYTES: u64 = 37
+const BLADE_BYTES: u64 = 40
 const EMBER_BYTES: u64 = 9
 
 priv fn weapon_of(name: str) -> u8 {
@@ -726,7 +726,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     // The blade and the ember in hand, copied from their rows.
     p.vars("w_damage w_heavy w_steps w_every w_pause w_active w_near_x w_near_w w_near_y w_near_h w_far_x w_far_w w_far_y w_far_h")
     p.vars("w_knock w_shove w_stun w_arc w_arc_wide w_arc_high w_arc_x w_arc_y w_big w_big_wide w_big_high w_big_x w_big_y w_effect w_reach w_crit w_crit_2")
-    p.array("w_moves", 5)
+    p.array("w_moves", 8)
     p.vars("w_strokes")
     p.vars("e_damage e_every e_per_glow e_speed e_life e_pellets e_knock e_crit e_crit_2")
     p.vars("near_weapon wound_by blow roll_seen was_ready")
@@ -1412,7 +1412,7 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.label("send_redraw")
     p.load("q_read")
     p.cp_var("q_write")
-    p.ret_if(.Z)
+    p.jump_if(.Z, "send_marks")
     p.op([0x6F, 0x26, 0xC5, 0x3C, 0xE6, 15])
     p.store("q_read")
     p.op([0x4E])
@@ -10384,6 +10384,40 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("anim_now")
     p.cp(animation("thrust"))
     p.when(.Z) { p => p.op([0x0E, 5]) }
+    p.load("anim_now")
+    p.cp(animation("pin_a"))
+    p.when(.NC) { p =>
+        // A blade's own poses start where its pictures are, also when he leaves the floor or lands halfway through a stroke.
+        p.load("cut")
+        p.op([0x3D])
+        p.add_var("arm_skip")
+        p.op([0x4F])
+        p.load("anim_start")
+        p.op([0x6F])
+        p.load_at("anim_start", 1)
+        p.op([0x67])
+        let there = p.fresh()
+        let on = p.fresh()
+        p.label(on)
+        p.op([0x78, 0x3D])
+        p.jump_if(.Z, there)
+        p.op([0x23, 0x79, 0x96])
+        p.when(.NC) { p =>
+            p.op([0x4F, 0x23, 0x05])
+            p.jump(on)
+        }
+        p.op([0x2B])
+        p.label(there)
+        p.op([0xC5, 0x78])
+        p.call("to_step")
+        p.op([0xC1])
+        p.load("anim_left")
+        p.op([0x91])
+        p.when(.C) { p => p.a(1) }
+        p.when(.Z) { p => p.a(1) }
+        p.store("anim_left")
+        p.ret()
+    }
     p.load("anim_start")
     p.op([0x6F])
     p.load_at("anim_start", 1)
@@ -10547,7 +10581,12 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("cut")
     p.test_a()
     p.jump_if(.Z, "not_cutting")
-    p.cp(9)
+    p.op([0x4F])
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.a(9)
+    p.when(.NZ) { p => p.add_var("arm_delay") }
+    p.op([0x47, 0x79, 0xB8])
     p.when(.NC) { p =>
         // Follow-through is only for standing still.
         p.load("speed")
@@ -10557,21 +10596,22 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
         p.jump_if(.NZ, "not_cutting")
     }
     p.load("cut_aim")
-    p.cp(AIM_UP)
-    show_if(mut p, .Z, "up")
-    p.cp(AIM_DOWN)
-    show_if(mut p, .Z, "down")
-    p.op([0x1E, 2])
-    p.load("heavy")
-    p.test_a()
+    p.op([0xC6, 5])
+    p.cp(5)
     p.when(.Z) { p =>
-        p.load("cut_step")
-        p.op([0xE6, 1, 0x5F])
+        p.op([0x1E, 2])
+        p.load("heavy")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("cut_step")
+            p.op([0xE6, 1, 0x5F])
+        }
         p.load("ground")
         p.test_a()
-        p.when(.Z) { p => p.op([0x1C, 0x1C, 0x1C]) }
+        p.op([0x7B])
+        p.when(.Z) { p => p.add(3) }
     }
-    p.op([0x16, 0])
+    p.op([0x5F, 0x16, 0])
     p.hl("w_moves")
     p.op([0x19, 0x7E])
     p.ret()
@@ -11023,6 +11063,8 @@ priv fn emit_sprite_parts(mut p: pepper.sm83.Asm) {
             p.sub_var("cam_y")
             p.store("s_y")
             p.load_at(fx, 1)
+            p.op([0xCB, 0x7F])
+            p.jump_if(.NZ, "behind_$i")
             p.cp(4)
             p.jump_if(.Z, "draw_big_star_$i")
             p.cp(3)
@@ -11042,6 +11084,11 @@ priv fn emit_sprite_parts(mut p: pepper.sm83.Asm) {
     for i in 0..FX_SLOTS {
         p.label("draw_big_star_$i")
         p.call("draw_big_star")
+        p.jump("next_fx_$i")
+        // A blade's own cut, unless it was drawn in front of the creatures already.
+        p.label("behind_$i")
+        p.op([0x4F])
+        call_far(mut p, "mark_behind")
         p.jump("next_fx_$i")
     }
 
@@ -11107,6 +11154,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.call("draw_list")
     pepper.knight_wax.front(mut p)
     call_far(mut p, "hero_draw")
+    call_far(mut p, "draw_marks")
     // The bow's arrows come after everything that can be hurt or hurts.
     p.load("ember")
     p.cp(pepper.knight_bow.BOW)
@@ -11123,12 +11171,17 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
             p.call("draw_extras")
         })
         p.assign("arm_extras", "oam_i")
+        p.assign("pips_from", "oam_i")
         // A word goes before them too, or it would lose letters.
         p.call("power_draw")
         call_far(mut p, "bow_show")
         p.call("draw_fx")
         p.call("draw_beads")
         p.call("draw_sparks")
+        // With a boss about, its lines are left as they are.
+        p.load("boss_phase")
+        p.test_a()
+        p.when(.NZ) { p => zero(mut p, "arm_count") }
         p.jump("drawn_all")
     }
     p.load("boss_phase")
@@ -11159,10 +11212,12 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
             p.call("draw_extras")
             p.call("draw_fx")
         })
+        p.call("boss_lines")
     })
     p.call("match_floor")
     p.call("draw_beads")
     p.call("draw_sparks")
+    p.assign("pips_from", "oam_i")
     p.call("power_draw")
     p.label("drawn_all")
     p.load("run_node")
@@ -11172,9 +11227,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         p.cp(pepper.knight_run.CROSSING)
         p.when(.Z) { p => p.call("bow_altar") }
     }
-    p.load("boss_phase")
-    p.test_a()
-    p.when(.Z) { p => p.call("arm_lines") }
+    p.call("arm_lines")
     p.jump("hide_rest")
 
     p.label("draw_extras")

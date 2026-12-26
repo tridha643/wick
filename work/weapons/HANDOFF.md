@@ -28,6 +28,17 @@ Numbers from `group4.py`, damage a second against a brute that stands still:
 
 Against one creature the Match has 1.29 times the middle of the other seven. The other seven stay within 1.21 of each other. `bosses.py` plays the five bosses with any blade.
 
+## Blades with looks of their own
+
+The Pin has pictures, poses and marks of its own; the other blades follow one by one. None of it changes how a blade plays.
+
+- **Art:** `blade_art.py` in `work/art/draw` has the shapes, poses and strokes, `strokes.py` the brushes, `blade_moves.py` draws a sheet of a blade, and with `--write` puts named blades into the game. `slash_size.py` measures each slash beside the one it replaces: every stroke has at least the old one's lit and white pixels, and the last at least 1.4 times the first two.
+- **What hurts is in numbers now.** `BOXES` in `knight_arms.blood` was read off main's build. The solid part of a stroke has to fill its box to within two pixels, or `--write` refuses. Faint silver and fire may trail past it.
+- **Timeline:** `strokes()` in `knight_weapons.blood` says which picture shows on which frame after the press, and `arm_shows` is that as a table. His own animations (`FIRST_LOOK` and all after it) run along with it, so pose and picture never part. A wind-up a stroke leaves out in the air is skipped by `arm_skip`. A freeze shows the frame of the blow, so that picture has to be the biggest.
+- **Full lines:** each picture lists its firm sprites first and what gives way last, his flame's at the very end. `strokes.pack` picks the cut into sprites that loses least beside two creatures. `arm_lines` counts body, creatures, the firm part, the pips over his head, the rest of the stroke, marks, effects, always in that order, so nothing blinks.
+- **Marks:** a plain hit leaves the blade's own cut instead of the star. `MARKS` says which way it slants for each stroke, `weapon_marks` has the tiles, 160 bytes a blade in the place of the Match's flames.
+- **Proof that play is the same:** `same_play.py OLD NEW` plays the same tapes on two builds and compares more than a thousand named bytes and the sound chip on every frame. `BEND=0`, `1` or `2` flips one bit first, which it has to catch.
+
 ## B4 weapons ready to join
 
 Both files belong together. The candidate stays here until the engine worker joins it. The patch applies cleanly to knight.blood at SHA-256 `6839b21dc8bd8746cdafa016774c111abf24c419df7fc2804b221e4c4823a826` (commit `d7d1e0e`). It only changes knight.blood. Every hunk names its label or table.

@@ -6,10 +6,13 @@ namespace pepper.knight_arms
 /// Power uses the first eighteen OBJ tiles of bank one for pops.
 pub const ICON: u8 = 18
 
-// The Match spear's fire. Bank one's last ten OBJ tiles are its flames: two big, two smaller, one going out.
+// Bank one's last ten OBJ tiles are the blade's own: the Match's flames, two big, two smaller, one going out, or the marks another
+// blade leaves on whoever it hits.
 const FLAMES: u8 = 118
 /// The palette and tile bank of a flame.
 const BLAZE: u8 = 11
+/// The same of a mark: the blade's tint.
+const MARKED: u8 = 12
 /// How many flames it runs along the floor, one every two frames, how long it burns, and how long it can light anything.
 const FIRE_RUN: u8 = 7
 const FIRE_ENDS: u8 = 34
@@ -49,6 +52,81 @@ const LUNGE_ENDS: u64 = 134
 /// How long a creature the Match's goes through stays helpless: until the thrust after it lands.
 const DRIVEN: u8 = 44
 
+/// What every stroke of every blade hits: left, right, top and bottom from the point between his feet, right and bottom included.
+/// Two for each stroke, first, second, last, up and down: its first three frames, then the rest. They were once measured from the art.
+/// The art changes, these don't: `blade_moves.py` draws the solid part of each stroke to fit them.
+const BOXES: [(i64, i64, i64, i64); 80] = [
+    // Pin
+    (4, 26, -26, -4), (4, 26, -26, -4),
+    (4, 26, -26, -4), (4, 26, -26, -4),
+    (0, 34, -34, -3), (0, 34, -34, -3),
+    (-8, 7, -50, -21), (-8, 7, -50, -21),
+    (-8, 7, -2, 10), (-8, 7, -2, 10),
+    // Twin needles
+    (12, 34, -14, -12), (21, 35, -14, -12),
+    (15, 37, -12, -10), (24, 38, -12, -10),
+    (17, 39, -20, -6), (26, 40, -19, -6),
+    (-1, 7, -52, -28), (-1, 7, -53, -37),
+    (0, 8, -8, 12), (0, 8, 1, 13),
+    // Match
+    (2, 50, -22, -6), (2, 50, -25, -5),
+    (2, 50, -17, -1), (2, 50, -20, -1),
+    (2, 56, -34, -3), (2, 56, -34, -3),
+    (-6, 15, -60, -26), (-6, 15, -60, -26),
+    (-6, 15, -11, 19), (-6, 15, -11, 18),
+    // Scissors
+    (15, 37, -28, -1), (15, 37, -22, -7),
+    (15, 37, -28, -1), (15, 37, -22, -7),
+    (18, 41, -40, -1), (18, 41, -31, -10),
+    (-14, 13, -55, -29), (-7, 6, -55, -29),
+    (-11, 16, -7, 15), (-4, 9, -7, 15),
+    // Fishhook
+    (23, 54, -27, -14), (24, 55, -22, -13),
+    (23, 54, -27, -14), (24, 55, -21, -12),
+    (14, 35, -37, 1), (14, 35, -37, -14),
+    (-9, 3, -57, -26), (-3, 6, -58, -27),
+    (2, 14, -9, 17), (-1, 8, -9, 18),
+    // Thorn whip
+    (6, 50, -42, -11), (6, 65, -38, -5),
+    (4, 46, -30, 2), (4, 63, -34, -1),
+    (8, 56, -44, -9), (8, 67, -39, -5),
+    (-8, 4, -56, -24), (-4, 11, -63, -25),
+    (-8, 4, -9, 15), (-4, 11, -8, 22),
+    // Bell hammer
+    (-7, 41, -49, 0), (22, 41, -45, 0),
+    (14, 36, -37, 1), (14, 36, -37, -12),
+    (-7, 41, -49, 0), (14, 37, -14, -1),
+    (-19, 24, -50, -24), (-19, 14, -50, -35),
+    (-6, 17, -4, 9), (-14, 25, -10, 9),
+    // Snuffer's cap
+    (-8, 32, -42, -1), (21, 32, -38, -1),
+    (14, 35, -37, 1), (14, 35, -37, -13),
+    (16, 39, -40, -6), (16, 39, -31, -1),
+    (-12, 11, -61, -27), (-12, 11, -66, -36),
+    (-8, 15, -16, 18), (-8, 15, -7, 23),
+]
+
+/// The cut each stroke leaves across whoever it hits, first, second, last, up and down: 0 for the old star, or CUT_MARK and one of the
+/// blade's two pictures, slanting down the way he strikes or level. MARK_FLIP turns the slanting one to go up.
+const MARKS: [[u8; 5]; 8] = [
+    [CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_FLIP, CUT_MARK],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+]
+const CUT_MARK: u8 = 0x80
+const MARK_FLIP: u8 = 0x20
+const MARK_LEVEL: u8 = 1
+
+/// The first of the animations that go with those blades' pictures; whatever comes after it is one of them too.
+const FIRST_LOOK: str = "pin_a"
+/// How long after the press a stroke's pictures may go on.
+const SHOWN: u64 = 24
+
 /// NZ while he dashes. A held dash stops counting for its long part, so any value but 0 means it goes on.
 fn test_dash(mut p: pepper.sm83.Asm) {
     p.load("dash_time")
@@ -59,51 +137,54 @@ fn box(left: u8, up: u8, width: u8, height: u8) -> pepper.knight.Body {
     pepper.knight.Body { x: left + 6, y: (270 - up.to_u64()).to_u8(), w: width + 4, h: height + 4 }
 }
 
+/// A blade's own animations, in `Blade.moves`' order.
+fn looks(blade: str) -> [str; 8] {
+    ["${blade}_a", "${blade}_b", "${blade}_c", "${blade}_air_a", "${blade}_air_b", "${blade}_air_c", "${blade}_up", "${blade}_down"]
+}
+
 pub fn blades() -> Vec<pepper.knight.Blade> {
-    // The old tile fields are unused. Reach-in uses the extended silhouette. Actual contact
-    // is measured from the nontransparent dots of each separate picture in combat().
+    // The old tile fields are unused. Reach-in uses the extended silhouette. Actual contact is in `BOXES`.
     let arc = pepper.knight.Arc { tile: "arc_side", wide: 0, high: 0, x: 0, y: 0 }
-    let sweep = ["slash_a", "slash_b", "slash_c", "air_a", "air_b"]
     [
         pepper.knight.Blade {
             id: pepper.knight_weapons.PIN, name: "Pin", says: "RIGHT AFTER A ROLL", crit: "crit_after_roll",
             damage: 2, heavy: 4, every: 12, pause: 20, knock: 2, shove: 10,
-            near: pin_box(0), far: pin_box(2), moves: sweep.clone(), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: pepper.knight.Body { x:10,w:27,y:244,h:27 }, far: pepper.knight.Body { x:6,w:39,y:236,h:36 }, moves: looks("pin"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.NEEDLES, name: "Twin needles", says: "8 HITS IN A ROW", crit: "crit_streak",
             damage: 1, heavy: 1, steps: 5, every: 5, pause: 23, active: 3, knock: 0, shove: 3, stun: 12,
-            near: box(12,18,24,3), far: box(17,20,24,15), moves: ["quick_a","quick_b","thrust","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(12,18,24,3), far: box(17,20,24,15), moves: ["quick_a","quick_b","thrust","air_a","air_b","thrust","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.MATCH, name: "Match spear", says: "3RD THRUST IGNITES", crit: "crit_last_step",
             damage: 2, heavy: 3, every: 13, pause: 25, active: 6, knock: 2, shove: 13, stun: 20, effect: 1,
-            near: box(19,22,32,17), far: box(19,34,38,32), moves: ["jab","jab","strike","air_a","air_a"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(19,22,32,17), far: box(19,34,38,32), moves: ["jab","jab","strike","air_a","air_a","strike","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.SCISSORS, name: "Scissors", says: "STAB THEM BEHIND", crit: "arm_ready",
             damage: 2, heavy: 3, every: 10, pause: 17, active: 4, knock: 1, shove: 4,
-            near: box(15,28,23,28), far: box(18,40,24,40), moves: sweep.clone(), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(15,28,23,28), far: box(18,40,24,40), moves: ["slash_a","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.HOOK, name: "Fishhook", says: "HOOK, THEN HIT", crit: "arm_ready",
             damage: 2, heavy: 4, steps: 2, every: 15, pause: 18, active: 6, knock: 7, shove: 8, stun: 22,
-            near: box(8,27,48,17), far: box(15,39,21,38), moves: ["thrust","thrust","slash_b","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(8,27,48,17), far: box(15,39,21,38), moves: ["thrust","thrust","slash_b","air_a","air_b","slash_b","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.WHIP, name: "Thorn whip", says: "HIT WITH THE TIP", crit: "arm_ready",
             damage: 3, heavy: 4, every: 16, pause: 22, active: 6, knock: 2, shove: 9,
-            near: box(6,42,60,38), far: box(8,44,60,40), moves: sweep.clone(), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(6,42,60,38), far: box(8,44,60,40), moves: ["slash_a","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.HAMMER, name: "Bell hammer", says: "HIT THE STUNNED", crit: "arm_ready",
             damage: 4, heavy: 5, every: 22, pause: 28, active: 6, knock: 6, shove: 12, stun: 14,
-            near: box(4,48,40,48), far: box(4,48,40,48), moves: ["slash_c","slash_b","slash_c","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(4,48,40,48), far: box(4,48,40,48), moves: ["slash_c","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.CAP, name: "Snuffer's cap", says: "SNUFFS THE WEAK", crit: "arm_ready",
             damage: 3, heavy: 4, every: 17, pause: 21, knock: 3, shove: 5,
-            near: box(9,38,26,37), far: box(16,40,24,40), moves: sweep.clone(), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(9,38,26,37), far: box(16,40,24,40), moves: ["slash_a","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
     ]
 }
@@ -162,6 +243,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
                  ("fire_x",28),("fire_y",29),("fire_age",30),("fire_run",31),("arm_gives",47),("jump_x",44),("jump_y",45),("jump_left",46),("jump_far",9)] {
         p.place(item.0, 0xCF00 + item.1)
     }
+    // How far into a stroke its pictures start, the mark it leaves, and whether the blade's tiles still have to be sent. Then where in the sprite list the marks begin and end, and the pips over him.
+    p.vars("arm_skip arm_mark marks_due marks_from marks_to marks_ahead pips_from")
 
     p.label("arms_look")
     p.op([0x79])
@@ -171,6 +254,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.op([0x87,0x87,0x87,0x87,0x91])
         p.store("arm_hand")
         p.set("palette_dirty", 1)
+        p.store("marks_due")
         p.op([0xAF])
         for i in 0..12u64 { p.store_at("arm_drag",i) }
         p.ret()
@@ -262,6 +346,27 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
 
     p.label("arm_tints")
     for i in 0..8u8 { p.op(pepper.knight_weapons.tint(i)) }
+    // The blade's own tiles, 160 bytes for each: its marks, or the Match's flames. They wait until nothing else has to be sent.
+    p.label("send_marks")
+    p.load("marks_due")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0xAF])
+    p.store("marks_due")
+    p.select_bank("weapon_marks")
+    p.load("blade")
+    p.op([0xCB,0x3F,0x57,0x3E,0,0x1F,0x5F])
+    p.load("blade")
+    p.op([0xCB,0x37,0x87,0x6F,0x26,0,0x19])
+    p.de("weapon_marks")
+    p.op([0x19,0x7C,0xE0,0x51,0x7D,0xE0,0x52])
+    p.io(0x4F,1)
+    p.io(0x53,FLAMES/16)
+    p.io(0x54,FLAMES%16*16)
+    p.io(0x55,9)
+    p.io(0x4F,0)
+    pepper.knight.own_bank(mut p)
+    p.ret()
     p.label("arm_tint")
     p.load("shade_obj")
     p.cp(3)
@@ -273,80 +378,6 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.io(0x6A,0xA0)
     for _ in 0..8u64 { p.op([0x2A,0xE0,0x6B]) }
     p.ret()
-}
-
-/// Fit the Pin's leading stroke to its original gameplay box. The art's full sweep
-/// rises nine pixels higher and would otherwise hit the husk's head through its guard.
-/// Keep that leading edge for all five active frames, then show the two tails.
-fn pin(mut p: pepper.sm83.Asm, i: u64, bounds: pepper.knight.Body) {
-    let row = pepper.knight_rooms.place(p,"weapon_arcs") + i*8
-    let art = pepper.knight_rooms.place(p,"weapon_tiles_arcs$i")
-    let list = pepper.knight_rooms.place(p,"weapon_sprites_arcs$i")
-    let pixels = Vec.filled(64*64,0u8)
-    let w = bounds.w.to_u64()-4
-    let h = bounds.h.to_u64()-4
-    let old = ink_bounds(p,i)
-    for j in 0..p.rom[row+3].to_u64() {
-        let dx = signed(p.rom[list+j*4+1]) - old[0]
-        let dy = signed(p.rom[list+j*4]) - old[2]
-        for v in 0..16u64 {
-            let at = art + j*32 + v*2
-            for u in 0..8u8 {
-                let ink = (p.rom[at] >> (7-u) & 1) + (p.rom[at+1] >> (7-u) & 1)*2
-                if ink > 0 {
-                    let x = (dx + u.to_i64()).to_u64() * (w-1) / (old[1]-old[0]).to_u64()
-                    let y = (dy + v.to_i64()).to_u64() * (h-1) / (old[3]-old[2]).to_u64()
-                    if ink > pixels[y*64+x] { pixels[y*64+x] = ink }
-                }
-            }
-        }
-    }
-    while p.rom.len()%16 != 0 { p.op([0]) }
-    let start = p.rom.len()
-    let sprites: Vec<u8> = []
-    for r in 0..(h+15)/16 {
-        for c in 0..(w+7)/8 {
-            let tiles: Vec<u8> = []
-            let used = false
-            for y in 0..16u64 {
-                let lo = 0u8
-                let hi = 0u8
-                for x in 0..8u64 {
-                    let ink = pixels[(r*16+y)*64+c*8+x]
-                    if ink != 0 { used = true }
-                    lo = lo << 1 | (ink & 1)
-                    hi = hi << 1 | (ink >> 1)
-                }
-                tiles.push(lo)
-                tiles.push(hi)
-            }
-            if used {
-                sprites.push(byte(signed(bounds.y)-14+r.to_i64()*16))
-                sprites.push(byte(signed(bounds.x)-6+c.to_i64()*8))
-                sprites.push(((p.rom.len()-start)/16).to_u8())
-                sprites.push(3)
-                p.op(tiles)
-            }
-        }
-    }
-    let at = p.rom.len()
-    assert sprites.len() <= 44
-    p.op(sprites)
-    for pair in [(start,1u64),(at,4)] {
-        p.rom.items.set(row+pair.1,(pair.0%256).to_u8())
-        p.rom.items.set(row+pair.1+1,(64+pair.0%16384/256).to_u8())
-    }
-    p.rom.items.set(row,(start/16384).to_u8())
-    p.rom.items.set(row+3,(sprites.len()/4).to_u8())
-}
-
-fn pin_box(i: u64) -> pepper.knight.Body {
-    match i {
-        0 | 1 => pepper.knight.Body { x:10,w:27,y:244,h:27 },
-        2 => pepper.knight.Body { x:6,w:39,y:236,h:36 },
-        3 => pepper.knight.Body { x:254,w:20,y:220,h:34 },
-        _ => pepper.knight.Body { x:254,w:20,y:12,h:17 },
-    }
 }
 
 /// The two hands have twelve tiles together, a stroke has 22. The engine
@@ -393,22 +424,14 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         tile += 32
     }
 
-    let blaze = pepper.knight_weapons.flames()
-    assert blaze.len() == 160
-    for i in 0..blaze.len() { p.rom.items.set(sheet + (FLAMES - ICON).to_u64()*16 + i, blaze[i]) }
-
-    // Place the two low stabs within reach of a crouching crawler.
-    for i in 15..21u64 {
-        let at = pepper.knight_rooms.place(p,"weapon_sprites_arcs$i")
-        let row = pepper.knight_rooms.place(p,"weapon_arcs") + i*8
-        for j in 0..p.rom[row+3].to_u64() {
-            let spot = at+j*4
-            p.rom.items.set(spot,byte(signed(p.rom[spot])+4))
-        }
-    }
-    for i in 0..5u64 { pin(mut p,i*3,pin_box(i)) }
     match_pose(mut p)
     lunge(mut p)
+    p.label("arm_shows")
+    for stroke in pepper.knight_weapons.strokes() {
+        let left = SHOWN
+        for picture in stroke.pictures { for _ in 0..picture.1 { p.op([picture.0]); left -= 1 } }
+        for _ in 0..left { p.op([255]) }
+    }
     p.label("arm_pose")
     p.set("arm_gives",0)
     p.load("arm_arc")
@@ -422,30 +445,45 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_pose")
     p.load("cut")
-    p.op([0x3D])
+    p.test_a()
+    p.jump_if(.Z,"draw_held")
+    p.op([0x3D,0x47])
+    // After nine frames of it, a run or a fall may have taken him out of the pose that holds the blade.
     p.sub_var("arm_delay")
-    p.cp(9)
+    p.when(.NC) { p =>
+        p.cp(9)
+        p.when(.NC) { p =>
+            p.load("anim_now")
+            p.cp(pepper.knight_hero.animation_id(FIRST_LOOK))
+            p.jump_if(.C,"draw_held")
+        }
+    }
+    p.load("arm_skip")
+    p.op([0x80])
+    p.cp(SHOWN.to_u8())
     p.jump_if(.NC,"draw_held")
-    p.op([0x4F])
+    // Three rows a move and a byte a frame, so eight bytes a row.
+    p.op([0x4F,0x06,0])
+    p.load("arm_arc")
+    picture(mut p,"arm_shows")
+    p.op([0x09,0x7E])
+    p.cp(255)
+    p.jump_if(.Z,"draw_held")
+    p.op([0xF5])
     p.load("cut_face")
     p.call("face_by")
-    p.load("arm_arc")
-    p.op([0x47])
-    p.load("blade")
-    p.test_a()
-    p.op([0x79])
-    p.when(.Z) { p =>
-        p.cp(5)
-        p.when(.C) { p => p.a(0) }
-    }
-    for t in [3u8,6] {
-        p.cp(t)
-        p.when(.NC) { p => p.op([0x04]) }
-    }
-    p.op([0x78])
+    p.op([0xF1])
+    picture(mut p,"weapon_arcs")
+    // What only trails after the blade gives way on a full line.
+    p.op([0xE5,0x11,6,0,0x19,0x7E,0x87,0x87])
+    p.add_var("oam_i")
+    p.store("arm_gives")
+    p.op([0xE1])
+    p.jump("arm_picture")
     // Row A of the strokes.
     p.label("arm_stroke")
     picture(mut p,"weapon_arcs")
+    p.label("arm_picture")
     p.addr(0x01,"pictures",12)
     p.set("p_tile",pepper.knight_art.HERO_TILES[2])
     p.call("show_picture")
@@ -696,13 +734,17 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.label("arm_times")
     for i in 0..40u64 {
         // The Pin has always connected immediately, including its third slash.
-        p.op([if i < 5 { 0 } else { p.rom[moves+i*8+1] },p.rom[moves+i*8+6]])
+        let delay = if i < 5 { 0u8 } else { p.rom[moves+i*8+1] }
+        assert i/5 == pepper.knight_weapons.MATCH.to_u64() || pepper.knight_weapons.strokes()[i].wind == delay
+        p.op([delay,p.rom[moves+i*8+6]])
     }
+    p.label("arm_marks")
+    for blade in MARKS { p.op(blade) }
     p.label("arm_bounds")
     for i in 0..LUNGE_ENDS {
-        if i < 15 {
-            let b = pin_box(i/3)
-            p.op([b.x,b.w,b.y,b.h])
+        if i < 120 && i/15 != pepper.knight_weapons.MATCH.to_u64() {
+            let b = BOXES[i/3*2 + if i%3 == 0 { 0 } else { 1u64 }]
+            p.op([byte(b.0+6),byte(b.1-b.0+5),byte(b.2+14),byte(b.3-b.2+5)])
         } else {
             let b = ink_bounds(p,i)
             // He holds the match against his side, so a creature right up against him is on the shaft as well.
@@ -726,6 +768,15 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     })
     p.op([0x81,0x47,0x87,0x5F,0x16,0,0x80])
     p.store("arm_arc")
+    p.op([0x58])
+    p.hl("arm_marks")
+    p.op([0x19,0x4E])
+    p.load("cut_face")
+    p.test_a()
+    p.op([0x79])
+    p.when(.NZ) { p => p.xor(MARK_FLIP) }
+    p.store("arm_mark")
+    p.op([0x78,0x87,0x5F])
     p.hl("arm_times")
     p.op([0x19,0x2A,0x7E])
     p.store("arm_tip")
@@ -738,6 +789,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
         p.when(.NZ) { p => p.op([0x7E]) }
     }
     p.store("arm_delay")
+    // The pictures and poses of a wind-up he leaves out are skipped.
+    p.op([0x47,0x7E,0x90])
+    p.store("arm_skip")
     p.ret()
 
     // A stroke begins. Leaves the dash going and its strike's row in `arm_arc`, or ends it if this blade has none. On the
@@ -873,7 +927,87 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.assign("fire_y","py")
     p.set("fire_age",STRUCK)
     p.ret()
+    marks(mut p)
     projectiles(mut p)
+}
+
+/// The cuts a blade leaves across whoever it hits. They only call what's in bank zero.
+fn marks(mut p: pepper.sm83.Asm) {
+    // In front of creatures, the cuts across them. Among three or more they come behind, with the other effects. `arm_count` is the
+    // last picture's, so more than two cuts are a crowd as well.
+    p.label("draw_marks")
+    p.assign("marks_from","oam_i")
+    p.store("marks_to")
+    p.a(0)
+    p.store("marks_ahead")
+    p.load("arm_count")
+    p.cp(3)
+    p.ret_if(.NC)
+    p.hl("fx0")
+    p.op([0x01,0,pepper.knight.FX_SLOTS.to_u8()])
+    let count = p.fresh()
+    p.label(count)
+    p.op([0x2A,0xB7,0x2A])
+    p.when(.NZ) { p => p.op([0x07]); p.when(.C) { p => p.op([0x0C]) } }
+    p.op([0x23,0x23,0x05])
+    p.jump_if(.NZ,count)
+    p.op([0x79])
+    p.cp(3)
+    p.ret_if(.NC)
+    p.set("marks_ahead",1)
+    // HL runs through the effects: B = how long one has left, C = what it is, E and D = where.
+    p.hl("fx0")
+    let each = p.fresh()
+    p.label(each)
+    p.op([0x46,0x23,0x4E,0x23,0x5E,0x23,0x56,0x23,0xE5])
+    p.op([0x79,0xCB,0x7F])
+    p.when(.NZ) { p =>
+        p.op([0x78])
+        p.test_a()
+        p.when(.NZ) { p =>
+            for axis in [(0x7Bu8,"cam_x","s_x"),(0x7A,"cam_y","s_y")] {
+                p.op([axis.0])
+                p.sub_var(axis.1)
+                p.store(axis.2)
+            }
+            p.op([0x79])
+            p.call("draw_mark")
+        }
+    }
+    p.op([0xE1])
+    p.addr(0x11,"fx0",4 * pepper.knight.FX_SLOTS)
+    p.op([0x7D,0xBB])
+    p.jump_if(.NZ,each)
+    p.assign("marks_to","oam_i")
+    p.ret()
+    // Behind them, one as the other effects draw it: C = which, B as above.
+    p.label("mark_behind")
+    p.load("marks_ahead")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.op([0x79])
+    // One of them, at (`s_x`, `s_y`): A = which, B = how many frames it has left. It's whole for five, then it breaks up.
+    p.label("draw_mark")
+    p.op([0x4F,0xE6,MARK_FLIP,0xF6,MARKED,0x5F,0xCB,0x41])
+    p.when(.Z) { p =>
+        p.op([0x16,FLAMES,0x78])
+        p.cp(4)
+        p.when(.C) { p => p.op([0x16,FLAMES+4]) }
+        p.jump("arm_pair")
+    }
+    p.op([0x16,FLAMES+8,0x78,0xFE,4,0x3E,0])
+    p.when(.C) { p => p.a(4) }
+    p.op([0x6F])
+    for right in [false,true] {
+        p.op([0xE5])
+        p.load("s_y")
+        p.op([0x4F])
+        p.load("s_x")
+        if right { p.op([0x85,0xC6,8,0x47,0x1E,MARKED|0x20]) } else { p.op([0x95,0x47,0x1E,MARKED]) }
+        p.call("dot")
+        p.op([0xE1])
+    }
+    p.ret()
 }
 
 /// Shot bytes 0..4 are life, x, y, vx, vy. 5 is the engine’s return flag, 6..7 are a mask of targets already
@@ -1225,7 +1359,22 @@ fn blaze(mut p: pepper.sm83.Asm) {
     // comes of one later, a body thrown or a burn, neither stops nor shakes.
     p.label("arm_feels")
     pepper.knight_wax.feel(mut p)
-    match_only(mut p)
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.NZ) { p =>
+        // A plain hit of any other shows the cut instead of a star.
+        p.load("l_fx")
+        p.cp(1)
+        p.ret_if(.NZ)
+        p.load("blow")
+        p.and(127)
+        p.cp(pepper.knight.BLOW_DOWN+1)
+        p.ret_if(.NC)
+        p.load("arm_mark")
+        p.test_a()
+        p.when(.NZ) { p => p.store("l_fx") }
+        p.ret()
+    }
     p.load("blow")
     p.and(127)
     for own in [pepper.knight.BLOW_SHOT,pepper.knight.BLOW_CLASH,pepper.knight.BLOW_FINISH] {
@@ -1361,6 +1510,14 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.load("arm_count")
     p.cp(3)
     p.ret_if(.C)
+    p.cp(5)
+    p.when(.NC) { p =>
+        // Five take turns too slowly where only one fits beside a big stroke. All but its first three sprites wait then.
+        p.load("pw_front")
+        p.add(12)
+        p.op([0xB9])
+        p.when(.C) { p => p.op([0x4F]) }
+    }
     p.load("arm_body")
     p.op([0x91])
     p.ret_if(.Z)
@@ -1548,6 +1705,19 @@ fn budget(mut p: pepper.sm83.Asm, first: str, last: str) {
 
 pub fn fight(mut p: pepper.sm83.Asm) {
     blaze(mut p)
+    // A boss and all that's his go before the stroke too, except the Match's, whose fire would flicker.
+    p.label("boss_lines")
+    p.assign("arm_extras","oam_i")
+    p.load("blade")
+    p.xor(pepper.knight_weapons.MATCH)
+    p.when(.NZ) { p =>
+        p.load("arm_count")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.a(1)
+    }
+    p.store("arm_count")
+    p.ret()
     // With time left after drawing, remove over-budget sprites before DMA. Work in
     // two-line bands, conservatively rounding outwards. In a full ambush the PPU
     // already enforces the same first-ten rule. Never delay VBlank to repeat it.
@@ -1557,7 +1727,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     p.cp(3)
     p.ret_if(.NC)
-    p.op([0xF0,0x44,0xFE,76])
+    p.op([0xF0,0x44,0xFE,84])
     p.when(.NC) { p =>
         p.cp(92)
         p.ret_if(.NC)
@@ -1570,12 +1740,14 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.ret_if(.C)
     p.op([0x21,0x30,0xCF,0xAF])
     for _ in 0..80u64 { p.op([0x22]) }
-    // Budget the name of a new combo first, body and both neighbours next, then the stroke, then effects.
+    // Budget the name of a new combo first, body and both neighbours next, then the firm part of the stroke, the pips over him,
+    // what gives way of the stroke, the cuts, and effects.
     // Preserve OAM order for overlaps. E and B are the start and end offsets.
     p.op([0x11,0,0xC0])
     p.load("pw_front")
     p.call("arm_range")
-    budget(mut p,"arm_body","arm_extras")
+    budget(mut p,"arm_body","marks_from")
+    budget(mut p,"marks_to","arm_extras")
     // What gives way of a stroke of the Match's is counted from either end in turn, or it would always lack the same edge.
     let plain = p.fresh()
     let extras = p.fresh()
@@ -1583,7 +1755,12 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.Z,plain)
     budget(mut p,"pw_front","arm_gives")
-    turns(mut p)
+    budget(mut p,"pips_from","oam_i")
+    // The other blades' are in the order they're to go, and always go in that order, or a full line would make them blink.
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.op([0x37])
+    p.when(.Z) { p => turns(mut p) }
     p.when_else(.NC,{ p => budget(mut p,"arm_gives","arm_body") },{ p =>
         p.load("arm_gives")
         p.op([0x47])
@@ -1594,10 +1771,12 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.jump(extras)
     p.label(plain)
     budget(mut p,"pw_front","arm_body")
+    budget(mut p,"pips_from","oam_i")
     p.label(extras)
+    budget(mut p,"marks_from","marks_to")
     p.load("arm_extras")
     p.op([0x5F])
-    p.load("oam_i")
+    p.load("pips_from")
     p.label("arm_range")
     p.op([0x47,0xBB])
     p.ret_if(.Z)

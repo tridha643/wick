@@ -123,6 +123,8 @@ def pair(i,d):
   o=g.p.memory[0xFE00:0xFEA0]
   actors={o[k+2]//8 for k in range(0,160,4) if 0<o[k]<160 and 0<o[k+1]<168 and o[k+2]<56 and not o[k+3]&8}
   eq(actors,{0,1},f'both neighbours {i}/{d} frame {t}')
+# Blades with pictures and poses of their own.
+TRAILS=(0,)
 def pixels(i,d):
  g=equip(i,d);g.step(24);m=g.p.memory;seen=set()
  g.p.hook_deregister(0,SYM['after_vblank'])
@@ -141,6 +143,11 @@ def pixels(i,d):
   box=[g.r('hit_x'),g.r('hit_y')];box.extend((box[0]+g.r('hit_w')-1,box[1]+g.r('hit_h')-1))
   got=[f(axis) for f in (min,max) for axis in zip(*pts)]
   err=[abs(a-b) for a,b in zip(box,got)]
+  # Around what hurts, these leave faint silver and fire in the air: nothing may hit where there's nothing to see. That the
+  # solid part keeps to the box is up to blade_moves.py, which won't write art that doesn't.
+  if i in TRAILS:
+   err=[max(0,got[0]-box[0]),max(0,got[1]-box[1]),max(0,box[2]-got[2]),max(0,box[3]-got[3])]
+   assert max(err)<=4,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err);err=[0]
   # The Match is held against his side: its box starts at his middle, behind the ink.
   if i==2 and not g.r('cut_aim'):near=2*d;assert err[near]<=20;err[near]=0
   assert max(err)<=2,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err)
