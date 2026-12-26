@@ -770,8 +770,8 @@ def a_lever_opens_and_drains_for_good():
         pulled=g.r('run_state',g.r('run_node')); g.goto(LAMP_ROOM); g.goto(n,flip=flip,state=pulled); eq(room_state(g)[1:],tiles[1:],'the same next time'); eq(g.find(K['lever']),[],'pulled for good')
 @proof
 def the_opening_has_a_way_on():
-    g=G(boot=150); g.walk(4); g.clear(); g.w('waves',0); g.w('ambush',0); g.w('px',206); g.w('py',176); g.hold('right'); g.step(30); eq(g.r('room'),GREAT_HALL,'gated'); assert g.r('px')<220
-    g.hold(); light_the_great_lamp(g); eq(g.r('run_area'),6); g.w('px',206); g.w('py',176); g.w('masks',2); g.hold('right'); n=0
+    # nothing to light or find: he walks from the last room's door to its other side and out
+    g=G(boot=150); g.walk(4); g.clear(); g.w('waves',0); g.w('ambush',0); eq((g.r('room'),g.r('run_area')),(GREAT_HALL,6)); g.w('px',206); g.w('py',176); g.w('masks',2); g.hold('right'); n=0
     while g.r('run_area')==6 and n<90: g.step(1); n+=1
     g.hold(); g.step(40); eq((g.r('run_area'),g.r('run_node'),g.r('room'),g.r('masks')),(0,0,84,6),'out into the Crossing, and whole again')
 @proof
