@@ -81,7 +81,7 @@ def alignment(g, n, name):
 
     if n!=CREDITS:
         assert bounds(17) is None, (name,'bottom margin')
-    start = {SHOP:6, TITLE:12, MIRROR:14, DEATH:11, ENDING:11,
+    start = {SHOP:6, TITLE:13, MIRROR:14, DEATH:11, ENDING:11,
              PRIZES:14, CHOOSE:14, OILS:14, SWAP:14, FORGE:14, TEMPER:14}.get(n,3)
     if n!=CREDITS:
         for y in range(start,17):
@@ -174,7 +174,12 @@ def alignment(g, n, name):
         centered(14)
         edges(16)
     if n==TITLE:
-        assert [bounds(y,6,14)[0] for y in (12,14,16)]==[49]*3
+        if not read(g,'pg_arg') or not read(g,'pg_choice'):
+            centered(13,5,15,2)
+            gap(img,96,104,48,112)
+        if read(g,'pg_arg'):
+            assert bounds(16,3,6)[0]==25 and bounds(16,12,17)[0]==97
+            gap(img,104,128,96,136)
     if n==DEATH:
         for r in (12,14,16):
             assert bounds(r)[0]<=10
@@ -714,6 +719,40 @@ def art_match(g, ref, box=(0,24,160,144), omit=()):
     assert actual.crop(box).tobytes()==expected.crop(box).tobytes(), ref
 
 
+def upgrade_colors():
+    prices = ((140,220,320),(60,120,180),(120,),(100,),(60,),(140,),(150,),(200,))
+    colors = (4,2,1,4,4,2,1,5)
+    def check(bank, have):
+        for i,row in enumerate(prices):
+            ink = colors[i] if have[i]==len(row) or bank>=row[have[i]] else 3
+            start = 0x9c00+(4+i//4*4)*32+3+i%4*4
+            for off in (0,1,32,33):
+                assert g.p.memory[1,start+off]==ink,(bank,i,have,ink)
+    g = rest()
+    forge(g)
+    state = save_state(g)
+    tests = [(0,[0]*8),(1000,[0]*8),(0,[3]+[0]*7)]
+    for i,row in enumerate(prices):
+        for step,cost in enumerate(row):
+            have = [0]*8
+            have[i] = step
+            tests.extend(((cost-1,have),(cost,have)))
+    for bank,have in tests:
+        load_state(g,state)
+        for j,digit in enumerate(f'{bank:04}'):
+            g.w('run_bank',int(digit),j)
+        for j,n in enumerate(have):
+            g.w('run_up',n,j)
+        visit(g,5)
+        check(bank,have)
+        if bank==140 and not any(have):
+            tap(g,'a',12)
+            check(0,[1]+[0]*7)
+        tap(g,'b',14)
+    print('Cabinet',len(tests),'balances and step counts, plus repaint after purchase')
+    finish(g)
+
+
 def accounts():
     g = rest()
     forge(g)
@@ -725,7 +764,12 @@ def accounts():
     visit(g,5)
     shot(g,CABINET,'Cupboard')
     # The centred heading, three steps and 320 quote supersede the mockup.
-    art_match(g,'cabinet.png',(0,0,160,144),((48,0,112,16),(24,48,40,56),(128,104,152,112)))
+    changed = [(48,0,112,16),(24,48,40,56),(128,104,152,112)]
+    # The original drawing greyed unbought items, including affordable ones.
+    for i in range(3,8):
+        x,y = 24+32*(i%4),32+32*(i//4)
+        changed.append((x,y,x+16,y+16))
+    art_match(g,'cabinet.png',(0,0,160,144),changed)
     assert line(g,13)[16:19]=='320'
     for i in (0,1,3,4,5,6,7):
         assert read(g,'pg_choice')==i
@@ -865,6 +909,10 @@ def menus():
     finish(g)
     g = title(save)
     shot(g,TITLE,'Continue')
+    title_match(g,'title.png',123)
+    for key,want in (('left',2),('right',0),('right',1),('left',0)):
+        tap(g,key)
+        assert read(g,'pg_choice')==want
     assert read(g,'layout') == 1
     tap(g,'a',60)
     assert g.r('run_area') == 1 and g.r('layout') == 1
@@ -872,11 +920,14 @@ def menus():
     for key,result in [('down',2),('up',3)]:
         g = title(save)
         tap(g,key)
-        tap(g,'start')
+        tap(g,'start',3)
         shot(g,TITLE)
         g.p.button_press('a')
-        g.step(59)
-        shot(g,TITLE,'Hold to erase' if result==3 else None)
+        g.step(26)
+        if result==3:
+            art_match(g,'title_2.png',(0,101,160,144))
+        shot(g,TITLE,'Hold to erase' if result==3 else 'Hold for new')
+        g.step(33)
         assert read(g,'pg_hold') == 59
         g.p.button_release('a')
         g.step(5)
@@ -889,8 +940,22 @@ def menus():
         finish(g)
 
 
+def title_match(g, ref, y):
+    # The logo and the figure above the menu have independent animations.
+    art_match(g,ref,(0,101,160,144))
+    frames = []
+    for _ in range(32):
+        a,b = [g.p.memory[i] for i in (0xfe98,0xfe9c)]
+        assert a==b
+        frames.append(a)
+        g.step()
+    assert frames.count(y)==frames.count(y-1)==16
+
+
 def hints():
     g = title()
+    shot(g,TITLE,'New game')
+    title_match(g,'title_3.png',123)
     tap(g,'up')
     assert read(g,'pg_choice')==1
     tap(g,'a',60)
@@ -1146,6 +1211,7 @@ def stock():
 
 
 def play():
+    upgrade_colors()
     accounts()
     stall()
     stock()
