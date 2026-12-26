@@ -335,7 +335,7 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
         for y in 2..18u64 { for x in 0..20u64 {
             let at = y*32+x
             plane.items.set(at,if y<4 { plane[at+32] } else if y==8 && x>=1 && x<=18 { 130u8 } else { 0u8 })
-            plane.items.set(0x300+at,4)
+            plane.items.set(0x300+at,if y<4 { plane[0x300+at+32] } else { 4u8 })
         }}
     }
     if name=="weapons" || name=="cabinet" {
@@ -1050,10 +1050,11 @@ fn video(mut p: pepper.sm83.Asm) {
 
     p.label("pg_keep_marks")
     p.io(0x70,3)
-    p.op([0x21,0,0xFE,0x11,0,0xD1,6,20])
+    // Even a short HBlank with several sprites must fit the last OAM read.
+    p.op([0x21,0,0xFE,0x11,0,0xD1,6,32])
     p.label("pg_keep_mark_row")
     p.call("pg_hblank")
-    for _ in 0..8u64 { p.op([0x2A,0x12,0x13]) }
+    for _ in 0..5u64 { p.op([0x2A,0x12,0x13]) }
     p.op([5])
     p.jump_if(.NZ,"pg_keep_mark_row")
     p.op([0x21,0xA0,0xD1,6,0])
@@ -1062,9 +1063,9 @@ fn video(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ,"pg_read_ink")
     p.op([0x78,0xE0,0x6A,0xF0,0x6B,0x22,0x04,0x78,0xFE,16])
     p.jump_if(.NZ,"pg_read_ink")
-    // The map writes three sprites. The rack overwrites the first six.
-    word(mut p,0x21,0xD00C)
-    p.op([0xAF,6,37])
+    // Pages have already filled or hidden the first six sprites.
+    word(mut p,0x21,0xD018)
+    p.op([0xAF,6,34])
     p.label("pg_hide_marks")
     p.op([0x22,0x23,0x23,0x23,5])
     p.jump_if(.NZ,"pg_hide_marks")
