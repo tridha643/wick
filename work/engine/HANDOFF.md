@@ -11,7 +11,8 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | All five bosses and the ending in the run's own rooms | done and proven |
 | Playtest bugs 2, 3 (the prompt), 4, 6, 7, 12, 13, 15 of `work/playtest/BUGS.md` | done, a proof each |
 | Creatures | joined. Every test of theirs that ran in scratch runs on the joined ROM too, see `beasts_joined.patch` |
-| Joining weapons, music, then pages and power | next |
+| Weapons | joined, all 16. `arms.py` proves each one's rule, reach, picture, damage and time |
+| Joining music, then pages and power | next |
 | B1b wall cling and Flare, B1c flood, B1d a scripted run | not started |
 
 ENGINE.md section 9 says how the run, rewards and music work. STEPB.md says who calls the rest of `knight_run`, and what a page gets and answers.
@@ -27,6 +28,7 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 |---|---|
 | `proofs.py` | the gate for every change. Leaves `lit.png`, which git ignores |
 | `klib.py` | PyBoy wrapper: variables by name, buttons, `put(creature)`, and three ways to a room |
+| `arms.py` | the gate for weapons: 25 seconds. `./py arms.py speed` only times them. A weapon you put on the floor needs level 1 in 0xDD02, or it does three quarters of its damage |
 | `banks.py` | calls from one bank straight into another, and `run_` calls from outside bank 1 |
 | `spots.py` | gives the two reward spots of each room without a stand to the room solver |
 | `beasts_joined.patch` | makes `work/creatures/wick-beasts` test the joined ROM: `cp -R work/creatures S; cp klib.py S/wick-knight` (with sound on when `WICK_AUDIO` is 1), `patch -d S -p1`, build `wick-run`, and put the .blood files and `build/` in `S/wick-beasts/rom`. **The fight bot is chancy**: `WAIT=n` moves its start by n frames, and on the creatures' own build too it then loses 0 to 4 fights of 38 |
@@ -56,7 +58,8 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 - An area's first door has shut behind him, so its cells are rock: `is_doorway` lets him in all the same.
 - `run_arrive` is `NO_SIDE` for the run's very first room. `change_room` works out the side when he walks back into it.
 - `knight_sfx` still numbers weapons the old way; `weapon_voices` in `emit_sounds` translates. Delete it when the new sounds land.
-- Weapon pictures: only five exist in `knight_art`; `weapon_picture` maps numbers to them. `READY_WEAPONS` (0x0307) keeps the others from being offered. It becomes 0xFFFF once B4 is merged.
+- `pause_icons` and the strip on the pause card stand in for the weapons page. They go with `plain_pages`.
+- The blank's work ends at line 152 of 153. Anything more to send there has to take something else's place, or `video_memory_only_in_vblank` fails.
 - `plain_pages` stands in for the pages. It goes when `page_open` in `HOOKS` names theirs. Theirs must not add `knight_ui.art` again: it's in the ROM for the gift icons.
 - `bk_wax` and `bk_drop`, a boss row's `wax` and `drop`, are no longer read. The run decides.
 

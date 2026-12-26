@@ -68,10 +68,13 @@ Traps:
 | Bank | Holds | Free |
 |---|---|---|
 | 0 | shared routines | 8 KB, engine only |
-| 25 | crawler, fly, smoke, lamps, toys | 15 KB |
-| 26 | **all of `knight_beasts.blood`** | 16 KB |
-| 27 | **all of `knight_bosses.blood`** | 15 KB |
-| 28 | **all of `knight_bosses_late.blood`** | 15 KB |
+| 26 | swings, shots and most of `knight_arms.blood` | 11 KB |
+| 29 | who hits whom | 3 KB |
+| 30 | crawler, fly, smoke, lamps, toys | 15 KB |
+| 31 | **all of `knight_beasts.blood`** | 11 KB |
+| 32 | the husk | 16 KB |
+| 33-35 | **`knight_bosses.blood`** | 6 to 8 KB each |
+| 37, 38 | **`knight_bosses_late.blood`** | 5 KB, 1 KB |
 
 Numbers move as the game grows; labels don't care.
 
@@ -355,8 +358,8 @@ One routine, one table, for every creature, boss and weapon. You rarely call it:
 Several on one frame share the longest freeze. A swing freezes once, whatever it hits. Sparks and stars go on through a freeze, and buttons pressed in it are kept. Points and the number that pops up come in Step B; the last byte of each row is kept for them.
 
 ## 7. A weapon
-Weapons change in Step B: all 16, with their own art in the hand. **Don't add any before that.** The shape stays:
-- A `Blade` row in `blades()`, or an `Ember` in `embers()`: damage, last-swing damage, steps in the chain, frames between swings, active frames, a near and a far box for a hero facing right, knock, stun, animation names. All data, no code.
+All 16 are in `knight_arms.blood`, with their art in the hand, their shots and their rules. `work/engine/tools/arms.py` proves every one. A weapon is:
+- A `Blade` row in `blades()`, or an `Ember` in `embers()`: damage, last-swing damage, steps in the chain, frames between swings, active frames, a near and a far box for a hero facing right, knock, stun, animation names. All data, no code. Write damage in plain hits.
 - One routine, `crit`, that leaves **NZ when the next hit is critical**. For a blade it's asked when a swing starts. For an ember it's asked about the creature in `m_`. It may overwrite everything.
 
 Example, Twin needles, critical from the eighth hit in a row:
@@ -367,6 +370,11 @@ p.cp(8)
 p.when_else(.C, { p => p.op([0xAF]) }, { p => p.op([0x3E, 1, 0xB7]) })
 p.ret()
 ```
+- **Shots:** six of 8 bytes at `shots`. Byte 5 is the engine's. Bytes 6 and 7 say whom it has hit, with bit 12 for a boss, 14 for on its way down and 15 for a blast. Clear them in any shot you add. `arm_touch` reads them, so a shot that goes through things has to go through it.
+- **A place wraps at 256.** Before you add a shot, `call "past_edge"` with `shot_x` and `shot_y` set: `.C` means it would start past the edge of a whole room and come out on the far side. Don't add it.
+- **The Cap can't heal.** `call "make_whole"` fills his flames unless he holds it. Anything else that heals has to ask first.
+- **Sprite tiles:** in bank 0, 200-211 are the hands and 218-239 the stroke. In bank 1, 0-17 are power's, 18-81 the icons on the floor, 82-117 the shots.
+
 **Modifiers.** Flares, tempers and oils all change the same few numbers. They'll live in one block of 16 bytes at 0xCA00, worked out again only when something changes. Never test for an oil or a flare in combat code.
 
 ## 8. A toy
@@ -431,7 +439,8 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 | C500-C7FF | redraw queue, the pause page's top rows, boss health, sparks, wax, shots, picture queue, cells |
 | **C800-C9FF** | `knight_run`. C800-C8A4 is what the battery keeps, with `masks` and `glow` |
 | **CA00-CA0F** | kept for the modifiers |
-| CA10-CAFF, CF00-CFFF | free. Ask before you use it |
+| CA10-CAFF, CF80-CFFF | free. Ask before you use it |
+| CF00-CF7F | weapons |
 | **CD00-CEFF** | the boss rig, boss fights only |
 | CB00-CBFF | colours a boss wears, full and dimmed |
 | CC00-CCFF | the room under a boss's background |
@@ -443,4 +452,4 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 | DE80-DEFF | extra sprites. DF00 up: free |
 
 ## 11. Time
-A frame is 154 lines, 228 machine cycles each. The picture has to be ready before it ends. The packed ambush (hero, six creatures, four shots, eight wax) takes 114 in `proofs.py speed`. Keep it there.
+A frame is 154 lines, 228 machine cycles each. The picture has to be ready before it ends. The packed ambush (hero, six creatures, four shots, eight wax) takes 129 in `proofs.py speed`, and up to 137 with another weapon in hand (`arms.py speed`). The proof fails at 150.

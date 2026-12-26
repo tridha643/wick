@@ -71,10 +71,10 @@ The engine calls what's in ENGINE.md section 9. These are left. From your own ba
 | B3 | `score` | after `kill`, and wherever else points are given |
 | B3 | `drop_flare`, `take_flare` | as an ambush starts its last wave (`waves` has become 1), and on the first kill in a room when `run_flare_due` is 1. You draw it, count its 480 frames, and light it when he touches it |
 | B3 | what tempers do | `run_blade_temper`, `run_ember_temper`. The engine only carries them about |
-| B2 | `buy` | the stall. Items 0-2 weapons, 3 health, 4 the oil. For health, add one to `masks` yourself |
+| B2 | `buy` | the stall. Items 0-2 weapons, 3 health, 4 the oil. For health, add one to `masks` yourself, and sell none to whoever holds the Snuffer's cap: it can't heal |
 | B2 | `quote`, `upgrade` | the cabinet |
 | B2 | `forge`, then `temper` | the forge |
-| B2 | `claim` | the oils: A = `page_item`, B = the slot to give up |
+| B2 | `claim` | the oils, which don't heal the Cap either: A = `page_item`, B = the slot to give up |
 | B2 | `open_prize` | a prize door: A = `page_item` |
 | B2 | `map`, `percent`, `dress`, `set_night` | Start, the mirror |
 | B2 | `new_game` | **don't call it.** Answer 2 or 3 from the title and the engine does |

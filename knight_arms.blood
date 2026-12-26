@@ -1,0 +1,1047 @@
+/// Wick's two hands. The row number is the number on the art, the save and the card.
+/// Emit fixed in bank zero, tables beside hero_frames, combat beside player, fight beside strike.
+/// The engine handles input, swing clocks, glow, knock, burn, the ladder and all level scaling.
+namespace pepper.knight_arms
+
+/// Power uses the first eighteen OBJ tiles of bank one for pops.
+pub const ICON: u8 = 18
+
+fn box(left: u8, up: u8, width: u8, height: u8) -> pepper.knight.Body {
+    pepper.knight.Body { x: left + 6, y: (270 - up.to_u64()).to_u8(), w: width + 4, h: height + 4 }
+}
+
+pub fn blades() -> Vec<pepper.knight.Blade> {
+    // The old tile fields are unused. Reach-in uses the extended silhouette. Actual contact
+    // is measured from the nontransparent dots of each separate picture in combat().
+    let arc = pepper.knight.Arc { tile: "arc_side", wide: 0, high: 0, x: 0, y: 0 }
+    let sweep = ["slash_a", "slash_b", "slash_c", "air_a", "air_b"]
+    [
+        pepper.knight.Blade {
+            id: pepper.knight_weapons.PIN, name: "Pin", says: "RIGHT AFTER A ROLL", crit: "crit_after_roll",
+            damage: 2, heavy: 4, every: 12, pause: 20, knock: 2, shove: 10,
+            near: pin_box(0), far: pin_box(2), moves: sweep.clone(), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+        },
+        pepper.knight.Blade {
+            id: pepper.knight_weapons.NEEDLES, name: "Twin needles", says: "8 HITS IN A ROW", crit: "crit_streak",
+            damage: 1, heavy: 1, steps: 5, every: 5, pause: 10, active: 3, knock: 0, shove: 3, stun: 12,
+            near: box(12,18,24,3), far: box(17,20,24,15), moves: ["quick_a","quick_b","thrust","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+        },
+        pepper.knight.Blade {
+            id: pepper.knight_weapons.MATCH, name: "Match spear", says: "3RD THRUST IGNITES", crit: "crit_last_step",
+            damage: 3, heavy: 3, every: 20, pause: 26, active: 6, knock: 4, shove: 6, stun: 20, effect: 1,
+            near: box(23,18,24,10), far: box(23,21,24,14), moves: ["thrust","thrust","thrust","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+        },
+        pepper.knight.Blade {
+            id: pepper.knight_weapons.SCISSORS, name: "Scissors", says: "STAB THEM BEHIND", crit: "arm_ready",
+            damage: 2, heavy: 3, every: 10, pause: 17, active: 4, knock: 1, shove: 4,
+            near: box(15,28,23,28), far: box(18,40,24,40), moves: sweep.clone(), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+        },
+        pepper.knight.Blade {
+            id: pepper.knight_weapons.HOOK, name: "Fishhook", says: "HOOK, THEN HIT", crit: "arm_ready",
+            damage: 2, heavy: 4, steps: 2, every: 15, pause: 18, active: 6, knock: 7, shove: 8, stun: 22,
+            near: box(8,27,48,17), far: box(15,39,21,38), moves: ["thrust","thrust","slash_b","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+        },
+        pepper.knight.Blade {
+            id: pepper.knight_weapons.WHIP, name: "Thorn whip", says: "HIT WITH THE TIP", crit: "arm_ready",
+            damage: 3, heavy: 4, every: 16, pause: 22, active: 6, knock: 2, shove: 9,
+            near: box(6,42,60,38), far: box(8,44,60,40), moves: sweep.clone(), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+        },
+        pepper.knight.Blade {
+            id: pepper.knight_weapons.HAMMER, name: "Bell hammer", says: "HIT THE STUNNED", crit: "arm_ready",
+            damage: 4, heavy: 5, every: 22, pause: 28, active: 6, knock: 6, shove: 12, stun: 14,
+            near: box(4,48,40,48), far: box(4,48,40,48), moves: ["slash_c","slash_b","slash_c","air_a","air_b"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+        },
+        pepper.knight.Blade {
+            id: pepper.knight_weapons.CAP, name: "Snuffer's cap", says: "SNUFFS THE WEAK", crit: "arm_ready",
+            damage: 3, heavy: 4, every: 17, pause: 21, knock: 3, shove: 5,
+            near: box(9,38,26,37), far: box(16,40,24,40), moves: sweep.clone(), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+        },
+    ]
+}
+
+pub fn embers() -> Vec<pepper.knight.Ember> {
+    [
+        pepper.knight.Ember { id: pepper.knight_weapons.SPARK_EMBER, name: "Spark", says: "SLASH, THEN SHOOT", crit: "crit_slashed", damage: 2, every: 8, shots_per_glow: 3, speed: 5, life: 26 },
+        pepper.knight.Ember { id: pepper.knight_weapons.SCATTER_EMBER, name: "Scatter", says: "POINT BLANK", crit: "arm_close", damage: 2, every: 24, shots_per_glow: 1, speed: 4, life: 9, pellets: 3, knock: 6 },
+        pepper.knight.Ember { id: pepper.knight_weapons.GOB_EMBER, name: "Gob", says: "DROP IT ON HEADS", crit: "arm_falling", damage: 3, every: 21, shots_per_glow: 2, speed: 3, life: 46, knock: 2 },
+        pepper.knight.Ember { id: pepper.knight_weapons.NEEDLE_EMBER, name: "Long needle", says: "LINE UP TWO", crit: "arm_lined", damage: 6, every: 26, shots_per_glow: 1, speed: 7, life: 30 },
+        pepper.knight.Ember { id: pepper.knight_weapons.MINES, name: "Wax mines", says: "LURE THEM OVER IT", crit: "arm_chase", damage: 6, every: 26, shots_per_glow: 1, speed: 0, life: 150, knock: 8 },
+        pepper.knight.Ember { id: pepper.knight_weapons.HALO_EMBER, name: "Halo", says: "SWAT A SHOT FIRST", crit: "arm_swat", damage: 4, every: 17, shots_per_glow: 2, speed: 3, life: 38, knock: 2 },
+        pepper.knight.Ember { id: pepper.knight_weapons.JET_EMBER, name: "Drain jet", says: "PIN TO A WALL", crit: "arm_wall", damage: 1, every: 4, shots_per_glow: 6, speed: 3, life: 13, knock: 5 },
+        pepper.knight.Ember { id: pepper.knight_weapons.MOTHS, name: "Moth swarm", says: "DURING A KILL RUSH", crit: "arm_rush", damage: 1, every: 12, shots_per_glow: 2, speed: 2, life: 64, pellets: 3 },
+    ]
+}
+
+/// Card lengths in tiles, 1..7. Power counts a full volley, speed includes recovery.
+pub fn bars(id: u8) -> [u8; 3] {
+    let damage = 0u64
+    let frames = 0u64
+    let reach = 0u64
+    if id < pepper.knight_weapons.SPARK_EMBER {
+        let w = blades()[id.to_u64()]
+        damage = w.heavy.to_u64()
+        frames = w.every.to_u64() + (w.pause - w.every).to_u64() / w.steps.to_u64()
+        reach = (w.near.x + w.near.w - 8).to_u64()
+    } else {
+        let e = embers()[id.to_u64() - 8]
+        damage = (e.damage * e.pellets).to_u64()
+        frames = e.every.to_u64()
+        reach = match id { pepper.knight_weapons.GOB_EMBER => 55, pepper.knight_weapons.MINES => 18, pepper.knight_weapons.HALO_EMBER => 48, _ => e.speed.to_u64() * e.life.to_u64() }
+    }
+    [(damage + 1).to_u8(), (8 - (frames + 2) / 4).to_u8(), if reach >= 84 { 7 } else { ((reach + 11) / 12).to_u8() }]
+}
+
+fn slot(mut p: pepper.sm83.Asm, name: str) {
+    p.load("m_i")
+    p.op([0xCB, 0x37, 0x5F, 0x16, 0])
+    p.hl(name)
+    p.op([0x19])
+}
+
+fn truth(mut p: pepper.sm83.Asm) {
+    p.op([0x3E, 1, 0xB7, 0xC9])
+}
+
+/// Shared between swing start, actors and boss parts. A false predicate always returns A = 0.
+pub fn fixed(mut p: pepper.sm83.Asm) {
+    for item in [("arm_hand",0u64),("arm_gun",1),("arm_arc",2),("arm_delay",3),("arm_flash",4),("arm_near",5),
+                 ("arm_blast",6),("arm_halo",7),("arm_second",8),("arm_dy",9),("arm_slot",10),("arm_tip",11),
+                 ("arm_last",12),("arm_count",13),("arm_body",14),("arm_extras",15),("arm_full",16),("arm_drag",32)] {
+        p.place(item.0, 0xCF00 + item.1)
+    }
+
+    p.label("arms_look")
+    p.op([0x79])
+    p.cp(pepper.knight_weapons.SPARK_EMBER)
+    p.when(.C) { p =>
+        p.op([0x87,0x4F,0x87,0x87,0x87,0x91])
+        p.store("arm_hand")
+        p.set("palette_dirty", 1)
+        p.op([0xAF])
+        for i in 0..12u64 { p.store_at("arm_drag",i) }
+        p.ret()
+    }
+    p.sub(pepper.knight_weapons.SPARK_EMBER)
+    p.op([0x47,0x87,0x80])
+    p.store("arm_gun")
+    p.op([0xAF])
+    p.store("arm_blast")
+    p.store("arm_halo")
+    p.store("shots_n")
+    for i in 0..6u64 { p.store_at("shots", i * 8) }
+    p.ret()
+
+    p.label("arm_ready")
+    p.load("arm_near")
+    p.test_a()
+    p.ret()
+    p.label("arm_true")
+    truth(mut p)
+    p.label("arm_false")
+    p.op([0xAF,0xC9])
+    p.label("arm_close")
+    for pair in [("px","m_x"),("py","m_y")] {
+        p.load(pair.0)
+        p.sub_var(pair.1)
+        p.add(16)
+        p.cp(33)
+        p.jump_if(.NC, "arm_false")
+    }
+    truth(mut p)
+    p.label("arm_falling")
+    p.load("arm_dy")
+    p.test_a()
+    p.ret_if(.Z)
+    p.and(128)
+    p.jump_if(.NZ, "arm_false")
+    truth(mut p)
+    p.label("arm_lined")
+    p.load("arm_second")
+    p.test_a()
+    p.ret()
+    p.label("arm_chase")
+    p.load("m_i")
+    p.cp(192)
+    p.jump_if(.Z, "arm_false")
+    p.load("m_state")
+    p.cp(pepper.knight.RUSH)
+    p.jump_if(.Z, "arm_true")
+    p.test_a()
+    p.jump_if(.NZ, "arm_false")
+    p.load("m_open")
+    p.test_a()
+    p.jump_if(.NZ, "arm_false")
+    p.load("m_i")
+    p.op([0xC6,8,0x6F,0x26,0xDC,0x7E,0xFE,1])
+    p.jump_if(.NZ, "arm_false")
+    p.load("px")
+    p.sub_var("m_x")
+    p.op([0x07,0xE6,1])
+    p.cp_var("m_dir")
+    p.jump_if(.NZ, "arm_false")
+    p.call("gap")
+    p.cp(20)
+    p.jump_if(.C, "arm_false")
+    truth(mut p)
+    p.label("arm_swat")
+    p.load("arm_halo")
+    p.test_a()
+    p.ret()
+    p.label("arm_wall")
+    p.load("m_i")
+    p.cp(192)
+    p.jump_if(.Z, "arm_false")
+    p.load("m_knock_dir")
+    p.test_a()
+    p.load("m_x")
+    p.when_else(.Z, { p =>
+        p.cp_var("room_right")
+        p.jump_if(.NC, "arm_true")
+        p.add(16)
+    }, { p =>
+        p.test_a()
+        p.jump_if(.Z, "arm_true")
+        p.sub(1)
+    })
+    p.store("qx")
+    p.load("m_y")
+    p.add(8)
+    p.call("probe_row")
+    p.cp(128)
+    p.jump_if(.C, "arm_false")
+    truth(mut p)
+    p.label("arm_rush")
+    p.load("haste")
+    p.test_a()
+    p.ret()
+
+    p.label("arm_splash")
+    p.op([0x7D,0xC6,7,0x6F,0xCB,0x7E])
+    p.ret_if(.NZ)
+    p.set("arm_blast",4)
+    p.op([0xCB,0xFE,0x7D,0xE6,0xF8,0x6F,0x36,4,0x2C,0x2C,0x2C,0x36,0,0x2C,0x7E,0x36,0,0xCB,0x7F])
+    p.when(.Z) { p =>
+        p.test_a()
+        p.when(.NZ) { p => p.op([0x2C,0x2C,0x2C,0xCB,0xF6]) }
+    }
+    p.ret()
+
+    p.label("arm_tints")
+    for i in 0..8u8 { p.op(pepper.knight_weapons.tint(i)) }
+    p.label("arm_tint")
+    p.load("shade_obj")
+    p.cp(3)
+    p.ret_if(.NZ)
+    p.load("blade")
+    p.op([0x87,0x87,0x87,0x5F,0x16,0])
+    p.hl("arm_tints")
+    p.op([0x19])
+    p.io(0x6A,0xA0)
+    for _ in 0..8u64 { p.op([0x2A,0xE0,0x6B]) }
+    p.ret()
+}
+
+/// Fit the Pin's leading stroke to its original gameplay box. The art's full sweep
+/// rises nine pixels higher and would otherwise hit the husk's head through its guard.
+/// Keep that leading edge for all five active frames, then show the two tails.
+fn pin(mut p: pepper.sm83.Asm, i: u64, bounds: pepper.knight.Body) {
+    let row = pepper.knight_rooms.place(p,"weapon_arcs") + i*8
+    let art = pepper.knight_rooms.place(p,"weapon_tiles_arcs$i")
+    let list = pepper.knight_rooms.place(p,"weapon_sprites_arcs$i")
+    let pixels = Vec.filled(64*64,0u8)
+    let w = bounds.w.to_u64()-4
+    let h = bounds.h.to_u64()-4
+    let old = ink_bounds(p,i)
+    for j in 0..p.rom[row+3].to_u64() {
+        let dx = signed(p.rom[list+j*4+1]) - old[0]
+        let dy = signed(p.rom[list+j*4]) - old[2]
+        for v in 0..16u64 {
+            let at = art + j*32 + v*2
+            for u in 0..8u8 {
+                let ink = (p.rom[at] >> (7-u) & 1) + (p.rom[at+1] >> (7-u) & 1)*2
+                if ink > 0 {
+                    let x = (dx + u.to_i64()).to_u64() * (w-1) / (old[1]-old[0]).to_u64()
+                    let y = (dy + v.to_i64()).to_u64() * (h-1) / (old[3]-old[2]).to_u64()
+                    if ink > pixels[y*64+x] { pixels[y*64+x] = ink }
+                }
+            }
+        }
+    }
+    while p.rom.len()%16 != 0 { p.op([0]) }
+    let start = p.rom.len()
+    let sprites: Vec<u8> = []
+    for r in 0..(h+15)/16 {
+        for c in 0..(w+7)/8 {
+            let tiles: Vec<u8> = []
+            let used = false
+            for y in 0..16u64 {
+                let lo = 0u8
+                let hi = 0u8
+                for x in 0..8u64 {
+                    let ink = pixels[(r*16+y)*64+c*8+x]
+                    if ink != 0 { used = true }
+                    lo = lo << 1 | (ink & 1)
+                    hi = hi << 1 | (ink >> 1)
+                }
+                tiles.push(lo)
+                tiles.push(hi)
+            }
+            if used {
+                sprites.push(byte(signed(bounds.y)-14+r.to_i64()*16))
+                sprites.push(byte(signed(bounds.x)-6+c.to_i64()*8))
+                sprites.push(((p.rom.len()-start)/16).to_u8())
+                sprites.push(3)
+                p.op(tiles)
+            }
+        }
+    }
+    let at = p.rom.len()
+    assert sprites.len() <= 44
+    p.op(sprites)
+    for pair in [(start,1u64),(at,4)] {
+        p.rom.items.set(row+pair.1,(pair.0%256).to_u8())
+        p.rom.items.set(row+pair.1+1,(64+pair.0%16384/256).to_u8())
+    }
+    p.rom.items.set(row,(start/16384).to_u8())
+    p.rom.items.set(row+3,(sprites.len()/4).to_u8())
+}
+
+fn pin_box(i: u64) -> pepper.knight.Body {
+    match i {
+        0 | 1 => pepper.knight.Body { x:10,w:27,y:244,h:27 },
+        2 => pepper.knight.Body { x:6,w:39,y:236,h:36 },
+        3 => pepper.knight.Body { x:254,w:20,y:220,h:34 },
+        _ => pepper.knight.Body { x:254,w:20,y:12,h:17 },
+    }
+}
+
+/// The two hands have twelve tiles together, a stroke has 22. The engine
+/// queues the chosen picture and its sprite list together for VBlank.
+pub fn tables(mut p: pepper.sm83.Asm) {
+    let first = p.rom.len()
+    pepper.knight_weapons.tables(mut p)
+    let last = pepper.knight_rooms.place(p,"weapon_held")
+    for i in 0..(last-first)/4 {
+        let at = first + i*4 + 3
+        p.rom.items.set(at, pepper.knight_art.HERO_PALETTES[p.rom[at].to_u64()])
+    }
+    // Reuse the obsolete arc sheet in tile bank one: 64 tiles of floor drops, then
+    // compact projectiles. Each shot uses one sprite so that the volley fits.
+    let sheet = pepper.knight_rooms.place(p,"arc_data") + ICON.to_u64() * 16
+    for i in 0..16u64 {
+        let icon = pepper.knight_weapons.icon(i.to_u8(), false)
+        for k in 0..64u64 { p.rom.items.set(sheet + i*64 + k, icon[k]) }
+    }
+    let tile = sheet + 1024
+    for effect in [0u64,10,12,17,21,26,28,34,2,10,13,19,22,27,30,35,14,23] {
+        let at = pepper.knight_rooms.place(p,"weapon_tiles_effects$effect")
+        let row = pepper.knight_rooms.place(p,"weapon_effects") + 8*effect
+        let n = p.rom[row+3].to_u64()
+        // Downsample wide pictures to eight columns, retaining the brightest ink.
+        for y in 0..16u64 {
+            let lo = 0u8
+            let hi = 0u8
+            for x in 0..8u64 {
+                let ink = 0u8
+                for k in 0..n {
+                    let u = x*n + k
+                    let index = at + u/8*32 + y*2
+                    let shift = (7-u%8).to_u8()
+                    let colour = (p.rom[index] >> shift & 1) + (p.rom[index+1] >> shift & 1)*2
+                    if colour > ink { ink = colour }
+                }
+                lo = lo << 1 | (ink & 1)
+                hi = hi << 1 | (ink >> 1)
+            }
+            p.rom.items.set(tile+y*2,lo)
+            p.rom.items.set(tile+y*2+1,hi)
+        }
+        tile += 32
+    }
+
+    // Place the two low stabs within reach of a crouching crawler.
+    for i in 15..21u64 {
+        let at = pepper.knight_rooms.place(p,"weapon_sprites_arcs$i")
+        let row = pepper.knight_rooms.place(p,"weapon_arcs") + i*8
+        for j in 0..p.rom[row+3].to_u64() {
+            let spot = at+j*4
+            p.rom.items.set(spot,byte(signed(p.rom[spot])+4))
+        }
+    }
+    for i in 0..5u64 { pin(mut p,i*3,pin_box(i)) }
+    p.label("arm_pose")
+    p.load("cut")
+    p.op([0x3D])
+    p.sub_var("arm_delay")
+    p.cp(9)
+    p.jump_if(.NC,"draw_held")
+    p.op([0x4F])
+    p.load("cut_face")
+    p.call("face_by")
+    p.load("arm_arc")
+    p.op([0x47])
+    p.load("blade")
+    p.test_a()
+    p.op([0x79])
+    p.when(.Z) { p =>
+        p.cp(5)
+        p.when(.C) { p => p.a(0) }
+    }
+    for t in [3u8,6] {
+        p.cp(t)
+        p.when(.NC) { p => p.op([0x04]) }
+    }
+    p.op([0x78])
+    picture(mut p,"weapon_arcs")
+    p.addr(0x01,"pictures",12)
+    p.set("p_tile",pepper.knight_art.HERO_TILES[2])
+    p.call("show_picture")
+    p.jump("draw_body")
+}
+
+fn picture(mut p: pepper.sm83.Asm, name: str) {
+    p.op([0x6F,0x26,0,0x29,0x29,0x29])
+    p.de(name)
+    p.op([0x19])
+}
+
+/// Only for the engine's temporary pause page. Copy the two equipped icons into
+/// the slots that the old five-icon sheet reserved for Pin and Match.
+pub fn pause_icons(mut p: pepper.sm83.Asm) {
+    p.select_bank("arc_data")
+    for hand in [("blade", 0u64), ("ember", 4)] {
+        p.load(hand.0)
+        p.op([0x6F, 0x26, 0])
+        for _ in 0..6u64 { p.op([0x29]) }
+        p.addr(0x11, "arc_data", ICON.to_u64() * 16)
+        p.op([0x19, 0x7C, 0xE0, 0x51, 0x7D, 0xE0, 0x52])
+        let tile = pepper.knight_art.ICONS.to_u64() + hand.1
+        p.io(0x53, (0x10 + tile / 16).to_u8())
+        p.io(0x54, (tile % 16 * 16).to_u8())
+        p.io(0x55, 3)
+    }
+    pepper.knight.own_bank(mut p)
+}
+
+pub fn hand(mut p: pepper.sm83.Asm) {
+    p.op([0xCB,0x6F])
+    p.when_else(.Z,{ p =>
+        p.add_var("arm_hand")
+        picture(mut p,"weapon_held")
+    },{ p =>
+        p.op([0x47])
+        p.load("pin_flash")
+        p.and(2)
+        p.store("p_paint")
+        p.op([0x78])
+        p.and(31)
+        p.add_var("arm_gun")
+        picture(mut p,"weapon_guns")
+    })
+}
+
+fn signed(n: u8) -> i64 { if n < 128 { n.to_i64() } else { n.to_i64() - 256 } }
+fn byte(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
+
+/// Sprite lists are already relocated when tables() returns. A box is relative to
+/// the cell corner. The left-facing counterpart starts at 16 - left - width.
+fn ink_bounds(p: pepper.sm83.Asm, i: u64) -> [i64; 4] {
+    let row = pepper.knight_rooms.place(p,"weapon_arcs") + i*8
+    let art = pepper.knight_rooms.place(p,"weapon_tiles_arcs$i")
+    let list = pepper.knight_rooms.place(p,"weapon_sprites_arcs$i")
+    let x0 = 128i64
+    let x1 = -128i64
+    let y0 = 128i64
+    let y1 = -128i64
+    for j in 0..p.rom[row+3].to_u64() {
+        let x = signed(p.rom[list+j*4+1])
+        let y = signed(p.rom[list+j*4])
+        for v in 0..16u64 {
+            let at = art + j*32 + v*2
+            let bits = p.rom[at] | p.rom[at+1]
+            for u in 0..8u8 {
+                if bits & (128u8 >> u) != 0 {
+                    let dx = x + u.to_i64()
+                    let dy = y + v.to_i64()
+                    if dx < x0 { x0 = dx }
+                    if dx > x1 { x1 = dx }
+                    if dy < y0 { y0 = dy }
+                    if dy > y1 { y1 = dy }
+                }
+            }
+        }
+    }
+    assert x0 <= x1
+    [x0,x1,y0,y1]
+}
+
+pub fn combat(mut p: pepper.sm83.Asm) {
+    let moves = pepper.knight_rooms.place(p,"weapon_moves")
+    p.label("arm_times")
+    for i in 0..40u64 {
+        // The Pin has always connected immediately, including its third slash.
+        p.op([if i < 5 { 0 } else { p.rom[moves+i*8+1] },p.rom[moves+i*8+6]])
+    }
+    p.label("arm_bounds")
+    for i in 0..120u64 {
+        if i < 15 {
+            let b = pin_box(i/3)
+            p.op([b.x,b.w,b.y,b.h])
+        } else {
+            let b = ink_bounds(p,i)
+            p.op([byte(b[0]+6),byte(b[1]-b[0]+5),byte(b[2]+14),byte(b[3]-b[2]+5)])
+        }
+    }
+
+    // C blade, B step. Resolve once. The air pair launches without a windup.
+    p.label("arms_start")
+    p.op([0x79,0x87,0x87,0x81,0x4F])
+    p.load("cut_aim")
+    p.test_a()
+    p.when_else(.NZ,{ p => p.add(2) },{ p =>
+        p.load("heavy")
+        p.test_a()
+        p.when_else(.NZ,{ p => p.a(2) },{ p => p.op([0x78,0xE6,1]) })
+    })
+    p.op([0x81,0x47,0x87,0x5F,0x16,0,0x80])
+    p.store("arm_arc")
+    p.hl("arm_times")
+    p.op([0x19,0x2A,0x7E])
+    p.store("arm_tip")
+    p.load("ground")
+    p.op([0x47,0x2B,0x7E])
+    p.op([0xCB,0x40])
+    p.when(.Z) { p =>
+        p.load("heavy")
+        p.test_a()
+        p.when(.NZ) { p => p.op([0x7E]) }
+    }
+    p.store("arm_delay")
+    p.ret()
+
+    // The engine has checked the active window and will use this box for contact.
+    p.label("arms_active")
+    p.load("cut")
+    p.op([0x3D])
+    p.sub_var("arm_delay")
+    p.op([0x47])
+    p.load("arm_arc")
+    p.op([0x4F,0x78,0xFE,3])
+    p.when(.NC) { p => p.op([0x0C]) }
+    p.op([0x69,0x26,0,0x29,0x29])
+    p.de("arm_bounds")
+    p.op([0x19,0x46,0x23,0x4E,0x23])
+    p.load("cut_face")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0x3E,16,0x90,0x91,0x47]) }
+    p.load("px")
+    p.op([0x80])
+    p.store("hit_x")
+    p.op([0x79])
+    p.store("hit_w")
+    p.load("py")
+    p.op([0x86,0x23])
+    p.store("hit_y")
+    p.op([0x7E])
+    p.store("hit_h")
+    p.ret()
+    projectiles(mut p)
+}
+
+/// Shot bytes 0..4 are life, x, y, vx, vy. 5 is the engine’s return flag, 6..7 are a mask of targets already
+/// struck by a piercing shot or blast (bit 12 = boss). Bit 15 marks a stationary blast.
+fn projectiles(mut p: pepper.sm83.Asm) {
+    // The standard muzzle covers all straight shots and both fans. Gob and mines
+    // use the same slots but shape their own take-off.
+    p.label("arms_shot")
+    p.op([0x79])
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.when(.Z) { p =>
+        p.load("gun_aim")
+        p.test_a()
+        p.when(.NZ) { p => p.op([0xAF,0xC9]) }
+        p.load("face")
+        p.test_a()
+        p.a(16)
+        p.when(.NZ) { p => p.a(248) }
+        p.add_var("px")
+        p.store("shot_x")
+        p.load("py")
+        p.sub(8)
+        p.store("shot_y")
+        p.load("face")
+        p.test_a()
+        p.load("e_speed")
+        p.when(.NZ) { p => p.op([0x2F,0x3C]) }
+        p.store("shot_vx")
+        p.a(253)
+        p.jump("arm_launch")
+    }
+    p.cp(pepper.knight_weapons.MINES)
+    p.when(.NZ) { p => p.op([0xAF,0xC9]) }
+    p.load("face")
+    p.test_a()
+    p.a(247)
+    p.when(.NZ) { p => p.a(17) }
+    p.add_var("px")
+    p.store("shot_x")
+    p.assign("shot_y","py")
+    p.set("shot_vx",0)
+    p.a(1)
+    p.label("arm_launch")
+    p.store("shot_vy")
+    p.assign("shot_life","e_life")
+    p.call("past_edge")
+    p.when(.NC) { p => p.call("add_shot") }
+    p.op([0x37,0xC9])
+
+    // HL points at life. Run before the engine integrates the velocity.
+    p.label("arm_fly")
+    p.op([0x7D])
+    p.store("arm_slot")
+    p.load("ember")
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.when(.Z) { p =>
+        p.op([0x7D,0xC6,7,0x6F,0x7E,0xE6,128])
+        p.ret_if(.NZ)
+        p.op([0x7D,0xE6,0xF8,0x6F,0x7E,0xE6,1])
+        p.ret_if(.NZ)
+        p.op([0x2C,0x2C,0x2C,0x2C,0x7E,0xC6,8,0xFE,14])
+        p.when(.C) { p => p.op([0x34]) }
+        p.ret()
+    }
+    p.cp(pepper.knight_weapons.MINES)
+    p.when(.Z) { p =>
+        p.op([0x2C,0x2C,0x2C,0x2C,0x7E,0xB7])
+        p.ret_if(.Z)
+        p.op([0x2D,0x2D,0x7E,0xC6,16])
+        p.store("qy")
+        p.op([0x2D,0x7E,0xC6,4])
+        p.store("qx")
+        p.call("probe")
+        p.cp(128)
+        p.ret_if(.C)
+        p.load("arm_slot")
+        p.op([0xC6,4,0x6F,0x26,0xC6,0x36,0])
+        p.ret()
+    }
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.jump_if(.Z,"arm_return")
+    p.cp(pepper.knight_weapons.MOTHS)
+    p.ret_if(.NZ)
+    // Let the fan open before steering. The engine has already found the nearest enemy.
+    p.op([0x7E,0xFE,61])
+    p.ret_if(.NC)
+    p.load("near_id")
+    p.cp(192)
+    p.when(.C) { p =>
+        p.op([0x6F,0x26,0xC4,0x2A,0xB7])
+        p.when(.NZ) { p =>
+            p.op([0x2A,0xC6,4,0x57,0x7E,0x5F,0x06,2])
+            p.jump("arm_steer")
+        }
+    }
+    p.load("boss_phase")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load_at("parts",1)
+    p.op([0x57])
+    p.load_at("parts",2)
+    p.op([0x5F,0x06,2])
+    p.jump("arm_steer")
+
+    p.label("arm_return")
+    p.load("throws_n")
+    p.test_a()
+    p.jump_if(.Z,"arm_turn")
+    p.op([0x2C,0x2A,0x57,0x7E,0x5F])
+    p.hl("throws")
+    p.label("arm_swats")
+    p.op([0x7E,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x2C,0x7E,0x92,0xC6,15,0xFE,23])
+        p.when(.C) { p =>
+            p.op([0x2C,0x2C,0x7E,0x93,0xC6,11,0xFE,23])
+            p.when(.C) { p =>
+                p.op([0x7D,0xF6,7,0x6F,0xCB,0x5E])
+                p.when(.Z) { p =>
+                    p.op([0x7D,0xE6,0xF0,0x6F,0x36,0])
+                    p.set("arm_halo",180)
+                }
+            }
+        }
+    }
+    p.op([0x7D,0xE6,0xF0,0xC6,16,0x6F])
+    p.jump_if(.NZ,"arm_swats")
+    p.label("arm_turn")
+    p.load("arm_slot")
+    p.op([0x6F,0x26,0xC6,0x7E,0xFE,26])
+    p.ret_if(.NC)
+    p.load("px")
+    p.add(4)
+    p.op([0x57,0x2C,0x96,0xC6,3,0xFE,7])
+    p.load("py")
+    p.when(.C) { p =>
+        p.op([0x2C,0x96,0xC6,3,0xFE,7])
+        p.when(.C) { p => p.op([0x2D,0x2D,0x36,1]) }
+        p.load("py")
+    }
+    p.op([0x5F,0x06,4])
+    // D,E target, B speed. Snap the short axis to avoid orbiting a still target.
+    p.label("arm_steer")
+    p.load("arm_slot")
+    p.op([0x6F,0x26,0xC6,0x2C,0x7A,0x96])
+    p.call("arm_limit")
+    p.op([0x57,0x2C,0x7B,0x96])
+    p.call("arm_limit")
+    p.op([0x2C,0x72,0x2C,0x77])
+    p.ret()
+    p.label("arm_limit")
+    p.op([0xCB,0x7F])
+    p.when(.NZ) { p =>
+        p.op([0x2F,0x3C,0xB8])
+        p.when(.NC) { p => p.op([0x78]) }
+        p.op([0x2F,0x3C,0xC9])
+    }
+    p.op([0xB8])
+    p.ret_if(.C)
+    p.op([0x78,0xC9])
+
+    // A = blocking cell, HL = shot. Water always wins.
+    p.label("arm_ground")
+    p.cp(pepper.knight_rooms.WATER)
+    p.jump_if(.Z,"arm_burst")
+    p.load("ember")
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.jump_if(.Z,"arm_splash")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p =>
+        p.op([0x7E,0xFE,26])
+        p.when(.NC) { p => p.op([0x36,25,0xC9]) }
+    }
+    p.label("arm_burst")
+    p.op([0x36,0])
+    p.call("burst")
+    p.jump("say_fizzle")
+}
+
+/// Save the initial HP of this slot and forget any drag on its previous occupant.
+pub fn spawn(mut p: pepper.sm83.Asm) {
+    p.load("m_i")
+    p.op([0xCB, 0x37, 0xC6, 16, 0x6F, 0x26, 0xCF])
+    p.load("m_hits")
+    p.op([0x77, 0x7D, 0xC6, 16, 0x6F, 0x36, 0])
+}
+
+pub fn fight(mut p: pepper.sm83.Asm) {
+    // With time left after drawing, remove over-budget sprites before DMA. Work in
+    // two-line bands, conservatively rounding outwards. In a full ambush the PPU
+    // already enforces the same first-ten rule. Never delay VBlank to repeat it.
+    p.label("arm_lines")
+    p.load("arm_count")
+    p.test_a()
+    p.ret_if(.Z)
+    p.cp(3)
+    p.ret_if(.NC)
+    p.op([0xF0,0x44,0xFE,76])
+    p.ret_if(.NC)
+    p.load("oam_i")
+    p.cp(41)
+    p.ret_if(.C)
+    p.op([0x21,0x30,0xCF,0xAF])
+    for _ in 0..80u64 { p.op([0x22]) }
+    // Budget body and both neighbours first, then the stroke, then effects.
+    // Preserve OAM order for overlaps. E and B are the start and end offsets.
+    p.load("arm_body")
+    p.op([0x5F,0x16,0xC0])
+    p.load("arm_extras")
+    p.call("arm_range")
+    p.op([0x1E,0])
+    p.load("arm_body")
+    p.call("arm_range")
+    p.load("arm_extras")
+    p.op([0x5F])
+    p.load("oam_i")
+    p.label("arm_range")
+    p.op([0x47,0xBB])
+    p.ret_if(.Z)
+    p.label("arm_sprite")
+    p.op([0x1A,0x3D,0xFE,159])
+    p.jump_if(.NC,"arm_next")
+    // OAM Y is screen Y + 16. Clamp the first and last partial bands.
+    p.op([0x3C,0xCB,0x3F,0xFE,72])
+    p.when(.NC) { p => p.a(71) }
+    p.op([0xC6,0x30,0x6F,0x4F])
+    for _ in 0..8u64 {
+        p.op([0x7E,0xFE,10])
+        p.jump_if(.NC,"arm_over")
+        p.op([0x2C])
+    }
+    p.op([0x1A,0xE6,1])
+    p.when(.NZ) { p =>
+        p.op([0x7E,0xFE,10])
+        p.jump_if(.NC,"arm_over")
+        p.op([0x34])
+    }
+    p.op([0x69])
+    for _ in 0..8u64 { p.op([0x34,0x2C]) }
+    p.jump("arm_next")
+    p.label("arm_over")
+    p.op([0xAF,0x12])
+    p.label("arm_next")
+    p.op([0x7B,0xC6,4,0x5F,0xB8])
+    p.jump_if(.C,"arm_sprite")
+    p.ret()
+
+    // Query on the actor before shove changes its state. A crowd can contain both
+    // backs and fronts, or both the tip and the shaft of one stroke.
+    p.label("arm_contact")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.SCISSORS)
+    p.ret_if(.C)
+    p.assign("arm_last","cut_face")
+    p.call("arm_condition")
+    p.when(.NZ) { p => p.a(1) }
+    p.store("cut_crit")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.CAP)
+    p.ret_if(.NZ)
+    p.load("cut_crit")
+    p.test_a()
+    p.ret_if(.Z)
+    p.set("m_hits",1)
+    p.ret()
+
+    p.label("arm_watch")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.SCISSORS)
+    p.ret_if(.C)
+    p.cp(pepper.knight_weapons.HOOK)
+    p.when(.Z) { p =>
+        p.load("m_i")
+        p.cp(192)
+        p.ret_if(.Z)
+        slot(mut p,"arm_drag")
+        p.op([0x7E,0xB7])
+        p.when(.NZ) { p => p.op([0x35]) }
+    }
+    // An active arc has no held blade. Its real victim is checked by arm_contact.
+    p.load("hit_on")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("arm_near")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("py")
+    p.sub_var("m_y")
+    p.add(18)
+    p.cp(37)
+    p.ret_if(.NC)
+    p.assign("arm_last","face")
+    p.test_a()
+    p.load("m_x")
+    p.when_else(.Z,{ p => p.sub_var("px") },{ p => p.load("px"); p.sub_var("m_x") })
+    p.cp_var("w_reach")
+    p.ret_if(.NC)
+    p.call("arm_condition")
+    p.ret_if(.Z)
+    p.set("arm_near",1)
+    p.ret()
+
+    p.label("arm_condition")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.SCISSORS)
+    p.when(.Z) { p =>
+        p.load("m_i")
+        p.cp(192)
+        p.load("m_dir")
+        p.when(.Z) { p => p.load("boss_dir") }
+        p.cp_var("arm_last")
+        p.jump_if(.Z,"arm_true")
+        p.jump("arm_false")
+    }
+    p.cp(pepper.knight_weapons.WHIP)
+    p.when(.Z) { p =>
+        p.load("cut")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("cut_aim")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.load("py")
+                p.sub_var("m_y")
+                p.op([0x47])
+                p.load("cut_aim")
+                p.cp(1)
+                p.op([0x78])
+                p.when_else(.Z,{ p => p.cp(34) },{ p => p.op([0x2F,0x3C,0xFE,20]) })
+                p.jump_if(.C,"arm_false")
+                truth(mut p)
+            }
+        }
+        p.call("gap")
+        p.op([0x47])
+        p.load("cut")
+        p.test_a()
+        p.a(46)
+        p.when(.NZ) { p => p.load("arm_tip") }
+        p.op([0xB8])
+        p.jump_if(.C,"arm_true")
+        p.jump_if(.Z,"arm_true")
+        p.jump("arm_false")
+    }
+    p.load("m_i")
+    p.cp(192)
+    p.jump_if(.Z,"arm_false")
+    p.load("k_traits")
+    p.and(pepper.knight.ALIVE)
+    p.ret_if(.Z)
+    p.load("blade")
+    p.cp(pepper.knight_weapons.HOOK)
+    p.when(.Z) { p =>
+        slot(mut p,"arm_drag")
+        p.op([0x7E,0xB7,0xC9])
+    }
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p => p.load("m_open"); p.test_a(); p.ret() }
+    slot(mut p,"arm_full")
+    p.load("m_hits")
+    p.op([0x87])
+    p.jump_if(.C,"arm_false")
+    p.op([0xBE])
+    p.jump_if(.NC,"arm_false")
+    truth(mut p)
+
+    // Light creatures are reeled in only as far as the second stroke. Tough ones
+    // stay put, stunned. A follow-up spends only this target's mark.
+    p.label("arm_shove")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p =>
+        p.call("shove")
+        p.assign("m_open","w_stun")
+        p.set("m_state",0)
+        p.set("shake",6)
+        p.jump("unleap")
+    }
+    p.cp(pepper.knight_weapons.HOOK)
+    p.jump_if(.NZ,"shove")
+    slot(mut p,"arm_drag")
+    p.op([0x36,0])
+    p.load("heavy")
+    p.test_a()
+    p.jump_if(.NZ,"shove")
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.when_else(.NZ,{ p =>
+        p.set("m_knock",0)
+    },{ p =>
+        p.call("gap")
+        p.sub(20)
+        p.when(.C) { p => p.a(0) }
+        p.op([0xCB,0x3F])
+        p.store("m_knock")
+        p.when(.NZ) { p =>
+            slot(mut p,"arm_drag")
+            p.op([0x36,45])
+            p.load("cut_face")
+            p.xor(1)
+            p.store("m_knock_dir")
+        }
+    })
+    p.set("m_state",0)
+    p.assign("m_open","w_stun")
+    p.jump("unleap")
+
+    // Run this wider test only while an actual blast is on screen. HL points
+    // at life. BCDE hold the actor's rectangle expanded by one shot.
+    p.label("arm_wave")
+    p.op([0x2A,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x7D,0xC6,6,0x6F,0x7E,0xE6,128,0xF5,0x7D,0xD6,6,0x6F,0xF1])
+        p.when_else(.Z,{ p =>
+            p.op([0x2A,0x90,0xB9])
+            p.when(.C) { p =>
+                p.op([0x7E,0x92,0xBB])
+                p.jump_if(.C, "arm_wave_hit")
+            }
+        },{ p =>
+            // (relative + 8) < (span + 16), on both axes.
+            p.op([0x2A,0x90,0xC6,8,0x91])
+            p.when(.NC) { p => p.cp(16); p.jump_if(.NC,"arm_wave_next") }
+            p.op([0x7E,0x92,0xC6,8,0x93])
+            p.jump_if(.C, "arm_wave_hit")
+            p.cp(16)
+            p.jump_if(.C, "arm_wave_hit")
+        })
+    }
+    p.jump("arm_wave_next")
+    p.label("arm_wave_hit")
+    p.call("shot_lands")
+    p.ret_if(.Z)
+    p.label("arm_wave_next")
+    p.op([0x7D,0xE6,0xF8,0xC6,8,0x6F,0xFE,0xB0])
+    p.jump_if(.NZ,"arm_wave")
+    p.ret()
+
+    // HL = shot y. Preserve the rectangle. Carry skips duplicate contacts.
+    p.label("arm_touch")
+    p.op([0xC5,0xD5,0x2D,0x2D,0x7D])
+    p.store("arm_slot")
+    p.load("ember")
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.jump_if(.Z,"arm_mask")
+    p.cp(pepper.knight_weapons.NEEDLE_EMBER)
+    p.jump_if(.Z,"arm_mask")
+    p.cp(pepper.knight_weapons.MINES)
+    p.jump_if(.Z,"arm_mask")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.jump_if(.Z,"arm_mask")
+    p.op([0x36,0])
+    p.jump("arm_accepted")
+    p.label("arm_mask")
+    p.op([0x7D,0xC6,6,0x6F,0x2A,0xB6])
+    p.store("arm_second")
+    p.load("m_i")
+    p.op([0xCB,0x7F])
+    p.when(.Z) { p => p.op([0x2D]) }
+    p.op([0xCB,0x37,0xE6,7,0x47,0x04,0x3E,128])
+    p.label("arm_bit")
+    p.op([0x07,0x05])
+    p.jump_if(.NZ,"arm_bit")
+    p.op([0x47,0xA6])
+    p.when(.NZ) { p =>
+        p.load("arm_slot")
+        p.op([0x6F,0xD1,0xC1,0x37,0xC9])
+    }
+    p.op([0x78,0xB6,0x77])
+    p.load("arm_slot")
+    p.op([0x6F])
+    p.load("ember")
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.when(.Z) { p => p.call("arm_splash") }
+    p.cp(pepper.knight_weapons.MINES)
+    p.when(.Z) { p => p.call("arm_splash") }
+    p.label("arm_accepted")
+    p.load("arm_slot")
+    p.op([0xC6,7,0x6F,0x7E,0xE6,64,0x2D,0x2D,0x2D])
+    p.when(.Z) { p => p.op([0x7E]) }
+    p.store("arm_dy")
+    p.op([0x2D,0x7E,0xD1,0xC1,0xB7,0xC9])
+}
+
+pub fn shot_picture(mut p: pepper.sm83.Asm, at: u64) {
+    p.load("ember")
+    p.op([0x87,0xC6,ICON + 48,0x57,0x1E,11])
+    p.load_at("shots",at+3)
+    p.test_a()
+    p.when(.Z) { p => p.op([0x7A,0xC6,16,0x57]) }
+    p.when(.NZ) { p => p.op([0xCB,0x7F]); p.when(.NZ) { p => p.op([0xCB,0xEB]) } }
+    p.load_at("shots",at+7)
+    p.and(128)
+    p.when(.NZ) { p =>
+        p.load("ember")
+        p.add(ICON + 86)
+        p.op([0x57])
+    }
+}
