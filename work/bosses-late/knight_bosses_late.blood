@@ -6,6 +6,15 @@ const MOTH: u64 = 3
 const SNUFFER: u64 = 4
 const FLOOR: i64 = 160
 
+// ---- how much everything is worth ----
+// The engine multiplies a boss's `hits` itself once health is counted in quarters. The blows these files deal out by themselves
+// are counted in HIT: make it 4 on that day, and nothing else.
+const HIT: u8 = 1
+/// One and a half minutes of an ordinary weapon at the openings.
+const MOTH_HITS: u64 = 125
+/// Two minutes.
+const SNUFFER_HITS: u64 = 260
+
 pub fn bosses() -> Vec<pepper.knight.Boss> {
     [
         pepper.knight.Boss {
@@ -66,8 +75,6 @@ priv fn face_him(mut p: pepper.sm83.Asm) {
 // trail. A slash stops a dive and brings it down early. At half health its wings put the room out: from then on there's
 // only the ground around the candle, and two eyes.
 
-const MOTH_HITS: u64 = 125
-
 // `boss_state`.
 const HOVERS: u8 = 0
 const ACTS: u8 = 1
@@ -86,7 +93,7 @@ const ROUNDS: [[u8; 6]; 6] = [
 ]
 
 /// What one burning mote does to it.
-const BURN: u8 = 6
+const BURN: u8 = 6 * HIT
 const DUST_DOES: u8 = pepper.knight.THROW_GHOST | pepper.knight.THROW_HARD | pepper.knight.THROW_FLICKERS
 /// Its body can be struck in any pose, in flight too.
 const BODY: u8 = 1
@@ -98,9 +105,38 @@ const GUST_TILE: u8 = 44
 const BURN_TILE: u8 = 52
 priv fn moth_tile(n: u8) -> u8 { pepper.knight_rig.tile(moth_rig().crowd, n) }
 
+/// Before the wind it draws its wings in and swells. The art rears for this, as it does before a dive, and the two must not look alike.
+const DRAWS_IN: u64 = 35
+priv fn moth_poses() -> Vec<Vec<i64>> {
+    [
+        [0, -4, 15, 0, 0, 3, 8, 0, 0, 3, 8, 1, 0, -8, 9, 0, 0, -8, 9, 1],
+        [0, -7, 15, 0, 1, 3, 8, 0, -1, 3, 8, 1, 0, -8, 9, 0, 0, -8, 9, 1],
+    ]
+}
+/// Frames a dive is held back, over the art's 24: the sound and the first frame of each move share a frame, so 24 was really 23.
+const REAR_MORE: u8 = 4
+
+/// The art's move, as fair as `fair_move` makes it, and with a wind-up long enough and all its own.
+priv fn moth_move(name: str) -> Vec<pepper.knight_rig.Step> {
+    let steps = fair_move(MOTH, name, if name == "death" { 0 } else { BODY })
+    if name == "dive" || name == "land" {
+        let s = steps[0].clone()
+        s.frames = s.frames + REAR_MORE
+        steps.items.set(0, s)
+    }
+    if name == "gust" {
+        for i in 0..2u64 {
+            let s = steps[i].clone()
+            s.pose = DRAWS_IN + i
+            steps.items.set(i, s)
+        }
+    }
+    steps
+}
+
 priv fn moth_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
-        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32],
+        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32], more: moth_poses(),
         stay: [("eyes", EYES_TILE), ("dust_1", DUST_TILE), ("dust_2", DUST_TILE + 2), ("gust_1", GUST_TILE), ("gust_2", GUST_TILE + 4), ("burn_2", BURN_TILE), ("burn_3", BURN_TILE + 4)],
     }
 }
@@ -109,7 +145,7 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     let r = moth_rig()
     pepper.knight_rig.next_bank(mut p)
     pepper.knight_rig.rig_tables(mut p, r)
-    for name in ["hover", "dive", "dust", "gust", "land", "death"] { pepper.knight_rig.move_table(mut p, r, name, fair_move(MOTH, name, if name == "death" { 0 } else { BODY })) }
+    for name in ["hover", "dive", "dust", "gust", "land", "death"] { pepper.knight_rig.move_table(mut p, r, name, moth_move(name)) }
     // It has been met before, most times: a shorter way in than the artist's.
     let all = fair_move(MOTH, "enter", BODY)
     let enter: Vec<pepper.knight_rig.Step> = []
@@ -122,7 +158,7 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     for i in 12..land.len() { knocked.push(land[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "knocked", knocked)
     // Half its health gone: great beats of its wings blow the room out.
-    let gust = fair_move(MOTH, "gust", BODY)
+    let gust = moth_move("gust")
     let out: Vec<pepper.knight_rig.Step> = []
     for i in 0..14u64 { out.push(gust[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "blows", out)
@@ -1004,10 +1040,6 @@ priv fn place_of(mut p: pepper.sm83.Asm, name: str) -> u64 {
 //
 // Last tenth: nothing hurts any more. See `finale`.
 
-const SNUFFER_HITS: u64 = 260
-/// He never has less than this until the lights have answered.
-const TENTH: u8 = 26
-
 // `boss_state`.
 const SINKS: u8 = 2
 const AWAY: u8 = 3
@@ -1038,8 +1070,8 @@ const ECHOES_AGAIN: u8 = 22
 const POSES_OF_ART: u64 = 43
 priv fn snuffer_poses() -> Vec<Vec<i64>> {
     [
-        [0, -2, 9, 0, 0, -2, 0, 0, 0, 0, 1, 0, -22, 6, 17, 1, 22, 6, 17, 0, 0, 0, 255, 0],     // wide
-        [0, -2, 9, 0, 0, -2, 0, 0, 0, 0, 1, 0, -26, 26, 17, 1, 26, 26, 17, 0, 0, 0, 255, 0],   // wide_2
+        [0, -2, 9, 0, 0, -2, 0, 0, 0, 0, 1, 0, 0, 6, 17, 1, 0, 6, 17, 0, 0, 0, 255, 0],         // wide: no further out than a hand at rest, so the view never loses the far one
+        [0, -2, 9, 0, 0, -2, 0, 0, 0, 0, 1, 0, -2, 26, 17, 1, 2, 26, 17, 0, 0, 0, 255, 0],       // wide_2
         [0, 0, 8, 0, -1, -1, 2, 0, 0, 0, 3, 0, 0, -4, 16, 3, 0, 10, 14, 0, 0, 0, 255, 0],      // reach
         [0, 0, 8, 0, -1, -1, 2, 0, 0, 0, 3, 0, 0, 8, 18, 3, 0, 10, 14, 0, 0, 0, 255, 0],       // pinch
         [0, 0, 8, 0, -1, 1, 2, 0, 0, 0, 3, 0, 0, 12, 18, 3, 0, 10, 14, 0, 0, 0, 255, 0],       // pinched
@@ -1056,12 +1088,14 @@ priv fn snuffer_rig() -> pepper.knight_rig.Rig {
         boss: SNUFFER, name: "snuffer", floor: FLOOR.to_u8(), acts: 31, crowd: 0, walls: 5, more: snuffer_poses(),
         at: [56, 0, 12, 66, 78, 48], spare: [24, 36],
         stay: [("spark_1", SPARK_TILE), ("spark_2", SPARK_TILE + 2), ("spark_3", SPARK_TILE + 4)],
+        // His head goes before everything on every frame: with both hands and the cap out he is more than the 24 sprites a boss gets.
+        ahead: [0, 0, 0],
     }
 }
 
 priv fn snuffer_memory(mut p: pepper.sm83.Asm) {
     let at: u64 = 0xDE00
-    for name in "first beat kind last again goal lamps shown ready row under side dim great wait drain echo end reach scan spark at lit placed".split(" ") {
+    for name in "first beat kind last again goal lamps shown ready row under side dim great wait drain echo end reach scan spark at lit placed tenth tenth_2".split(" ") {
         p.place("snuf_$name", at)
         at += 1
     }
@@ -1156,11 +1190,29 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     p.set("snuf_lamps", 3)
     p.set("snuf_row", 0xFF)
     p.set("snuf_last", 0xFF)
+    // Three thirty-seconds of all he has, however the engine counts it. He never has less until the lights have answered.
+    p.load("boss_most")
+    p.op([0x6F])
+    p.load_at("boss_most", 1)
+    p.op([0x67])
+    for _ in 0..4u64 { p.op([0xCB, 0x3C, 0xCB, 0x1D]) }
+    p.op([0x54, 0x5D, 0xCB, 0x3A, 0xCB, 0x1B, 0x19, 0x7D])
+    p.store("snuf_tenth")
+    p.op([0x7C])
+    p.store("snuf_tenth_2")
     p.load("room_flip")
     p.test_a()
     p.a(11)
     p.when(.NZ) { p => p.a(13) }
     p.store("snuf_great")
+    // Nobody rests at his lamps while he's here: it would fill the candle's health. Their flames are drawn by `snuf_draw`.
+    p.hl("actors")
+    p.op([0x06, 12, 0x11, 16, 0])
+    p.label("snuf_no_rest")
+    p.op([0x7E, 0xFE, pepper.knight.kind_of("lamp")])
+    p.when(.Z) { p => p.op([0x36, 0]) }
+    p.op([0x19, 0x05])
+    p.jump_if(.NZ, "snuf_no_rest")
     // The echo's cold blue. Nothing plain lives in this room.
     p.op([0x3E, 3, 0x0E, 8 | pepper.knight.PALE])
     p.call("wear")
@@ -1174,6 +1226,9 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     p.call("snuf_dusk")
     p.call("snuf_drains")
     p.tick_down("snuf_echo")
+    p.call("snuf_spare")
+    p.op([0x7C, 0xB5])
+    p.when(.Z) { p => p.call("snuf_holds") }
     p.load("snuf_end")
     p.cp(ASKED)
     p.when(.Z) { p => p.call("snuf_last_part") }
@@ -1514,14 +1569,17 @@ priv fn snuffer_cues(mut p: pepper.sm83.Asm) {
 /// lets it pass: at 40 it kept pace, and hit whoever rolled the wrong way.
 const ECHO_SPEED: u8 = 62
 /// What an echo does to him when it's sent back.
-const SENT_BACK: u8 = 10
+const SENT_BACK: u8 = 10 * HIT
 
 priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
     p.label("snuf_hit")
     p.load("snuf_end")
     p.cp(BLIND)
     p.when(.Z) { p =>
-        // Any blow at all.
+        // Any blow at all: whatever is left of him goes with it.
+        p.set("boss_hp", 1)
+        p.op([0xAF])
+        p.store_at("boss_hp", 1)
         p.op([0x06, 255])
         p.ret()
     }
@@ -1539,7 +1597,7 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.op([0x7B, 0xB7, 0x06, 0])
         p.ret_if(.Z)
-        p.op([0x06, 1])
+        p.op([0x06, HIT])
         p.load("snuf_echo")
         p.test_a()
         p.jump_if(.Z, "snuf_not_dead")
@@ -1591,20 +1649,47 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
     }
     // B, but never past the last tenth.
     p.label("snuf_not_dead")
-    p.load("boss_hp")
-    p.op([0xD6, TENTH, 0x6F])
-    p.load_at("boss_hp", 1)
-    p.op([0xDE, 0, 0x67])
-    p.when(.C) { p => p.op([0x21, 0, 0]) }
+    p.call("snuf_spare")
     p.op([0x7C, 0xB7, 0xC0, 0x78, 0xBD, 0xD8])
     p.op([0x45, 0x7D, 0xB7])
     p.when(.Z) { p => p.op([0x04]) }
     p.set("snuf_end", ASKED)
     p.ret()
+    // HL = what he has above his last tenth, or nought. Keeps BC.
+    p.label("snuf_spare")
+    p.hl("snuf_tenth")
+    p.load("boss_hp")
+    p.op([0x96, 0x5F, 0x2C])
+    p.load_at("boss_hp", 1)
+    p.op([0x9E, 0x57, 0x62, 0x6B, 0xD0, 0x21, 0, 0, 0xC9])
+
+    // The same limit again, for damage that changed after `snuf_hit` had its say: he's put back at his last tenth, and the
+    // finale begins. Does nothing once it has.
+    p.label("snuf_holds")
+    p.load("snuf_end")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.set("snuf_end", ASKED)
+    p.assign("boss_hp", "snuf_tenth")
+    p.load("snuf_tenth_2")
+    p.store_at("boss_hp", 1)
+    pepper.knight.call_far(mut p, "draw_bar")
+    p.ret()
 }
 
 priv fn snuffer_looks(mut p: pepper.sm83.Asm) {
     p.label("snuf_over")
+    p.load("snuf_end")
+    p.cp(BLIND)
+    p.when(.NZ) { p =>
+        // He can't fall before the lights have answered, whatever the blow was worth: up again, and on with the fight.
+        p.set("boss_phase", 2)
+        p.op([0xAF])
+        for name in ["snuf_end", "stop", "slow", "finishing"] { p.store(name) }
+        p.call("snuf_holds")
+        p.a(pepper.knight_music.FINAL)
+        p.jump("music_start")
+    }
     pepper.knight_rig.play(mut p, snuffer_rig(), "death")
     p.jump("snuf_cues")
 
@@ -2007,20 +2092,24 @@ priv fn finale(mut p: pepper.sm83.Asm) {
         p.call("snuf_black")
     }
 
-    // White, and under it the room as it will be from now on: lit.
-    p.set("white", 10)
-    p.set("palette_dirty", 1)
+    // White, and under it the room as it will be from now on: lit. `white` can't do this: while it lasts the palettes go
+    // out every frame and no map ever does. So every palette wears white until the last of the room has gone to the screen.
     p.op([0x21, 0, 0xC0, 0x01, 24, 0])
     p.call("memzero")
+    p.hl("worn")
+    p.op([0x06, 128, 0x3E, 0xFF])
+    p.label("snuf_all_white")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "snuf_all_white")
+    p.store("worn_bg")
+    p.store("worn_obj")
+    p.set("palette_dirty", 1)
+    p.call("wait_frame")
     p.op([0xAF])
-    for name in ["worn_bg", "worn_obj", "bg_wiped", "bg_busy", "send_rows"] { p.store(name) }
+    for name in ["bg_wiped", "bg_busy", "send_rows"] { p.store(name) }
     p.set("bg_on", pepper.knight.BG_NONE)
     p.set("bg_next", pepper.knight.BG_NONE)
     p.set("palette_page", 16)
-    for c in [(0u8, 8 | pepper.knight.GRAND), (2, 8 | pepper.knight.COLD), (4, 4), (5, 6)] {
-        p.op([0x3E, c.0, 0x0E, c.1])
-        p.call("wear")
-    }
     pepper.knight.call_far(mut p, "unpack_room")
     p.load("room_flip")
     p.test_a()
@@ -2035,12 +2124,6 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.call("snuf_square")
     p.op([0x22, 0x7C, 0xFE, 0xD7])
     p.jump_if(.NZ, "snuf_burns")
-    p.hl("snuf_unlit")
-    p.addr(0x11, "worn", 24)
-    p.op([0x01, 8, 0])
-    p.call("memcpy")
-    p.hl("worn_bg")
-    p.op([0xCB, 0xDE])
     p.op([0x06, MIDDLE / 8 - 6, 0x0E, 10])
     p.a(pepper.knight_boss_art.background_id(who, "calm"))
     p.call("bg_place")
@@ -2062,15 +2145,30 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.call("music_start")
     p.call("say_full")
     pepper.knight_rig.play(mut p, snuffer_rig(), "blind")
-    // `white` isn't renewed here: while it lasts the palettes go out every frame and no map ever does.
     p.label("snuf_whitens")
     p.call("bg_work")
     p.call("wait_frame")
     p.load("bg_busy")
     p.op([0x47])
     p.load("send_rows")
+    p.op([0xB0, 0x47])
+    p.load("send_map")
     p.op([0xB0])
     p.jump_if(.NZ, "snuf_whitens")
+    // It's all there. Its colours come with the next frame, and with everyone in it.
+    p.op([0xAF])
+    p.store("worn_bg")
+    p.store("worn_obj")
+    for c in [(0u8, 8 | pepper.knight.GRAND), (2, 8 | pepper.knight.COLD), (4, 4), (5, 6)] {
+        p.op([0x3E, c.0, 0x0E, c.1])
+        p.call("wear")
+    }
+    p.hl("snuf_unlit")
+    p.addr(0x11, "worn", 24)
+    p.op([0x01, 8, 0])
+    p.call("memcpy")
+    p.hl("worn_bg")
+    p.op([0xCB, 0xDE])
     p.set("press", 0)
     p.ret()
 
@@ -2157,7 +2255,7 @@ priv fn dawn() -> Vec<u8> {
 }
 
 const CREDITS: [str; 16] = [
-    "", "", "", "        WICK", "", "", "  EVERY LAMP BURNS", "", "", "   MADE IN BLOOD", "", "        FOR THE", "    GAME BOY COLOR", "", "", "     PRESS START",
+    "", "", "        WICK", "", "", "  EVERY LAMP BURNS", "", "", "   MADE IN BLOOD", "", "      FOR THE", "", "   GAME BOY COLOR", "", "     PRESS START", "",
 ]
 
 priv fn ending(mut p: pepper.sm83.Asm) {

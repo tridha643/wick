@@ -7,7 +7,7 @@ class Log:
         s.g=g; s.rows=[]; s.snd=[]; s.n=0; m=g.p.memory; reg=g.p.register_file; V=lambda n:m[SYM[n]]
         def cam(_):
             s.n+=1; pt=bytes(m[0xC4C0:0xC500]); th=bytes(m[0xDA80:0xDB00])
-            s.rows.append(dict(n=s.n,state=V('boss_state'),parts=[pt[i*8:i*8+5] for i in range(8)],throws=[th[i*16:i*16+10] for i in range(8)],px=V('px'),py=V('py'),masks=V('masks'),hp=V('boss_hp')|m[SYM['boss_hp']+1]<<8,low=V('boss_low'),cx=V('cam_x'),cy=V('cam_y'),flags=V('rig_flags'),phase=V('boss_phase')))
+            s.rows.append(dict(n=s.n,state=V('boss_state'),parts=[pt[i*8:i*8+5] for i in range(8)],throws=[th[i*16:i*16+10] for i in range(8)],px=V('px'),py=V('py'),masks=V('masks'),hp=V('boss_hp')|m[SYM['boss_hp']+1]<<8,low=V('boss_low'),cx=V('cam_x'),cy=V('cam_y'),flags=V('rig_flags'),phase=V('boss_phase'),end=V('snuf_end') if g.boss=='snuffer' else 0,kind=V('snuf_kind') if g.boss=='snuffer' else V('late_kind'),at=[(m[SYM['rig_parts']+k*8+1],m[SYM['rig_parts']+k*8+3],m[SYM['rig_shown']+k]) for k in range(6)]))
         g.p.hook_register(BANK['camera'],SYM['camera'],cam,None)
         g.p.hook_register(0,SYM['sfx_world'],lambda _: s.snd.append((s.n+1,SND[reg.A] if reg.A<len(SND) else reg.A)),None)
 class Hero:
@@ -119,8 +119,11 @@ class SnufferHero(Hero):
         if fl&2 and s.fight:                                     # his cap or his hands are stuck
             t=cap if v('rig_soft')&2 else min(lh,rh,key=lambda q:abs(q-x))
             return s.go(t,18) if abs(t-x)>24 else s.slash(t)
-        if v('rig_soft')&8 and s.fight: return s.go(lh,16) if abs(lh-x)>22 else s.slash(lh)
+        if v('rig_soft')&8 and s.fight: return s.go(lh,16) if abs(lh-x)>22 else s.slash(lh,up=True)
         hot=next((q[0] for q in A if q[2]),None); echo=next((q[0] for q in A if q[0] and q[4]==10),None)
+        if s.clash and s.fight and kind in(0,1) and hot is not None: # a slash into the cap as it comes down, or a hand as it closes
+            if kind==1: t=min(lh,rh,key=lambda q:abs(q-x)); return s.slash(t) if hot<=1 else s.face(t) if hot<20 and (v('face')==0)!=(t>x) else ()
+            return s.slash(cap,up=True) if hot<=2 and abs(cap-x)<20 else s.go(cap,4) if hot>2 else ()
         if kind==0 and hot is not None:                          # the cap follows him, then falls: be on the run by then
             aim=[q[0] for q in A if q[1]&4 and q[0]<=hot]; lock=max(aim) if aim else 0
             if hot==0 or lock<9:
