@@ -43,3 +43,25 @@ The opening and Crossing have a fixed orientation in play. Optional treasure roo
 | --- | --- | --- |
 | The landing | Barred niches looked like unpaid tolls. The high exit was hard to see. | Put earned prizes on open shelves. Fit the floor and ceiling exits in nine rows. |
 | The long sill | Two bars broke the view across the shop. | Open both prize shelves. Walk straight on or jump up the middle. |
+
+## Belfry
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| Under the bells | The low bell and a short stair lead right. | Keep the optional dash left. |
+| Valley of shields | The far slope faces the entrance across a bowl. | Keep. |
+| Clock teeth | The first broad tooth starts a staircase above the spikes. | Keep. |
+| Hanging stair | Alternating ledges lead up between the ropes. | Keep. |
+| Between the shields | The middle footholds were too small to pick out from below. | Widen both steps to lead up to the fight. |
+| The counterweight | Both sides of the central shaft climb to the fight. | Keep. |
+| Scaffold | The short steps continue up the scaffold. | Keep the high bonus landing. |
+| The hub | The two choices were on different screens. | Move both into view above the entrance. |
+| Between two bells | The bells frame the fight on the floor between them. | Keep. |
+| Broken stair | The floor goes past the broken steps to the opposite door. | Keep. |
+| Heart of the tower | The gift was easy to leave behind on a high shelf. | Put it behind the ringer on the exit floor. |
+| Open stairwell | A drop beside the diver leads down. | Keep the side dash. |
+| Two holes | Both drops lead to the same floor. | Keep. |
+| Window seat | The lamp and floor lead right. | Keep the optional climb on the left. |
+| The bell chamber | The boss faces you across the floor. | Keep. Victory lights the Great Lamp. |
+| Ringer's loft | A solid floor hid the way to the last jar. | Drop through the thin shelf. |
+| Too high | Three high shelves mark the return trip. | Keep. |

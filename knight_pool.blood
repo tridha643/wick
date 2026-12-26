@@ -475,9 +475,9 @@ priv fn belfry() -> Vec<PoolRoom> {
             #.........######
             #......--....d.#
             #..............#
-            #....---.......#
+            #....------....#
             #.......b......#
-            #..--.....--...#
+            #..---...---...#
             #.k.........k..#
             ######..########
         """),
@@ -518,20 +518,17 @@ priv fn belfry() -> Vec<PoolRoom> {
             ################
         """).door(RIGHT, WINGS),
 
-        // The hub of a great wheel: get off at the side, or ride its spokes up and out through the roof.
+        // A wheel with two spokes. Both exits are visible from the foot of the wheel.
         room(BELFRY, FORK, "the hub", DOWN, RIGHT, """
-            ######..######
-            ####......####
-            ##..........##
-            ##...----...##
-            #............#
-            #.--......--..
-            #.............
-            #....----..###
-            #..........###
-            ###......--###
-            ###........###
-            ######..######
+            ####..####
+            ##......##
+            #........#
+            #..----..#
+            #.........
+            #..--.....
+            #......###
+            #.--..-###
+            ####..####
         """).door(UP, 0),
 
         // Two bells, one at each end, and three waves that never let you stay near either.
@@ -563,18 +560,18 @@ priv fn belfry() -> Vec<PoolRoom> {
             ##############
         """).waves("k68 ka8 f42/f42 f82 d54 k98/R68 f32 f92"),
 
-        // The tower's heart beats on an island, and beside it goes up a shaft with nothing in it to stand on.
+        // The ringer stands before the gift. A bare shaft rises from the exit to the cache.
         room(BELFRY, SHRINE, "heart of the tower", LEFT, RIGHT, """
             ################
             #.........#....#
             #.........#...$#
             #..f....f.#..###
             #.........#..###
-            #.b..*....#..###
+            #.b.......#..###
             #...###...#..###
             #....d.......###
             ..--...---......
-            ........R.......
+            ........R.....*.
             ################
         """),
 
@@ -645,7 +642,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             ################
         """),
 
-        // The ringer's loft has lost its floor, and his savings are across the hole.
+        // Dash to the open shelves in the loft. Drop through the thin shelf for the last jar.
         room(BELFRY, TREASURE, "ringer's loft", LEFT, NO_SIDE, """
             ##############
             ##############
@@ -653,7 +650,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             ######....b$.#
             ..........---#
             .........*...#
-            ###vvvvv##==##
+            ###vvvvv##--##
             ###vvvvv##.$##
             ###vvvvv######
             ##############
@@ -1676,8 +1673,8 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("scaffold", "rope", 14, 0, 3), ("scaffold", "bell", 9, 3, 1), ("scaffold", "wheel", 20, 4, 1),
     ("scaffold", "window", 2, 6, 1), ("scaffold", "rope", 24, 20, 2), ("scaffold", "knot", 24, 22, 1),
     ("scaffold", "window", 13, 15, 1),
-    ("the hub", "rope", 13, 0, 3), ("the hub", "bell", 8, 3, 1), ("the hub", "wheel", 6, 14, 1),
-    ("the hub", "rope", 22, 4, 4), ("the hub", "knot", 22, 8, 1), ("the hub", "window", 16, 13, 1),
+    ("the hub", "rope", 8, 0, 3), ("the hub", "bell", 4, 3, 1), ("the hub", "wheel", 9, 9, 1),
+    ("the hub", "rope", 15, 2, 3), ("the hub", "knot", 15, 5, 1), ("the hub", "window", 2, 8, 1),
     ("between two bells", "bell", 10, 2, 1), ("between two bells", "wheel", 21, 3, 1),
     ("between two bells", "rope", 6, 2, 2), ("between two bells", "knot", 6, 4, 1),
     ("between two bells", "window", 2, 6, 1),
