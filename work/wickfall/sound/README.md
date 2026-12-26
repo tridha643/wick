@@ -52,7 +52,7 @@ Every song is a function in `wick_sound.blood`. `b.part(voice, chords, tune, sec
 - Tune and bass of the well song match `sound.blood` for 128 steps, at the same tempo: 8.57 s for the four bars.
 - With effects on top, tune and bass keep every note on the same picture. Afterwards the second voice is where it would have been, at the same loudness.
 - At a song change the wave jumps 0.89 as far as the biggest step inside the songs. Nothing keeps ringing.
-- The old song is -35 dB RMS, the new one -28. Songs lie between -27 and -30, endings excepted. The old game's sound was simply quiet: NR50 is unchanged.
+- The old song is -35 dB RMS, the new one -28. Songs lie between -27 and -30, endings excepted. The master volume (NR50) is half of what it was, so that Wickfall is as loud as Wick on the shelf. PyBoy ignores that register, so these numbers are from before it.
 - Kill rings climb from 440 to 3,520 Hz in A minor and stay in the chord of the moment.
 
 Effects alone, for `low` with a quiet song under it:

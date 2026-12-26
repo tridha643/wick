@@ -787,7 +787,7 @@ priv fn emit_player(mut p: pepper.sm83.Asm) {
         p.set("ws_ready", 1)
         p.io(0x26, 0x80)
         p.io(0x25, 0xFF)
-        p.io(0x24, 0x55)
+        p.io(0x24, 0x22)
         p.io(0x10, 0)
         p.addr(0x21, "ws_chords", 0)
         p.op([0x7D])

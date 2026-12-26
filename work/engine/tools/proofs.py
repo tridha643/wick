@@ -1496,14 +1496,16 @@ def the_old_candles_words_come_and_go():
         g.p.button(key,4); g.step(40); g.p.button(key,4); g.step(30); eq(words(g),said,key); assert art() in (rom(0),rom(1)),key
 def one(n):
     import contextlib,signal
-    def late(*_): raise AssertionError('ran longer than 25 seconds')
-    signal.signal(signal.SIGALRM,late); signal.alarm(25); THROWN.clear()
+    # 25 seconds of its own work, as the machine may be busy. The clock on the wall is for one that hangs without working.
+    def late(s,_): raise AssertionError('worked longer than 25 seconds' if s==signal.SIGPROF else 'not done after 3 minutes')
+    for s in (signal.SIGPROF,signal.SIGALRM): signal.signal(s,late)
+    signal.setitimer(signal.ITIMER_PROF,25); signal.alarm(180); THROWN.clear()
     f=dict((f.__name__,f) for f in T)[n]; o=io.StringIO()
     with contextlib.redirect_stdout(o):
         try: f(); r='PASS'
         except AssertionError as e: r='FAIL '+str(e)+' line '+str(traceback.extract_tb(e.__traceback__)[1].lineno)
         except Exception: r='FAIL '+traceback.format_exc()
-        finally: signal.alarm(0)
+        finally: signal.setitimer(signal.ITIMER_PROF,0); signal.alarm(0)
     return n,r,o.getvalue()
 def leave_with_parent():
     "a worker whose parent was stopped stops too"
