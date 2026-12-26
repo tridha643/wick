@@ -914,20 +914,24 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
     let rest = order.len() - first
     p.label("${n}_draw_all")
     // Those in front go first, but last on every third frame, or whatever is beside them on a crowded line never shows.
-    p.load("rig_last")
-    p.op([0x3D])
-    p.when(.Z) { p => p.a(3) }
-    p.store("rig_last")
-    p.op([0x3D])
-    p.when(.NZ) { p => p.call("${n}_draw_first") }
+    if first > 0 {
+        p.load("rig_last")
+        p.op([0x3D])
+        p.when(.Z) { p => p.a(3) }
+        p.store("rig_last")
+        p.op([0x3D])
+        p.when(.NZ) { p => p.call("${n}_draw_first") }
+    }
     // The others take turns at going first, as a line only has room for ten sprites. About half of them on each frame, so
     // that whoever was left out comes early next time.
     let on = (rest + 1) / 2
     while on > 1 && (rest % on == 0 || on % 2 == 0 && rest % 2 == 0) { on -= 1 }
+    // With nobody in front, the order is three groups and each goes first once in three frames.
+    if first == 0 { on = (rest + 2) / 3 }
     p.load("rig_turn")
     p.add(on.to_u8())
     p.cp(rest.to_u8())
-    p.when(.NC) { p => p.sub(rest.to_u8()) }
+    p.when(.NC) { p => if first == 0 { p.a(0) } else { p.sub(rest.to_u8()) } }
     p.store("rig_turn")
     p.op([0x47, 0x0E, rest.to_u8()])
     p.label("${n}_draw_rest")
@@ -940,20 +944,22 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
     p.when(.Z) { p => p.op([0x06, 0]) }
     p.op([0x0D])
     p.jump_if(.NZ, "${n}_draw_rest")
-    p.load("rig_last")
-    p.op([0x3D])
-    p.ret_if(.NZ)
-    // First to last, and back again on the frames when the engine draws creatures before all this.
-    p.label("${n}_draw_first")
-    if first > 1 {
-        p.load("frame")
-        p.op([0x1F])
-        p.when(.C) { p =>
-            for k in 0..first { p.call("${n}_draw_${order[first - 1 - k]}") }
-            p.ret()
+    if first > 0 {
+        p.load("rig_last")
+        p.op([0x3D])
+        p.ret_if(.NZ)
+        // First to last, and back again on the frames when the engine draws creatures before all this.
+        p.label("${n}_draw_first")
+        if first > 1 {
+            p.load("frame")
+            p.op([0x1F])
+            p.when(.C) { p =>
+                for k in 0..first { p.call("${n}_draw_${order[first - 1 - k]}") }
+                p.ret()
+            }
         }
+        for k in 0..first { p.call("${n}_draw_${order[k]}") }
     }
-    for k in 0..first { p.call("${n}_draw_${order[k]}") }
     p.ret()
 
     for i in 0..order.len() {

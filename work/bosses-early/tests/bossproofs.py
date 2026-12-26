@@ -14,6 +14,7 @@ PART=lambda t:next((i for i in range(len(AT)-1,-1,-1) if (t if t<56 else t-22)-F
 # A part that isn't followed: nothing for the worm and bell but what stays, for the drain its ropes and its breath.
 LOOSE=3 if b=='drain' else len(AT)-1
 SIDES={'worm':(30,180),'bell':(60,190),'drain':(60,190)}[b]
+SEEDS=7
 def proof(f): T.append(f); return f
 def fight(flip,x,n,fighting=True,low=False,god=False,hurtable=True,until_dead=True,plan=None):
     g=B(b,flip,x=x); L=Log(g); h=H(g); h.fight=fighting; h.plan=plan; lost=[]; last=g.c('masks')
@@ -86,8 +87,11 @@ def on_screen():
         print('   flip',flip,'from',x,'off screen',bad[:4]); assert not bad
 @proof
 def sprites():
-    "how many, how many a line, and nothing gone for more than two frames running"
-    g=B(b,0,x=SIDES[0]); h=H(g); g.w('masks',5); m=g.p.memory; most=0; line=0; gone={}; worst=0; over=0; frames=0; back=0; turn=9; late=0; slash=False; worst2=0; clear={}; drop=[0]*8; big=[]
+    "how many, how many a line, and nothing gone for more than two frames running, in fights that start differently"
+    for seed in range(SEEDS): sprites_in(seed)
+def sprites_in(seed):
+    # The side he's on, the way the room is turned, below half or not, and when he starts.
+    flip,side,low=seed&1,seed>>1&1,seed>>2&1; g=B(b,flip,x=SIDES[side]); g.step(seed*7); h=H(g); g.w('boss_low',low); g.w('masks',5); m=g.p.memory; most=0; line=0; gone={}; worst=0; over=0; frames=0; back=0; turn=9; late=0; slash=False; worst2=0; clear={}; drop=[0]*8; big=[]
     for i in range(5000):
         h.frame(); 
         if g.c('masks')<3: g.w('masks',5)
@@ -122,7 +126,7 @@ def sprites():
         for t in list(clear):
             if hidden.get(t,0)<.5: clear.pop(t)
         slash=False
-    print('   most sprites',most,'of 40, boss list',back,'of 24, most on a line',line,'(over ten in %d of %d frames)'%(over,frames),'longest gone',worst2,'frames, or',worst,'behind his own slash; part-frames past two:',late,big); assert frames>1500 and most<=40 and worst2<=2
+    print('   seed',seed,'most sprites',most,'of 40, boss list',back,'of 24, most on a line',line,'(over ten in %d of %d frames)'%(over,frames),'longest gone',worst2,'frames, or',worst,'behind his own slash; part-frames past two:',late,big); assert frames>1500 and most<=40 and worst2<=2
 @proof
 def hero_dies_midfight():
     "nothing is left behind and the fight starts afresh"
