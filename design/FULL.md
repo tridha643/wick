@@ -131,6 +131,9 @@ After that split, the cabinet checks the cheapest available step once. If the ba
 
 ## The Crossing
 Rootwell is the opening in the floor beside the lamp. The Belfry shortcut appears overhead. The passage to the middle room opens after the first death or when a shortcut opens at the far end. The last room waits for the Cistern or Mothwood shortcut. The middle room has a flat floor and a plain ceiling. After all four bosses fall, the way into Snuffer's Hall appears in the ceiling above the middle shelf.
+
+Every way out starts with full glow. The Belfry and Cistern gates give Hot Roll. Mothwood gives Thick Skin and sharpens the blade in hand to level II. The Hall gives both oils and the sharpened blade. Keep the oil and weapons chosen in the Crossing. A duplicate oil becomes a different one. The gifts appear beside the candle with the oil sound. Shortcuts give no wax or points.
+
 A mirror changes outfits. An old candle gives one line that depends on how the last run ended. The room is dead at first and warmer with each lamp.
 
 ## Words

@@ -6,6 +6,9 @@
 /// Rebuild with power_change after equipment changes. run_tick owns flare time.
 namespace pepper.knight_power
 
+// Pickup sound at the end of the gate transition.
+pub const SUPPLIES: u8 = 7
+
 // B for power_hit and power_kill. Same numbers as the book for the first four.
 pub const SLASH: u8 = 0
 pub const UP: u8 = 1
@@ -1328,10 +1331,10 @@ priv fn wax(mut p: pepper.sm83.Asm) {
 }
 
 // Amounts and health still use pairs of fixed-width marks.
-const ALPHABET: str = "0123456789 +x*o@"
-const SHAPES: [u64;16] = [
+const ALPHABET: str = "0123456789 +x*o@I"
+const SHAPES: [u64;17] = [
     0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,
-    0x7BEF,0x7BCF,0x0000,0x05D0,0x0155,0x22FF,0x0F78,0x0FF8,
+    0x7BEF,0x7BCF,0x0000,0x05D0,0x0155,0x22FF,0x0F78,0x0FF8,0x2492,
 ]
 
 priv fn shape(c: u8) -> u64 {
@@ -1639,6 +1642,45 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.set("power_pop",6)
     p.jump("pw_meter")
 
+    // A single row at the gate. Omit the oil already chosen in the
+    // Crossing. The forge mark follows the equipped weapon's own icon.
+    p.label("pw_supplies")
+    p.hl("pw_tiles")
+    p.load("run_area")
+    p.cp(4)
+    p.when(.NC) { p =>
+        p.load("blade")
+        p.call("pw_icon")
+        p.op([0x3E,199,0x22])
+    }
+    // One or two new oils. Skip slot zero if he brought his own.
+    p.de("run_oils")
+    p.load("run_area")
+    p.cp(5)
+    p.when_else(.Z,{ p =>
+        p.op([0x06,2])
+        p.load_at("run_oils",2)
+    },{ p =>
+        p.op([0x06,1])
+        p.load_at("run_oils",1)
+    })
+    p.cp(255)
+    p.when(.NZ) { p => p.op([0x13]) }
+    p.label("pw_bottle")
+    p.op([0x1A,0x13,0xC6,pepper.knight_ui.icon("oil_0")])
+    p.call("pw_icon")
+    p.op([0x05])
+    p.jump_if(.NZ,"pw_bottle")
+    p.op([0x7D,0xD6,0x70])
+    p.store("pw_wide")
+    p.set("pw_ink",15)
+    p.set("power_pop",SUPPLIES)
+    p.jump("pw_meter")
+
+    p.label("pw_icon")
+    p.op([0x87,0xC6,200,0x22,0x3C,0x22])
+    p.ret()
+
     p.label("pw_heal")
     p.load("masks")
     p.cp_var("pw_seen_hp")
@@ -1805,6 +1847,14 @@ priv fn notices(mut p: pepper.sm83.Asm) {
         p.op([0x82,0x57])
     }
     p.load("power_pop")
+    // Full-height bottles need a gap above his flame. At the Cistern
+    // ceiling the only empty space is below his feet.
+    p.cp(SUPPLIES)
+    p.when(.Z) { p =>
+        p.op([0x79,0xFE,40,0x16,40])
+        p.when(.C) { p => p.op([0xC6,20,0x4F,0x16,0]) }
+        p.a(SUPPLIES)
+    }
     p.cp(5)
     p.when(.Z) { p => p.load("pw_life"); p.op([0xC6,12,0x57]) }
     p.op([0x79,0x92])
@@ -1868,6 +1918,17 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     }
     // 194..198: two glow pips per sprite, then the last odd one.
     for dots in ["oo","@o","@@","o ","@ "] { pair(mut p,dots.byte(0),dots.byte(1)) }
+    // 199: level II. 200..249: the 16 weapons and 9 oils, column first for OBJ.
+    pair(mut p,'I','I')
+    let bank = p.banks.get_cloned("ui_slots") ?? 0
+    let slots = p.labels.get_cloned("ui_slots") ?? 0
+    assert bank != 0 && slots != 0
+    for i in 0..25u64 {
+        let src = bank*0x4000 + slots%0x4000 + i*64
+        for tile in [0u64,2,1,3] {
+            for j in 0..16u64 { p.op([p.rom[src+tile*16+j]]) }
+        }
+    }
 }
 // A Keen weapon keeps its own rule. Time windows are extended, aim and
 // spacing tests get a wider margin. Weapon order is knight_weapons order.

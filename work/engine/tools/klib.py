@@ -1,6 +1,6 @@
 """PyBoy wrapper for build/wick-knight.gbc. Reads variables by name through the .sym file."""
-import sys,warnings,os,io,shutil; warnings.filterwarnings('ignore')
-from pyboy import PyBoy
+import sys,warnings,os,io,shutil,traceback; warnings.filterwarnings('ignore')
+import pyboy
 from PIL import Image
 ROOT=os.environ.get('ROM') or os.environ['WORK']+'/build/wick-knight'
 HERE=os.path.dirname(os.path.abspath(__file__))
@@ -12,6 +12,20 @@ CRAWLER,FLY,BRUTE,NEEDLEFLY,SMOKE,WEAPON,LAMP,GREAT,FIRE,CACHE,LANTERN=(K[n] for
 FIGHT,AMBUSH,FORK,TREASURE,TRIAL,LAMPS,ENTRANCE,SHRINE,BOSS,REST,CHANDLER,CHASE,CROSSING,OPENING=range(14)
 F=dict(kind=0,x=1,y=2,dir=3,hits=4,timer=5,state=6,flash=7,knock=8,kdir=9,cut=10,flag=11,vy=12,wait=13,rest=14,open=15)
 SWAPPED={'a':'b','b':'a'}
+THROWN=[]
+def keep(e): THROWN.append(e.exc_value or e.exc_type())
+sys.unraisablehook=keep
+class HookError(Exception): pass
+class PyBoy(pyboy.PyBoy):
+    "PyBoy goes on when a hook throws, and only logs it. This one stops at the end of that frame and raises it"
+    def tick(s,count=1,render=True,sound=True):
+        on=True
+        for left in range(count-1,-1,-1):
+            on=super().tick(1,render and not left,sound and not left)
+            if THROWN:
+                e=THROWN[0]; THROWN.clear(); at=traceback.extract_tb(e.__traceback__)[-1]
+                raise HookError(f'{type(e).__name__} in a hook: {e}, {at.name} at {os.path.basename(at.filename)}:{at.lineno}') from e
+        return on
 class G:
     def __init__(s,ram=None,boot=120,rom=None):
         s.p=PyBoy(rom or ROOT+'.gbc',window='null',cgb=True,sound_emulated=False,ram_file=io.BytesIO(ram) if ram else None)

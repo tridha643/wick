@@ -1,4 +1,14 @@
-# Wick on the 100 rooms
+# Recovery trials
+
+All [new tapes](replays/recovery/) start on empty cartridges. No assists. Use `work/playthrough/run --replay` with one tape and the corresponding ROM.
+
+- **Precise** on `e3cde5a` and `96a8d4d` produced the same [c4cd win](replays/recovery/c4cd.keys). Credits at 53,539, back at the Crossing at 53,729. Point 4 passed on 96a8d4d, including 83 cold boots across 58 visits. The older fixture failure below is resolved.
+- **Ordinary** on the power worker's supplies ROM `7174e5963a28340357df1a77c3ea011c80066c39cc6ae2d55e8320fbe6a514e7` won on attempts [8](replays/recovery/power90.keys), [1](replays/recovery/power91.keys) and [7](replays/recovery/power93.keys) from starts 90, 91 and 93. In the last tape Wick missed the upper exit in 87 at frame 16,766 and continued into the Cistern. He recovered gear in 31 at 105,087. The 13 restarts took 90–104 frames to regain control.
+- **Slow** on `96a8d4d` missed 301 of 902 jump presses, never dashed and never went 3,600 frames without progress. Seven died to the Worm. Hoppers killed starts 93 and 110 in Bad Foundations and 95 in the Pit. All ten logged a pause in 96 during the lamp scene. Other one-second pauses outside the boss room were in 1 (93 and 95), 14 (102) and 10 (104).
+
+A separate negative control changed one tile in VRAM in room 92. At frame 148 the bot failed on row 4, column 11, expected 0x00, actual 0x01. The first observation was frame 136. A colour mismatch failed too. A repaired tile, a different column, a different bank and ordinary door closure in 94 all passed.
+
+## Earlier trials on 834452d
 
 **Three controller wins from empty cartridges. On one ordinary save the fourth area lamp came on attempt 6. The player died in the Hall ten times and never reached the Snuffer.** All ten slow starts reached the Worm.
 

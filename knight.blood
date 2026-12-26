@@ -2103,6 +2103,10 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     call_far(mut p, "draw_sprites")
     p.a(2)
     p.call("pause")
+    // The new song and the transfer of the area's tiles are both done.
+    p.load("power_pop")
+    p.cp(pepper.knight_power.SUPPLIES)
+    p.when(.Z) { p => p.a(sound_id("oil")); p.call("say_world") }
     p.jump("fade_in")
 
     // Walks through the doorway named by `leave`: a side, plus one. With bit 7 the room is already chosen.
@@ -2153,6 +2157,24 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.call("make_whole") }
     p.assign("at_y", "room_bottom")
     p.call("load_room")
+    // The first area edge is the start of a run. Walking back into
+    // its entrance, or loading the save there, doesn't refill anything.
+    p.load("run_step")
+    p.cp(1)
+    p.when(.Z) { p =>
+        p.load("run_came")
+        p.cp(255)
+        p.when(.Z) { p =>
+            p.assign("glow", "run_glow_max")
+            p.set("pin_flash", 14)
+            p.load("run_area")
+            p.cp(2)
+            p.when(.NC) { p =>
+                p.call("equip")
+                call_far(mut p, "pw_supplies")
+            }
+        }
+    }
     p.call("arrive")
     p.call("remember_door")
     p.call("new_song")
@@ -11540,14 +11562,15 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(run_bank)
     let places = [r.place() for r in pepper.knight_pool.pool()]
     pepper.knight_run.data(mut p, places, READY_WEAPONS, [("masks", 1), ("glow", 1)])
+    // Shortcut notices borrow the exact icons from the pages.
+    let ui_bank = next_bank(mut p)
+    pepper.knight_ui.art(mut p, ui_bank)
     let power_bank = next_bank(mut p)
     p.bank(power_bank)
     pepper.knight_power.data(mut p)
     let words_bank = next_bank(mut p)
     p.bank(words_bank)
     pepper.knight_power.pictures(mut p)
-    let ui_bank = next_bank(mut p)
-    pepper.knight_ui.art(mut p, ui_bank)
     pepper.knight_pages.data(mut p, next_bank(mut p))
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.

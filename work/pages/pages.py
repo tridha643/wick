@@ -727,7 +727,7 @@ def menus():
     shot(g,MAP,'Map')
     assert len(g.p.screen.image.crop((8,0,152,2)).getcolors())==1
     assert line(g,14)[2:5]=='6/6' and line(g,14)[15:19]=='0000'
-    assert line(g,16)[2]=='0' and line(g,16)[13:19]=='000000'
+    assert line(g,16)[2]=='9' and line(g,16)[13:19]=='000000'
     turn(g,'right')
     shot(g,ARMS,'Weapons')
     for i in range(16):
@@ -897,13 +897,16 @@ def payments():
     for i in range(3):
         g.w('run_oils',i,i)
     visit(g,2,-1)
+    offered = read(g,'run_offer',3)
+    assert offered not in [read(g,'run_oils',i) for i in range(3)]
+    assert read(g,'pg_item') == 16+offered and int(line(g,10)[17:19]) == cost(4)
+    purse -= cost(4)
     tap(g,'a')
     shot(g,SWAP)
     assert read(g,'run_sold')==9
     tap(g,'right')
     tap(g,'a',12)
-    purse -= cost(4)
-    assert g.wax()==purse and g.r('run_oils',1)==5
+    assert g.wax()==purse and [g.r('run_oils',i) for i in range(3)]==[0,offered,2]
     finish(g)
 
     g = rest(True)

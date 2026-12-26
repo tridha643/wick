@@ -11,6 +11,7 @@ os.environ['WORK'] = str(ROOT)
 sys.path[:0] = [str(ROOT / 'work/engine/tools'), str(ROOT / 'tools')]
 import klib
 import solve_rooms
+from recovery import Progress, Stuck
 from ordinary import Ordinary
 from route import Route, RouteMiss
 
@@ -21,6 +22,7 @@ BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
 class Player(Route):
     buttons = BUTTONS
     second = False
+    progress = None
 
     def __init__(self, ram=bytes(8192)):
         self.previous_page = None
@@ -46,10 +48,12 @@ class Player(Route):
         self.late = {}
         self.songs = {}
         self.samples = {}
+        self.map_failure = None
         self.watch = set()
         self.boot(ram)
 
     def boot(self, ram):
+        self.pending_map = None
         self.p = klib.PyBoy(klib.ROOT + '.gbc', window='null', cgb=True,
                            sound_emulated=True, ram_file=io.BytesIO(ram))
         self.p.set_emulation_speed(0)
@@ -95,6 +99,7 @@ class Player(Route):
         if self.r('room_w') and (not self.visited or room != self.visited[-1]):
             self.seen_enemies = False
             self.visited.append(room)
+            self.pending_map = None
             self.log(ROOMS[room].name, 'bank', self.wax('run_bank'))
             self.offers.clear()
             if self.r('run_kind') == klib.BOSS:
@@ -155,6 +160,8 @@ class Player(Route):
                 self.log('area', r('run_area'), 'music', song)
                 if song is None:
                     self.warn('silent room')
+        if self.pending_map and self.frames >= self.pending_map[0]:
+            self.check_map()
         if r('room_boss'):
             phase = r('boss_phase')
             if self.songs.get(key, -1) != song:
@@ -168,6 +175,8 @@ class Player(Route):
 
     def check_map(self):
         """Compare visible room tiles and CGB attributes with the engine's drawing."""
+        if self.pending_map and self.frames < self.pending_map[0]:
+            return
         m = self.p.memory
         width = self.r('room_w') * 2
         start, end = 0, width
@@ -178,13 +187,33 @@ class Player(Route):
                 end = max(0, width-obscured)
             else:
                 start = min(width, obscured)
+        differences = {}
         for bank, name in enumerate(('map_tiles', 'map_colours')):
             for y in range(2 * self.r('room_h')):
                 src = klib.SYM[name] + y * 32
                 dst = 0x9800 + y * 32
-                if m[bank, dst+start:dst+end] != m[src+start:src+end]:
-                    self.warn('background differs', name, 'row', y)
-                    break
+                actual = m[bank, dst+start:dst+end]
+                expected = m[src+start:src+end]
+                if actual != expected:
+                    for x, (want, got) in enumerate(zip(expected, actual), start):
+                        if want != got:
+                            differences[name, y, x] = want, got
+
+        # Closing doors take several VBlanks to draw. Only fail if the same
+        # cell in the same bank is still wrong twelve video frames later.
+        if not self.pending_map:
+            if differences:
+                self.pending_map = self.frames + 12, set(differences)
+            return
+        due, original = self.pending_map
+        self.pending_map = None
+        persistent = original & differences.keys()
+        if persistent:
+            for name, y, x in sorted(persistent):
+                want, got = differences[name, y, x]
+                self.log('background differs', name, 'row', y, 'column', x,
+                         f'expected 0x{want:02x} VRAM 0x{got:02x}', 'first seen', due-12)
+            self.map_failure = f'persistent background mismatch in room {self.r("room")}, cells {len(persistent)}'
 
     def warn(self, *issue):
         key = (self.r('room'), issue[0])
@@ -225,13 +254,18 @@ class Player(Route):
             elif 'd' not in keys:
                 keys = keys.replace('b', 'u').replace('uu', 'u')
         self.physical(*(BUTTONS[k] for k in keys))
-        if self.tape and self.tape[-1][0] == keys:
-            self.tape[-1][1] += count
-        else:
-            self.tape.append([keys, count])
+        if not self.tape or self.tape[-1][0] != keys:
+            self.tape.append([keys, 0])
         for _ in range(count):
+            self.tape[-1][1] += 1
             self.frames += 1
             self.p.tick(1, True, True)
+            if self.map_failure:
+                # Raise outside the emulator callback. A blank-cartridge
+                # retry must never turn a bad picture into a passing run.
+                raise AssertionError(self.map_failure)
+            if self.progress and hasattr(self, 'mem'):
+                self.progress.check(self)
             page = self.page()
             if page != self.previous_page:
                 self.last_combat = None
@@ -258,25 +292,59 @@ class Player(Route):
         self.step('', start)
         assert self.page() == 12
         self.play('s2 58')
-        self.play('ra7 r8 ' * 3 + 'rb12 r3 ' + 'ra7 r8 ' * 34)
-        assert self.visited == [92, 93, 94, 95], self.visited
-        self.play('r23 rb18 r2 rb18 r27 r6 rb18 r2 rb18 r28')
-        self.play('ra6 r7 ' * 6 + 'a6 7 ' * 80)
-        assert self.r('room') == 96
-        self.fight()
-        self.move(78, 144, False)
-        self.move(45, 112, False)
-        self.move(95, 80, False)
-        self.play('5 ra6 185')
-        assert self.r('lit') == 1
-        self.log('Great Lamp lit')
-        self.play('r50 52 db6 28')
-        for _ in range(12):
-            self.play('ra6 r7')
-            if self.r('leave') or self.r('run_area') == 0:
+        r = self.r
+        # Follow the low passage, leaping the single block in Waking.
+        wall = self.grid().g[-3].rindex('#', 0, -1)*16
+        for _ in range(100):
+            if r('room') == 94 and r('doors_on') and r('px') >= r('room_right')-16:
                 break
+            if r('room') == 92 and wall-60 <= r('px') <= wall and r('ground'):
+                self.play('rb12 r3')
+            else:
+                self.play('ra7 r8')
+        assert r('room') == 94, self.state()
+        self.fight()
+        self.exit(1)
+        assert self.visited == [92, 93, 94, 95], self.visited
+
+        # Launch from the last two solid cells before each bed of spikes.
+        for _ in range(40):
+            if r('room') != 95 or r('leave'):
+                break
+            x = r('px')
+            if r('ground') and any(12 <= i*16-x <= 30 and c == '^'
+                                   for i, c in enumerate(self.grid().g[-1])):
+                self.play('rb18 r2 rb18')
+            else:
+                self.play('ra6 r7')
+        self.step('', 35)
+        assert r('room') == 96, self.state()
+        for _ in range(40):
+            if r('doors_on') and r('px') >= r('room_right')//2-20:
+                break
+            self.play('ra6 r7')
+        self.fight()
+        _, lamp, height, *_ = self.actors(klib.GREAT)[0]
+        self.land(5, 9, attack=False)
+        self.land(3, 7, attack=False)
+        self.move(lamp-17, height, False)
+        for _ in range(20):
+            self.play('5 ra6 12')
+            if r('lit'):
+                break
+        assert r('lit') == 1, self.state()
+        self.log('Great Lamp lit')
+        # Fall between the lamp and the right bank before heading for the door.
+        self.land(10, 11, attack=False)
+        for _ in range(80):
+            if r('leave') or r('run_area') == 0:
+                break
+            if r('on_ledge'):
+                self.play('rdb4 r12')
+            else:
+                self.play('ra6 r7')
         self.step('', 45)
-        assert (self.r('room'), self.r('run_area'), self.r('masks')) == (84, 0, 6)
+        assert (r('room'), r('run_area'), r('masks')) == (84, 0, 6), self.state()
         self.log('Crossing')
 
 
@@ -301,6 +369,8 @@ def main():
         parser.error('--ordinary takes only --start and --record')
     g = Regular() if args.ordinary else Player()
     g.cycles = args.cycle
+    if args.ordinary or args.slow:
+        g.progress = Progress()
     if args.saves:
         from saves import Saves
         g.checks = Saves(g)
@@ -335,7 +405,7 @@ def main():
                     break
                 except AssertionError as error:
                     failed = g.r('room')
-                    if (retry == 6 or not args.record or args.layout2 or args.deaths or
+                    if (g.map_failure or retry == 6 or not args.record or args.layout2 or args.deaths or
                             args.saves or args.cycle or (g.r('masks') and not isinstance(error, RouteMiss))):
                         raise
                     delays[failed] = delays.get(failed, 0) + 5
@@ -355,6 +425,10 @@ def main():
                     branch.p.stop(False)
                     if args.record:
                         branch.record(args.record.with_suffix(f'.death{area}.keys'))
+    except Stuck:
+        if not args.record:
+            args.record = Path(f'stuck-{args.start}-room{g.r("room")}.keys')
+        g.log('stuck', g.pos(), 'no progress for 3600 frames, tape', args.record)
     finally:
         print('damage', dict(g.damage), 'deaths', dict(g.deaths), 'dashes', g.dashes)
         print('wax picked up', g.earned, dict(g.gains), 'spent in shops', dict(g.spent))
