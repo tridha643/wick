@@ -285,9 +285,10 @@ def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, o
                     continue
                 g.a(i, "x", coords[j])
                 g.a(i, "y", y)
-                # Sustain pressure but allow regular kills, body throws and wax.
+                # Sustain pressure but allow regular kills, body throws and wax. Out of step with the buttons below, or a blade
+                # whose blows fall beside the window would never kill.
                 if not shots:
-                    g.a(i, "hits", 1 if j == 0 and 62 <= f % 120 < 88 else 120)
+                    g.a(i, "hits", 1 if j == 0 and 62 <= f % 127 < 88 else 120)
                 elif staged:
                     g.a(i, "hits", 1 if j < deaths else 120)
                     g.q.append((0xDC0E + i * 16, 2))
