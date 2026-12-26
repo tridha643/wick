@@ -10029,12 +10029,33 @@ const BODY: u64 = 4
 
 /// In bank 0, because the hero's tables are in one bank and what he holds in another.
 priv fn emit_pictures(mut p: pepper.sm83.Asm) {
+    // The outer end of his coat, for a line that has room for it.
+    p.label("hero_coat")
+    p.load_at("body", 3)
+    p.and(0xF0)
+    p.ret_if(.Z)
+    p.load("pin_flash")
+    p.hl("inv")
+    p.op([0xB6])
+    p.and(2)
+    p.store("p_paint")
+    p.set("p_tile", pepper.knight_art.HERO_TILES[BODY])
+    p.load("face")
+    p.call("face_by")
+    p.addr(0x21, "body", 3)
+    p.op([0x2A, 0x5F, 0xCB, 0x37, 0xE6, 0x0F])
+    p.op([0x57, 0x47, 0x7B, 0xE6, 0x0F, 0x92, 0x87, 0x87, 0x86, 0x4F, 0x23, 0x3E, 0, 0x8E, 0x67, 0x69])
+    p.jump("hero_list")
+
     // Faces the way A says, from the feet.
     p.label("face_by")
     p.test_a()
     p.when(.NZ) { p => p.a(0x20) }
     p.store("p_flip")
-    p.op([0x11, 0, 0])
+    p.assign("p_x", "feet_x")
+    p.assign("p_y", "feet_y")
+    p.ret()
+
     // The point D right of the feet and E below, or left when facing left.
     p.label("attach")
     p.load("p_flip")
@@ -10095,19 +10116,27 @@ priv fn emit_pictures(mut p: pepper.sm83.Asm) {
         } else {
             p.label(bare)
         }
-        let next = p.fresh()
-        p.label(next)
-        p.load("p_y")
-        p.op([0x86, 0x23, 0x12, 0x1C, 0x79, 0xB7])
-        p.load("p_x")
-        p.when_else(.Z, { p => p.op([0x86]) }, { p => p.op([0xD6, 8, 0x96]) })
-        p.op([0x23, 0x12, 0x1C])
-        p.load("p_tile")
-        p.op([0x86, 0x23, 0x12, 0x1C])
-        if painted { p.load("p_paint") } else { p.op([0x7E]) }
-        p.op([0x23, 0xB1, 0x12, 0x1C, 0x05])
-        p.jump_if(.NZ, next)
-        if painted { p.jump("picture_done") }
+        // All sprites on this list face the same way.
+        let left = p.fresh()
+        p.op([0x79, 0xB7])
+        p.jump_if(.NZ, left)
+        for flipped in [false, true] {
+            if flipped { p.label(left) }
+            let next = p.fresh()
+            p.label(next)
+            p.load("p_y")
+            p.op([0x86, 0x23, 0x12, 0x1C])
+            p.load("p_x")
+            if flipped { p.op([0xD6, 8, 0x96]) } else { p.op([0x86]) }
+            p.op([0x23, 0x12, 0x1C])
+            p.load("p_tile")
+            p.op([0x86, 0x23, 0x12, 0x1C])
+            if painted { p.load("p_paint"); p.op([0x23]) } else { p.op([0x2A]) }
+            if flipped { p.op([0xB1]) }
+            p.op([0x12, 0x1C, 0x05])
+            p.jump_if(.NZ, next)
+            if painted || !flipped { p.jump("picture_done") }
+        }
     }
     p.label("picture_done")
     p.op([0x7B])
@@ -10225,29 +10254,8 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
 
     p.jump("draw_hint")
 
-    // The outer end of his coat, for a line that has room for it.
-    p.label("hero_coat")
-    p.load("pin_flash")
-    p.hl("inv")
-    p.op([0xB6])
-    p.and(2)
-    p.store("p_paint")
-    p.set("p_tile", pepper.knight_art.HERO_TILES[BODY])
-    p.load("face")
-    p.call("face_by")
-    p.load("body_at")
-    p.op([0x6F])
-    p.load_at("body_at", 1)
-    p.op([0x67, 0x23, 0x23, 0x23, 0x2A, 0x5F, 0xCB, 0x37, 0xE6, 0x0F])
-    p.ret_if(.Z)
-    p.op([0x57, 0x47, 0x7B, 0xE6, 0x0F, 0x92, 0x87, 0x87, 0x86, 0x4F, 0x23, 0x3E, 0, 0x8E, 0x67, 0x69])
-    p.jump("hero_list")
-
     // What he leaves behind, last of all: a full line drops that, and never him or who he's fighting.
     p.label("hero_kick")
-    p.load("kick_left")
-    p.test_a()
-    p.ret_if(.Z)
     p.load("kick_flags")
     p.and(2)
     p.when_else(.NZ, { p =>
@@ -10390,7 +10398,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
 
     // Steps the animation, or cuts to a new one at once.
     p.label("animate")
-    call_far(mut p, "pick_animation")
+    p.call("pick_animation")
     p.op([0x47])
     // The first frame of a swing or a roll restarts it, even straight after the same move.
     p.load("cut")
@@ -10535,7 +10543,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.op([0x7C])
     p.store_at("body_at", 1)
     p.de("body")
-    copy(mut p, 16)
+    for _ in 0..16u64 { p.op([0x2A, 0x12, 0x13]) }
     // The same pose in what he wears lies at the same address, so many banks on.
     p.load("outfit")
     p.op([0x47])
@@ -10596,7 +10604,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
-/// What he looks like, from everything he is doing. It reads variables only, so it is in a bank with room.
+/// What he looks like, from everything he is doing.
 priv fn emit_pick(mut p: pepper.sm83.Asm) {
     // A = the animation for what the hero is doing. First match wins.
     p.label("pick_animation")
@@ -11370,10 +11378,14 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         p.call("draw_shots")
         p.call("draw_back")
         p.call("draw_fx")
-        call_far(mut p, "hero_kick")
+        p.load("kick_left")
+        p.test_a()
+        p.when(.NZ) { p => call_far(mut p, "hero_kick") }
     }, { p =>
-        call_far(mut p, "hero_coat")
-        call_far(mut p, "hero_kick")
+        p.call("hero_coat")
+        p.load("kick_left")
+        p.test_a()
+        p.when(.NZ) { p => call_far(mut p, "hero_kick") }
         // A boss is in `back`, so it takes turns with everything else at going first.
         p.load("frame")
         p.and(1)
@@ -11468,7 +11480,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.label("draw_others")
     p.load("boss_phase")
     p.test_a()
-    p.when(.Z) { p => call_far(mut p, "hero_coat") }
+    p.when(.Z) { p => p.call("hero_coat") }
     p.set("rows", ACTOR_SLOTS)
     p.label("draw_others_loop")
     p.load("draw_i")
@@ -12704,6 +12716,7 @@ pub fn program() -> pepper.sm83.Asm {
         p.rom.items.set(at, pepper.knight_art.HERO_PALETTES[p.rom[at].to_u64()])
     }
     emit_hero(mut p)
+    emit_pick(mut p)
     p.label("hero_end")
     assert_hero_bank_fits(p)
     p.bank(next_bank(mut p))
@@ -12785,7 +12798,6 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_power.pictures(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_throw.emit(mut p)
-    emit_pick(mut p)
     p.label("throw_end")
     pepper.knight_pages.data(mut p, next_bank(mut p))
 
@@ -12813,7 +12825,7 @@ fn assert_fight_bank_fits(p: pepper.sm83.Asm) {
 
 test "it builds, and the parts that must stay visible fit in bank 0" {
     let p = program()
-    assert (p.labels.get_cloned("code_end") ?? 0xFFFF) <= pepper.sm83.BANK_SIZE
+    assert (p.labels.get_cloned("code_end") ?? 0xFFFF) < pepper.sm83.BANK_SIZE
     assert (p.labels.get_cloned("mu_row") ?? 0) >= pepper.sm83.BANK_SIZE
     // Variables stop short of the bow's, and those of the fixed tables at 0xC400.
     assert p.banks.get_cloned("home_end") == .Some(1)
