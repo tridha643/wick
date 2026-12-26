@@ -1566,7 +1566,10 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.op([0x78,0xD6,4,0x47])
     p.jump_if(.NZ,on)
     p.ret()
+}
 
+/// The fire's floor, out of the fight's bank, which is full.
+pub fn floor(mut p: pepper.sm83.Asm) {
     // Draws what burns on the floor after everything else, so a full line drops a flame and never a creature.
     p.label("match_floor")
     // His blast's shake dies down.
@@ -1601,7 +1604,7 @@ fn blaze(mut p: pepper.sm83.Asm) {
             p.cp(FIRE_ENDS)
             p.when(.NC) { p => p.a(0) }
             p.store("fire_age")
-            p.call("fire_reach")
+            pepper.knight.call_far(mut p,"fire_reach")
         }
     }
     p.load("fire_age")
