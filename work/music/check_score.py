@@ -45,6 +45,10 @@ def score(i,lit,lamps):
     assert v('hook')==i*4 and rom[h:h+4]==bytes(map(int,hook))
     light = lit or lamps==4
     assert v('light')==light and v('lamps')==lamps
+    if i in (5,13,14,15,6):
+        # Boss rooms start in silence. First tick must sound all three attacks.
+        assert (v('bar'),v('step'),v('age'),v('decay'),v('kit'))==(0,0,52,62,1)
+        assert (m[0xff21],m[0xff22])==(0x81,0x54)
     if i==18:
         samples=blackout(p,bars)
         assert all(not a.any() for a in samples[2:96])

@@ -8,23 +8,23 @@ Each file plays once at the same gain. The three approved pairs come from the fr
 
 | Track | Song | Listen for |
 | --- | --- | --- |
-| 01 | [Title](01-title.ogg) | A, C, B, E, D. The beat arrives on the second pass. |
+| 01 | [Title](01-title.ogg) | A, C, B, E, D. The backbeat doubles on the second pass. |
 | 02, 03 | Crossing · [empty](02-crossing-0.ogg) · [all four](03-crossing-4.ogg) | The same two voices under all five arrangements. |
 | 04–06 | Crossing · [one](04-crossing-1.ogg) · [two](05-crossing-2.ogg) · [three](06-crossing-3.ogg) | Bass pickups, then harmony, then drums. |
 | 07, 08 | Rootwell, “Deadpan” · [dark](07-rootwell-dark.ogg) · [lit](08-rootwell-lit.ogg) | Two knocks and a jump. A false ending halfway through. |
 | 09, 10 | Belfry · [dark](09-belfry-dark.ogg) · [lit](10-belfry-lit.ogg) | A high bell and its lower reply. |
 | 11, 12 | Cistern · [dark](11-cistern-dark.ogg) · [lit](12-cistern-lit.ogg) | The kick just ahead of the snare. |
 | 13, 14 | Mothwood · [dark](13-mothwood-dark.ogg) · [lit](14-mothwood-lit.ogg) | Tap three, three, two under the clipped wing beats. |
-| 15 | [Snuffer’s Hall](15-snuffers-hall.ogg) | Footsteps double as the smoke closes in. |
+| 15 | [Snuffer’s Hall](15-snuffers-hall.ogg) | A low A jumps to E over four footfalls. |
 
 ## The fights
 
 | Track | Boss | Turn at bar 17 |
 | --- | --- | --- |
 | 16 | [Thorn worm](16-thorn-worm.ogg) | 0:21 · The low D gives way to a climbing answer. |
-| 17 | [Great bell](17-great-bell.ogg) | 0:19 · The backbeat doubles under the high peal. |
+| 17 | [Great bell](17-great-bell.ogg) | 0:19 · The high F sharp hangs over the next downbeat. |
 | 18 | [Drain](18-drain.ogg) | 0:24 · The four falling notes climb back over double time. |
-| 19 | [Great moth](19-great-moth.ogg) | 0:17 · Three dives start on E, F, then G. |
+| 19 | [Great moth](19-great-moth.ogg) | 0:17 · The lead pauses for a beat while the bass races on. |
 | 20 | [Snuffer](20-snuffer.ogg) | 0:21 · The missing E and D finally sound. |
 
 ## The last spark
