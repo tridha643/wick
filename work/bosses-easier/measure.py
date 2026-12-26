@@ -206,14 +206,23 @@ def trial(args, film=None):
 
     g.p.hook_register(0, SYM["after_vblank"], blank, None)
 
+    def count_cut():
+        # Taking damage can cancel the stroke after contact, before the camera runs.
+        nonlocal cut, swings
+        if cut != v("cut_id"):
+            cut = v("cut_id")
+            swings += 1
+
     def strike(_):
+        count_cut()
         if v("part_does") & 6:
-            answers.add(swings + (v("cut_id") != cut))
+            assert swings not in answers, (boss, "duplicate strike", swings, cut)
+            answers.add(swings)
 
     g.p.hook_register(BANK["strike_part"], SYM["strike_part"], strike, None)
 
     def observe(_):
-        nonlocal chances, gap, worst, frames, targets, cut, swings
+        nonlocal chances, gap, worst, frames, targets
         if v("boss_phase") != 2 or boss == "snuffer" and v("snuf_end") in (1, 2):
             return
         frames += 1
@@ -237,7 +246,7 @@ def trial(args, film=None):
         for i in range(0xC4C0, 0xC500, 8):
             if (
                 m[i] & 2
-                and not m[i] & 4
+                and (weapon == "spark" or not m[i] & 4)  # A parry stops the blade. Shots still land.
                 and not (
                     boss == "snuffer" and i == 0xC4F0 and weapon != "spark" and shot_only and v("snuf_end") != 3
                 )
@@ -250,9 +259,7 @@ def trial(args, film=None):
         gap = 0 if reachable else gap + 1
         worst = max(worst, gap)
         if v("hit_on"):
-            if cut != v("cut_id"):
-                cut = v("cut_id")
-                swings += 1
+            count_cut()
             x, y, w, h = map(v, ("hit_x", "hit_y", "hit_w", "hit_h"))
             if any(x < a + c and x + w > a and y < b + d and y + h > b for a, b, c, d in boxes):
                 touches.add(swings)
@@ -265,7 +272,7 @@ def trial(args, film=None):
         g.p.tick(1, capture)
         if capture:
             film.append(g.p.screen.image.convert("RGB"))
-            if len(film) == 240:
+            if len(film) == int(os.getenv("FRAMES", "240")):
                 break
         if v("masks") != health:
             damage += max(0, health - v("masks"))
@@ -286,7 +293,8 @@ def main():
         from PIL import Image
 
         frames = []
-        trial(("worm", "pin", "first", int(os.getenv("SEED", "0"))), frames)
+        boss = os.getenv("BOSS", "worm")
+        trial((boss, "pin", "first" if boss == "worm" else "seen", int(os.getenv("SEED", "0"))), frames)
         strip = Image.new("RGB", (160, 144 * len(frames)))
         for i, image in enumerate(frames):
             strip.paste(image, (0, i * 144))
