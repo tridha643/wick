@@ -1,62 +1,56 @@
-# Rooms after the double jump
+# Rooms with two full-strength jumps
 
-The room order, kinds, sides, ability bits and mirror flags are unchanged. Rootwell still needs no ability on the main path until the shrine, then DASH for the boss exit. The run's own pool test passes. The five opening grids still come from the engine's `knight_rooms.slice()`. The solver now stops at that function's end, leaving out the test yard.
-
-## Verified
-
-The six fresh batches passed for 97 rooms and all 186 allowed orientations. Hub and opening 13/18, Rootwell 18/36, Belfry 17/34, Cistern 16/32, Mothwood 18/36, Hall 15/30. After the last change to Thorn Bed I reran Rootwell fresh, then all six with the cache. Each result matched its fresh log.
-
-`blood check`, all 61 Blood tests, `blood run`, 990 bank checks and 74 PyBoy proofs passed. The old cartridge hashes still start with `27615d001982d95a` for Pepper Pop and `1f2aa3829615f30b` for Wickfall.
-
-All 10 worm proofs passed, including eight 3,000-frame dodging runs with no hits. Widening the arena floor caused two hits in one of those runs. I restored its original width and extended the exit shelf one cell instead. In the final ROM I also landed a dash crossing in each of the nine DASH rooms with actors cleared. The tightest optional crossings were Hollow Husk, Open Stairwell and Flooded Cellar. On those, running for eight frames from the centre of the last takeoff tile, jumping again at frame 32 and dashing 14 frames later worked.
+The starting kit now rises 72 px. With the 8 px ledge lift it can climb five tiles of solid wall. WINGS adds another jump in the air. These rooms keep the old order, kinds, door sides, ability bits, mirror flags and waves. Main routes still need at most DASH, first required at Rootwell's boss exit after the shrine. The five opening grids are unchanged.
 
 ## What broke
 
-With the starting air jump and 6 px lift, 16 rooms failed in both directions. Nine DASH and seven WINGS barriers opened early. The lists below include every failure. There were no other failures in the layout, wave, first-contact or escape checks. The old opening exception also flagged the high Needle Pit cache. The final checks use the engine's **8 px** lift from `0fcb7c6` (merged here via `origin/main` because local `main` was behind).
+Against the original pool at `26055ab`, the fresh solver reported 15 early unlocks in both directions plus two cache warnings. Neither warning needed a new jump model.
 
-* **DASH** — Mouth of the Well, Hollow Husk, Thorn Bed, Thorn Hurdles, Under the Bells, Open Stairwell, Ringer's Loft, Flooded Cellar and Dry Dock. Low roofs cut off long arcs. Wider gaps separate the high doorways from the stairs underneath. Ringer's Loft now has wax across the hole so spikes can't give the dash back by pogo.
-* **WINGS** — Scaffold, Window Seat, Too High, Dry Fountain, Down the Roots, Thread Bridge and There and Back. Five-cell climbs separate the landing from the flue or next step. Slick walls block wall jumps.
-* **CLING** — both air jumps can also reach the side doors in The Overflow, Drowned Stair and Hollow over Hollow, and the prizes in Dry Pipes and Inside the Trunk. All five still resist a single air jump with DASH and Flare. The solver prints these alternatives explicitly. This is physical reach. The run still checks its own door bits.
-
-## First jumps
-
-Waking and Small Lamp have flat routes. Broken Hall's shelves are optional over safe floor. Needle Pit is the first spike crossing, with the centre landing visible at takeoff. Great Hall has safe low shelves. At the Mouth of the Well a cache now sits three cells up and to the right of the first landing. Falling short lands on safe ground. The wax is in the opposite direction, on the optional dash route.
-
-On the merged ROM in PyBoy, I cleared actors and started on the landing at (160, 96) in Mouth of the Well. Holding right with A for six frames, then pressing A again for 18 frames at frame 13, 17 or 21 landed on the shelf. Frame 25 missed safely. In Needle Pit I started at (16, 112) and ran right seven frames. All 16 combinations of first holds of 4, 6, 8 or 12 frames and second presses at 13, 17, 21 or 25 reached the island without damage. These are movement checks with enemies removed.
-
-The high cache in Needle Pit doesn't require a fly. At (224, 112), press A for 16 frames, release for three, hold A for 11, then A + Up + B for four. Repeat from the ground. Three hits paid 12 wax in the ROM with every other actor removed. The solver checks for safe footing below the cache and a clear vertical path for this jump and up slash. It no longer waives failed route checks in the opening.
-
-## What the checks mean
-
-The careful search runs at 19/16 px per frame, jumps at −60 and −49, uses a 39 px dash and never needs the lift. The fast pass tries a smaller set of presses from every safe footing, even unreachable ones. If that fails it tries the full search from the generous player's reachable landings. The generous search keeps rising and falling paths separately so it can land on one-way shelves. It allows the kill rush, eight coyote frames, an 8 px lift, dash and pogo resets, one free air jump and a second with WINGS.
-
-DASH is tested against the starting kit since it comes first. Other locks are tested with every other ability. Locks test reaching the shelf or passage, not firing at a cache through a wall. Moving creatures, deliberately taking damage, and combat stalls aren't exhaustively simulated. These are room checks, not a seeded playthrough. The scripted ROM inputs are spot checks. For the WINGS climbs I tried A held with one-frame releases on frames 18 and 34, moving toward the wall. All seven rooms had a working climb with WINGS. Without it, those same inputs came up short. For the first jump in Too High, jump straight up beside the step before steering across. Running straight at it from underneath hits the underside.
-
-## Recheck
-
-From the repository root, one area at a time. The solver runs two workers. To repeat the baseline, use the old pool with the new tools as shown below. That now includes the 8 px lift.
-
-```sh
-export PATH="$HOME/.blood/bin:$PATH"
-export WORK="$PWD" PY="$HOME/.wick-py/bin/python"
-# Optional baseline
-# git show 52e9276:knight_pool.blood > /tmp/wick-old-pool.blood
-# export POOL=/tmp/wick-old-pool.blood
-for area in hub rootwell belfry cistern mothwood hall; do
-  nice -n 10 timeout -k 5 240 "$PY" tools/solve_rooms.py --fresh -v "$area"
-done
-unset POOL
-blood check && blood test && blood run
-sha256sum build/pepper-pop.gbc build/wickfall.gbc
-(cd work/engine/tools && ./py banks.py "$WORK" && ./py proofs.py)
-(cd work/bosses-early/tests && "$PY" bossproofs.py worm)
-```
+* **Needle Pit** had a false alarm with DASH. Some starting points could now reach the shelf. That prevented the solver from considering an up slash from below for everyone else. It now checks both ways to hit the cache. In PyBoy at (224, 112), hold jump for 16 frames, release for three, jump for nine more, then hold jump, up and slash for four. Land and repeat. Three hits opened the cache and paid 12 wax.
+* **Dry Fountain** had a real WINGS bypass. The generous player could get onto the five-tile shelf. The careful player could get down but couldn't get back up without the lift. In PyBoy, starting at (192, 128) and holding right and jump with a one-frame release on frame 19 reached the old shelf with no abilities. The new shelf is one tile higher.
 
 ## Layouts
 
-These use the tiles and markers from `tools/draw_rooms.py`. Before is on the left.
+The pictures show the old pool on the left and the revised pool on the right. They use the real tiles and the markers from `tools/draw_rooms.py`.
 
+* **DASH** — Thorn Bed, Under the Bells, Open Stairwell, Flooded Cellar and Dry Dock now have seven empty tiles between takeoff and a one-way lip. You can land on it from above, but it gives no ledge lift. The stairs below no longer let you skip the crossing. Thorn Bed keeps the worm's floor and both breathing shelves. The exit is one tile up from the lip.
+* **WINGS** — Scaffold, Window Seat, Dry Fountain, Down the Roots and Thread Bridge have six-tile climbs. The first step in Too High is six tiles tall too.
+* **CLING** — The Overflow and Drowned Stair have taller pipes. Hollow over Hollow has a deeper shaft with room to step back out. Inside the Trunk has a higher first knothole.
+* **Headroom** — Under the Stair, Valley of Shields, Clock Teeth, The Spillway, Garden Gate, Fallen Log, Hollow Tree, Gallery of Plinths, Falling Steps, The Hurdles and The Chandler have one or two extra rows clear above a central step or shelf. Six empty rows leave 96 px for the 22 px body and 72 px jump. Low passages under floors and roofs that keep DASH crossings locked are still low.
+
+![Hub](hub.png)
 ![Rootwell](rootwell.png)
 ![Belfry](belfry.png)
 ![Cistern](cistern.png)
 ![Mothwood](mothwood.png)
+![Hall](hall.png)
+
+## Checks and limits
+
+The six fresh batches passed for 97 rooms and all 186 allowed orientations. Hub and opening 13/18, Rootwell 18/36, Belfry 17/34, Cistern 16/32, Mothwood 18/36 and Hall 15/30. I reran Mothwood fresh after lowering Garden Gate's pedestal instead of moving its webs, because two engine proofs depend on their positions. Every room kept the same spawn types and counts. The final cached results matched all six fresh logs.
+
+`blood check`, all 67 Blood tests, `blood run`, 1,263 bank checks and all 78 engine proofs passed. The complete SHA-256 hashes stayed unchanged for Pepper Pop and Wickfall (`27615d001982d95a…` and `1f2aa3829615f30b…`).
+
+The solver reports seven places where WINGS and both air jumps can substitute for CLING. They are the doors in The Overflow, Drowned Stair, Hollow over Hollow and Bark Chimney, the prizes in Dry Pipes and Inside the Trunk, and the cache in Heart of the Tower. Bark Chimney and Heart of the Tower are new alternatives with the stronger jump. None of the seven opens with only one air jump plus DASH and Flare. The run still checks its own door bits.
+
+On the ROM built with the new controls and animation from `9a39600`, all eleven checked takeoff spots allowed a 72 px rise. Each revised WINGS barrier stopped a full double jump and allowed a third jump. At Dry Fountain, hold right after the climb to stay on the shelf while slashing. Three slashes paid 12 wax.
+
+All five revised dash crossings worked with the same timing. Run eight frames from the centre of the last tile. Hold jump for 34 frames, release for two and jump again. Dash 18 frames after the second press, releasing jump for one frame first. Keep holding the direction of travel throughout. Ten of 40 sampled timing pairs landed on each crossing. These are late second presses, so the jump can still be tight. Missing drops you back into the room.
+
+The PyBoy movement checks used the original orientation and removed other actors. The Thorn Bed fight tests used the run itself. Eight 3,000-frame runs avoided every hit and four runs beat the worm across both orientations. The solver checks escape and access in the layout, including gates and levers. It samples careful inputs and grants extra reach when trying to bypass locks. It doesn't prove combat, routes using moving enemies or damage boosts, attacks through walls, or a complete run from every seed.
+
+## Recheck
+
+Run from the repository root. The solver uses two workers. Run one area at a time. To repeat the old layout checks with the current solver, point `POOL` at a temporary copy of `git show 26055ab:knight_pool.blood`. The Needle Pit warning needs the old solver too.
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+export WORK="$PWD" PY="$HOME/.wick-py/bin/python"
+for area in hub rootwell belfry cistern mothwood hall; do
+  nice -n 10 timeout -k 5 480 python3 tools/solve_rooms.py --fresh -v "$area"
+done
+blood check && blood test && blood run
+sha256sum build/pepper-pop.gbc build/wickfall.gbc
+(cd work/engine/tools && ./py banks.py "$WORK" && ./py proofs.py)
+(cd work/bosses-early/tests && JOBS=1 "$PY" bossproofs.py worm avoidable beaten)
+```
