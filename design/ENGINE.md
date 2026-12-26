@@ -410,6 +410,7 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 ## 9. Rooms and the run
 - Room letters are in the headers of `knight_rooms.blood` and `knight_pool.blood`. All of them work, except that the old candle `N` stands there unseen until it has a picture and something to say.
 - A creature's letter works in every room once `creatures()` has a row with it. Until then the rooms and waves leave it out.
+- **A fork's ways out show what they pay**: `hang_signs` draws `run_signs` into the map while the room loads. The build finds the place for each board (`Room.sign_cells`): over the doorway, or on the nearest four cells of air. The five pictures are in `SIGN_PICTURES` and take tiles 236 to 255 of every area, so a sixth needs room there.
 - Room numbers: 0-96 are `pool()` in its own order, and the last five of those, 92-96, are the opening. Then the test yard: 97 the husk's, 98 stands and holes, 99-103 a boss yard for areas 1 to 5, 104 the proving ground where `arena()` stands. `poolview.py OUT.png 'the sump' 'the sump~'` draws rooms as the console holds them, `~` turned round.
 - **Dying:** in the opening the room starts again at the door, with everything kept. Anywhere else `run_die` ends the run at once, and the next candle wakes where `run_arrive` says.
 - Rooms turn round when `run_flip` is 1: cells, picture, creatures, waves and the boss. A boss must work from both sides, so use `boss_x` and `room_right`, not fixed numbers.

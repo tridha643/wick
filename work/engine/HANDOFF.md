@@ -14,6 +14,7 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | Weapons | joined, all 16. `arms.py` proves each one's rule, reach, picture, damage and time |
 | Power, pages, map and shops | joined |
 | The wall: grip, slide and kick | done, seven proofs. ENGINE.md, On a wall |
+| Select opens the map; a fork's two pictures (`forks.png`) | done, a proof each |
 | Joining music | next |
 | B1b Flare, B1c flood, B1d a scripted run | not started |
 
@@ -91,4 +92,4 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `a_boss_background_changes_all_at_once`, `a_boss_streams_its_pictures` | gone: the late bosses' own proofs cover both |
 
 # Nobody owns these yet
-The wall of smoke in the Hall's chase rooms (`smoke_wall`), the signs over doors (`ui_signs`), the old candle's line, and a letter for the mirror: no room opens PAGE_MIRROR.
+The wall of smoke in the Hall's chase rooms (`smoke_wall`), the old candle's line, and a letter for the mirror: no room opens PAGE_MIRROR.
