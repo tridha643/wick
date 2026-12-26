@@ -33,7 +33,7 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | File | What |
 |---|---|
 | `proofs.py` | the gate for every change. Leaves `lit.png`, which git ignores |
-| `klib.py` | PyBoy wrapper: variables by name, buttons, `put(creature)`, and three ways to a room |
+| `klib.py` | PyBoy wrapper: variables by name, buttons, `put(creature)`, and three ways to a room. A hook that throws stops the game at the end of that frame with a `HookError`, which names the hook and its line. PyBoy alone only logs it, so take `PyBoy` from here |
 | `arms.py` | the gate for weapons: 25 seconds. `./py arms.py speed` only times them. A weapon you put on the floor needs level 1 in 0xDD02, or it does three quarters of its damage |
 | `banks.py` | calls from one bank straight into another, and `run_` calls from outside bank 1 |
 | `spots.py` | gives the two reward spots of each room without a stand to the room solver |
