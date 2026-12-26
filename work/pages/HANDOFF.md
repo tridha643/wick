@@ -4,7 +4,14 @@ The module is at the repository root. The labelled sheet in [pages.png](pages.pn
 
 ## Run
 
-The pages and the original engine patch are already in main. The six outfits use the palettes from `f2220bb`. Run these commands from the repository root.
+All the page work through dawn is in main at `323401b`. After picking up the signs and tips commit, apply [engine.patch](engine.patch) once from the repository root. It adds one call at `take_it` after a successful floor swap and extends the power suite’s `quiet` check to measure the two successive notices separately. The page changes alone will build, but a floor swap will lack its explanation until the hook is in place.
+
+```sh
+git apply --check work/pages/engine.patch
+git apply work/pages/engine.patch
+```
+
+Run the checks on the joined tree.
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -12,6 +19,9 @@ export WORK="$PWD" PY="$HOME/.wick-py/bin/python"
 blood check && blood test && blood run
 sha256sum build/*.gbc
 "$PY" work/engine/tools/banks.py "$WORK"
+export PYTHONPATH="$WORK/tools:$WORK/work/engine/tools"
+"$PY" work/power/buttons.py
+"$PY" work/final/speed.py
 for group in play rooms fight power; do
     "$PY" work/pages/pages.py "$group" || exit 1
 done
@@ -24,6 +34,16 @@ git archive e271272 ':(top,glob)*.blood' | tar -x -C "$old"
 (cd "$old" && blood run)
 "$PY" work/pages/coats.py old "$old/build/wick-knight"
 ```
+
+## Opening and pickups
+
+The five rooms share one set of wall lines in `knight_rooms.CARVINGS`. Changing controls repaints the differing letters. At a floor weapon, Start opens Compare, Right shows health and totals on the map and Left returns to Compare. Up takes the weapon in layout one, Select in layout two. B and Start close the page.
+
+The first floor name is followed by START TO COMPARE if he stays beside the weapon. Taking a floor weapon or walking through a flare can show one line about its effect. The existing popup timer gives the room grade priority. A newer pickup can supersede an earlier one. Busy frames postpone the upload, and an overlapping sprite row can hide the line. Only a complete row counts as seen. Opening Compare also acknowledges the START hint.
+
+Twenty-two independent hint flags use battery bank zero at A400–A415, after both run copies. A byte of 5A means seen. Continue keeps them. New and Erase clear them. They change no checked run data. Interrupting the hint write or the reset can affect which tips appear again.
+
+`play` checks the tile and palette bytes of all 17 wall lines in both layouts. It checks the prompt transfers against ROM, counts sprites across every line of the hints, measures the VBlank work including DMA and checks for lost updates. The speed script exits nonzero for the existing room 22 failures on `323401b`. Compare the entire output with the same test before the patch.
 
 ## Mirror
 
