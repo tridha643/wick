@@ -1565,6 +1565,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
 
     p.call("unpack_room")
     p.call("pg_hints")
+    p.call("hang_signs")
     p.load("room_flip")
     p.test_a()
     p.when(.NZ) { p => p.call("turn_room") }
@@ -1727,6 +1728,58 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         })
     }
     p.jump("pick_palette")
+
+    // Over each way out of a fork hangs a picture of what the room there pays. The room isn't turned round yet.
+    p.label("hang_signs")
+    p.load("run_kind")
+    p.cp(pepper.knight_pool.FORK)
+    p.ret_if(.NZ)
+    p.load("room")
+    p.op([0x4F])
+    p.hl("sign_cells")
+    p.op([0x11, 4, 0])
+    p.label("find_signs")
+    p.op([0x2A, 0xB9])
+    p.when(.NZ) { p =>
+        p.op([0x19, 0x3C])
+        p.jump_if(.NZ, "find_signs")
+        p.ret()
+    }
+    for side in 0..4u8 {
+        p.op([0x4E, 0xE5])
+        if side < 2 {
+            p.load("room_flip")
+            p.xor(side)
+        } else { p.a(side) }
+        p.op([0x5F, 0x16, 0])
+        p.hl("run_signs")
+        p.op([0x19, 0x5E])
+        p.hl("sign_of")
+        p.op([0x19, 0x7E])
+        p.cp(0xFF)
+        p.when(.NZ) { p => p.call("hang_sign") }
+        p.op([0xE1, 0x23])
+    }
+    p.ret()
+
+    // Draws picture A with its corner in cell C.
+    p.label("hang_sign")
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29])
+    p.de("sign_maps")
+    p.op([0x19, 0x54, 0x5D])
+    for page in [0u8, 4] {
+        p.call("cell_corner")
+        if page > 0 { p.op([0x7C, 0xC6, page, 0x67]) }
+        p.op([0x06, pepper.knight_rooms.SIGN_SIZE.to_u8()])
+        let row = p.fresh()
+        p.label(row)
+        for _ in 0..pepper.knight_rooms.SIGN_SIZE { p.op([0x1A, 0x22, 0x13]) }
+        p.op([0x7D, 0xC6, 32 - pepper.knight_rooms.SIGN_SIZE.to_u8(), 0x6F])
+        p.when(.C) { p => p.op([0x24]) }
+        p.op([0x05])
+        p.jump_if(.NZ, row)
+    }
+    p.ret()
 
     // HL = the first actor of kind A. Z when there is one.
     p.label("find_actor")
@@ -9952,6 +10005,18 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
         p.call("page_open")
         p.jump("main_loop")
     }
+    // The map. In the second layout this button takes things.
+    p.load("layout")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("press")
+        p.and(KEY_SELECT)
+        p.when(.NZ) { p =>
+            p.op([0x0E, PAGE_START])
+            p.call("page_open")
+            p.jump("main_loop")
+        }
+    }
     for name in ["player", "shots_update", "actors_update"] { call_far(mut p, name) }
     for name in ["boss_update", "throws_update"] { call_far(mut p, name) }
     p.call("waves_update")
@@ -10109,6 +10174,7 @@ pub fn program() -> pepper.sm83.Asm {
     let rooms = all_rooms()
     assert pepper.knight_rooms.doors_match(pepper.knight_rooms.slice())
     let toys = pepper.knight_rooms.toys()
+    let signs = pepper.knight_rooms.signs()
     let art: Vec<pepper.knight_scenery.Scenery> = []
     for n in 0..AREAS {
         let one = pepper.knight_scenery.area(n)
@@ -10188,6 +10254,18 @@ pub fn program() -> pepper.sm83.Asm {
     for s in sets { p.op(s.door) }
     emit_boss_extras(mut p, papers, set_of, sets)
     p.data("wet_tiles", [toys.wet])
+    p.data("sign_of", signs.picture_of)
+    p.data("sign_maps", signs.maps)
+    // Each fork: its room, then where the board for each side hangs.
+    p.label("sign_cells")
+    let pool = pepper.knight_pool.pool()
+    for n in 0..pool.len() {
+        if pool[n].kind == pepper.knight_pool.FORK {
+            p.op([n.to_u8()])
+            p.op(pool[n].room.sign_cells())
+        }
+    }
+    p.op([0xFF])
     p.label("home_end")
 
     p.bank(2)
@@ -10222,6 +10300,8 @@ pub fn program() -> pepper.sm83.Asm {
         p.op(pepper.knight_art.carved_letters())
         assert p.rom.len() % 0x1000 == pepper.knight_rooms.TOY_TILES * 16
         p.op(toys.tiles)
+        while p.rom.len() % 0x1000 != pepper.knight_rooms.SIGN_TILES * 16 { p.op([0]) }
+        p.op(signs.tiles)
         while p.rom.len() % 0x1000 != 0 { p.op([0]) }
     }
     for n in 0..sets.len() {
