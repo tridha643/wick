@@ -2267,13 +2267,12 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.sub(92)
     p.cp(5)
     p.when(.C) { p =>
-        // The ink occupies lines 4..10 of the sprite. Snap it to a
-        // blank tile row between the opening room's carved directions.
+        // The ink starts four lines into each sprite. Leave the entire
+        // block of carved directions clear, including the line spacing.
         p.op([0xCB,0x37,0x87,0x57,0x79,0xD6,9])
         p.add_var("cam_y")
-        p.op([0xE6,248,0x5F,0x0F,0x0F,0x0F,0x82])
+        p.op([0xE6,248,0x0F,0x0F,0x0F,0x82])
         lookup(mut p,"pw_signs")
-        p.op([0x83])
         p.sub_var("cam_y")
         p.op([0xC6,12,0x4F])
     }
@@ -2388,12 +2387,20 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.op(pepper.knight_fists.icon())
     p.label("pw_signs")
     for room in pepper.knight_rooms.slice() {
+        let first = 32u64
+        let last = 0u64
+        for line in pepper.knight_rooms.CARVINGS {
+            if line.0!=room.name { continue }
+            first = std.num.min(first,line.2)
+            last = std.num.max(last,line.2)
+        }
+        // If the camera can scroll past the space above the sign, use
+        // the clear row below it instead.
+        let scroll = (room.picture_rows()-pepper.knight_rooms.VIEW_ROWS)*16
+        let clear_y = if first*8>=scroll+16 { first*8-12 } else { (last+2)*8 }
         for row in 0..32u64 {
-            let skip = 0u8
-            for line in pepper.knight_rooms.CARVINGS {
-                if line.0==room.name && line.2==row { skip = 8 }
-            }
-            p.op([skip])
+            let y = if row+1>=first && row<=last+1 { clear_y } else { row*8 }
+            p.op([y.to_u8()])
         }
     }
 }

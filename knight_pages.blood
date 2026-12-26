@@ -283,7 +283,7 @@ fn buttons(mut p: pepper.sm83.Asm) {
     }
     // Six-pixel letters leave room for the wall moves and their buttons.
     let base = source(p,"ui_base")
-    for label in ["HOLD","WALL SLIDE","WALL KICK","FELL TO"] {
+    for label in ["HOLD","WALL SLIDE","WALL KICK"] {
         for tile in 0..(label.len()*6+7)/8 {
             for y in 0..8u64 {
                 let bits = 0u8
@@ -296,6 +296,14 @@ fn buttons(mut p: pepper.sm83.Asm) {
                 }
                 p.op([255,bits])
             }
+        }
+    }
+    // Short arrows leave three clear lines above FOUND.
+    p.label("pg_leaf_arrows")
+    for down in [false,true] {
+        let arrow = [16u8,56,124,16,16]
+        for y in 0..8u64 {
+            p.op([255,if y>=5 { 0u8 } else if down { arrow[4-y] } else { arrow[y] }])
         }
     }
     // The up arrow on Compare is centred between two cells.
@@ -2582,17 +2590,18 @@ fn chart(mut p: pepper.sm83.Asm) {
 }
 
 fn choices(mut p: pepper.sm83.Asm) {
-    // Same footer beneath every choice. The purse keeps the last five cells.
+    // Same footer beneath every choice. A locked or capped slot only offers Back.
     p.label("pg_buy_prompt")
     text(mut p,3,FOOT,1,"BUY")
     p.jump("pg_prompt")
     p.label("pg_take_prompt")
     text(mut p,3,FOOT,1,"TAKE")
     p.label("pg_prompt")
-    text(mut p,10,FOOT,LABEL,"BACK")
     p.load("layout")
     p.add(glyph('A'))
     cell(mut p,1,FOOT,VALUE)
+    p.label("pg_back_prompt")
+    text(mut p,10,FOOT,LABEL,"BACK")
     p.a(glyph('B'))
     p.sub_var("layout")
     cell(mut p,8,FOOT,VALUE)
@@ -2768,14 +2777,14 @@ fn goods(mut p: pepper.sm83.Asm) {
     p.call("pg_skin_shop")
     p.call("pg_buy_prompt")
     // Prices are the same cache amount for every item, set by run_shop_prices.
-    text(mut p,1,4,LABEL,"WAX")
+    text(mut p,1,1,LABEL,"WAX")
     p.set("pg_count",5)
     copy(mut p,"ui_marks",0,PICS,2)
     copy(mut p,"ui_plank",0,PICS+32,1)
     copy(mut p,"ui_base",pepper.knight_ui.piece("wax").to_u64()*16,PICS+48,1)
     p.a(131)
-    cell(mut p,14,4,4)
-    draw_digits(mut p,"wax",RIGHT-3,4,4)
+    cell(mut p,14,1,4)
+    draw_digits(mut p,"wax",RIGHT-3,1,4)
     p.load("pg_choice")
     p.op([0x0F,0x0F,0x0F,0xC6,8,0x47,14,48])
     p.call("pg_cursor")
@@ -2849,7 +2858,6 @@ fn goods(mut p: pepper.sm83.Asm) {
 
     p.label("pg_cabinet")
     p.call("pg_skin_cabinet")
-    p.call("pg_buy_prompt")
     p.set("pg_count",8)
     copy(mut p,"ui_marks",0,PICS,2)
     copy(mut p,"ui_cupboard",0,PICS+2*16,18)
@@ -2911,8 +2919,10 @@ fn goods(mut p: pepper.sm83.Asm) {
         p.test_a()
         p.when(.NZ) { p => p.op([0x1B]) }
         p.call("pg_price")
+        p.call("pg_buy_prompt")
         p.jump("pg_error")
     }
+    p.call("pg_back_prompt")
     p.load("pg_choice")
     get(mut p,"run_up")
     p.test_a()
@@ -3068,8 +3078,8 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.op([0x47,0x23,0x4E,0xC9])
     p.label("pg_arms")
     p.call("pg_skin_weapons")
-    text(mut p,15,1,VALUE,"A")
-    text(mut p,17,1,1,">")
+    text(mut p,14,1,VALUE,"A")
+    text(mut p,16,1,1,"TAB")
     p.set("pg_extra",1)
     p.set("pg_count",ALL)
     p.set("pg_marks",2)
@@ -3390,11 +3400,11 @@ fn book(mut p: pepper.sm83.Asm) {
     p.label("pg_book_page")
     p.set("pg_count",12)
     p.call("pg_skin_combos")
-    copy(mut p,"pg_buttons",2*16,TOP+39*16,2)
+    copy(mut p,"pg_leaf_arrows",0,TOP+39*16,2)
     p.a(91)
     cell(mut p,2,0,1)
     p.a(92)
-    cell(mut p,3,0,1)
+    cell(mut p,4,0,1)
     text(mut p,1,1,LABEL,"FOUND")
     text(mut p,16,1,1,"/30")
     p.op([0x0E,0])
@@ -3665,7 +3675,14 @@ fn portraits(mut p: pepper.sm83.Asm) {
         p.when(.NZ) { p =>
             p.load("pg_id")
             p.cp(DEATH)
-            p.when(.Z) { p => text(mut p,1,14,4,"NEW: ${COATS[i]}"); p.ret() }
+            p.when(.Z) { p =>
+                // DE points to the spare row for the coat announcement.
+                let notice = "NEW: ${COATS[i]}"
+                p.op([6,notice.len().to_u8(),14,4])
+                p.call("pg_inline")
+                ink(mut p,notice)
+                p.ret()
+            }
             text(mut p,1,14,3,"NEW")
             text(mut p,19-COATS[i].len(),14,1,COATS[i])
             p.ret()
@@ -3727,29 +3744,37 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.op([0x6F,0x26,0,0x54,0x5D,0x29,0x29,0x19,0x29,0x29])
     p.de("pg_killers")
     p.op([0x19,0x2A,0x47])
+    p.op([0xE5,0xC5])
+    text(mut p,1,12,LABEL,"FELL TO")
+    p.op([0xC1,0xE1,0x78])
     p.cp(11)
-    p.when_else(.NC,{ p =>
+    p.when(.NC) { p =>
+        // Leave the painting intact. Put the purse beside the caption,
+        // the name on its own row and any new coat beside the A button.
         p.op([0xE5,0xC5])
-        // Compact the caption so it ends before the pool of candlelight.
-        copy(mut p,"pg_buttons",32*16,PICS+34*16,6)
-        p.set("pg_color",3)
-        word(mut p,0x11,pos(1,11))
-        p.op([6,6,14,1,0x3E,54])
-        p.call("pg_picture")
+        p.a(53)
+        cell(mut p,14,12,4)
+        draw_digits(mut p,"run_bank",15,12,4)
+        p.call("pg_unseen")
+        p.when(.NZ) { p =>
+            p.op([0xF5])
+            text(mut p,1,16,1,"                 ")
+            p.op([0xF1])
+            word(mut p,0x11,pos(1,16))
+            p.call("pg_notice")
+        }
         p.op([0xC1,0xE1])
-        word(mut p,0x11,pos(1,12))
-    },{ p =>
-        p.op([0xE5,0xC5])
-        text(mut p,1,12,3,"FELL TO")
-        p.op([0xC1,0xE1])
-        word(mut p,0x11,pos(19,12))
-        p.op([0x7B,0x90,0x5F])
-    })
-    p.op([14,1])
+        word(mut p,0x11,pos(1,14))
+        p.op([14,1])
+        p.jump("pg_line")
+    }
+    word(mut p,0x11,pos(19,12))
+    p.op([0x7B,0x90,0x5F,14,1])
     p.call("pg_line")
+    word(mut p,0x11,pos(1,14))
     p.call("pg_unseen")
     p.jump_if(.NZ,"pg_notice")
-    text(mut p,1,14,3,"BANKED")
+    text(mut p,1,14,LABEL,"BANKED")
     p.a(53)
     cell(mut p,14,14,4)
     draw_digits(mut p,"run_bank",15,14,4)
@@ -4075,7 +4100,7 @@ fn films(mut p: pepper.sm83.Asm) {
         p.cp(id)
         p.when(.Z) { p =>
             p.call("pg_wait")
-            dma(mut p,PICS+32*16,0x9340,if id==DEATH { 8u8 } else { 2u8 },false)
+            dma(mut p,PICS+32*16,0x9340,2,false)
             p.call("pg_read")
         }
     }

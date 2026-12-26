@@ -101,7 +101,7 @@ def alignment(g, n, name):
                 if bounds(y,x,x+1):
                     assert line(g,y)[x] in '<>', (name,'margin',x,y)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
-        edge = 6 if n in (CABINET,ARMS,BOOK,CONTROLS) else 1
+        edge = 6 if n in (CABINET,SHOP,ARMS,BOOK,CONTROLS) else 1
         centered(0,edge,20-edge,2)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS):
         count = 5 if read(g,'run_met')&1 else 4
@@ -112,6 +112,8 @@ def alignment(g, n, name):
             assert (img.getpixel((x,19))==(248,232,160))==(active==i), (name,x,i)
     if n in (BOOK,CONTROLS):
         gap(img,16,24)
+    if n==BOOK:
+        gap(img,0,8,8,48)
     if n==MAP:
         for r in (14,16):
             edges(r)
@@ -163,7 +165,9 @@ def alignment(g, n, name):
     if n in (SHOP,CABINET,PRIZES,CHOOSE,FORGE,TEMPER):
         take,back = ('B','A') if read(g,'layout') else ('A','B')
         action = 'BUY' if n in (SHOP,CABINET) else 'PICK' if n==FORGE else 'TAKE'
-        assert line(g,16)[1:14].split()==[take,action,back,'BACK'], (name,line(g,16))
+        unavailable = n==CABINET and (line(g,12).endswith('MAX ') or line(g,14).strip()=='LOCKED')
+        prompt = [] if unavailable else [take,action]
+        assert line(g,16)[1:14].split()==prompt+[back,'BACK'], (name,line(g,16))
         gap(img,112,128)
     if n in (PRIZES,CABINET):
         assert bounds(12)[0]<=10 and bounds(14)[0]<=10
@@ -179,7 +183,9 @@ def alignment(g, n, name):
         assert bounds(1,14,19)[1]>=148
         assert bounds(3,1,19,9)==(8,151)
     if n==SHOP:
-        assert bounds(12)[0]<=10 and bounds(14)[0]<=10 and bounds(4)[1]>=148
+        assert bounds(12)[0]<=10 and bounds(14)[0]<=10 and bounds(1)[1]>=148
+        assert line(g,1)[1:4]=='WAX' and not bounds(4)
+        assert line(g,1)[15:19]==''.join(str(read(g,'wax',i)) for i in range(4))
         assert not bounds(6,9,11,2) and not bounds(10,9,11)
         for row in (8,10,12,14):
             gap(img,8*row,8*row+16)
@@ -211,12 +217,8 @@ def alignment(g, n, name):
         for r in (12,14,16):
             assert bounds(r)[0]<=10
         assert bounds(16,18,19)
-        if line(g,11).strip():
-            assert line(g,11).strip()=='______' and bounds(11)[1]<50
-            assert all(img.getpixel((x,87))==bg for x in range(8,49))
-        else:
-            assert 'FELL TO' in line(g,12)
-            gap(img,80,96)
+        assert 'FELL TO' in line(g,12)
+        gap(img,80,96)
         assert gap(img,96,112,8,48)==gap(img,112,128,8,48)
     if n==ENDING:
         for r in (12,14,16):
@@ -658,8 +660,16 @@ def check_death():
     wait_for(g,DEATH)
     g.step(15)
     assert line(g,16)[1:18].strip()=='LIGHT NO. 65280'
-    assert line(g,11).strip()=='______' and line(g,12).strip()=='TOUGH SHIELD GUARD'
+    assert line(g,12).split()==['FELL','TO','_0060'] and line(g,14).strip()=='TOUGH SHIELD GUARD'
     shot(g,DEATH,'Long name')
+    tap(g,'a',40)
+    load_state(g,state)
+    g.w('run_outfits',9)
+    g.w('killer',K['tough_shield_bearer'])
+    g.w('lost',1)
+    wait_for(g,DEATH)
+    g.step(15)
+    assert line(g,14).strip()=='TOUGH SHIELD GUARD' and line(g,16)[1:18].strip()=='NEW: BELL RINGER'
     tap(g,'a',40)
     load_state(g,state)
     g.w('masks',1)
@@ -820,7 +830,11 @@ def revised(g, ref, art):
         art.paste(art.crop((0,104,160,128)),(0,96))
         art.paste(bg,(0,120,160,128))
     if ref=='death_2.png':
-        compact(88,'FELL TO',grey)
+        purse = art.crop((112,112,152,120))
+        art.paste(art.crop((8,96,152,104)),(8,112))
+        art.paste(bg,(8,96,152,104))
+        write(8,96,'FELL TO',grey)
+        art.paste(purse,(112,96))
     if ref in ('prizes.png','cabinet.png','forge.png','temper.png','choose.png'):
         write(8,128,'A',gold)
         write(24,128,{'forge.png':'PICK','cabinet.png':'BUY'}.get(ref,'TAKE'))
@@ -876,13 +890,13 @@ def revised(g, ref, art):
         art.paste(bg,(48,0,52,16))
         art.paste(bg,(8,8,48,16))
         art.paste(bg,(112,8,152,16))
-        write(120,8,'A',gold)
-        write(136,8,'>')
+        write(112,8,'A',gold)
+        write(128,8,'TAB')
         for y in range(32,96,2):
             art.putpixel((51,y),(24,40,72))
     elif ref.startswith('combos'):
-        mark(16,0,up)
-        mark(24,0,down)
+        mark(16,0,[16,56,124,16,16,0,0,0])
+        mark(32,0,[16,16,124,56,16,0,0,0])
         write(8,8,'FOUND',grey)
         leaf = read(g,'pg_choice')+1
         found = sum(read(g,'pg_book_bits',i).bit_count() for i in range(3))
@@ -1150,7 +1164,7 @@ def accounts():
     assert line(g,12)[16:19]=='320'
     for i in range(8):
         if i==2:
-            assert line(g,12).strip().endswith('MAX')
+            assert line(g,12).strip().endswith('MAX') and line(g,16).split()==['B','BACK']
         assert read(g,'pg_choice')==i
         brackets(g.p.screen.image.convert('RGB'),24+32*(i%4),32+32*(i//4))
         turn(g,'right')
@@ -1275,7 +1289,7 @@ def menus():
     for row in range(4):
         for col in range(4):
             assert read(g,'pg_choice')==row+4*col
-            assert line(g,1)[15:18]=='A >'
+            assert line(g,1)[14:19]=='A TAB'
             if col<3:
                 turn(g,'right')
         for col in (2,1,0):
@@ -1813,6 +1827,7 @@ def stock():
     turn(g,'right')
     turn(g,'right')
     assert read(g,'pg_choice')==3 and line(g,14).strip()=='LOCKED'
+    assert line(g,16).split()==['B','BACK']
     tap(g,'b',14)
     g.w('run_met',255)
     for i,steps in enumerate((3,3,1,1,1,1,1,1)):
@@ -1827,7 +1842,7 @@ def stock():
 
 def meters():
     g = game()
-    for room,x,y,pop in ((2,0,144,2),(3,54,112,6)):
+    for room,x,y,pop in ((1,1,112,2),(2,0,144,2),(3,54,112,6)):
         g.walk(room)
         g.w('px',x)
         g.w('py',y)
@@ -1835,7 +1850,7 @@ def meters():
         g.w('glow',0)
         g.step(12)
         if pop==2:
-            g.w('masks',5)
+            g.w('masks',3+room)
         else:
             g.p.button_press('a')
         for _ in range(30):
@@ -1844,15 +1859,17 @@ def meters():
                 break
         g.step(4)
         assert g.r('power_pop')==pop
-        # The ink is on rows 4..10 of each 8x16 sprite. Both wall signs
-        # use even tile rows. Check the actual LCD objects after the upload.
+        # The ink is on rows 4..10 of each 8x16 sprite. Leave the entire sign clear.
         m = g.p.memory
         row = [m[j:j+4] for j in range(0xfe00,0xfea0,4)
                if m[j] and m[j+2]<18 and m[j+3]==g.r('pw_ink')]
         assert len(row)==g.r('pw_wide') and all(12<=s[1]<=156 for s in row)
-        top = row[0][0]-12+g.r('cam_y')
-        assert top%16==8
-        shot(g,None,'Health' if pop==2 else 'Empty Glow')
+        top = row[0][0]-12
+        first,last = ((3,7),(8,14),(4,10))[room-1]
+        assert 0<=top<=144-7
+        world = top+g.r('cam_y')
+        assert world+7<=first*8-3 or world>=(last+1)*8+3
+        shot(g,None,('Health below sign','Health','Empty Glow')[room-1])
     finish(g)
 
 
