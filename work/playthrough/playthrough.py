@@ -10,23 +10,29 @@ os.environ['WORK'] = str(ROOT)
 sys.path[:0] = [str(ROOT / 'work/engine/tools'), str(ROOT / 'tools')]
 import klib
 import solve_rooms
+from route import Route
 
 ROOMS = solve_rooms.load() + solve_rooms.opening()
 BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
 
 
-from route import Route
-
-
 class Player(Route):
     buttons = BUTTONS
+
     def __init__(self, assist=False):
         self.assist = assist
         self.frames = 0
         self.tape = []
         self.visited = []
+        self.last_combat = None
+        self.late = {}
+        self.songs = {}
+        self.watch = set()
+        self.boot(bytes(8192))
+
+    def boot(self, ram):
         self.p = klib.PyBoy(klib.ROOT + '.gbc', window='null', cgb=True,
-                           sound_emulated=True, ram_file=io.BytesIO(bytes(8192)))
+                           sound_emulated=True, ram_file=io.BytesIO(ram))
         self.p.set_emulation_speed(0)
         self.held = set()
         self.p.hook_register(0, klib.SYM['after_vblank'], Player.observe, self)
@@ -37,6 +43,35 @@ class Player(Route):
         if self.r('room_w') and (not self.visited or room != self.visited[-1]):
             self.visited.append(room)
             self.log(ROOMS[room].name)
+        r = self.r
+        if not r('room_w') or r('shade_bg') != 3 or r('leave') or r('asleep'):
+            self.last_combat = None
+            return
+        if r('px') > r('room_right') or r('py') > r('room_bottom'):
+            self.warn('outside room', self.pos())
+        if r('ambush') or r('boss_phase') == 2:
+            if self.last_combat and self.frames > self.last_combat + 1:
+                self.late[room] = self.late.get(room, 0) + self.frames - self.last_combat - 1
+            self.last_combat = self.frames
+        else:
+            self.last_combat = None
+        song = r('mu_song') if r('mu_wait') else None
+        if r('room_boss'):
+            phase = r('boss_phase')
+            key = room, phase
+            if self.songs.get(key, -1) != song:
+                self.songs[key] = song
+                self.log('boss phase', phase, 'music', song)
+            if phase == 2 and song != self.p.memory[klib.SYM['bk_song']] and r('run_area') != 5:
+                self.warn('unexpected boss music', song)
+            if phase != 2 and song is not None and r('run_area') != 0:
+                self.warn('music outside fight', song)
+
+    def warn(self, *issue):
+        key = (self.r('room'), issue[0])
+        if key not in self.watch:
+            self.log('check', *issue)
+            self.watch.add(key)
 
     def grid(self):
         room = ROOMS[self.r("room")]
@@ -126,6 +161,7 @@ class Player(Route):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--retry", type=int, help="wait this many frames then die for another seed")
     parser.add_argument('--record', type=Path)
     parser.add_argument('--replay', type=Path)
     parser.add_argument('--assist', action='store_true', help='move out of a solid arrival tile')
@@ -137,8 +173,15 @@ def main():
             g.log('end of tape')
         else:
             g.opening()
-            g.rootwell()
+            if args.retry is not None:
+                g.room()
+                if args.retry:
+                    g.step("", args.retry)
+                g.play("l900 10")
+                assert g.r("room") == 84
+            g.campaign()
     finally:
+        print('extra video frames between combat updates by room', g.late)
         g.p.stop(False)
         if args.record:
             args.record.write_text(' '.join(f'{k}{n}' for k, n in g.tape) + '\n')
