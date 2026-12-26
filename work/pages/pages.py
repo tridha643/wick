@@ -91,6 +91,9 @@ def alignment(g, n, name):
                     edge = bounds(y,0,1)
                     assert line(g,y)[0]==' ' and (not edge or edge[0]>=4)
                     continue
+                if n==SHOP and 5<=y<=8 and x==(0 if read(g,'pg_choice')==0 else 19):
+                    assert line(g,y)[x]==' '
+                    continue
                 if bounds(y,x,x+1):
                     assert line(g,y)[x] in '<>', (name,'margin',x,y)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
@@ -115,9 +118,14 @@ def alignment(g, n, name):
         gap(img, 112, 128, 8, 48)
         gap(img, 112, 128, 96, 152)
     if n==CARD:
-        for r in (14,16):
-            edges(r,1,8)
-            edges(r,9,19)
+        for r in (10,14,16):
+            edges(r)
+        assert bounds(1,1,7,6)==(8,55) and bounds(1,13,19,6)==(104,151)
+        gap(img,48,80)
+        if line(g,12).strip():
+            gap(img,80,96)
+            gap(img,96,112)
+        gap(img,112,128)
     if n==CONTROLS:
         spaces = []
         for r in range(3,16,2):
@@ -137,11 +145,15 @@ def alignment(g, n, name):
     if n in (OILS,PRIZES,CHOOSE,TEMPER,SWAP,MIRROR):
         centered(14)
         centered(16)
-    if n in (SHOP,CABINET):
+    if n==CABINET:
         centered(12)
         centered(14)
         edges(16)
     if n==SHOP:
+        assert bounds(12)[0]<=10 and bounds(14)[0]<=10 and bounds(16)[1]>=148
+        assert not bounds(6,9,11,2) and not bounds(10,9,11)
+        for row in (8,10,12,14):
+            gap(img,8*row,8*row+16)
         for x in range(1,18,4):
             if bounds(10,x,x+2):
                 centered(10,x,x+2)
@@ -155,8 +167,6 @@ def alignment(g, n, name):
             gap(img,8*r,8*r+8)
             if r<13 and line(g,r+5).strip():
                 gap(img,8*r+8,8*r+40)
-    if n==CARD:
-        centered(12)
     if n==FORGE:
         centered(14)
         edges(16)
@@ -863,14 +873,20 @@ def payments():
         g.step(3)
         tap(g,'start')
         shot(g,CARD,'Comparison' if not layout else 'Comparison 2')
-        assert 'PIN' in line(g,1) and 'TWIN NEEDLES' in line(g,7)
-        assert ('UP','SELECT')[layout]+' TO TAKE' in line(g,12)
-        strip = [line(g,y) for y in (14,16)]
-        assert strip[0].split()==['HP','6/6','WAX',f'{purse:04}'] and 'PTS' in strip[1]
-        turn(g,'left' if layout else 'right')
+        assert line(g,10).split()==['TWIN','PIN'] and line(g,12).strip()=='NEEDLES'
+        before = g.p.screen.image.tobytes()
+        turn(g,'right')
         shot(g,MAP)
         assert line(g,14)[2:5]=='6/6' and line(g,14)[15:19]==f'{purse:04}'
-        assert line(g,16)[13:19]==strip[1][13:19]
+        assert line(g,16)[13:19]==''.join(f"{read(g,'run_points',i):02x}" for i in range(3))
+        turn(g,'up')
+        shot(g,MAP)
+        turn(g,'left')
+        assert page(g)==CARD and before==g.p.screen.image.tobytes()
+        turn(g,'left')
+        shot(g,CONTROLS)
+        turn(g,'right')
+        assert page(g)==CARD and before==g.p.screen.image.tobytes()
         tap(g,'start')
     g.w('masks',4)
     visit(g,2,-2)
@@ -959,6 +975,38 @@ def payments():
     finish(g)
 
 
+def take():
+    for layout,(held,floor,level,bits,held_level,held_bits) in enumerate(((2,7,1,0,3,33),(9,12,2,8,2,0))):
+        g = game(1)
+        g.step(10)
+        g.clear()
+        hand = ('blade','ember')[layout]
+        g.w(hand,held)
+        g.w('layout',layout)
+        g.w('run_'+hand+'_level',held_level)
+        g.w('run_'+hand+'_temper',held_bits)
+        weapon(g,floor)
+        g.q.extend(((0xdd02,level),(0xdd03,bits)))
+        g.step(4)
+        tap(g,'start')
+        shot(g,CARD,('Compare blades','Compare embers')[layout])
+        before = g.p.screen.image.convert('RGB')
+        with Image.open(ROOT/'work/art/menus/new'/('compare.png','compare_2.png')[layout]) as art:
+            box = (0,8,160,128)  # side arrows above and the actual rolled power below
+            assert before.crop(box).tobytes()==art.convert('RGB').point(lambda t:t&248).crop(box).tobytes()
+        for _ in range(6):
+            turn(g,'right')
+        assert page(g)==CARD and before.tobytes()==g.p.screen.image.convert('RGB').tobytes()
+        if layout:
+            turn(g,'up')
+            shot(g,CARD)
+        tap(g,('up','select')[layout],14)
+        shot(g,None)
+        assert g.r(hand)==floor and g.r('run_'+hand+'_level')==level
+        assert g.r('run_'+hand+'_temper')==bits
+        finish(g)
+
+
 def stock():
     g = game(1)
     g.step(10)
@@ -968,9 +1016,12 @@ def stock():
         weapon(g,item)
         tap(g,'start')
         shot(g,CARD)
-        assert line(g,7)[6:].strip()==('PIN' if item<8 else 'SPARK')
-        assert 'III++' in line(g,3) and 'POWER' in line(g,4) and 'POWER' in line(g,10)
-        names.add(line(g,1)[6:])
+        assert line(g,10)[1:10].strip()==('PIN' if item<8 else 'SPARK')
+        assert line(g,14)[16:19]=='III' and line(g,4)[8:12]=='TAKE'
+        for x in (13,17):
+            assert line(g,7)[x:x+2]=='__'
+        alignment(g,CARD,f'Comparison {item}')
+        names.add((line(g,10)[10:],line(g,12)[10:]))
         tap(g,'b')
     assert len(names)==16
     finish(g)
@@ -995,6 +1046,7 @@ def stock():
 
 def play():
     stock()
+    take()
     menus()
     rack()
     leaves()
