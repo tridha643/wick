@@ -7004,7 +7004,8 @@ fn walls(boss: u64) -> Vec<Wall> {
 /// Front to back.
 fn order(boss: u64) -> Vec<i64> {
     match boss {
-        0 => [0, 1, 2, 3, 4, 5, 6, 7],
+        // Nobody keeps the front. 2 3 6, 0 4 7 and 1 5 take turns at it: in a dive, neighbours share a crowded line.
+        0 => [2, 3, 6, 0, 4, 7, 1, 5],
         1 => [3, 0, 1, 2, 4, 5, 6],
         2 => [2, 3, 0, 1, 4, 5, 6, 7, 8, 9],
         3 => [0, 1, 2, 3, 4],
@@ -7016,7 +7017,7 @@ fn order(boss: u64) -> Vec<i64> {
 /// Parts that keep their place in front, look, walks, whole parts, tiles in all, background palettes.
 fn facts(boss: u64) -> Vec<i64> {
     match boss {
-        0 => [1, 19, 1, 0, 44, 0],
+        0 => [0, 19, 1, 0, 44, 0],
         1 => [4, 17, 0, 7, 80, 0],
         2 => [4, 16, 0, 0, 62, 1],
         3 => [1, 18, 0, 0, 34, 0],

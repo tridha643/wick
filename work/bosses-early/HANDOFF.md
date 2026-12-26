@@ -70,7 +70,7 @@ All in `head.blood`, under "how much they take":
 - Lists that grow need `let x: Vec<T> = [...]`, and `clone` what you push.
 - In `choose`, `first` can't be the opener.
 - Aim big attacks from the camera's side, or they start off screen.
-- A line shows ten sprites, and creatures are drawn before bosses. Use the rig's `ahead` for a part that vanishes.
+- A line shows ten sprites, and creatures are drawn before bosses. With 0 parts in front, `order` is three groups and each goes first once in three frames, as the worm's do. Use the rig's `ahead` for a part that vanishes.
 - Freeze frames show the same picture and the same boxes again, so proofs mustn't count them.
 - Test writes to memory wait until the game's frame is over.
 
