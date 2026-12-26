@@ -308,13 +308,19 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
         let frame = source(p,"ui_rooms")
         for k in 0..64u64 { upper.items.set(35*16+k,p.rom[frame+k]) }
     }
-    if name=="weapons" || name=="controls" || name=="combos" {
+    if name=="weapons" || name=="controls" || name=="combos" || name=="oils" {
         // Keep the plate above the brass line. The rack is in weapon order.
         for y in 3..18u64 {
             for x in 0..20u64 {
                 plane.items.set(y*32+x,0)
                 plane.items.set(0x300+y*32+x,0)
             }
+        }
+    }
+    if name=="oils" {
+        for x in LEFT..RIGHT+1 {
+            plane.items.set(9*32+x,130)
+            plane.items.set(0x300+9*32+x,4)
         }
     }
     if name=="cabinet" {
@@ -685,6 +691,15 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     }
     p.label("pg_oam_end")
     assert p.banks.get_cloned("pg_oam_title") == p.banks.get_cloned("pg_oam_end")
+    p.bank(p.rom.len()/0x4000+1)
+    p.label("ui_shelf")
+    let big = source(p,"ui_big")
+    for j in 0..34*128u64 {
+        let hi = p.rom[big+2*j+1]
+        let lo = p.rom[big+2*j]
+        p.op([if j<33*128 { lo|(255-hi) } else { lo },hi])
+    }
+    for title in ["CHOOSE OIL","GIVE UP ONE","OLD FRIEND"] { shelf_title(mut p,title) }
     wardrobe(mut p)
 }
 
@@ -2260,72 +2275,118 @@ fn choices(mut p: pepper.sm83.Asm) {
     p.label("pg_oils")
     p.set("pg_count",3)
     p.call("pg_skin_oils")
-    p.jump("pg_bottles")
+    p.jump("pg_shelf")
 
     p.label("pg_choices")
+    p.load("pg_id")
+    p.cp(SWAP)
+    p.when(.Z) { p =>
+        p.set("pg_count",3)
+        p.call("pg_skin_oils")
+        shelf_head(mut p,"GIVE UP ONE")
+        text(mut p,1,16,3,"TAKE")
+        p.load("pg_source")
+        p.cp(SHOP)
+        p.when_else(.Z,{ p => p.load_at("run_offer",3) },{ p =>
+            p.load("pg_index")
+            get(mut p,"run_offer")
+        })
+        p.add(16)
+        p.call("pg_word")
+        p.op([0xE5,1,31,0,9,0x46,0xE1])
+        word(mut p,0x11,pos(19,16))
+        p.op([0x7B,0x90,0x5F,14,1])
+        p.call("pg_line")
+        p.jump("pg_shelf")
+    }
+    p.cp(CHOOSE)
+    p.when(.Z) { p =>
+        p.set("pg_count",3)
+        for i in [2u64,1] {
+            p.load_at("run_offer",i)
+            p.cp(255)
+            p.when(.Z) { p => p.set("pg_count",i.to_u8()) }
+        }
+        p.call("pg_skin_oils")
+        p.load("pg_code")
+        p.cp(pepper.knight_run.PAYS_START)
+        p.when_else(.Z,{ p => shelf_head(mut p,"OLD FRIEND") },{ p => shelf_head(mut p,"CHOOSE OIL") })
+        p.jump("pg_shelf")
+    }
+    p.jump("pg_forge_slots")
+    p.label("pg_shelf")
+    copy(mut p,"ui_marks",0,PICS,2)
+    copy(mut p,"ui_plank",0,PICS+32,1)
+    for i in 0..3u64 {
+        let skip = p.fresh()
+        if i!=0 { p.load("pg_count"); p.cp(i.to_u8()+1); p.jump_if(.C,skip) }
+        p.load("pg_id")
+        p.cp(CHOOSE)
+        p.when_else(.Z,{ p =>
+            p.load("pg_code")
+            p.cp(pepper.knight_run.PAYS_START)
+            p.load_at("run_offer",i)
+            p.when(.NZ) { p => p.add(16) }
+        },{ p =>
+            p.load_at("run_oils",i)
+            p.cp(255)
+            p.when_else(.Z,{ p => p.a(33) },{ p => p.add(16) })
+        })
+        p.store("pg_temp")
+        tile_set(mut p,"shelf",16,4+i*16)
+        p.load("pg_temp")
+        p.cp(33)
+        p.when_else(.Z,{ p => p.a(3) },{ p => get(mut p,"pg_slot_palettes") })
+        p.store("pg_color")
+        for n in i+1..4u64 {
+            let x = if n==1 { 8u64 } else if n==2 { 4+i*8 } else { 2+i*6 }
+            p.load("pg_count")
+            p.cp(n.to_u8())
+            p.when(.Z) { p =>
+                picture(mut p,x,5,4,4,(4+i*16).to_u8())
+                selected(mut p,i)
+                p.when(.Z) { p =>
+                    p.assign("pg_item","pg_temp")
+                    p.op([6,(x*8).to_u8(),14,40])
+                    p.call("pg_big_cursor")
+                }
+            }
+        }
+        p.label(skip)
+    }
+    p.load("pg_item")
+    p.cp(33)
+    p.when(.Z) { p => text(mut p,1,12,3,"EMPTY SLOT"); p.ret() }
+    p.set("pg_color",4)
+    p.load("pg_item")
+    p.jump("pg_offer_line")
+    p.label("pg_forge_slots")
     p.set("pg_count",3)
     p.load("pg_id")
     p.cp(FORGE)
     p.jump_if(.Z,"pg_two")
-    p.cp(SWAP)
-    p.jump_if(.Z,"pg_three")
     p.cp(TEMPER)
     p.when_else(.Z,{ p => p.load_at("run_cards",2) },{ p => p.load_at("run_offer",2) })
     p.cp(255)
     p.jump_if(.NZ,"pg_three")
     p.label("pg_two")
     p.set("pg_count",2)
-    p.load("pg_id")
-    p.cp(CHOOSE)
-    p.when(.Z) { p =>
-        p.load_at("run_offer",1)
-        p.cp(255)
-        p.when(.Z) { p => p.set("pg_count",1) }
-    }
     p.call("pg_skin_two")
     p.jump("pg_heading")
     p.label("pg_three")
     p.call("pg_skin_three")
     p.label("pg_heading")
     p.load("pg_id")
-    p.cp(SWAP)
-    p.when(.Z) { p => center(mut p,1,4,"GIVE UP WHICH OIL?"); p.jump("pg_bottles") }
-    p.cp(CHOOSE)
-    p.when(.Z) { p =>
-        p.load("pg_code")
-        p.cp(pepper.knight_run.PAYS_START)
-        p.when_else(.Z,{ p => center(mut p,1,4,"OLD  FRIENDS") },{ p => center(mut p,1,4,"CHOOSE OIL") })
-        p.jump("pg_bottles")
-    }
     p.cp(FORGE)
     p.when_else(.Z,{ p => center(mut p,1,4,"THE  FORGE") },{ p => center(mut p,1,4,"PICK  A TEMPER") })
     p.label("pg_bottles")
     for i in 0..3u64 {
         let skip = p.fresh()
-        let id = p.fresh()
-        let oil = p.fresh()
         if i != 0 { p.load("pg_count"); p.cp(i.to_u8()+1); p.jump_if(.C,skip) }
         p.load("pg_id")
-        p.cp(OILS)
-        p.jump_if(.Z,oil)
-        p.cp(SWAP)
-        p.jump_if(.Z,oil)
         p.cp(TEMPER)
-        p.when(.Z) { p => p.load_at("run_cards",i); p.add(25); p.jump(id) }
-        p.cp(FORGE)
-        p.when(.Z) { p => p.load(if i == 0 { "blade" } else { "ember" }); p.jump(id) }
-        p.load("pg_code")
-        p.cp(pepper.knight_run.PAYS_START)
-        p.load_at("run_offer",i)
-        p.jump_if(.Z,id)
-        let add = p.fresh()
-        p.jump(add)
-        p.label(oil)
-        p.load_at("run_oils",i)
-        p.label(add)
-        p.cp(255)
-        p.when_else(.Z,{ p => p.a(33) },{ p => p.add(16) })
-        p.label(id)
+        p.when_else(.Z,{ p => p.load_at("run_cards",i); p.add(25) },
+            { p => p.load(if i == 0 { "blade" } else { "ember" }) })
         p.store("pg_temp")
         tile_set(mut p,"big",16,6+i*16)
         p.load("pg_temp")
@@ -2460,6 +2521,7 @@ fn goods(mut p: pepper.sm83.Asm) {
         text(mut p,1,14,1,"RESTORE ONE HEALTH")
         p.jump("pg_error")
     }
+    p.label("pg_offer_line")
     p.de("pg_arm_text")
     p.call("pg_index_word")
     word(mut p,0x11,pos(1,12))
@@ -2614,6 +2676,15 @@ fn arms(mut p: pepper.sm83.Asm) {
     let words = source(p,"ui_words_of")
     for j in 0..25*32u64 { p.op([p.rom[words+j]]) }
     // B, C are the top left pixel of a sixteen-pixel slot.
+    p.label("pg_big_cursor")
+    p.call("pg_cursor")
+    p.io(0x70,3)
+    for cell in [0xD005u64,0xD00C,0xD008,0xD00D] {
+        word(mut p,0x21,cell)
+        p.op([0x7E,0xC6,16,0x77])
+    }
+    p.io(0x70,2)
+    p.ret()
     p.label("pg_cursor")
     p.set("pg_marks",2)
     clear(mut p,"pg_frame")
@@ -3248,11 +3319,41 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
-fn spot(page: str, what: str) -> pepper.knight_ui.Place {
-    let list = pepper.knight_ui.picture_places()
-    for q in list { if q.page == page && q.what == what { return q.clone() } }
-    assert false
-    list[0]
+// Three rows, their attributes and the tall letters in reading order.
+// Half-cell offsets let odd titles sit on the same centre line as even ones.
+fn shelf_title(mut p: pepper.sm83.Asm, title: str) {
+    let wide = title.len()+title.len()%2
+    let head = Vec.filled(192,0u8)
+    for x in 0..20u64 {
+        head.items.set(64+x,76)
+        head.items.set(160+x,4)
+    }
+    for i in 0..wide*2 {
+        let k = i/wide*32+(20-wide)/2+i%wide
+        head.items.set(k,52+(i/wide*12+i%wide).to_u8())
+        head.items.set(k+96,4)
+    }
+    p.data("pg_shelf_${title.byte(0)}",head)
+    let tall = source(p,"ui_tall")
+    for row in 0..2u64 { for x in 0..12u64 { for j in 0..16u64 {
+        let blank = if j%2==0 { 255u8 } else { 0u8 }
+        let bits = blank
+        for half in 0..2u64 {
+            let col = x+half
+            let n = if col==0 || col>title.len() { 0u64 } else { glyph(title.byte(col-1)).to_u64() }
+            let b = if n==0 { blank } else { p.rom[tall+(n-1)*32+row*16+j] }
+            if half==0 { bits=b } else if title.len()%2==1 { bits=(bits<<4)|(b>>4) } else { bits=b }
+        }
+        p.op([bits])
+    }}}
+    let tile = p.rom[source(p,"ui_oils_map")+80]
+    let edge = source(p,"ui_oils_tiles")+tile.to_u64()*16
+    for j in 0..16u64 { p.op([p.rom[edge+j]]) }
+}
+fn shelf_head(mut p: pepper.sm83.Asm, title: str) {
+    copy(mut p,"pg_shelf_${title.byte(0)}",0,0xD000,6)
+    copy(mut p,"pg_shelf_${title.byte(0)}",96,0xD300,6)
+    copy(mut p,"pg_shelf_${title.byte(0)}",192,TOP,25)
 }
 
 // Compose the six heading strips once. The emblem's flip bits belong to its map.

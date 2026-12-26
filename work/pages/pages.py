@@ -82,7 +82,7 @@ def alignment(g, n, name):
     if n!=CREDITS:
         assert bounds(17) is None, (name,'bottom margin')
     start = {SHOP:6, TITLE:13, MIRROR:14, DEATH:11, ENDING:11,
-             PRIZES:14, CHOOSE:14, OILS:14, SWAP:14, FORGE:14, TEMPER:14}.get(n,3)
+             PRIZES:14, FORGE:14, TEMPER:14}.get(n,3)
     if n!=CREDITS:
         for y in range(start,17):
             for x in (0,19):
@@ -143,7 +143,17 @@ def alignment(g, n, name):
             gap(img,112,128)
             if read(g,'pg_item') in (read(g,'blade'),read(g,'ember')):
                 assert 148<=bounds(14)[1]<=149, (name,bounds(14))
-    if n in (OILS,PRIZES,CHOOSE,TEMPER,SWAP,MIRROR):
+    if n in (OILS,CHOOSE,SWAP):
+        assert bounds(12)[0]<=10
+        gap(img,72,96)
+        if read(g,'pg_item')!=33:
+            assert bounds(14)[0]<=10
+            gap(img,96,112)
+        if n==SWAP:
+            assert line(g,16)[1:5]=='TAKE'
+            edges(16)
+            gap(img,112,128)
+    if n in (PRIZES,TEMPER,MIRROR):
         centered(14)
         centered(16)
     if n==CABINET:
@@ -719,6 +729,62 @@ def art_match(g, ref, box=(0,24,160,144), omit=()):
     assert actual.crop(box).tobytes()==expected.crop(box).tobytes(), ref
 
 
+def shelf(g):
+    count = read(g,'pg_count')
+    for i in range(count):
+        choice = read(g,'pg_choice')
+        x = ((),(64,),(32,96),(16,64,112))[count][choice]
+        brackets(g.p.screen.image.convert('RGB'),x,40,32,32)
+        turn(g,'down')
+
+
+def oil_rack():
+    g = game(1)
+    for i,v in enumerate((0,1,255)):
+        g.w('run_oils',v,i)
+    g.step(3)
+    tap(g,'start')
+    turn(g,'right')
+    turn(g,'right')
+    turn(g,'down')
+    art_match(g,'oils.png')
+    shelf(g)
+    assert read(g,'pg_choice')==0  # Skip the empty slot.
+    tap(g,'b',14)
+    for i in range(3):
+        g.w('run_oils',255,i)
+    tap(g,'start')
+    turn(g,'right')
+    turn(g,'right')
+    shot(g,OILS,'Empty oil slot')
+    assert line(g,12).strip()=='EMPTY SLOT' and not line(g,14).strip()
+    tap(g,'b',14)
+    finish(g)
+    g = rest(True)
+    for i,v in enumerate((0,1,2)):
+        g.w('run_offer',v,i)
+    for i,v in enumerate((6,7,4)):
+        g.w('run_oils',v,i)
+    visit(g,4,1)
+    art_match(g,'choose.png',(0,0,160,144))
+    shelf(g)
+    turn(g,'left')
+    tap(g,'a')
+    art_match(g,'replace.png',(0,16,160,144))
+    shelf(g)
+    tap(g,'start',14)
+    finish(g)
+    for count in (1,2):
+        g = rest()
+        for i in range(count,3):
+            g.w('run_offer',255,i)
+        visit(g,4)
+        assert read(g,'pg_count')==count
+        shelf(g)
+        tap(g,'b',14)
+        finish(g)
+
+
 def upgrade_colors():
     prices = ((140,220,320),(60,120,180),(120,),(100,),(60,),(140,),(150,),(200,))
     colors = (4,2,1,4,4,2,1,5)
@@ -1211,6 +1277,7 @@ def stock():
 
 
 def play():
+    oil_rack()
     upgrade_colors()
     accounts()
     stall()
