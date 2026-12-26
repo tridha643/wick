@@ -18,9 +18,14 @@ BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
 
 class Player(Route):
     buttons = BUTTONS
+    second = False
 
-    def __init__(self, assist=False, ram=bytes(8192)):
-        self.assist = assist
+    def __init__(self, ram=bytes(8192)):
+        self.previous_page = None
+        self.last_hp = None
+        self.last_wax = 0
+        self.earned = 0
+        self.offers = set()
         self.frames = 0
         self.cycles = False
         self.checks = None
@@ -60,17 +65,39 @@ class Player(Route):
         if self.r('room_w') and (not self.visited or room != self.visited[-1]):
             self.seen_enemies = False
             self.visited.append(room)
-            self.log(ROOMS[room].name)
+            self.log(ROOMS[room].name, 'bank', self.wax('run_bank'))
+            self.offers.clear()
+            if self.r('run_kind') == klib.CHANDLER:
+                self.log('shop prices', [int(bytes(self.mem[i:i+2]).hex()) for i in
+                                         range(klib.SYM['run_prices']-0xc000, klib.SYM['run_prices']-0xc000+10, 2)],
+                         'offers', [self.r('run_offer', j) for j in range(4)])
         r = self.r
+        hp = r('masks')
+        if self.last_hp and hp < self.last_hp and (r('inv') or not hp):
+            who = next((name for name, num in klib.K.items() if num == r('killer')), r('killer'))
+            self.log('hit' if hp else 'killed by', who, 'remaining', hp)
+        self.last_hp = hp
+        wax = self.wax()
+        self.earned += max(0, wax - self.last_wax)
+        self.last_wax = wax
         if not r('room_w') or r('shade_bg') != 3 or r('leave') or r('asleep'):
             self.last_combat = None
             return
+        for _, x, y, _, weapon in self.actors(klib.WEAPON):
+            if weapon not in self.offers:
+                self.log('weapon', weapon, 'at', x, y)
+                self.offers.add(weapon)
+                if r('run_kind') == klib.SHRINE:
+                    for _, gx, gy, *_ in self.actors(klib.K['gift']):
+                        if x == gx and y == gy:
+                            self.warn('weapon on shrine gift', x, y, 'lock', r('run_locks', r('run_leave')))
         if r('px') > r('room_right') or r('py') > r('room_bottom'):
             self.warn('outside room', self.pos())
         if r('ambush') and not self.seen_enemies:
             self.seen_enemies = any(0 < self.mem[i] < klib.SMOKE for i in range(0x400, 0x4c0, 16))
         if r('ambush') or r('boss_phase') == 2:
             if self.last_combat and self.frames > self.last_combat + 1:
+                self.log('gap', self.frames - self.last_combat - 1)
                 self.late[room] = self.late.get(room, 0) + self.frames - self.last_combat - 1
             self.last_combat = self.frames
         else:
@@ -129,9 +156,6 @@ class Player(Route):
         print(f"{self.frames:6} seed {self.word('run_seed'):04x} room {self.r('room'):2}"
               f" hp {self.r('masks')} wax {self.wax():3}", *message, flush=True)
 
-    # Boss fighters use klib's logical button names. Tapes always use physical keys.
-    hold = klib.G.hold
-
     def physical(self, *buttons):
         keys = set(buttons)
         for b in self.held - keys:
@@ -141,6 +165,12 @@ class Player(Route):
         self.held = keys
 
     def step(self, keys='', count=1):
+        if self.second and self.page() is None:
+            # Up jumps, Select takes. Down+B remains the roll.
+            if keys == 'u':
+                keys = 't'
+            elif 'd' not in keys:
+                keys = keys.replace('b', 'u').replace('uu', 'u')
         self.physical(*(BUTTONS[k] for k in keys))
         if self.tape and self.tape[-1][0] == keys:
             self.tape[-1][1] += count
@@ -149,52 +179,42 @@ class Player(Route):
         for _ in range(count):
             self.frames += 1
             self.p.tick(1, True, True)
+            page = self.page()
+            if page != self.previous_page:
+                self.last_combat = None
+                self.previous_page = page
+                if page is not None:
+                    print(f'{self.frames:6} page {page}', flush=True)
 
     def play(self, text):
         for token in text.split():
             if token == '!':
                 self.power_off()
                 continue
-            if token.startswith('@'):
-                name, value = token[1:].split('=')
-                self.nudge(name, int(value))
-                continue
             keys = token.rstrip('0123456789')
             self.step(keys, int(token[len(keys):]))
-
-    def nudge(self, name, value):
-        if not self.assist or name not in ('px', 'py'):
-            raise RuntimeError('assisted tape requires --assist')
-        self.log('ASSIST', name, self.r(name), '->', value)
-        self.p.memory[klib.SYM[name]] = value
-        self.tape.append([f'@{name}=', value])
-
-    def unstick(self):
-        r = self.r
-        x, y = self.pos()
-        if r('cells', (y & 240) + ((x+8)//16)) != 0x85:
-            return
-        self.log('inside shut door', x, y)
-        if not self.assist:
-            self.play('r50 rb25 rdb5 r35 l40 rdb12 r40 ra20')
-            raise AssertionError(('trapped', self.state()))
-        if r('run_arrive') < 2:
-            self.nudge('px', 16 if x < 10 else r('room_right')-16)
-        else:
-            self.nudge('py', 24 if y < 16 else r('room_bottom')-16)
-        self.step('', 3)
 
     def record(self, path):
         path.write_text(' '.join(f'{k}{n}' for k, n in self.tape) + '\n')
 
-    def opening(self):
-        self.step('', 150)
+    def page(self):
+        m = self.p.memory
+        return m[klib.SYM['pg_id']] if m[klib.SYM['page_up']] else None
+
+    def opening(self, start=90):
+        self.step('', start)
+        assert self.page() == 12
+        self.play('s2 58')
         self.play('ra7 r8 ' * 3 + 'rb12 r3 ' + 'ra7 r8 ' * 34)
         assert self.visited == [92, 93, 94, 95], self.visited
-        self.play('r3 rb18 r2 rb18 r27 r6 rb18 r2 rb18 r28')
+        self.play('r23 rb18 r2 rb18 r27 r6 rb18 r2 rb18 r28')
         self.play('ra6 r7 ' * 6 + 'a6 7 ' * 80)
-        assert self.r('room') == 96 and not self.r('waves')
-        self.play('l9 6 b20 28 lb17 l6 24 rb19 r19 15 ra5 r10 180')
+        assert self.r('room') == 96
+        self.fight()
+        self.move(78, 144, False)
+        self.move(45, 112, False)
+        self.move(95, 80, False)
+        self.play('5 ra6 185')
         assert self.r('lit') == 1
         self.log('Great Lamp lit')
         self.play('r50 52 db6 28')
@@ -209,49 +229,50 @@ class Player(Route):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--retry", type=int, help="wait this many frames then die for another seed")
+    parser.add_argument("--start", type=int, default=95, help="frames to wait before Start on New")
     parser.add_argument('--record', type=Path)
-    parser.add_argument('--replay', type=Path)
-    parser.add_argument('--assist', action='store_true', help='move out of a solid arrival tile')
+    parser.add_argument('--replay', type=Path, nargs='+', help='play physical tapes, power cycling between files')
     parser.add_argument('--deaths', action='store_true', help='branch from won battery in all five areas')
     parser.add_argument('--saves', action='store_true', help='cold boot every battery save')
+    parser.add_argument('--layout2', action='store_true', help='switch in the Crossing and play Rootwell')
     parser.add_argument('--cycle', action='store_true', help='switch off and resume in the Crossing, lamp room and Worm arena')
     args = parser.parse_args()
-    g = Player(args.assist)
+    g = Player()
     g.cycles = args.cycle
     if args.saves:
         from saves import Saves
         g.checks = Saves(g)
     try:
         if args.replay:
-            g.play(args.replay.read_text())
-            g.log('end of tape', g.pos(), 'wins', g.r('run_wins'))
+            for index, tape in enumerate(args.replay):
+                if index:
+                    g.power_off()
+                g.play(tape.read_text())
+                g.log('end of tape', g.pos(), 'wins', g.r('run_wins'), 'abilities', g.r('abilities'),
+                      'blade', g.r('blade'), 'ember', g.r('ember'), 'prize', g.r('run_prize'),
+                      'sold', g.r('run_sold'), 'smoke', g.wax('smoke_wax'))
         else:
-            g.opening()
-            if args.retry is not None:
-                g.room()
-                purse = g.wax()
-                if args.retry:
-                    g.step("", args.retry)
-                g.play("l900 10")
-                assert g.r('room') == 84 and g.wax() == 0
-                assert g.wax('run_bank') == max(60, purse//2)
-                assert g.wax('smoke_wax') == purse - purse//2
-                g.log('first death bank', g.wax('run_bank'), 'smoke', g.wax('smoke_wax'))
+            g.opening(args.start)
+            if args.layout2:
+                g.play('s2 12 l2 10 a2 10 b2 12')
+                assert g.r('layout') == 1 and g.page() is None
+                g.second = True
+                g.log('layout two')
             g.campaign()
         if args.deaths:
             assert g.r('run_wins')
             ram = g.battery()
             for area in range(1, 6):
-                branch = Player(args.assist, ram)
+                branch = Player(ram)
                 try:
-                    branch.step('', 150)
+                    branch.play('95 s2 58')
                     branch.death_test(area)
                 finally:
                     branch.p.stop(False)
                     if args.record:
                         branch.record(args.record.with_suffix(f'.death{area}.keys'))
     finally:
+        print('wax picked up', g.earned)
         print('extra video frames between combat updates by room', g.late)
         g.p.stop(False)
         if args.record:

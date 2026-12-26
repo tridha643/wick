@@ -1,0 +1,134 @@
+--- a/knight.blood
++++ b/knight.blood
+@@ -1702,7 +1702,14 @@
+     p.op([0xB0])
+     p.when(.Z) { p =>
+         p.call("count_living")
+-        p.when(.Z) { p => p.call("lay_out") }
++        p.when_else(.Z, { p => p.call("lay_out") }, { p =>
++            p.load("run_kind")
++            p.cp(pepper.knight_run.SHRINE)
++            p.when(.Z) { p =>
++                p.set("had_life", 1)
++                p.call("shut_doors")
++            }
++        })
+     }
+     p.jump("pick_palette")
+
+@@ -2792,6 +2799,20 @@
+     p.label("shut_cell")
+     p.hl("cells")
+     p.op([0x69, 0x36, pepper.knight_rooms.SHUT])
++    // E is the side. Unused edges keep the arrival marker but wear the room's
++    // own corner rock. The whole map goes out on entry, already mirrored.
++    p.hl("run_exits")
++    p.op([0x16, 0, 0x19, 0x7E, 0x3C])
++    p.when(.Z) { p =>
++        p.call("cell_corner")
++        for page in [0xD0u8, 0xD4] {
++            if page == 0xD4 { p.op([0x7C, 0xC6, 4, 0x67]) }
++            p.op([0x11, 0, page, 0x1A, 0x22, 0x13, 0x1A, 0x77])
++            p.op([0x7D, 0xC6, 31, 0x6F, 0x1E, 32, 0x1A, 0x22, 0x13, 0x1A, 0x77])
++            if page == 0xD0 { p.call("cell_corner") }
++        }
++        p.ret()
++    }
+     p.load("tile_set")
+     p.op([0x87, 0x87, 0x87, 0x5F, 0x16, 0])
+     p.hl("door_tiles")
+@@ -3754,8 +3775,18 @@
+     p.ret()
+
+     // A weapon on the ground, or something else the room gives. Up takes it, once the frame is over: `take_it`.
+-    p.label("think_weapon")
+     p.label("think_gift")
++    p.load("run_reward")
++    p.cp(pepper.knight_run.PAYS_ABILITY)
++    p.when(.Z) { p =>
++        // A shrine's gift is on the way out. Catch it at a run or in a jump.
++        p.set("rows", 18)
++        p.set("wide", 14)
++        p.call("notice")
++        p.ret_if(.NC)
++        p.jump("take_nearby")
++    }
++    p.label("think_weapon")
+     p.load("ground")
+     p.test_a()
+     p.ret_if(.Z)
+@@ -3795,6 +3826,7 @@
+     p.load("take")
+     p.test_a()
+     p.ret_if(.Z)
++    p.label("take_nearby")
+     zero(mut p, "take")
+     p.load("m_i")
+     p.op([0x3C])
+@@ -7342,6 +7374,15 @@
+     p.call("give_purse_back")
+     p.a(pepper.knight_run.WAX_BOSS)
+     p.call("more_rain")
++    // Victory lights the Great Lamp without a detour or a second input.
++    p.a(kind_of("great lamp"))
++    p.call("find_actor")
++    p.when(.Z) { p =>
++        p.op([0x36, kind_of("great lamp fire")])
++        p.call("pick_palette")
++        p.call("say_great_lamp")
++        p.call("run_save")
++    }
+     // It stays quiet until he has left.
+     p.call("open_doors")
+     p.call("say_open")
+@@ -7365,6 +7406,9 @@
+     // Nobody is left. The run remembers that and may pay for it, and what the room gives comes out.
+     p.label("fight_won")
+     zero(mut p, "had_life")
++    p.load("run_kind")
++    p.cp(pepper.knight_run.SHRINE)
++    p.when(.Z) { p => p.call("open_doors") }
+     p.call("hold_purse")
+     p.call("run_clear")
+     p.test_a()
+--- a/work/engine/tools/proofs.py
++++ b/work/engine/tools/proofs.py
+@@ -633,14 +633,20 @@
+     print('   doorways',n); eq(bad,[])
+ @proof
+ def doors_go_where_the_run_says():
+-    # nowhere to go on the left: shut, though the room has a doorway there. A lock shuts one too, whoever asks
++    # A missing exit keeps its arrival marker and looks like the corner rock.
+     g=G(boot=150); g.goto(STANDS,120,144,exits=(255,255,0,0)); c=lambda x,y: g.p.memory[0xC700+y*16+x]
+-    eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0)); g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
+-    # the shrine keeps him until he has what's in it
++    eq((c(0,8),c(0,9),c(9,0),c(5,11)),(0x85,0x85,0,0))
++    for page in (0xD000,0xD400):
++        for dy in (0,32):
++            i=page+dy
++            for y in (8,9): eq(g.p.memory[i+y*64:i+y*64+2],g.p.memory[i:i+2],'plain rock')
++    g.goto(LAMP_ROOM,60,80); eq((c(0,4),c(9,4)),(0,0))
++    # Only the guardian closes the shrine. Touch the gift without pressing a button.
+     g=rootwell(); g.walk(node_of(g,SHRINE)); shut=lambda:[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut()
+     for i in living(g): g.a(i,'hits',0)
+-    g.step(90); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),g.r('run_locks',g.r('run_leave'))),(0,1))
+-    g.w('px',g.a(i[0],'x')); g.w('py',g.a(i[0],'y')); g.w('vy',0); g.step(6); g.press('up',n=2); g.step(8); eq((g.r('abilities'),shut(),g.find(K['gift'])),(1,[],[]),'the dash, and the way on')
++    g.step(90); i=g.find(K['gift']); eq(len(i),1); eq((g.r('abilities'),shut()),(0,[]))
++    g.w('px',g.a(i[0],'x')); g.w('py',g.a(i[0],'y')); g.w('vy',0); g.step(12)
++    eq((g.r('abilities'),g.find(K['gift'])),(1,[]),'touch grants the dash')
+     # down one hole and out of the one in the next ceiling, wherever it is, and up through it again
+     area=g.nodes(); top=next(n for n,(k,x) in area.items() if x[3]<0x80 and area[x[3]][1][2]==n); low=area[top][1][3]; g.walk(top); g.clear(); g.w('inv',255)
+     def hole(row):
+@@ -918,10 +924,8 @@
+         while g.r('boss_phase') and n<900: g.w('inv',99); g.step(1); n+=1
+         eq((g.r('boss_phase'),n<900),(0,True),'won'); g.step(2); quiet(g,log,300,'after the win'); assert g.wax()>=20
+         won=ram(g)
+-        # the Great Lamp in there warms the area, and still nothing plays
+-        lamp=g.find(GREAT)
+-        if lamp: g.w('lighting',1); g.step(300); eq(g.r('lit')&2,2); quiet(g,log,60,'with the lamp lit'); won=ram(g)
+-        g.walk(at-1); eq(playing(log),(area,'lit') if lamp else area,'once he has left'); g.walk(at); quiet(g,log,120,'back in the empty room'); eq(g.r('boss_phase'),0)
++        eq((len(g.find(GREAT)),len(g.find(FIRE)),g.r('lit')&2),(0,1,2),'the boss lights the lamp')
++        g.walk(at-1); eq(playing(log),(area,'lit'),'once he has left'); g.walk(at); quiet(g,log,120,'back in the empty room'); eq(g.r('boss_phase'),0)
+         # the same from the battery, before and after the fight
+         for m,phase in ((unwon,1),(won,0)):
+             h=G(ram=m,boot=1,rom=file.name); h.step(90); log=music(h); h.p.button("start"); h.step(160); eq((h.r('room'),h.r('boss_phase')),(room,phase)); quiet(h,log,60,'loaded'); assert log==['stop']*len(log),log

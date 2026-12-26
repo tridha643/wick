@@ -1718,7 +1718,14 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.op([0xB0])
     p.when(.Z) { p =>
         p.call("count_living")
-        p.when(.Z) { p => p.call("lay_out") }
+        p.when_else(.Z, { p => p.call("lay_out") }, { p =>
+            p.load("run_kind")
+            p.cp(pepper.knight_run.SHRINE)
+            p.when(.Z) { p =>
+                p.set("had_life", 1)
+                p.call("shut_doors")
+            }
+        })
     }
     p.jump("pick_palette")
 
@@ -2860,6 +2867,20 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.label("shut_cell")
     p.hl("cells")
     p.op([0x69, 0x36, pepper.knight_rooms.SHUT])
+    // E is the side. Unused edges keep the arrival marker but wear the room's
+    // own corner rock. The whole map goes out on entry, already mirrored.
+    p.hl("run_exits")
+    p.op([0x16, 0, 0x19, 0x7E, 0x3C])
+    p.when(.Z) { p =>
+        p.call("cell_corner")
+        for page in [0xD0u8, 0xD4] {
+            if page == 0xD4 { p.op([0x7C, 0xC6, 4, 0x67]) }
+            p.op([0x11, 0, page, 0x1A, 0x22, 0x13, 0x1A, 0x77])
+            p.op([0x7D, 0xC6, 31, 0x6F, 0x1E, 32, 0x1A, 0x22, 0x13, 0x1A, 0x77])
+            if page == 0xD0 { p.call("cell_corner") }
+        }
+        p.ret()
+    }
     p.load("tile_set")
     p.op([0x87, 0x87, 0x87, 0x5F, 0x16, 0])
     p.hl("door_tiles")
@@ -3822,8 +3843,18 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.ret()
 
     // A weapon on the ground, or something else the room gives. Up takes it, once the frame is over: `take_it`.
-    p.label("think_weapon")
     p.label("think_gift")
+    p.load("run_reward")
+    p.cp(pepper.knight_run.PAYS_ABILITY)
+    p.when(.Z) { p =>
+        // A shrine's gift is on the way out, and he needs it after the boss: nobody gets over it.
+        p.set("rows", 64)
+        p.set("wide", 14)
+        p.call("notice")
+        p.ret_if(.NC)
+        p.jump("take_nearby")
+    }
+    p.label("think_weapon")
     p.load("ground")
     p.test_a()
     p.ret_if(.Z)
@@ -3863,6 +3894,7 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.load("take")
     p.test_a()
     p.ret_if(.Z)
+    p.label("take_nearby")
     zero(mut p, "take")
     p.load("m_i")
     p.op([0x3C])
@@ -7640,6 +7672,15 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.call("give_purse_back")
     p.a(pepper.knight_run.WAX_BOSS)
     p.call("more_rain")
+    // Victory lights the Great Lamp without a detour or a second input.
+    p.a(kind_of("great lamp"))
+    p.call("find_actor")
+    p.when(.Z) { p =>
+        p.op([0x36, kind_of("great lamp fire")])
+        p.call("pick_palette")
+        p.call("say_great_lamp")
+        p.call("run_save")
+    }
     // It stays quiet until he has left.
     p.call("open_doors")
     p.call("say_open")
@@ -7663,6 +7704,9 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     // Nobody is left. The run remembers that and may pay for it, and what the room gives comes out.
     p.label("fight_won")
     zero(mut p, "had_life")
+    p.load("run_kind")
+    p.cp(pepper.knight_run.SHRINE)
+    p.when(.Z) { p => p.call("open_doors") }
     p.call("hold_purse")
     p.call("run_clear")
     p.test_a()
