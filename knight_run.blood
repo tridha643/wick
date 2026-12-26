@@ -206,7 +206,7 @@ const SHOP_PRICE: u64 = WAX_CACHE.to_u64()
 /// The very first death banks half of what was carried, and at least this many tens: the price of the first step of health.
 const FIRST_GIFT_TENS: u8 = 6
 const UPGRADE_PRICES: [[u64; 4]; 8] = [
-    [60, 140, 220, 320], [60, 120, 180, 0], [120, 0, 0, 0], [100, 0, 0, 0], [160, 0, 0, 0],
+    [60, 140, 220, 320], [60, 120, 180, 0], [120, 0, 0, 0], [100, 0, 0, 0], [60, 0, 0, 0],
     [140, 0, 0, 0], [150, 0, 0, 0], [200, 0, 0, 0],
 ]
 
@@ -4050,15 +4050,7 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             jp nz,.half
             ; What is left is the purse less that half.
             ld hl,run_digits
-            ld a,[hl+]
-            swap a
-            or [hl]
-            ld b,a
-            inc hl
-            ld a,[hl+]
-            swap a
-            or [hl]
-            ld c,a
+            call rx_pack
             push bc
             ld a,[run_index]
             or a
@@ -4102,8 +4094,21 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             call rx_copy
             jp rx_finish
 
-        ; Leave enough for one available step. This is a floor on the
-        ; spendable balance, never another deposit or a claim on the smoke.
+        ; BC = the four digits at HL, packed two to a byte.
+        rx_pack:
+            ld a,[hl+]
+            swap a
+            or [hl]
+            ld b,a
+            inc hl
+            ld a,[hl+]
+            swap a
+            or [hl]
+            ld c,a
+            ret
+
+        ; Cover a gap of at most 60 to the cheapest available step.
+        ; This changes only the spendable balance, never the smoke or outfit total.
         rx_cabinet_floor:
             ld de,0xFFFF
             ld a,$UPGRADES
@@ -4126,28 +4131,26 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             ld a,d
             cp 0xFF
             ret z
-            ld hl,run_digits
+            ; Subtract the bank from the price in packed decimal.
+            ld hl,run_bank
+            call rx_pack
+            ld a,e
+            sub c
+            daa
+            ld c,a
+            ld a,d
+            sbc b
+            daa
+            ret c
+            ret nz
+            ld a,c
+            cp 0x61
+            ret nc
+            ld hl,run_bank
+            ld a,d
             call rx_pay.split
             ld a,e
-            call rx_pay.split
-            ld de,run_digits
-            ld hl,run_bank
-            ld b,4
-        .compare:
-            ld a,[de]
-            cp [hl]
-            ret c
-            jp nz,.short
-            inc hl
-            inc de
-            dec b
-            jp nz,.compare
-            ret
-        .short:
-            ld de,run_bank
-            ld hl,run_digits
-            ld b,4
-            jp rx_copy
+            jp rx_pay.split
 
         ; The Snuffer is out. Opens the next Colder night, banks the purse, and from now on everything has been met.
         rx_win:
@@ -4901,6 +4904,8 @@ test "the cache buys any item, and the cabinet and nights follow FULL.md" {
     let upgrades = where_is(p, "run_upgrade_prices")
     assert rom[upgrades] == 0 && rom[upgrades + 1] == 0x60 && FIRST_GIFT_TENS == 6
     assert rom[upgrades + 6] == 0x03 && rom[upgrades + 7] == 0x20
+    // Keep half is affordable before the first rest, even on a poor run.
+    assert rom[upgrades + 32] == 0 && rom[upgrades + 33] == 0x60
     // Longer flares, a third card and the first oil, one step each.
     let powers: [u8; 6] = [0x01, 0x40, 0x01, 0x50, 0x02, 0x00]
     for i in 0..3u64 { for half in 0..2u64 { assert rom[upgrades + 40 + i * 8 + half] == powers[i * 2 + half] } }

@@ -1,4 +1,4 @@
-"""Run 'sim' on the host, or 'curve', 'shops', 'stands' with the engine proof environment.
+"""Run 'sim' on the host, or 'curve', 'cap', 'shops', 'stands' with the engine proof environment.
 The ROM fixtures supply doors, earnings and unlocks. Purchases use the actual menus.
 Replay each recording separately from New Game.
     work/playthrough/run --replay work/power/loft.keys
@@ -11,14 +11,20 @@ import sys
 runs = [(0, 0, 165, False), (0, 0, 38, False), (93, 2000, 52, True),
         (115, 2800, 65, False), (112, 2400, 87, True), (228, 5400, 80, True),
         (244, 6000, 103, True), (369, 8300, 35, True)]
-prices = [(60, 140, 220, 320), (60, 120, 180), (120,), (100,), (160,), (140,), (150,), (200,)]
-unlocked = [1, 1, 1, 5, 1, 3, 3, 3]
+early = [(0, 0, n, False) for n in (70, 85, 95, 115, 140)]
+empty = [(0, 0, 0, False)]*13
+prices = [(60, 140, 220, 320), (60, 120, 180), (120,), (100,), (60,), (140,), (150,), (200,)]
+# The example meets flares and the forge on the first successful run
+# through Rootwell, the chandler on the third. No unlocks for empty runs.
+rests_needed = [0, 0, 0, 3, 0, 1, 1, 1]
 
 
-def simulate(percent=100):
-    bank = smoke = 0
+def simulate(attempts, percent=100):
+    bank = smoke = rests = 0
     levels = [0]*8
-    for death, (wax, points, purse, recover) in enumerate(runs, 1):
+    for death, (wax, points, purse, recover) in enumerate(attempts, 1):
+        if wax:
+            rests += 1
         income = wax*percent//100 + points*percent//10000 + (smoke if recover else 0)
         purse = purse*percent//100
         kept = purse//2 if death == 1 or levels[4] else 0
@@ -27,9 +33,11 @@ def simulate(percent=100):
         bought = []
         while True:
             choices = {i: prices[i][levels[i]] for i in [0,4,1,2,7,5,6,3]
-                       if death >= unlocked[i] and levels[i] < len(prices[i])}
+                       if rests >= rests_needed[i] and levels[i] < len(prices[i])}
             if not bought:
-                bank = max(bank, min(choices.values(), default=0))
+                gap = min(choices.values(), default=0) - bank
+                credit = gap if 0 < gap <= 60 else 0
+                bank += credit
                 available = bank
             item = next((i for i in choices if choices[i] <= bank), None)
             if item is None:
@@ -37,15 +45,18 @@ def simulate(percent=100):
             bank -= choices[item]
             levels[item] += 1
             bought.append(item)
-        print(death, income, purse, available, bought, bank, sum(levels))
+        print(death, income, purse, credit, available, bought, bank, sum(levels))
         yield available, bought, bank, levels.copy(), smoke
 
 
 if __name__ == '__main__' and sys.argv[1:] == ['sim']:
-    print('death, rest, purse, bank, purchases, left, steps')
+    print('death, rest, purse, credit, bank, purchases, left, steps')
     for percent in (100, 65):
         print(percent, '% of example earnings')
-        list(simulate(percent))
+        list(simulate(runs, percent))
+    for label, attempts, count in [('no rests', early, 4), ('empty', empty, 3)]:
+        print(label)
+        assert sum(list(simulate(attempts))[-1][3]) == count
     sys.exit()
 
 from proofs import G, K, SYM, REST, FIGHT, LAMPS, SMOKE, CHANDLER, WEAPON, beat, die, eq, ram, rootwell, stand_at
@@ -82,9 +93,9 @@ def buy(g, items):
     tap(g, 'b')
 
 
-def curve():
+def losses(attempts):
     g = rootwell()
-    for n, ((wax, points, purse, recover), expected) in enumerate(zip(runs, simulate()), 1):
+    for n, ((wax, points, purse, recover), expected) in enumerate(zip(attempts, simulate(attempts)), 1):
         if n > 1:
             g.crossing(1)
         if recover:
@@ -118,7 +129,15 @@ def curve():
         eq([g.r('run_up', i) for i in range(8)], levels)
         eq((g.wax('run_bank'), g.r('masks')), (bank, 5+levels[0]))
         if n == 2:
-            eq(g.wax('run_banked'), 82)
+            eq(g.wax('run_banked'), max(60, attempts[0][2]//2))
+    return g
+
+
+def curve():
+    g = losses(runs)
+    bank, smoke = g.wax('run_bank'), g.wax('smoke_wax')
+    levels = [g.r('run_up', i) for i in range(8)]
+    eq((bank, sum(levels)), (96, 13))
     data = ram(g)
     g.p.stop(False)
     g = G(ram=data, boot=200)
@@ -196,21 +215,33 @@ def stands():
         tap(g, 'b')
         eq((g.wax('run_bank'), g.r('run_up'), g.r('masks')), (20, 1, 7))
         g.p.stop(False)
-    for complete in (False, True):
+    print('Deathless rests with and without forge')
+
+
+def cap():
+    # Only the final 320-wax health step remains. Exercise a decimal
+    # borrow at the limit, a full hundred short, and an already rich bank.
+    for balance, expected in [(260,320), (259,259), (220,220), (0,0),
+                              (319,320), (320,320), (9999,9999), (None,0)]:
         g = rootwell()
         g.w('run_met', 127)
+        put(g, 'run_bank', balance or 0)
         for i, row in enumerate(prices):
-            g.w('run_up', len(row)-int(i==0 and not complete), i)
+            g.w('run_up', len(row)-int(i == 0 and balance is not None), i)
         for _ in range(2):
             g.clear()
             g.step(4)
             die(g)
-            eq((g.wax('run_bank'), g.wax('run_banked')), (0 if complete else 320, 0))
+            eq((g.wax('run_bank'), g.wax('run_banked'), g.wax('smoke_wax')), (expected, 0, 0))
             g.crossing(1)
         g.p.stop(False)
-    print('Deathless rests with and without forge, no stacked floor or credit after completion')
+        print('bank', balance, 'after two empty deaths', expected)
+    for attempts, count in [(empty, 3), (early, 4)]:
+        g = losses(attempts)
+        eq(sum(g.r('run_up', i) for i in range(8)), count)
+        g.p.stop(False)
 
 
 if __name__ == '__main__':
     for case in sys.argv[1:]:
-        {'curve': curve, 'shops': shops, 'stands': stands}[case]()
+        {'curve': curve, 'cap': cap, 'shops': shops, 'stands': stands}[case]()
