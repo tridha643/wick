@@ -176,7 +176,9 @@ def trial(args, film=None):
         y = floor - 16 + signed(rom[bounds + 4 * i + 2])
         return y, y + rom[bounds + 4 * i + 3]
 
-    ranges = [(floor - 20, floor - 6)] if weapon == "spark" else [span(i) for i in (0, 1, 9, 10)]
+    # First and up strokes. The Pin now uses its third box on the fifth frame.
+    rows = (0, 1, 2, 9, 10, 11) if gear[weapon] == 0 else (0, 1, 9, 10)
+    ranges = [(floor - 20, floor - 6)] if weapon == "spark" else [span(i) for i in rows]
     # Old ROMs turn the cloak hard only while a blade is active.
     cloak = table("snuf_cloak")
     shot_only = rom[cloak + 3 : cloak + 6] == bytes([0xFA, SYM["hit_on"] % 256, SYM["hit_on"] // 256])

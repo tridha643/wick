@@ -130,29 +130,39 @@ def pixels(i,d):
  def check(_):
   g.flush()
   if not g.r('hit_on') or not g.r('cut'):return
-  pts=[]
+  pts=[];bright=[]
   for j in range(0,g.r('oam_i'),4):
    y,x,t,c=m[0xc000+j:0xc004+j]
    if not 218<=t<240 or not y:continue
    for v in range(16):
     a=0x8000+t*16+2*v;bits=m[0,a]|m[0,a+1]
     for u in range(8):
-     if bits&(128>>u):pts.append((x-8+(7-u if c&32 else u)+g.r('cam_x'),y-16+v+g.r('cam_y')))
-  assert pts,(i,d,g.r('cut'),g.r('arm_arc'))
+     if bits&(128>>u):
+      pt=(x-8+(7-u if c&32 else u)+g.r('cam_x'),y-16+v+g.r('cam_y'))
+      pts.append(pt)
+      if m[0,a+1]&(128>>u):bright.append(pt)
+  assert bright,(i,d,g.r('cut'),g.r('arm_arc'))
   box=[g.r('hit_x'),g.r('hit_y')];box.extend((box[0]+g.r('hit_w')-1,box[1]+g.r('hit_h')-1))
-  got=[f(axis) for f in (min,max) for axis in zip(*pts)]
-  err=[abs(a-b) for a,b in zip(box,got)]
-  # The Match is held against his side: its box starts at his middle, behind the ink.
-  if i==2 and not g.r('cut_aim'):near=2*d;assert err[near]<=20;err[near]=0
-  assert max(err)<=2,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err)
+  # Colours 2 and 3 may run two pixels past the box, except towards his hand, where trails are free.
+  # The box may reach four pixels beyond the whole drawing, including its dark outline.
+  edges=lambda points:[f(axis) for f in (min,max) for axis in zip(*points)]
+  ink,lit=edges(pts),edges(bright)
+  near=2*d
+  for k,sign in enumerate((-1,-1,1,1)):
+   # The Match still hits along the shaft against his side.
+   limit=20 if i==2 and not g.r('cut_aim') and k==near else 4
+   assert (box[k]-ink[k])*sign<=limit,(i,d,g.r('arm_arc'),g.r('cut'),box,ink,k)
+   assert k==near or (lit[k]-box[k])*sign<=2,(i,d,g.r('arm_arc'),g.r('cut'),box,lit,k)
   seen.add(g.r('arm_arc')//3)
  g.p.hook_register(0,SYM['after_vblank'],check,None)
+ # The Fishhook normally goes straight from its first stroke to its last. Exercise its spare picture too.
+ if i==4:g.w('w_steps',3);g.step()
  for j in range(g.r('w_steps')):
   g.press('a',n=2);g.step((g.r('w_every') if j+1<g.r('w_steps') else g.r('w_pause'))-2)
  g.step(4);g.w('layout',0);g.step(2);g.press('up','b',n=2);g.step(34)
  g.w('py',49);g.w('vy',0);g.step(2);g.press('down','b',n=2);g.step(18)
  # The needles' third and fourth stab have rows of their own.
- eq(seen,{i*5+j for j in ([0,2,3,4] if i==4 else range(5))}|({40,41} if i==1 else set()),f'poses {i}/{d}')
+ eq(seen,{i*5+j for j in range(5)}|({40,41} if i==1 else set()),f'poses {i}/{d}')
 def palette(g,i,d,ready):
  # Read the palette in actual handheld OAM on both halves of the pulse.
  colours=set()

@@ -428,7 +428,9 @@ def boss_fight_from_door_to_door():
     # body: a clink and no damage
     def at(x,*k):
         g.w('px',x); g.w('py',144); g.w('inv',100); g.w('face',0); g.step(1); g.press(*k,n=3); g.w('inv',100); g.step(9)
-    at(186,'b'); eq(g.r('boss_hp'),60*Q,'its body is hard'); g.step(20)
+    # Lift the head clear of the Pin's higher sweep so the cut only meets straw.
+    g.w('boss_y',138); at(186,'b'); eq(g.r('boss_cut'),g.r('cut_id'),'the body took the cut')
+    eq(g.r('boss_hp'),60*Q,'its body is hard'); g.w('boss_y',144); g.step(20)
     at(200,'up','b'); eq((g.r('boss_hp'),g.r('glow')),(58*Q,1),'its head is soft'); eq(153<=bar()<=155,True,'the bar follows'); g.step(14)
     # its warning lasts 32 frames and comes before anything hurts
     while st()!=1: g.step(1)
@@ -451,7 +453,7 @@ def boss_fight_from_door_to_door():
 def boss_slam_can_be_clashed():
     g=G(boot=150); g.goto(YARD,60,144); g.w('masks',4)
     while g.r('boss_state')!=1: g.step(1)
-    g.w('px',172); g.w('py',144); g.w('face',0)
+    g.w('px',164); g.w('py',144); g.w('face',0)   # reach the fist but not the head
     while g.r('boss_ram')>3 or g.r('boss_state')!=1: g.step(1)
     glow=g.r('glow'); g.hold('b'); g.step(12); g.hold(); eq((g.r('boss_state'),g.r('masks'),g.r('boss_hp')),(3,4,60*Q),'broken off, nobody hurt'); assert g.r('boss_ram')>45 and g.r('inv')>0; eq(g.r('glow'),glow+1)
 @proof
@@ -1598,7 +1600,8 @@ def a_new_name_never_loses_a_letter():
     for n in range(23):
         w,src,hi,upper=row(n); wide=max(wide,upper or w,w-upper)
         for i,(k,dx,dy) in enumerate(crowd): g.put(i,k,80+dx,80+dy,120,1); g.a(i,'open',200)
-        for k,v in dict(pw_badge=n,pw_wide=w,pw_src=src,pw_src_hi=hi,pw_split=upper,pw_follow=1,pw_life=60,power_pop=3,pw_ink=15,pw_draw_at=g.r('frame'),pw_dirty=BANK['pw_text0'],inv=129).items(): g.w(k,v)
+        # Start at the maximum chain so a rank announcement cannot replace the name under test.
+        for k,v in dict(power_chain=9,pw_badge=n,pw_wide=w,pw_src=src,pw_src_hi=hi,pw_split=upper,pw_follow=1,pw_life=60,power_pop=3,pw_ink=15,pw_draw_at=g.r('frame'),pw_dirty=BANK['pw_text0'],inv=129).items(): g.w(k,v)
         seen=0
         for f in range(24):
             g.w('px',80); g.hold(*(['b'] if f%8<3 else [])); g.step(1); lost,asked=on_lines(g.p.memory,lambda t,b:b&8 and t<18); eq(lost,0,(n,f)); seen+=asked>0

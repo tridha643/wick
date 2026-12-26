@@ -81,9 +81,9 @@ const BURST_SHAKE: u8 = 8
 const CREEPS: u8 = 24
 const ACTORS: u8 = 12
 
-/// What every stroke of every blade hits: left, right, top and bottom from the point between his feet, right and bottom included.
+/// The minimum each stroke covers: left, right, top and bottom from the point between his feet, right and bottom included.
 /// Two for each stroke, first, second, last, up and down: its first three frames, then the rest. They were once measured from the art.
-/// The art changes, these don't: `blade_moves.py` draws the solid part of each stroke to fit them.
+/// `blade_moves.py` fits the solid part here. At build time the bright sweep can extend the hit beyond it.
 const BOXES: [(i64, i64, i64, i64); 84] = [
     // Pin
     (4, 26, -26, -4), (4, 26, -26, -4),
@@ -177,7 +177,7 @@ fn looks(blade: str) -> [str; 8] {
 }
 
 pub fn blades() -> Vec<pepper.knight.Blade> {
-    // The old tile fields are unused. Reach-in uses the extended silhouette. Actual contact is in `BOXES`.
+    // The old tile fields are unused. Reach-in uses the extended silhouette. Actual contact is in `arm_bounds`.
     let arc = pepper.knight.Arc { tile: "arc_side", wide: 0, high: 0, x: 0, y: 0 }
     [
         pepper.knight.Blade {
@@ -854,7 +854,7 @@ fn byte(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
 
 /// Sprite lists are already relocated when tables() returns. A box is relative to
 /// the cell corner. The left-facing counterpart starts at 16 - left - width.
-fn ink_bounds(p: pepper.sm83.Asm, i: u64) -> [i64; 4] {
+fn ink_bounds(p: pepper.sm83.Asm, i: u64, bright: bool) -> [i64; 4] {
     let row = pepper.knight_rooms.place(p,"weapon_arcs") + i*8
     let art = pepper.knight_rooms.place(p,"weapon_tiles_arcs$i")
     let list = pepper.knight_rooms.place(p,"weapon_sprites_arcs$i")
@@ -867,7 +867,7 @@ fn ink_bounds(p: pepper.sm83.Asm, i: u64) -> [i64; 4] {
         let y = signed(p.rom[list+j*4])
         for v in 0..16u64 {
             let at = art + j*32 + v*2
-            let bits = p.rom[at] | p.rom[at+1]
+            let bits = if bright { p.rom[at+1] } else { p.rom[at] | p.rom[at+1] }
             for u in 0..8u8 {
                 if bits & (128u8 >> u) != 0 {
                     let dx = x + u.to_i64()
@@ -895,13 +895,33 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     }
     p.label("arm_marks")
     for blade in MARKS { p.op(blade) }
+    let shows = pepper.knight_rooms.place(p,"arm_shows")
+    let strokes = pepper.knight_weapons.strokes()
+    let weapons = blades()
     p.label("arm_bounds")
     for i in 0..LUNGE_ENDS {
         if i < 126 && i/15 != pepper.knight_weapons.MATCH.to_u64() {
             let b = BOXES[i/3*2 + if i%3 == 0 { 0 } else { 1u64 }]
-            p.op([byte(b.0+6),byte(b.1-b.0+5),byte(b.2+14),byte(b.3-b.2+5)])
+            // Keep the old two pixels of padding. Grow only where bright ink (colours 2 and 3)
+            // would stick out by more than two. A handle or a trail on his side never adds reach.
+            let right = b.1+2
+            let top = b.2-2
+            let bottom = b.3+2
+            let first = shows + i/3*SHOWN + strokes[i/3].wind.to_u64()
+            // The needles have two more stabs after the eight sets of five.
+            let blade = if i >= 120 { pepper.knight_weapons.NEEDLES.to_u64() } else { i/15 }
+            for frame in 0..weapons[blade].active.to_u64() {
+                let row = if i < 15 { frame/2 } else if frame < 3 { 0u64 } else if frame == 5 { 2u64 } else { 1u64 }
+                if row == i%3 {
+                    let ink = ink_bounds(p,p.rom[first+frame].to_u64(),true)
+                    if ink[1]-2 > right { right = ink[1]-2 }
+                    if ink[2]+2 < top { top = ink[2]+2 }
+                    if ink[3]-2 > bottom { bottom = ink[3]-2 }
+                }
+            }
+            p.op([byte(b.0+6),byte(right-b.0+3),byte(top+16),byte(bottom-top+1)])
         } else {
-            let b = ink_bounds(p,i)
+            let b = ink_bounds(p,i,false)
             // He holds the match against his side, so a creature right up against him is on the shaft as well.
             if (i >= MATCH_ARCS.to_u64() && i < MATCH_ARCS.to_u64()+9) || i >= LUNGE_ROWS.to_u64() { b[0] = 2 }
             p.op([byte(b[0]+6),byte(b[1]-b[0]+5),byte(b[2]+14),byte(b[3]-b[2]+5)])
@@ -1059,8 +1079,22 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.op([0x47])
     p.when(.Z) { p => p.call("match_strikes") }
     p.load("arm_arc")
-    p.op([0x4F,0x78,0xFE,3])
-    p.when(.NC) { p => p.op([0x0C]) }
+    // B counts from first contact. The Pin changes every two frames, the others
+    // after three and again on the sixth. The Match and lunges still take two rows.
+    p.op([0x4F])
+    p.cp(15)
+    p.when_else(.C,{ p => p.op([0x78,0xCB,0x3F,0x81,0x4F]) },{ p =>
+        p.op([0x78,0xFE,3])
+        p.when(.NC) { p =>
+            p.op([0x0C])
+            p.cp(5)
+            p.when(.Z) { p =>
+                p.load("blade")
+                p.cp(pepper.knight_weapons.MATCH)
+                p.when(.NZ) { p => p.op([0x0C]) }
+            }
+        }
+    })
     p.op([0x69,0x26,0,0x29,0x29])
     p.de("arm_bounds")
     p.op([0x19,0x46,0x23,0x4E,0x23])
