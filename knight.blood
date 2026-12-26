@@ -70,6 +70,9 @@ const MOST_GLOW: u8 = 15
 const MOST_MASKS: u64 = 10
 
 const DASH_FRAMES: u8 = 12
+/// The dash needs this long before the next one on the ground, and two taps this close together ask for it.
+const DASH_REST: u8 = 16
+const TAP_WINDOW: u8 = 14
 /// The roll: three pixels a frame, then two. Nothing alive can hurt it.
 const ROLL_FRAMES: u8 = 24
 const ROLL_FAST: u8 = 12
@@ -589,7 +592,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("feet_x feet_y p_x p_y p_tile p_flip p_paint")
     p.array("pictures", pepper.knight_art.HERO_TILES.len() * PICTURE_BYTES)
     p.vars("page_up send_page")
-    p.vars("jump_wait jump_down cut_wait cut_aim_wait dash_wait dash_time dashed winged")
+    p.vars("jump_wait jump_down cut_wait cut_aim_wait dash_wait dash_time dash_rest dashed winged tap_side tap_wait")
     p.vars("cut cut_id cut_aim cut_face cut_step cut_next heavy step_in haste chain_wait stop_used glow_used cut_spent hit_on hit_x hit_w hit_y hit_h body_x body_w body_y body_h")
     p.vars("push push_dir stagger inv masks glow b_hold b_use gun_ok want_gun want_heal gun_aim hold_jump take gun_wait embers kindle kills kill_wait pin_flash safe_x safe_y")
 
@@ -2038,6 +2041,17 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
             p.add_var("room_bottom")
         })
         p.store("py")
+        // A doorway that shut behind him has no room for him, so he stands a cell further in.
+        p.load("dir")
+        p.op([0x5F])
+        p.call("door_shut")
+        p.when(.NZ) { p =>
+            p.load("dir")
+            p.test_a()
+            p.load("px")
+            p.when_else(.Z, { p => p.add(15) }, { p => p.sub(15) })
+            p.store("px")
+        }
     }, { p =>
         p.op([0xF5])
         p.when_else(.Z, { p => p.op([0x0E, 0]) }, { p =>
@@ -3985,6 +3999,10 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     // buttons are not.
     p.label("decode")
     zero(mut p, "want_gun want_heal hold_jump take gun_aim")
+    // In both layouts, the same side twice in a row is the dash.
+    p.load("press")
+    p.and(KEY_LEFT | KEY_RIGHT)
+    p.when(.NZ) { p => p.call("tapped") }
     p.load("layout")
     p.test_a()
     p.jump_if(.NZ, "decode_two")
@@ -4081,6 +4099,24 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.set("gun_aim", AIM_UP)
     p.ret()
 
+    // Side A was pressed. Twice in a row, it's a dash.
+    p.label("tapped")
+    p.op([0x47])
+    p.load("tap_wait")
+    p.test_a()
+    p.jump_if(.Z, "first_tap")
+    p.load("tap_side")
+    p.op([0xB8])
+    p.jump_if(.NZ, "first_tap")
+    p.set("dash_wait", JUMP_BUFFER)
+    zero(mut p, "tap_wait")
+    p.ret()
+    p.label("first_tap")
+    p.op([0x78])
+    p.store("tap_side")
+    p.set("tap_wait", TAP_WINDOW)
+    p.ret()
+
     p.label("want_jump")
     zero(mut p, "jump_down")
     p.set("jump_wait", JUMP_BUFFER)
@@ -4101,6 +4137,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
                 p.load("abilities")
                 p.and(CAN_DASH)
                 p.when(.NZ) { p =>
+                    p.load("keys")
+                    p.and(KEY_LEFT | KEY_RIGHT)
+                    p.store("tap_side")
                     p.set("dash_wait", JUMP_BUFFER)
                     p.ret()
                 }
@@ -4404,7 +4443,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("player")
-    for timer in ["inv", "jump_wait", "cut_wait", "dash_wait", "stagger", "pin_flash", "chain_wait", "gun_wait", "haste", "roll_want", "roll_wait", "after_roll", "smoulder", "landed", "turning", "healed", "finishing"] { p.tick_down(timer) }
+    for timer in ["inv", "jump_wait", "cut_wait", "dash_wait", "dash_rest", "tap_wait", "stagger", "pin_flash", "chain_wait", "gun_wait", "haste", "roll_want", "roll_wait", "after_roll", "smoulder", "landed", "turning", "healed", "finishing"] { p.tick_down(timer) }
     p.call("decode")
 
     // Resting: any other button gets up.
@@ -4524,28 +4563,22 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
 
     p.load("dash_wait")
     p.test_a()
-    p.when(.NZ) { p =>
-        p.load("dashed")
-        p.test_a()
-        p.when(.Z) { p =>
-            p.set("dashed", 1)
-            p.set("dash_time", DASH_FRAMES)
-            p.load("keys")
-            p.and(KEY_LEFT)
-            p.when(.NZ) { p => p.a(1) }
-            p.store("dir")
-            p.store("face")
-            zero(mut p, "dash_wait vy vfrac bounce")
-            p.call("say_dash")
-        }
-    }
+    p.when(.NZ) { p => p.call("start_dash") }
     p.load("dash_time")
     p.test_a()
     p.when(.NZ) { p =>
-        p.dec("dash_time")
-        p.op([0x7E, 0xE6, 1])
-        p.add(3)
-        p.jump("walk_steps")
+        // One begun on the ground ends where the ground does.
+        p.load("dashed")
+        p.op([0x47])
+        p.load("ground")
+        p.op([0xB0])
+        p.when(.NZ) { p =>
+            p.dec("dash_time")
+            p.op([0x7E, 0xE6, 1])
+            p.add(3)
+            p.jump("walk_steps")
+        }
+        zero(mut p, "dash_time")
     }
 
     p.label("running")
@@ -4601,6 +4634,32 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.dec("steps")
     p.jump_if(.NZ, "walk_loop")
     p.ret()
+
+    // Anyone can dash on the ground. In the air it takes the ability, and there's one until he lands.
+    p.label("start_dash")
+    p.load("ground")
+    p.test_a()
+    p.when_else(.NZ, { p => p.load("dash_rest") }, { p =>
+        p.load("abilities")
+        p.and(CAN_DASH)
+        p.ret_if(.Z)
+        p.load("dashed")
+    })
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("ground")
+    p.op([0xEE, 1])
+    p.store("dashed")
+    p.set("dash_time", DASH_FRAMES)
+    p.set("dash_rest", DASH_FRAMES + DASH_REST)
+    p.set("speed", RUN_TOP)
+    p.load("tap_side")
+    p.and(KEY_LEFT)
+    p.op([0x0F])
+    p.store("dir")
+    p.store("face")
+    zero(mut p, "dash_wait vy vfrac bounce")
+    p.jump("say_dash")
 
     // The roll starts on the frame it's asked for, whatever the swing was doing, and keeps the chain's place.
     p.label("start_roll")
@@ -4932,7 +4991,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
             }
             p.call("end_roll")
         }
-        zero(mut p, "cut_wait cut_spent stop_used glow_used finishing")
+        zero(mut p, "cut_wait cut_spent stop_used glow_used finishing dash_time")
         p.set("cut", 1)
         p.assign("cut_face", "dir")
         p.store("face")
@@ -9014,10 +9073,10 @@ priv fn pause_page(layout: u64) -> [str; 16] {
             " SLASH            A",
             " SHOOT    HOLDING A",
             " ROLL        DOWN B",
+            " DASH TAP SIDE TWICE",
             " HEAL   HOLD DOWN A",
             " AIM     UP OR DOWN",
             " TAKE            UP",
-            "",
             "",
             " LEFT OR RIGHT",
             " SWAPS THE LAYOUT",
@@ -9033,10 +9092,10 @@ priv fn pause_page(layout: u64) -> [str; 16] {
             " SLASH            A",
             " SHOOT       HOLD B",
             " ROLL        DOWN B",
+            " DASH TAP SIDE TWICE",
             " HEAL   HOLD DOWN A",
             " AIM    AIR UP DOWN",
             " TAKE        SELECT",
-            "",
             "",
             " LEFT OR RIGHT",
             " SWAPS THE LAYOUT",
