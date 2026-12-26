@@ -208,6 +208,80 @@ MOVES['needles'] = dict(
     dash=Stroke(0, run(ned_dash, range(2), (2, 2)), [('ned_dash', 12)], 'swing'),
     skid=Stroke(0, run(ned_dash, range(2, 4), (3, 3)), [('ned_skid', 12)], 'swing'))
 
+# ==== the Fishhook: he casts it, it bites, and he hauls. A line that snaps taut and one enormous barb ====
+pose('hook_w1', torso=-10, near=(-30, -46), far=(46, 4), arm=(-70, -118), off=(58, 92), x=-1, tail=((6, 4), (20, 4), (32, 4)), look='mean', head=4)
+pose('hook_w2', torso=-24, near=(-18, -44), far=(62, 4), arm=(-138, -186), off=(74, 100), x=-3, tail=((22, 4), (40, 4), (56, 4)), look='shut', head=8)
+pose('hook_a1', torso=44, near=(-62, -70), far=(90, 0), arm=(66, 94), off=(-88, -122), x=2, tail=((-108, 4), (-122, 4), (-130, 4)), look='mean')
+pose('hook_a2', torso=-30, near=(-8, -40), far=(66, 12), arm=(40, 108), off=(56, 120), x=-3, tail=((34, 4), (50, 4), (64, 4)), look='shut', head=8)
+pose('hook_a3', torso=-16, near=(-20, -44), far=(56, 6), arm=(4, 98), off=(18, 108), x=-1, tail=((10, 4), (22, 4), (30, 4)), look='mean', head=4)
+pose('hook_c1', torso=26, near=(-52, -62), far=(82, -4), arm=(96, 126), off=(70, 116), x=2, tail=((-88, 4), (-104, 4), (-116, 4)), look='mean')
+pose('hook_c2', torso=-20, near=(-30, -42), far=(44, 12), arm=(112, 142), off=(128, 160), x=1, tail=((-8, 4), (4, 4), (18, 4)), look='shut', head=-4, foot=(40, 0))
+pose('hook_up', torso=-8, near=(-28, -36), far=(34, 4), arm=(92, 170), off=(-48, -24), tail=((-16, 5), (-4, 5), (6, 4)), look='mean', head=-8, foot=(50, 10))
+pose('hook_down', torso=26, near=(56, -80), far=(86, -52), arm=(12, 6), off=(-120, -140), y=14, tail=((-118, 5), (-136, 5), (-150, 4)), look='mean', foot=(36, 30))
+airborne('hook_air_a', 'hook_a1'); airborne('hook_air_c', 'hook_c1'); airborne('hook_air_d', 'hook_c2')
+
+def barb(n=11, r=4.2, w=1.3):
+    """The hook: eye, shank along u, the bend at its end and the point coming back under it, with its barb."""
+    def shape(u, v):
+        a = np.zeros(u.shape, np.uint8); d = np.hypot(u - n, v - r); shank = (u > 0) & (u <= n) & (np.abs(v) < w); bend = (np.abs(d - r) < w) & (u > n); point = (u <= n) & (u > n - 4.5) & (np.abs(v - 2 * r) < w * np.clip((u - n + 5) / 4, .3, 1))
+        spur = (np.abs((u - n + 2.5) + (v - 2 * r + 1.8)) < .9) & (v > 2 * r - 3.4) & (v < 2 * r); a[shank | bend | point | spur] = 2; a[(shank & (v < 0)) | (bend & (d > r)) | (point & (v > 2 * r)) | spur] = 3
+        eye = np.hypot(u + 1, v); a[eye < 2.1] = 3; a[eye < .8] = 1; return a
+    return shape
+def cord(p, a, b, wave=0, n=1.5, phase=0, c=3, solid=False):
+    """The line: dead straight when he hauls, wavy when nothing pulls."""
+    p.path([(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + wave * math.sin(math.pi * t) * math.sin(t * n * 2 * math.pi + phase)) for t in np.linspace(0, 1, 30)], c, .5, not solid)
+def ticks(p, x, y, n=3):
+    """What a jerk shakes off the line."""
+    for d in (-1, 1): p.line((x, y + 4 * d), (x + n, y + (4 + n) * d), 3, .5, True)
+def cast(k):
+    """The first: thrown from far behind him, it goes over whoever is there and closes behind them. Then he hauls."""
+    p = Pic(); h, g = hand('hook_a1'), hand('hook_a2'); box = (22, 56, -29, -12)
+    if k == 0: p.thing(barb(), hand('hook_w1'), 196, True)
+    if k == 1: p.thing(barb(), hand('hook_w2'), 258, True); p.arc((-4, -24), 27, 176, 240, .6, 2, True)
+    if k == 2: p.leaf((13, -20), (52, -25), 9, 4, peak=.7, core=.62, hurts=box); p.moon((48, -20.4), 7.4, -100, 165, 5, None, peak=.4, tip=1.6); p.line((41, -15), (44, -19), 3, .9); cord(p, h, (24, -21))
+    if k == 3: p.arc((33, 12), 39.5, -108, -64, .8, 3, True); p.thing(barb(22, 4.2, 1.9), (28, -21.4), 0, sharp=True); cord(p, h, (26, -20)); ticks(p, 58, -17)
+    if k == 4: p.thing(barb(), (25, -21), 0); cord(p, g, (23, -21)); cord(p, (g[0], g[1] + 1), (23, -20), c=2); ticks(p, 41, -17, 4)
+    if k == 5: p.thing(barb(), (16, -19), 4); cord(p, g, (14, -19), 1.5, 1)
+    if k == 6: p.thing(barb(), hand('hook_a3'), 24)
+    return p
+def rip(k):
+    """The second: up from the floor through them, and the end of it curls over like the hook it is."""
+    p = Pic(); h, g = hand('hook_c1'), hand('hook_c2'); c = (10.5, -17.5); hurts = (-76, 78); a, b = 92, -96; top = (9.5, -31)
+    if k == 0: p.moon(c, 27, a, b, 13, hurts, peak=.55, tip=2, squash=.72); p.moon(top, 6, -60, -190, 4, (0, 0), peak=.4, tip=1.4); cord(p, h, (12, -24))
+    if k == 1: p.moon(c, 27, a, b, 10, (-76, 8), peak=.68, tip=2, eaten=.24, squash=.72); p.moon(top, 6, -60, -200, 4, (0, 0), peak=.4, tip=1.4); cord(p, h, (12, -24))
+    if k == 2: p.arc(c, 26, -96, 40, 1., 3, True, squash=.72); p.arc(c, 24, -80, 10, .6, 2, True, squash=.72); p.thing(barb(), g, -52, True)
+    if k == 3: p.arc(c, 26, -96, -40, .6, 3, True, squash=.72); p.thing(barb(), g, -68, True)
+    if k == 4: p.thing(barb(), g, -76, True)
+    return p
+def up(k):
+    """Straight up on its line, and it catches on whatever is there."""
+    p = Pic(); h = hand('hook_up'); x = h[0]
+    if k == 0: p.leaf((2, -22), (1, -54), 7, -1, peak=.66, core=.62, hurts=(-9, 5, -58, -26)); p.moon((-3, -51), 6.8, 20, -185, 5, None, peak=.4, tip=1.5); p.line((-7, -44), (-4, -47), 3, .8); cord(p, h, (2, -30))
+    if k == 1: p.thing(barb(16, 4, 1.8), (4, -38), -90, True, sharp=True); cord(p, h, (4, -37), solid=True); p.arc((-3, -51), 9.5, -150, -20, .6, 3, True)
+    if k == 2: p.thing(barb(), (x + 2, -41), -90, True); cord(p, h, (x + 2, -40)); p.arc((-3, -51), 12, -120, -50, .5, 2, True)
+    if k == 3: p.thing(barb(), (x + 1, -35), -94, True); cord(p, h, (x + 1, -34), 1, 1)
+    if k == 4: p.thing(barb(), h, -98, True)
+    return p
+def drop(k):
+    """Let go like an anchor."""
+    p = Pic(); h = hand('hook_down'); x = h[0]
+    if k == 0: p.leaf((11, -12), (12, 13), 7, 1, peak=.62, core=.62, hurts=(1, 15, -9, 18)); p.moon((8, 10.5), 6.8, -15, 185, 5, None, peak=.4, tip=1.5); p.line((2, 4), (5, 7), 3, .8); cord(p, h, (11, -6))
+    if k == 1: p.thing(barb(12, 4, 1.8), (7, 1), 90, sharp=True); cord(p, (7, -9), (7, 0), solid=True); cord(p, h, (7, -9)); p.arc((3, 11), 10, 20, 160, .6, 3, True)
+    if k == 2: p.thing(barb(), (6, 0), 90); cord(p, h, (6, -1)); p.arc((3, 11), 13, 50, 130, .5, 2, True)
+    if k == 3: p.thing(barb(), ((x + 6) / 2, -4), 88); cord(p, h, ((x + 6) / 2, -5), 1, 1)
+    if k == 4: p.thing(barb(), h, 84)
+    return p
+def hook_marks(p, k, a, b):
+    """A gash that ends in the barb's own little curl, then only its two ends."""
+    if k == 0: p.leaf((1, 1), (12, 11), 4, 1, core=1.); p.arc((9.5, 11), 3.6, -30, 150, .9); p.edge()
+    if k == 1: p.leaf((1, 1), (12, 11), 2.6, 1, core=1., cut=(.5, 1.)); p.arc((9.5, 11), 3.6, 0, 120, .7); p.dots((13, 4, 3), (10, 2, 3), (15, 8, 2)); p.edge()
+MARKS['hook'] = hook_marks
+HOOK_CAST = run(cast, range(7), (2, 3, 3, 3, 2, 2, 4)); HOOK_BODY = [('hook_w1', 2), ('hook_w2', 3), ('hook_a1', 6), ('hook_a2', 4), ('hook_a3', 8)]
+MOVES['hook'] = dict(first=Stroke(5, HOOK_CAST, HOOK_BODY, 'swing', [('hook_air_a', 12)]), second=Stroke(5, HOOK_CAST, HOOK_BODY, 'swing', [('hook_air_a', 12)]),
+    heavy=Stroke(0, run(rip, range(5), (3, 3, 1, 1, 4)), [('hook_c1', 5), ('hook_c2', 10)], 'flare', [('hook_air_c', 5), ('hook_air_d', 7)]),
+    up=Stroke(0, run(up, range(5), (3, 3, 1, 1, 2)), [('hook_up', 9), ('up_3', 6)], 'rise'),
+    down=Stroke(0, run(drop, range(5), (3, 3, 1, 1, 2)), [('hook_down', 12)], 'fall'))
+
 # ==== the Bell hammer: it's heavier than he is. He drags it, it drags him, and it rings ====
 def bell(n=17, r=7.5, stick=True):
     """A brass bell on a stick, its mouth on the side that hits (across, v > 0)."""

@@ -145,7 +145,7 @@ const MARKS: [[u8; 5]; 8] = [
     [CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL],
     [0, 0, 0, 0, 0],
     [CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK],
-    [0, 0, 0, 0, 0],
+    [CUT_MARK, CUT_MARK, CUT_MARK | MARK_FLIP, CUT_MARK | MARK_FLIP, CUT_MARK],
     [0, 0, 0, 0, 0],
     [CUT_MARK, CUT_MARK, CUT_MARK | MARK_LEVEL, CUT_MARK, CUT_MARK],
     [CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL, CUT_MARK | MARK_LEVEL],
@@ -203,7 +203,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         pepper.knight.Blade {
             id: pepper.knight_weapons.HOOK, name: "Fishhook", says: "HOOK, THEN HIT", crit: "arm_ready",
             damage: 2, heavy: 4, steps: 2, every: 15, pause: 18, active: 6, knock: 7, shove: 8, stun: 22,
-            near: box(8,27,48,17), far: box(15,39,21,38), moves: ["thrust","thrust","slash_b","air_a","air_b","slash_b","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(8,27,48,17), far: box(15,39,21,38), moves: looks("hook"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.WHIP, name: "Thorn whip", says: "HIT WITH THE TIP", crit: "arm_ready",
