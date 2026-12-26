@@ -117,12 +117,16 @@ def part_of(o):
     n=own(o[2])
     for a,e,who in PARTS:
         if n is not None and a<=n<e: return who[0] if len(who)==1 else who[0] if (o[3]&0x20)==0 else who[1]
+def same_rolls(g,seed):
+    "The game's dice mix in the console's timer, so any build a few cycles off fights another fight. From here on every build gets these rolls."
+    rolls=random.Random(seed); mixed=SYM['random']+12; assert g.p.memory[mixed]==0xA8,'the dice have changed'
+    g.p.hook_register(BANK['random'],mixed,lambda _:setattr(g.p.register_file,'A',rolls.randrange(256)),None)
 @proof
 def sprites():
     "at most 40 sprites and 24 of the boss's, and no part gone for more than two frames running, body included"
     worst={}; most=back=over=frames=0; line=0
     for flip,low in((0,0),(1,1)):
-        g=B(b,flip,x=100); h=H(g); m=g.p.memory; gone={}; turn=None; drew=0
+        g=B(b,flip,x=100); h=H(g); m=g.p.memory; gone={}; turn=None; drew=0; same_rolls(g,1)
         for i in range(4200):
             if low and i==60: g.w('boss_low',1)
             h.frame(); g.step(1)
@@ -151,9 +155,8 @@ def sprites():
     print('   longest gone:',{NAMES[k]:v for k,v in worst.items() if v[0]}); assert most<=40 and back<=24 and all(v[0]<=2 for v in worst.values())
 
 def boss_lines(low,seed):
-    "The boss's own lines, frame by frame, and the longest whole frame of one fight. The game's dice mix in the console's timer, so any build a few cycles off fights another fight: here every build gets the same rolls."
-    g=B(b,0,x=100); h=H(g); mark={}; m=g.p.memory; solo=[]; rolls=random.Random(seed); mixed=SYM['random']+12; assert m[mixed]==0xA8,'the dice have changed'
-    g.p.hook_register(BANK['random'],mixed,lambda _:setattr(g.p.register_file,'A',rolls.randrange(256)),None)
+    "The boss's own lines, frame by frame, and the longest whole frame of one fight"
+    g=B(b,0,x=100); h=H(g); mark={}; m=g.p.memory; solo=[]; same_rolls(g,seed)
     for l in(b[:4]+'_think',b[:4]+'_draw','parts_loop'): g.p.hook_register(BANK[l],SYM[l],lambda _,l=l:mark.setdefault(l,m[0xFF44]),None)
     for i in range(3000):
         if low and i==60: g.w('boss_low',1)
