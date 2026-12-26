@@ -1,6 +1,6 @@
 # Menu pages
 
-Designs for the pause and stall pages. `menus.py` draws each one at 160x144 from the game's own letters, palettes and icons, checks it, and writes `new/`. `old/` holds the same pages from the ROM of 26 December 2026, and `sheet.png` puts both side by side at 3x. These are drawings: `knight_pages.blood` doesn't use them yet.
+Designs for the pause and stall pages. `menus.py` draws each one at 160x144 from the game's own letters, palettes and icons, checks it, and writes `new/`. `old/` holds the same pages from the ROM of 26 December 2026, and `sheet.png` and `sheet_2.png` put both side by side at 3x. These are drawings: `knight_pages.blood` doesn't use them yet.
 
 Every page keeps the eight page palettes (0 slate, 1 steel, 2 fire, 3 grey, 4 gold, 5 green, 6 violet, 7 blue). None needs a new one. The heading, brass edge, beads and side arrows stay as the ROM draws them.
 
@@ -139,7 +139,7 @@ What he holds on the left, what lies there on the right, the same rows on both s
 
 - **Sold:** a bare spot on the shelf and no price. **Too dear:** icon, price and name in grey (3).
 - Brackets stand on the shelf round the choice. No `><`.
-- **Goods on black:** the shade of `ui_slots` taken out, so that they stand free. Each picture's own shade 0 becomes 1 while copying; nothing new in the cartridge. Or leave the slope in: then the page still works.
+- **Goods on black:** the shade of `ui_slots` taken out while copying, so that they stand free: `low = low | ~high` on each line of a tile. Nothing new in the cartridge.
 - **Tiles:** 1 new. 4 palettes, 4 sprites.
 
 ## Cabinet
@@ -189,6 +189,67 @@ The picture stays as it is, rows 0 to 10. The rows under it:
 - **No game saved:** NEW GAME in the big place, nothing under it.
 - The flames are `ui_lit`: one pixel up and back, 16 frames each.
 - **Tiles:** none new. 5 palettes, 2 sprites more than the painting's own.
+
+## Oils, choosing, giving one up, forge, temper
+
+![](new/oils.png) ![](new/choose.png) ![](new/replace.png) ![](new/forge.png) ![](new/temper.png)
+
+One page for all five: big things on the shop's shelf, the name and one line under it. No frames, no wall, no counter.
+
+| What | Where | Art |
+|---|---|---|
+| Heading | tall letters, as on the other pages | OILS, CHOOSE OIL, OLD FRIEND, GIVE UP ONE, FORGE, TEMPER |
+| Three things | x = 2, 8, 14; y = 5 | `ui_big` on black, 4x4 |
+| Two things | x = 4, 12; y = 5 | the same. A single one: x = 8 |
+| Shelf | row 9, columns 1 to 18 | `ui_plank`, gold |
+| Name | row 12, column 1 | gold |
+| What it does | row 14, column 1 | steel |
+
+- **Choice:** brackets round the 32x32 picture. No `><`, no lit bar.
+- **On black:** take the shade out while copying. For each line of a tile, `low = low | ~high` turns colour 0 into 1 and leaves the rest. The same goes for the shop.
+- **Empty slot** (oils): the last picture of `ui_big` in grey (3). With no oil at all the name is EMPTY SLOT in grey.
+- **Giving one up:** the three are his own; the name and line are those of the one he'd lose. Row 16 says what he gets: TAKE (grey) and the new oil, ending at column 18.
+- **Forge:** row 14 is LEVEL and what the forge makes of it, ending at column 18: II, `>`, III. At V only V.
+- **Tiles:** none new. At most 5 palettes, 4 sprites.
+
+## Prize doors
+
+![](new/prizes.png)
+
+| What | Where | Art |
+|---|---|---|
+| Doors | x = 3 and 11, y = 3, 6x8 | today's doors without the wall behind them |
+| Shelf | row 11, columns 1 to 18 | `ui_plank`, gold |
+| Name, what for | rows 13 and 15, column 1 | gold, steel |
+
+- Earned: door and name in gold. Not earned, or already taken: both grey (3).
+- Brackets round the door at y = 26, 48x62, so that they stay clear of the heading.
+- **Tiles:** none new. 3 palettes, 4 sprites.
+
+## Mirror
+
+![](new/mirror.png) ![](new/mirror_2.png)
+
+- The painting stays down to pixel line 103. The stand under it goes, so the glass hangs on the wall and the name gets air.
+- `<` at (1, 6) and `>` at (18, 6), gold: beside the glass, where the coats change.
+- Name at (1, 14). At (18, 14) the A key if he could wear it; nothing if he already does.
+- **New:** the name in fire (2) until he's seen it. **Locked:** the name in grey, how to earn it at (1, 16), no key. The glass goes dim as now.
+- `A WEAR` and `B BACK` go: the key says the first, and B goes back on every page.
+- **Tiles:** the A key. No sprites besides the painting's own.
+
+## Dawn
+
+![](new/dawn.png) ![](new/dawn_2.png)
+
+| Row | Left, from column 1 | Right, ending at column 18 |
+|---|---|---|
+| 12 | crown and points | time |
+| 14 | COMPLETE (grey) | 31% |
+| 16 | CREDITS (fire) | A key |
+
+- A new coat takes row 14: NEW (grey) and its name in steel.
+- The painting stays down to pixel line 91.
+- **Tiles:** the A key and the crown.
 
 ## Where the ideas come from
 
