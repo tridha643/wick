@@ -1900,8 +1900,8 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         p.when(.C) { p => p.op([0x04]) }
         p.test_a()
         p.jump_if(.NZ, "count_great_lamps")
-        p.hl("crossing_pages")
-        p.op([0x48, 0x06, 0, 0x09, 0x7E])
+        p.op([0x78])
+        p.add((AREAS * 3).to_u8())
         p.store("palette_page")
         p.ret()
     }
@@ -1912,9 +1912,6 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
     p.op([0x4F, 0x87, 0x81, 0x80])
     p.store("palette_page")
     p.ret()
-
-    let first = (AREAS * 3).to_u8()
-    p.data("crossing_pages", [0, first, first + 1, first + 2, 1])
 
     // Opens every lamp gate in the room, or every cell of kind A.
     p.label("open_gates")
@@ -10310,6 +10307,32 @@ priv fn patch(mut p: pepper.sm83.Asm, name: str, bytes: u64, to: u64) {
 
 priv fn next_bank(mut p: pepper.sm83.Asm) -> u64 { p.rom.len() / pepper.sm83.BANK_SIZE + 1 }
 
+// Cold blue, indigo, plum, amber-brown and amber. Only the masonry and metal warm up.
+// Keep the night sky blue and give the candelabra, lamp and signs their own fixed light.
+priv fn crossing_colours(lamps: u64) -> Vec<u8> {
+    let wall = [(2u16,6u16,11u16), (5,5,14), (11,5,13), (16,8,4), (21,12,2)][lamps]
+    let joint = [(1u16,4u16,8u16), (3,3,10), (8,3,10), (12,5,3), (17,9,1)][lamps]
+    let shade = [(1u16,2u16,4u16), (2,1,5), (4,1,4), (5,2,1), (7,3,1)][lamps]
+    let metal = [(5u16,11u16,16u16), (9,10,20), (17,9,16), (23,13,6), (28,18,6)][lamps]
+    let rim = [(15u16,24u16,29u16), (19,22,31), (29,20,26), (31,23,12), (31,28,16)][lamps]
+    let out: Vec<u8> = []
+    for c in [
+        wall, joint, metal, rim,
+        wall, shade, metal, (31,21,6),
+        wall, (0,1,2), joint, rim,
+        wall, (0,2,5), (4,11,19), (22,30,31),
+        wall, (4,1,3), (22,2,5), (31,14,12),
+        wall, (28,15,3), (3,1,0), (31,29,16),
+        wall, (31,19,4), (2,1,1), (31,30,18),
+        (0,1,2), (6,10,13), (29,5,7), (30,28,23),
+    ] {
+        let packed = c.0 | c.1 << 5 | c.2 << 10
+        out.push((packed & 255).to_u8())
+        out.push((packed >> 8).to_u8())
+    }
+    out
+}
+
 pub fn program() -> pepper.sm83.Asm {
     let rooms = all_rooms()
     assert pepper.knight_rooms.doors_match(pepper.knight_rooms.slice())
@@ -10414,14 +10437,9 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(3)
     p.label("area_palettes")
     for a in art { p.op(pepper.knight_art.area_palettes(a)) }
-    // The first and last are the Crossing's usual dark and lit pages. Bake the three in between
-    // with the same fade as every other room, so palette upload costs exactly the same.
-    let paints = pepper.sm83.Asm.new()
-    pepper.knight_toys.art(mut paints, 1)
-    let warmth = pepper.knight_rooms.place(paints, "toy_warmth")
-    for lamps in 1..4u64 {
-        let hub = pepper.knight_scenery.area(0)
-        for i in 0..64u64 { hub.dark.items.set(i, paints.rom[warmth + lamps * 64 + i]) }
+    for lamps in 0..5u64 {
+        let hub = pepper.knight_scenery.crossing()
+        hub.dark = crossing_colours(lamps)
         let pages = pepper.knight_art.area_palettes(hub)
         for i in 0..256u64 { p.op([pages[i]]) }
     }
