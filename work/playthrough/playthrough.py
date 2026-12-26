@@ -337,6 +337,7 @@ class Player(Route):
         _, lamp, height, *_ = self.actors(klib.GREAT)[0]
         self.land(5, 9, attack=False)
         self.land(3, 7, attack=False)
+        self.step('', 4)  # let go of the jump, or the next press isn't one
         self.move(lamp-17, height, False)
         for _ in range(20):
             self.play('5 ra6 12')
