@@ -54,17 +54,17 @@ class Pic:
         s.ink(a > 0, a, faint, fire)
         s.ink(band & (t < tail) & (CHECK | (t > tail * .6)), body, True, fire)
 
-    def moon(s, c, r, a0, a1, w, solid=None, squash=1., tilt=0, peak=.6, warm=0, eaten=0., tip=0.):
+    def moon(s, c, r, a0, a1, w, solid=None, squash=1., tilt=0, peak=.6, warm=0, eaten=0., tip=0., white=.55):
         """A crescent from a0 to a1, w thick where it's thickest, `peak` of the way along: white outside, the blade's own tint inside.
         Only what lies between the angles `solid` hurts. `warm`: a lick of his flame that thick behind it. `eaten`: how much of the
-        way from a0 on has gone already."""
+        way from a0 on has gone already. `white`: how much of it is white."""
         dx, dy = X - c[0], Y - c[1]; ct, st = math.cos(rad(tilt)), math.sin(rad(tilt)); u, v = dx * ct + dy * st, (-dx * st + dy * ct) / squash
         R = np.hypot(u, v); span = a1 - a0; t = ((np.degrees(np.arctan2(v, u)) - a0) * np.sign(span)) % 360 / abs(span); on = (t <= 1) & (t >= eaten)
         q = np.where(t < peak, t / peak, (1 - t) / (1 - peak)); th = np.maximum(w * np.sin(np.clip(q, 0, 1) * math.pi / 2) ** .8, tip or .9)
         if eaten: th = th * np.clip((t - eaten) / .2, .01, 1)
         band = on & (R <= r) & (R > r - th)
         hurts = band if solid is None else band & (((np.degrees(np.arctan2(v, u)) - min(solid)) % 360) <= abs(solid[1] - solid[0]))
-        a = np.where(R > r - np.maximum(th * .55, .9), 3, 2).astype(np.uint8); s.ink(band & ~hurts, a, True); s.ink(hurts, a)
+        a = np.where(R > r - np.maximum(th * white, .9), 3, 2).astype(np.uint8); s.ink(band & ~hurts, a, True); s.ink(hurts, a)
         if warm:
             k = np.clip((t - .12) / .3, 0, 1) * np.clip((.8 - t) / .25, 0, 1); lick = on & (R <= r - th) & (R > r - th - warm * k - .01) & (k > 0)
             s.ink(lick, np.where(R > r - th - warm * k * .4, 3, np.where(R > r - th - warm * k * .75, 2, 1)).astype(np.uint8), True, True)
@@ -118,13 +118,14 @@ class Pic:
                 for j in (-1, 1): a[y + OY + i, x + OX + j] = 2
 
     # ---- a thing held at p, turned by ang: shape(u, v) gives colours, u along it and v across, v < 0 the lit side ----
-    def thing(s, shape, p, ang, flip=False, size=1., outline=True, faint=False, fire=False):
+    def thing(s, shape, p, ang, flip=False, size=1., outline=True, faint=False, fire=False, sharp=False):
+        """`sharp`: its outline cuts through what's white behind it too."""
         s.ang = ang; ca, sa = math.cos(rad(ang)), math.sin(rad(ang)); dx, dy = (X - p[0] - .5) / size, (Y - p[1] - .5) / size
         u, v = dx * ca + dy * sa, -dx * sa + dy * ca
         a = shape(u, -v if flip else v).astype(np.uint8); lay = s.layer(faint, fire)
         if outline:
             m = a > 0; e = np.zeros_like(m); e[1:] |= m[:-1]; e[:-1] |= m[1:]; e[:, 1:] |= m[:, :-1]; e[:, :-1] |= m[:, 1:]
-            lay[e & ~m & (lay != 3)] = 1
+            lay[e & ~m & (sharp | (lay != 3))] = 1
         lay[a > 0] = a[a > 0]; s.blade |= a > 0
 
 
@@ -193,7 +194,7 @@ def pack(p, others=None):
     for cold in [settle(q, steel, others) for q in strips(steel > 0)] + rows_of(steel > 0):
         cold = sorted(cold, key=order); left = np.where(under(cold), 0, fire); lost = int((under(cold) & ~under([q for q, k in zip(cold, shown(cold, others)) if k]) & (steel > 0)).sum())
         for hot in strips(left > 0):
-            line = on_a_line(hot + cold); key = (max(0, len(hot + cold) - MOST), line > A_LINE and line, lost // 8, len(cold) + len(hot), lost, -int((left > 0).sum()))
+            line = on_a_line(hot + cold); key = (max(0, sum(map(firm, cold)) - MOST), max(0, len(hot + cold) - MOST), line > A_LINE and line, lost // 8, len(cold) + len(hot), lost, -int((left > 0).sum()))
             if best is None or key < best[0]: best = (key, hot, cold)
     _, hot, cold = best; fire = np.where(under(cold), 0, fire); a = steel + fire; n = sum(map(firm, cold))
     hot = [q for q in hot if ink((fire > 0), q) > 3]; spots = [(*q, 0) for q in cold] + [(*q, 1) for q in hot]; spare = 0

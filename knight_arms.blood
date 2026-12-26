@@ -115,7 +115,7 @@ const MARKS: [[u8; 5]; 8] = [
     [0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0],
     [0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0],
+    [CUT_MARK, CUT_MARK, CUT_MARK | MARK_LEVEL, CUT_MARK, CUT_MARK],
     [0, 0, 0, 0, 0],
 ]
 const CUT_MARK: u8 = 0x80
@@ -179,7 +179,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         pepper.knight.Blade {
             id: pepper.knight_weapons.HAMMER, name: "Bell hammer", says: "HIT THE STUNNED", crit: "arm_ready",
             damage: 4, heavy: 5, every: 22, pause: 28, active: 6, knock: 6, shove: 12, stun: 14,
-            near: box(4,48,40,48), far: box(4,48,40,48), moves: ["slash_c","slash_b","slash_c","air_a","air_b","slash_c","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
+            near: box(4,48,40,48), far: box(4,48,40,48), moves: looks("hammer"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.CAP, name: "Snuffer's cap", says: "SNUFFS THE WEAK", crit: "arm_ready",
@@ -448,10 +448,10 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.Z,"draw_held")
     p.op([0x3D,0x47])
-    // After nine frames of it, a run or a fall may have taken him out of the pose that holds the blade.
+    // After eight frames of it, a run or a fall may have taken him out of the pose that holds the blade.
     p.sub_var("arm_delay")
     p.when(.NC) { p =>
-        p.cp(9)
+        p.cp(8)
         p.when(.NC) { p =>
             p.load("anim_now")
             p.cp(pepper.knight_hero.animation_id(FIRST_LOOK))
@@ -969,6 +969,17 @@ fn marks(mut p: pepper.sm83.Asm) {
                 p.op([axis.0])
                 p.sub_var(axis.1)
                 p.store(axis.2)
+            }
+            // A blow on a boss is said to land in the middle of the stroke. The cut goes further out, where the blade is.
+            p.load("boss_phase")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.load("cut_face")
+                p.test_a()
+                p.a(10)
+                p.when(.NZ) { p => p.a(246) }
+                p.add_var("s_x")
+                p.store("s_x")
             }
             p.op([0x79])
             p.call("draw_mark")

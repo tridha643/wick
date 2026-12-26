@@ -10585,7 +10585,14 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.a(9)
-    p.when(.NZ) { p => p.add_var("arm_delay") }
+    p.when(.NZ) { p =>
+        // In the air the end of the stroke is seen as well, or the blade would be gone from his hand halfway.
+        p.load("ground")
+        p.test_a()
+        p.a(9)
+        p.when(.Z) { p => p.a(13) }
+        p.add_var("arm_delay")
+    }
     p.op([0x47, 0x79, 0xB8])
     p.when(.NC) { p =>
         // Follow-through is only for standing still.
