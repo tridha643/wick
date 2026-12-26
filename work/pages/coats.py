@@ -261,7 +261,7 @@ def unlocked(layout):
     p.shot(g,None)
     assert g.r('outfit')==0 and len(p.gifts(g,4))==2
     p.visit(g,4,1)
-    p.tap(g,'a',20)
+    p.tap(g,'b' if layout else 'a',20)
     assert len(g.find(WEAPON))==2 and len(p.gifts(g,7))==1
     choices = [g.a(i,'hits') for i in g.find(WEAPON)]
     assert choices==[g.r('run_offer',k) for k in range(2)]

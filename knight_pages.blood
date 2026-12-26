@@ -281,16 +281,21 @@ fn buttons(mut p: pepper.sm83.Asm) {
             for j in 0..16u64 { p.op([p.rom[old+i*16+j]]) }
         }
     }
-    // Set HOLD at six pixels per letter to leave one clear cell after CONTROLS.
+    // Six-pixel letters leave room for the wall moves and their buttons.
     let base = source(p,"ui_base")
-    for tile in 0..3u64 {
-        for y in 0..8u64 {
-            let bits = 0u8
-            for x in tile*8..tile*8+8 {
-                let at = base+16*glyph("HOLD".byte(x/6)).to_u64()
-                bits = (bits<<1)|((p.rom[at+y*2+1]>>(6-x%6).to_u8())&1)
+    for label in ["HOLD","WALL SLIDE","WALL KICK","FELL TO"] {
+        for tile in 0..(label.len()*6+7)/8 {
+            for y in 0..8u64 {
+                let bits = 0u8
+                for x in tile*8..tile*8+8 {
+                    bits = bits << 1
+                    if x/6<label.len() {
+                        let at = base+16*glyph(label.byte(x/6)).to_u64()
+                        bits |= (p.rom[at+y*2+1]>>(6-x%6).to_u8())&1
+                    }
+                }
+                p.op([255,bits])
             }
-            p.op([255,bits])
         }
     }
     // The up arrow on Compare is centred between two cells.
@@ -591,7 +596,17 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     for i in 0..SKINS.len() { skin(mut p,i) }
     if p.rom.len()%0x4000 > 0x1F00 { p.bank(p.rom.len()/0x4000+1) }
     p.label("pg_hud")
+    // Both the boot tiles and the pause backup need the same three-line bar.
+    // Repeat the amber edge under the bright core, including the phase notch.
     let h = pepper.knight_art.hud_tiles()
+    let hud = source(p,"hud_data")
+    for i in 0..10u64 {
+        let at = (pepper.knight_art.BOSS_BAR.to_u64()+i)*16
+        for j in 0..2u64 {
+            h.items.set(at+4+j,h[at+2+j])
+            p.rom.items.set(hud+at+4+j,h[at+4+j])
+        }
+    }
     for i in 832u64..93*16u64 { p.op([if i < h.len() { h[i] } else { 0 }]) }
     p.label("pg_common")
     let common = pepper.knight_art.common_tiles()
@@ -612,10 +627,8 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         let upper = fists[tile*16+2*j+1]
         p.op([fists[tile*16+2*j]|(255-upper),upper])
     } }
-    // The letter tiles are the only part of the old pause HUD still needed outside
-    // the compositor. Leave tile zero, the boss bar and boss overflow slots alone.
+    // The letter tiles are also used outside the compositor.
     let base = source(p,"ui_base")
-    let hud = source(p,"hud_data")
     for i in 16..52*16u64 { p.rom.items.set(hud+i,p.rom[base+i]) }
     let tall = source(p,"ui_tall")
     for label in ["CONTINUE","NEW GAME"] {
@@ -689,7 +702,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         }
         copy(mut p,"pg_${n}_top",0,TOP,if n=="card" { 8u64 } else { 41u64 })
         if n=="controls" {
-            copy(mut p,"pg_buttons",0,PICS,17)
+            copy(mut p,"pg_buttons",0,PICS,32)
         } else if n=="weapons" {
             copy(mut p,"pg_frame_edge",0,FRAME_A,8)
             copy(mut p,"pg_frame_edge",128,FRAME_B,8)
@@ -1603,16 +1616,11 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.load("pg_id")
     p.cp(TITLE)
     p.when(.Z) { p => p.load("pg_arg"); p.test_a(); p.when(.Z) { p => p.inc("pg_choice") } }
-    p.label("pg_redraw")
-    clear(mut p,"pg_marks")
+
     p.load("pg_id")
     p.cp(CABINET)
     p.when(.Z) { p =>
-        // Keep a purchase highlighted until the next move, even at its cap.
-        p.load("pg_note")
-        p.cp(4)
-        p.jump_if(.Z,"pg_draw_ready")
-        // A locked or completed upgrade has no slot. Bound the search even if
+        // Start at the first available upgrade. Bound the search even if
         // every upgrade is complete, and let the player close the empty cabinet.
         p.set("pg_k",8)
         p.label("pg_find_quote")
@@ -1627,7 +1635,25 @@ fn inputs(mut p: pepper.sm83.Asm) {
             p.jump_if(.NZ,"pg_find_quote")
         }
     }
-    p.label("pg_draw_ready")
+    p.label("pg_redraw")
+    clear(mut p,"pg_marks")
+    p.load("pg_id")
+    p.cp(WEAPONS)
+    p.when(.Z) { p =>
+        for id in RACK..ALL.to_u64() {
+            p.load("pg_choice")
+            p.cp(id.to_u8())
+            p.when(.Z) { p =>
+                extra_found(mut p,id)
+                p.when(.Z) { p =>
+                    p.load("pg_keys")
+                    p.and(3)
+                    p.jump_if(.NZ,"pg_rack_step")
+                    p.jump("pg_step")
+                }
+            }
+        }
+    }
     pepper.knight.call_far(mut p,"pg_draw")
     p.load("pg_film")
     p.test_a()
@@ -1660,6 +1686,36 @@ fn inputs(mut p: pepper.sm83.Asm) {
         p.set("pg_first",1)
         p.jump("pg_redraw")
     }
+    // Only these action menus use the selected confirm/back pair.
+    for menu in [SHOP,CHOOSE,FORGE,TEMPER,PRIZES,CABINET,SWAP] {
+        p.cp(menu)
+        p.jump_if(.Z,"pg_action_keys")
+    }
+    p.jump("pg_back")
+    p.label("pg_action_keys")
+    p.load("layout")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("pg_keys")
+        p.and(0x30)
+        p.cp(0x30)
+        p.when(.C) { p =>
+            p.test_a()
+            p.when(.NZ) { p => p.load("pg_keys"); p.xor(0x30); p.store("pg_keys") }
+        }
+    }
+    p.load("pg_id")
+    p.cp(TEMPER)
+    p.when(.Z) { p =>
+        p.load("pg_keys")
+        p.and(0x20)
+        p.when(.NZ) { p =>
+            p.assign("pg_initial","pg_hand")
+            p.set("pg_id",FORGE)
+            p.jump("pg_begin")
+        }
+    }
+    p.label("pg_back")
     p.load("pg_keys")
     p.and(0xA0)
     p.jump_if(.NZ,"pg_close")
@@ -1683,13 +1739,17 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.load("pg_keys")
     p.and(64)
     p.jump_if(.NZ,"pg_close")
-    // The rack is column-major. Only a step off its edge turns a page.
+    // Step off an edge to turn, or press A anywhere on the rack.
     p.load("pg_id")
     p.cp(WEAPONS)
     p.when(.Z) { p =>
         p.load("pg_keys")
+        p.and(16)
+        p.jump_if(.NZ,"pg_turn")
+        p.load("pg_keys")
         p.and(3)
         p.when(.NZ) { p =>
+            p.label("pg_rack_step")
             // Past the last guns come the weapons under the board, one by one.
             p.and(2)
             p.load("pg_choice")
@@ -1739,7 +1799,13 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.load("pg_keys")
         p.and(2)
-        p.when(.NZ) { p => p.set("pg_initial",ALL-1) }
+        p.when(.NZ) { p =>
+            p.set("pg_initial",12)
+            for id in RACK..ALL.to_u64() {
+                extra_found(mut p,id)
+                p.when(.NZ) { p => p.set("pg_initial",id.to_u8()) }
+            }
+        }
         p.a(WEAPONS)
     }
     p.cp(OILS)
@@ -1770,8 +1836,13 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z,"pg_idle")
     p.cp(CONTROLS)
     p.jump_if(.Z,"pg_idle")
+    for shelf in [CHOOSE,FORGE,TEMPER,SWAP,PRIZES,SHOP] {
+        p.cp(shelf)
+        p.jump_if(.Z,"pg_horizontal")
+    }
     p.cp(MIRROR)
     p.when(.Z) { p =>
+        p.label("pg_horizontal")
         p.load("pg_keys")
         p.and(3)
         p.jump_if(.Z,"pg_idle")
@@ -2157,14 +2228,17 @@ fn pages(mut p: pepper.sm83.Asm) {
         ("BOUNCE","30","30"), ("SHOOT","05","1"),
         ("ROLL","31","31"), ("HEAL","305","305"),
         ("DASH","44","44"), ("TAKE","2","BCD"),
-        ("SLIDE","645","645"), ("DROP","731","731"),
-        ("KICK","61","62"), ("LOOK","89A","89A")
+        ("","4","4"), ("DROP","31","31"),
+        ("","1","2"), ("LOOK","89A","89A")
     ]
     for i in 0..3u64 {
         p.a(142+i.to_u8())
-        cell(mut p,15+i,1,0)
+        cell(mut p,1+i,1,0)
     }
-    keys(mut p,18,1,"5")
+    keys(mut p,4,1,"5")
+    p.set("pg_color",1)
+    picture(mut p,1,14,8,1,17)
+    picture(mut p,1,16,7,1,25)
     p.load("layout")
     p.test_a()
     p.when_else(.Z,{ p => text(mut p,1,3,4,"STANDARD") },{ p => text(mut p,1,3,4,"CLASSIC") })
@@ -2174,7 +2248,7 @@ fn pages(mut p: pepper.sm83.Asm) {
         let m = moves[i]
         let y = 6+i/2*2
         let end = if i%2==0 { 9u64 } else { RIGHT }
-        text(mut p,LEFT+10*(i%2),y,1,m.0)
+        if m.0.len()>0 { text(mut p,LEFT+10*(i%2),y,1,m.0) }
         if m.1==m.2 { keys(mut p,end,y,m.1) }
         else {
             p.load("layout")
@@ -2452,12 +2526,12 @@ fn chart(mut p: pepper.sm83.Asm) {
     word(mut p,0x11,pos(2,STRIP))
     p.op([14,MAP_TEXT])
     p.call("pg_health")
-    p.a(191)
-    cell(mut p,1,FOOT,2)
-    word(mut p,0x11,pos(2,FOOT))
+    text(mut p,1,FOOT,LABEL,"GLOW")
+    word(mut p,0x11,pos(6,FOOT))
     p.load("glow")
     p.op([14,MAP_TEXT])
     p.call("pg_number_a")
+    text(mut p,11,STRIP,LABEL,"WAX")
     p.a(195)
     cell(mut p,14,STRIP,4)
     draw_digits(mut p,"wax",15,STRIP,4)
@@ -2487,9 +2561,9 @@ fn chart(mut p: pepper.sm83.Asm) {
     tile_set(mut p,"pg_flare",4,68)
     p.io(0x70,3)
     word(mut p,0x21,0xD004)
-    for v in [138u8,56,196,1,138,64,198,1] { p.op([0x36,v,0x23]) }
+    for v in [138u8,72,196,1,138,80,198,1] { p.op([0x36,v,0x23]) }
     p.io(0x70,2)
-    word(mut p,0x11,pos(8,FOOT))
+    word(mut p,0x11,pos(10,FOOT))
     p.load("run_flare_time")
     p.op([6,0,14,MAP_TEXT,0x3D])
     p.label("pg_flare_seconds")
@@ -2508,6 +2582,22 @@ fn chart(mut p: pepper.sm83.Asm) {
 }
 
 fn choices(mut p: pepper.sm83.Asm) {
+    // Same footer beneath every choice. The purse keeps the last five cells.
+    p.label("pg_buy_prompt")
+    text(mut p,3,FOOT,1,"BUY")
+    p.jump("pg_prompt")
+    p.label("pg_take_prompt")
+    text(mut p,3,FOOT,1,"TAKE")
+    p.label("pg_prompt")
+    text(mut p,10,FOOT,LABEL,"BACK")
+    p.load("layout")
+    p.add(glyph('A'))
+    cell(mut p,1,FOOT,VALUE)
+    p.a(glyph('B'))
+    p.sub_var("layout")
+    cell(mut p,8,FOOT,VALUE)
+    p.ret()
+
     p.label("pg_oils")
     p.set("pg_count",3)
     p.call("pg_skin_oils")
@@ -2544,6 +2634,7 @@ fn choices(mut p: pepper.sm83.Asm) {
             p.when(.Z) { p => p.set("pg_count",i.to_u8()) }
         }
         p.call("pg_skin_oils")
+        p.call("pg_take_prompt")
         p.load("pg_code")
         p.cp(pepper.knight_run.PAYS_START)
         p.when_else(.Z,{ p => shelf_head(mut p,"OLD FRIEND") },{ p => shelf_head(mut p,"CHOOSE OIL") })
@@ -2553,7 +2644,16 @@ fn choices(mut p: pepper.sm83.Asm) {
     p.call("pg_skin_oils")
     p.load("pg_id")
     p.cp(FORGE)
-    p.when_else(.Z,{ p => shelf_head(mut p,"FORGE") },{ p =>
+    p.when_else(.Z,{ p =>
+        shelf_head(mut p,"FORGE")
+        text(mut p,3,FOOT,1,"PICK")
+        p.call("pg_prompt")
+        text(mut p,15,12,VALUE,"FREE")
+    },{ p =>
+        p.call("pg_take_prompt")
+        p.load("run_kind")
+        p.cp(pepper.knight_run.REST)
+        p.when(.Z) { p => center(mut p,3,LABEL,"CABINET OPENS HERE") }
         p.load_at("run_cards",2)
         p.cp(255)
         p.when(.NZ) { p => p.set("pg_count",3) }
@@ -2651,8 +2751,8 @@ fn choices(mut p: pepper.sm83.Asm) {
             p.load("pg_id")
             p.cp(CABINET)
             p.when(.Z) { p =>
-                text(mut p,1,13,1,"             ")
-                text(mut p,1,13,if n.0==4 { 5u8 } else { 2u8 },n.1)
+                text(mut p,1,12,1,"             ")
+                text(mut p,1,12,if n.0==4 { 5u8 } else { 2u8 },n.1)
                 p.ret()
             }
             text(mut p,1,12,1,"                  ")
@@ -2666,13 +2766,16 @@ fn choices(mut p: pepper.sm83.Asm) {
 fn goods(mut p: pepper.sm83.Asm) {
     p.label("pg_stall")
     p.call("pg_skin_shop")
+    p.call("pg_buy_prompt")
+    // Prices are the same cache amount for every item, set by run_shop_prices.
+    text(mut p,1,4,LABEL,"WAX")
     p.set("pg_count",5)
     copy(mut p,"ui_marks",0,PICS,2)
     copy(mut p,"ui_plank",0,PICS+32,1)
     copy(mut p,"ui_base",pepper.knight_ui.piece("wax").to_u64()*16,PICS+48,1)
     p.a(131)
-    cell(mut p,14,16,4)
-    draw_digits(mut p,"wax",RIGHT-3,FOOT,4)
+    cell(mut p,14,4,4)
+    draw_digits(mut p,"wax",RIGHT-3,4,4)
     p.load("pg_choice")
     p.op([0x0F,0x0F,0x0F,0xC6,8,0x47,14,48])
     p.call("pg_cursor")
@@ -2723,6 +2826,17 @@ fn goods(mut p: pepper.sm83.Asm) {
         p.jump("pg_error")
     }
     p.label("pg_offer_line")
+    p.cp(16+pepper.knight_run.LAST_SPARK)
+    p.when(.Z) { p =>
+        p.load("run_spent")
+        p.test_a()
+        p.when(.NZ) { p =>
+            text(mut p,1,12,LABEL,"LAST SPARK")
+            text(mut p,1,14,1,"ALREADY SPENT")
+            p.ret()
+        }
+        p.a(16+pepper.knight_run.LAST_SPARK)
+    }
     p.call("pg_word")
     word(mut p,0x11,pos(1,12))
     p.load("pg_color")
@@ -2735,6 +2849,7 @@ fn goods(mut p: pepper.sm83.Asm) {
 
     p.label("pg_cabinet")
     p.call("pg_skin_cabinet")
+    p.call("pg_buy_prompt")
     p.set("pg_count",8)
     copy(mut p,"ui_marks",0,PICS,2)
     copy(mut p,"ui_cupboard",0,PICS+2*16,18)
@@ -2776,10 +2891,10 @@ fn goods(mut p: pepper.sm83.Asm) {
     p.add(33)
     p.store("pg_temp")
     p.call("pg_word")
-    word(mut p,0x11,pos(1,13))
+    word(mut p,0x11,pos(1,12))
     p.op([6,13,14,4])
     p.call("pg_line")
-    word(mut p,0x11,pos(1,15))
+    word(mut p,0x11,pos(1,14))
     p.op([6,18,14,1])
     p.call("pg_line")
     p.load("pg_choice")
@@ -2791,12 +2906,17 @@ fn goods(mut p: pepper.sm83.Asm) {
         p.store("pg_cost2")
         p.hl("run_bank")
         p.call("pg_afford")
-        word(mut p,0x11,pos(17,13))
+        word(mut p,0x11,pos(17,12))
         p.load("pg_cost")
         p.test_a()
         p.when(.NZ) { p => p.op([0x1B]) }
         p.call("pg_price")
+        p.jump("pg_error")
     }
+    p.load("pg_choice")
+    get(mut p,"run_up")
+    p.test_a()
+    p.when_else(.Z,{ p => text(mut p,1,14,LABEL,"LOCKED            ") },{ p => text(mut p,16,12,1,"MAX") })
     p.jump("pg_error")
 
     // A quoted upgrade follows the bank just like the shop follows his purse.
@@ -2853,6 +2973,7 @@ fn goods(mut p: pepper.sm83.Asm) {
 
     p.label("pg_prizes")
     p.call("pg_skin_prizes")
+    p.call("pg_take_prompt")
     p.set("pg_count",2)
     copy(mut p,"ui_marks",0,PICS,2)
     copy(mut p,"ui_plank",0,PICS+32,1)
@@ -2869,16 +2990,16 @@ fn goods(mut p: pepper.sm83.Asm) {
         p.when(.Z) { p =>
             p.op([6,(24+64*i).to_u8(),14,26])
             p.call("pg_door_cursor")
-            text(mut p,1,13,4,if i==0 { "IN TIME" } else { "NO HITS" })
+            text(mut p,1,12,4,if i==0 { "IN TIME" } else { "NO HITS" })
             p.load("pg_color")
-            tint(mut p,1,13,7,1)
-            text(mut p,1,15,1,if i==0 { "BEAT THE AREA TIME" } else { "15 IN A ROW UNHURT" })
+            tint(mut p,1,12,7,1)
+            text(mut p,1,14,1,if i==0 { "BEAT THE AREA TIME" } else { "15 IN A ROW UNHURT" })
             p.load("pg_note")
             p.test_a()
             p.when(.NZ) { p =>
                 p.load("run_prize")
                 p.and(mask*4)
-                p.when_else(.Z,{ p => text(mut p,1,13,2,"NOT EARNED") },{ p => text(mut p,1,13,2,"ALREADY TAKEN") })
+                p.when_else(.Z,{ p => text(mut p,1,12,2,"NOT EARNED") },{ p => text(mut p,1,12,2,"ALREADY TAKEN") })
             }
         }
     }
@@ -2947,15 +3068,8 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.op([0x47,0x23,0x4E,0xC9])
     p.label("pg_arms")
     p.call("pg_skin_weapons")
-    p.load("pg_choice")
-    p.call("is_blade")
-    p.when_else(.C,{ p =>
-        text(mut p,1,1,1,"BLADE")
-        text(mut p,15,1,3,"SHOT")
-    },{ p =>
-        text(mut p,1,1,3,"BLADE")
-        text(mut p,15,1,2,"SHOT")
-    })
+    text(mut p,15,1,VALUE,"A")
+    text(mut p,17,1,1,">")
     p.set("pg_extra",1)
     p.set("pg_count",ALL)
     p.set("pg_marks",2)
@@ -3278,13 +3392,24 @@ fn book(mut p: pepper.sm83.Asm) {
     p.call("pg_skin_combos")
     copy(mut p,"pg_buttons",2*16,TOP+39*16,2)
     p.a(91)
-    cell(mut p,1,1,1)
+    cell(mut p,2,0,1)
     p.a(92)
-    cell(mut p,2,1,1)
-    text(mut p,16,1,1,"/12")
+    cell(mut p,3,0,1)
+    text(mut p,1,1,LABEL,"FOUND")
+    text(mut p,16,1,1,"/30")
+    p.op([0x0E,0])
+    for i in 0..3u64 { p.load_at("pg_book_bits",i); p.call("pg_count_bits") }
+    p.load("run_version")
+    p.and(0xF8)
+    p.call("pg_count_bits")
+    p.load_at("run_found",2)
+    p.op([0x87,0x3E,0,0x89,0x0E,1])
+    word(mut p,0x11,pos(14,1))
+    p.cp(10)
+    p.when(.C) { p => p.op([0x13]) }
+    p.call("pg_number_a")
     selected(mut p,11)
     p.when(.Z) { p =>
-        text(mut p,14,1,1,"12")
         text(mut p,1,3,1,"STYLE KILLS")
         p.a(pepper.knight_ui.glyph('x'))
         cell(mut p,17,3,4)
@@ -3300,7 +3425,6 @@ fn book(mut p: pepper.sm83.Asm) {
     }
     selected(mut p,10)
     p.when(.Z) { p =>
-        text(mut p,14,1,1,"11")
         text(mut p,1,3,1,"CHAIN")
         text(mut p,12,3,1,"BEST")
         p.a(pepper.knight_ui.glyph('x'))
@@ -3319,12 +3443,6 @@ fn book(mut p: pepper.sm83.Asm) {
         text(mut p,1,15,0,"2 KILLS OR A COMBO")
         p.ret()
     }
-    selected(mut p,9)
-    p.when_else(.Z,{ p => text(mut p,14,1,1,"10") },{ p =>
-        p.load("pg_choice")
-        p.add(2)
-        cell(mut p,15,1,1)
-    })
     p.set("pg_extra",1)
     copy(mut p,"ui_moves_low",0,PICS,72)
     copy(mut p,"ui_rack",48*16,PICS+72*16,6)
@@ -3427,6 +3545,14 @@ fn book(mut p: pepper.sm83.Asm) {
     p.store("pg_row")
     p.cp(16)
     p.jump_if(.C,"pg_entry")
+    p.ret()
+    p.label("pg_count_bits")
+    p.op([6,8])
+    p.label("pg_count_bit")
+    p.op([0x07])
+    p.when(.C) { p => p.op([0x0C]) }
+    p.op([5])
+    p.jump_if(.NZ,"pg_count_bit")
     p.ret()
     p.data("pg_masks",[1,2,4,8,16,32,64,128])
 }
@@ -3575,12 +3701,44 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.when(.NC) { p => p.sub(0x41-kinds.len().to_u8()) }
     p.cp((kinds.len()+pepper.knight.all_bosses().len()).to_u8())
     p.when(.NC) { p => p.a(0) }
-    // Twenty bytes per cause. A long name gets the entire row.
+    // The run is already back at the Crossing. The shelf keeps the lost area.
+    p.test_a()
+    p.when(.Z) { p =>
+        for dx in [5u8,10] {
+            p.load("py")
+            p.add(13)
+            p.and(0xF0)
+            p.op([0x47])
+            p.load("px")
+            p.add(dx)
+            p.op([0xCB,0x37,0xE6,15,0xB0])
+            get(mut p,"cells")
+            p.cp(pepper.knight_rooms.HOT_WAX)
+            p.when(.Z) { p => p.a(6); p.jump("pg_hazard") }
+        }
+        p.load("run_shelf")
+        p.op([0xCB,0x37,0xE6,15])
+        p.cp(6)
+        p.when(.NC) { p => p.a(0) }
+        p.label("pg_hazard")
+        p.add((kinds.len()+pepper.knight.all_bosses().len()).to_u8())
+    }
+    // Twenty bytes per cause.
     p.op([0x6F,0x26,0,0x54,0x5D,0x29,0x29,0x19,0x29,0x29])
     p.de("pg_killers")
     p.op([0x19,0x2A,0x47])
     p.cp(11)
-    p.when_else(.NC,{ p => word(mut p,0x11,pos(1,12)) },{ p =>
+    p.when_else(.NC,{ p =>
+        p.op([0xE5,0xC5])
+        // Compact the caption so it ends before the pool of candlelight.
+        copy(mut p,"pg_buttons",32*16,PICS+34*16,6)
+        p.set("pg_color",3)
+        word(mut p,0x11,pos(1,11))
+        p.op([6,6,14,1,0x3E,54])
+        p.call("pg_picture")
+        p.op([0xC1,0xE1])
+        word(mut p,0x11,pos(1,12))
+    },{ p =>
         p.op([0xE5,0xC5])
         text(mut p,1,12,3,"FELL TO")
         p.op([0xC1,0xE1])
@@ -3599,8 +3757,9 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.label("pg_killers")
     let names = [k.name.clone() for k in kinds]
     for boss in pepper.knight.all_bosses() { names.push(boss.name.clone()) }
+    for hazard in ["spikes","thorns","spikes","iron spikes","brambles","thorns","hot wax"] { names.push(hazard.clone()) }
     for i in 0..names.len() {
-        let name = if i == 0 { "floor hazard" } else if names[i].len()>18 { "tough shield guard" } else { names[i].clone() }
+        let name = if names[i].len()>18 { "tough shield guard" } else { names[i].clone() }
         assert name.len()<=18
         p.op([name.len().to_u8()])
         ink(mut p,name)
@@ -3916,7 +4075,7 @@ fn films(mut p: pepper.sm83.Asm) {
         p.cp(id)
         p.when(.Z) { p =>
             p.call("pg_wait")
-            dma(mut p,PICS+32*16,0x9340,2,false)
+            dma(mut p,PICS+32*16,0x9340,if id==DEATH { 8u8 } else { 2u8 },false)
             p.call("pg_read")
         }
     }

@@ -37,7 +37,7 @@ pub fn memory(mut p: pepper.sm83.Asm) {
         "pw_bright pw_third",
         "pw_room pw_room1 pw_room2 pw_room3 power_chain pw_half pw_hold pw_rank pw_trigger pw_repeat pw_last pw_clock pw_gap pw_head pw_len pw_air pw_running pw_rain pw_bounces pw_juggle pw_jug_id pw_turn pw_bowl pw_landed pw_swing pw_volley pw_away",
         "pw_damage pw_kind pw_target pw_bits pw_match pw_bonus pw_new pw_draw_at pw_gift pw_crit pw_hand pw_seen_hp pw_paid pw_coins pw_settle pw_incoming pw_delay pw_flare_id pw_drop_x pw_drop_y pw_drop_left pw_drop_part pw_thorn pw_thorn_x pw_thorn_y",
-        "power_pop pw_life pw_x pw_y pw_follow pw_wide pw_ink pw_dirty pw_src pw_src_hi pw_sum pw_sum1 pw_sum2 pw_merge pw_crack pw_floor pw_badge pw_roll_grace pw_pending pw_swat pw_old pw_rush_grace pw_shop pw_scan pw_mode pw_left pw_spark pw_aim pw_shot_id",
+        "power_pop pw_life pw_x pw_y pw_follow pw_wide pw_ink pw_dirty pw_src pw_src_hi pw_sum pw_sum1 pw_sum2 pw_merge pw_crack pw_floor pw_badge pw_roll_grace pw_pending pw_swat pw_old pw_rush_grace pw_shop pw_scan pw_mode pw_left pw_spark pw_aim pw_shot_id pw_intro",
     ] {
         for n in names.split(" ") { p.place(n, at); at += 1 }
     }
@@ -184,6 +184,10 @@ priv fn modifiers(mut p: pepper.sm83.Asm) {
     p.op([0x7D,0xB7,0x3E,0])
     p.jump_if(.NZ,"pw_clean")
     clear(mut p,"wicked")
+    p.io(0x45,2)
+    p.load("run_kind")
+    p.cp(pepper.knight_run.BOSS)
+    p.when(.Z) { p => p.set("pw_intro",55) }
     p.set("power_chain",1)
     p.set("run_peak",1)
     p.set("pw_last",255)
@@ -1522,6 +1526,7 @@ priv fn words() -> Vec<str> {
             rows.push(if pepper.knight_rack.is_apart(16+i) { "${e.first} ${e.last}" } else { "$mark ${e.first} ${e.last}" })
         }
     }
+    rows.push("NO GLOW")
     rows
 }
 
@@ -1877,6 +1882,15 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.op([0x23,0x05])
     p.jump_if(.NZ,"pw_dots")
     p.label("pw_dots_done")
+    p.load("glow")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.a(words().len().to_u8()-1)
+        p.call("pw_word")
+        p.set("power_pop",6)
+        p.set("pw_ink",12)
+        p.ret()
+    }
     p.set("pw_ink",12)
     p.set("power_pop",6)
     p.jump("pw_meter")
@@ -2108,7 +2122,65 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.ret()
 
     pepper.knight_bow.words(mut p)
+    // Borrow the boss window while health is still full. The first hit
+    // redraws the bar immediately, even if the name has time left.
+    p.label("pw_boss_name")
+    p.load("boss_phase")
+    p.cp(2)
+    p.ret_if(.C)
+    p.jump_if(.NZ,"pw_end_name")
+    p.dec("pw_intro")
+    p.when(.Z) { p =>
+        p.load("boss_bar")
+        p.cp(pepper.knight_art.BOSS_BAR)
+        p.jump_if(.NC,"pw_end_name")
+        p.hl("pw_full_bar")
+        p.jump("pw_name_row")
+    }
+    p.op([0x7E])
+    p.cp(54)
+    p.when(.NZ) { p =>
+        p.load("boss_bar")
+        p.cp(pepper.knight_art.BOSS_BAR)
+        p.ret_if(.C)
+        p.jump("pw_end_name")
+    }
+    p.load("boss_bar")
+    p.cp(pepper.knight_art.BOSS_BAR+8)
+    p.jump_if(.NZ,"pw_end_name")
+    p.load("run_area")
+    p.op([0x3D])
+    p.cp(5)
+    p.jump_if(.NC,"pw_end_name")
+    p.op([0x6F,0x26,0,0x29,0x29,0x54,0x5D,0x29,0x29,0x19])
+    p.de("pw_names")
+    p.op([0x19])
+    p.io(0x45,7)
+    p.label("pw_name_row")
+    p.de("boss_bar")
+    p.op([1,20,0])
+    p.call("memcpy")
+    p.load("pw_intro")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.label("pw_end_name")
+    p.io(0x45,2)
+    clear(mut p,"pw_intro")
+    p.ret()
+    p.label("pw_names")
+    for name in ["THORN WORM","GREAT BELL","THE  DRAIN","GREAT MOTH","THE  SNUFFER"] {
+        for i in 0..20u64 {
+            let x = (20-name.len())/2
+            p.op([if i>=x && i<x+name.len() { pepper.knight_ui.glyph(name.byte(i-x)) } else { 0u8 }])
+        }
+    }
+    p.label("pw_full_bar")
+    for i in 0..20u64 { p.op([pepper.knight_art.BOSS_BAR+if i==10 { 9u8 } else { 8u8 }]) }
+
     p.label("pw_draw")
+    p.load("pw_intro")
+    p.test_a()
+    p.when(.NZ) { p => p.call("pw_boss_name") }
     p.load("pw_drop_left")
     p.test_a()
     p.when(.NZ) { p =>
@@ -2151,8 +2223,11 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.op([0x47])
     p.load("pw_wide")
     p.op([0x87,0x87,0x4F,0x78,0x91])
-    p.when(.C) { p => p.a(0) }
-    p.op([0x47,0x79,0x87,0x4F,0x3E,160,0x91,0xB8])
+    p.when(.C) { p => p.a(4) }
+    // Four pixels of breathing room for the two end flames.
+    p.cp(4)
+    p.when(.C) { p => p.a(4) }
+    p.op([0x47,0x79,0x87,0x4F,0x3E,156,0x91,0xB8])
     p.when(.NC) { p => p.op([0x78]) }
     p.op([0xC6,8,0x47])
     p.load("pw_y")
@@ -2188,6 +2263,20 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.op([0x79,0x92])
     p.when(.C) { p => p.a(0) }
     p.op([0xC6,16,0x4F])
+    p.load("room")
+    p.sub(92)
+    p.cp(5)
+    p.when(.C) { p =>
+        // The ink occupies lines 4..10 of the sprite. Snap it to a
+        // blank tile row between the opening room's carved directions.
+        p.op([0xCB,0x37,0x87,0x57,0x79,0xD6,9])
+        p.add_var("cam_y")
+        p.op([0xE6,248,0x5F,0x0F,0x0F,0x0F,0x82])
+        lookup(mut p,"pw_signs")
+        p.op([0x83])
+        p.sub_var("cam_y")
+        p.op([0xC6,12,0x4F])
+    }
     p.load("power_pop")
     p.cp(3)
     p.when(.Z) { p =>
@@ -2297,6 +2386,16 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     }
     // 250: the wax fists.
     p.op(pepper.knight_fists.icon())
+    p.label("pw_signs")
+    for room in pepper.knight_rooms.slice() {
+        for row in 0..32u64 {
+            let skip = 0u8
+            for line in pepper.knight_rooms.CARVINGS {
+                if line.0==room.name && line.2==row { skip = 8 }
+            }
+            p.op([skip])
+        }
+    }
 }
 const FISTS_ICON: u8 = 25
 // A Keen weapon keeps its own rule. Time windows are extended, aim and
