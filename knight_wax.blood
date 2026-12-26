@@ -97,9 +97,6 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     // BCDE hold the victim expanded by a shot. Grow by another 26 across
     // and 23 down, clipping the corners to approximate a 60 px circle.
     p.label("wax_near")
-    p.op([0x2A,0xB7])
-    p.ret_if(.Z)
-    p.cp(POP)
     p.jump_if(.C,"wax_radius")
     p.op([0x2A,0x90,0xC6,4,0x91])
     p.when(.NC) { p => p.cp(8); p.ret_if(.NC) }
@@ -108,8 +105,6 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.cp(8)
     p.ret()
     p.label("wax_radius")
-    p.cp(POP-1)
-    p.when(.NZ) { p => p.op([0xAF,0xC9]) }
     p.op([0x2A,0x90,0xC6,26,0xFE,10])
     p.jump_if(.C,"wax_corner")
     p.op([0x91])
@@ -141,8 +136,6 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     }
     p.op([0x7E,0xFE,POP])
     p.when(.C) { p => p.op([0xAF,0xC9]) }
-    p.cp(POP+4)
-    p.ret_if(.C)
     p.op([0x36,POP+3,0x2C])
     p.load("m_i")
     p.cp(192)
@@ -164,9 +157,24 @@ pub fn wave(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MINE)
     p.when(.Z) { p =>
+        // Only a fresh blast (16) or a mine still able to stick (21+)
+        // can hit. Once latched, skip it for the rest of the pack.
+        p.label("wax_test")
+        p.op([0x2A,0xFE,POP-1])
+        p.jump_if(.C,"wax_next")
+        p.when(.NZ) { p =>
+            p.cp(POP+4)
+            p.jump_if(.C,"wax_next")
+        }
+        p.cp(POP)
         p.call("wax_near")
-        p.jump_if(.C,"arm_wave_hit")
-        p.jump("arm_wave_next")
+        p.when(.C) { p =>
+            p.call("shot_lands")
+            p.ret_if(.Z)
+        }
+        p.label("wax_next")
+        next(mut p,"wax_test")
+        p.ret()
     }
 }
 
@@ -358,10 +366,10 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p =>
         p.op([0x7D])
         p.store("arm_slot")
-        p.inc("shots_n")
-        slot(mut p)
+        p.op([0xE5])
         p.call("wax_tick")
-        slot(mut p)
+        p.inc("shots_n")
+        p.op([0xE1])
     }
     next(mut p,"wax_loop")
     p.ret()
@@ -432,12 +440,12 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.label("wax_bump")
     p.op([0x7E,0xFE,POP+4])
     p.when(.NC) { p =>
-        p.op([0x2C,0x2A,0x90,0xC6,7,0xFE,15])
-        p.when(.C) { p =>
-            p.op([0x2A,0x91,0xC6,7,0xFE,15])
+        p.op([0x7D,0xF6,3,0x6F,0x2A,0xB6])
+        p.when(.Z) { p =>
+            p.op([0x2D,0x2D,0x3A,0x91,0xC6,7,0xFE,15])
             p.when(.C) { p =>
-                p.op([0x2A,0xB6])
-                p.when(.Z) { p => p.op([0x7D,0xE6,248,0x6F,0x36,POP]) }
+                p.op([0x3A,0x90,0xC6,7,0xFE,15])
+                p.when(.C) { p => p.op([0x36,POP]) }
             }
         }
     }
