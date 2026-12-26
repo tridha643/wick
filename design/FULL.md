@@ -17,7 +17,7 @@ Glow ties it together: slashes earn it, shots and healing spend it. So the way o
 
 ## The campaign: why there is a next run
 1. **Rootwell** holds the air dash. Its boss room exit needs the dash, and you have it by then.
-2. The rest room after Rootwell has two doors: **Belfry** (cling) or **Cistern** (wings). Both need the dash.
+2. The rest room after Rootwell has two doors: **Belfry** (cling) or **Cistern** (wings, now a second jump in the air: everyone can double jump from the start, see MOVEMENT.md). Both need the dash.
 3. After either, the way to **Mothwood** (Flare) opens. It needs cling or wings.
 4. The **seal to Snuffer's Hall** opens when all four Great Lamps are lit. Lamps stay lit between runs. If one is still dark, the rest room after Mothwood offers the missing area instead, so a superb first run can still go all the way.
 5. A lit lamp opens that area's door straight from the Crossing.
