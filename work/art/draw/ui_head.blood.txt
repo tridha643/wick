@@ -90,6 +90,20 @@
 ///                    can wear it too, for how far this candle got. In the order of the areas, from `emblem("crossing")`.
 ///   thorn_worm great_bell the_drain great_moth snuffer   all 12x5: the death page, when a boss beat him. In the order of `knight_boss_art`.
 ///   lamp_lit 18x4, and wildfire white_heat hard_wax quicksilver magnet, two tiles high: spare. SCREEN.md allows no banner for them.
+///
+/// FULL-SCREEN PICTURES, one row of 16 bytes each in `ui_pictures`, in `picture(name)` order; the label `ui_title` is that row too, and so on for each:
+///   0  bank of everything below          1  address of the tiles (2), how many (0 means 256): second tile bank, from 0x9000 on, 128 to 255 at 0x8800
+///   4  address of the map (2): 20x18, two bytes a cell, tile and whole attribute byte, just like a page's. It uses `ui_base` too
+///   6  address of the colours (2): 64 bytes for the background, then 32 for the first four sprite palettes
+///   8  address of the sprite tiles (2), how many 8x16 (1): first tile bank, 0x8000 on       11  address of the moves (2), sprites in a frame (1)
+///   14 address of the sky (2), or 0
+/// The moves begin with two bytes, how many pictures and how many game frames each. Then every picture is its sprites as they go into OAM. Loop them.
+/// The sky is a colour for each of the 144 lines, two bytes: write it to colour 0 of background palette 0 before the line begins. Without it the
+/// picture still works, only flatter.
+/// Words over a picture: `picture_places()`. Palettes 1 to 4 are always the pages' own steel, fire, grey and gold, so letters look the same there.
+///   title    the hall of dead candles and him, the only light. {TITLE}. Menu lines at `menu` (`>` two cells before); the seven cells of `hold` fill
+///            while A is held to erase. The flame on the I is a sprite, so nothing of WICK is missing when sprites are off but its fire. The hero is in
+///            the sprites too, in his black suit: leave out the first eight and draw his `idle` with his feet at (80, 98) to show him as he's dressed.
 namespace pepper.knight_ui
 
 pub const CARD_LINES: u8 = 69
@@ -97,6 +111,7 @@ pub const ROLL_1: str = "DOWN + A: ROLL"
 pub const ROLL_2: str = "DOWN + B: ROLL"
 
 struct Screen { name: str, tiles: str, map: str }
+struct Picture { name: str, tiles: str, map: str, colours: str, cast: str, moves: str, sprites: u64, sky: str }
 struct Work { name: str, w: u64, h: u64, tiles: str, map: str }
 
 /// Something the engine fills in. `x`, `y` in tiles; more of them `across` to a row, `dx` and `dy` apart.

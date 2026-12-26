@@ -116,8 +116,26 @@ o, m = pack(CARD); B['ui_card_tiles'] = b''.join(map(enc, o)); B['ui_card_map'] 
 import emblems as EM
 WORKS = []      # name, width, height in tiles, tiles, map
 for n, (a, p) in EM.E.items(): own = []; m = cut(a, own); WORKS.append((n, a.shape[1] // 8, a.shape[0] // 8, b''.join(map(enc, own)), bytes(v for q in m for v in q)))
+# ---- full-screen pictures: up to 256 tiles, a map like a page's, eight palettes and four for sprites, the sprites that move, and a colour for every line ----
+import pictures as PX
+PICS = []       # name, tiles, map, palettes, sprite tiles, moves (frames, game frames each, then OAM entries), sprites a frame, sky
+def picture(n):
+    paint_, cast, fr, hold, _ = PX.PICTURES[n]; p, pg = PX.made(n); own, m = pack(pg); assert len(own) <= 256, (n, len(own)); pal = b''.join(rgb16(c) for q in pg.pals for c in q); st, sl, most = [], b'', 0
+    if cast:
+        fs = [cast(f)[0] for f in range(fr)]; most = max(map(len, fs)); pal += b''.join(b'\0\0' + b''.join(rgb16(c) for c in q) for q in cast(0)[1][:4])
+        for f in fs:
+            for x, y, px, pl, fl in f:
+                k = next((i for i, q in enumerate(st) if (q == px).all()), None)
+                if k is None: st.append(px); k = len(st) - 1
+                sl += bytes((y + 16, x + 8, k * 2, pl | (32 if fl else 0)))
+            sl += bytes(4 * (most - len(f)))
+        sl = bytes((fr, hold)) + sl
+    else: pal += bytes(32)
+    sky = getattr(p, 'sky', None); return n, b''.join(map(enc, own)), m, pal, b''.join(spr(a) for a in st), sl, most, b''.join(rgb16(c) for c in sky) if sky else b''
 B['ui_emblem_palettes'] = b''.join(rgb16(c) for _, p in EM.E.values() for c in p)
+PICS = [picture(n) for n in PX.PICTURES]
 if __name__ == '__main__':
+    print('pictures', {q[0]: (len(q[1]) // 16, 'tiles', len(q[4]) // 32, 'sprite pictures', q[6], 'sprites') for q in PICS})
     print('emblems', {n: len(t) // 16 for n, _, _, t, _ in WORKS})
     print('base', len(BASE), 'blocks', len(B), 'bytes', sum(map(len, B.values())), 'frame', FRAME)
     for k, s, _ in PAGES + [('card', CARD, 0)]: print(k, len(B['ui_%s_tiles' % k]) // 16, end='; ')
