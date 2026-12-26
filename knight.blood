@@ -30,10 +30,16 @@ const HASTE_TOP: u8 = 25
 const HASTE_FRAMES: u8 = 45
 const JUMP: u8 = 0xC3
 const FALL_HELD: u8 = 3
-const FALL_CUT: u8 = 7
+const FALL_CUT: u8 = 5
 const FALL_TOP: u8 = 40
-const COYOTE: u8 = 6
-const JUMP_BUFFER: u8 = 6
+const COYOTE: u8 = 8
+const JUMP_BUFFER: u8 = 8
+/// A roll asked for just above the floor. It outlasts the slowest fall from there.
+const ROLL_BUFFER: u8 = 12
+/// Falling this close to the floor, a jump waits for it.
+const NEAR_FLOOR: u8 = 8
+/// Feet this little below the top of a wall are lifted onto it.
+const LIFT: u8 = 8
 const POGO: u8 = 0xCE
 
 /// Presses of B are kept this long, and a swing this long after the last still belongs to its chain.
@@ -2787,7 +2793,7 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.op([0xAF])
     p.ret()
 
-    // Bouncing off something below. It gives back the dash and the wings.
+    // Bouncing off something below. It gives back the dash and the jumps in the air.
     p.label("pogo")
     p.set("vy", POGO)
     p.set("bounce", 1)
@@ -3976,18 +3982,21 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.load("keys")
         p.and(KEY_LEFT | KEY_RIGHT)
         p.when(.NZ) { p =>
-            p.load("abilities")
-            p.and(CAN_DASH)
-            p.when(.NZ) { p =>
-                p.set("dash_wait", JUMP_BUFFER)
-                p.ret()
+            p.load("dashed")
+            p.test_a()
+            p.when(.Z) { p =>
+                p.load("abilities")
+                p.and(CAN_DASH)
+                p.when(.NZ) { p =>
+                    p.set("dash_wait", JUMP_BUFFER)
+                    p.ret()
+                }
             }
         }
-        // Just above the ground, it rolls on landing.
-        p.set("roll_want", JUMP_BUFFER)
-        p.load("abilities")
-        p.and(CAN_WINGS)
-        p.jump_if(.NZ, "want_jump")
+        // Just above the floor it rolls on landing. Anywhere else it's a jump like any other.
+        p.call("near_floor")
+        p.jump_if(.NC, "want_jump")
+        p.set("roll_want", ROLL_BUFFER)
         p.ret()
     }
     p.load("on_ledge")
@@ -4093,13 +4102,76 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
             probe_hero(mut p, side.3, HERO_TOP)
             p.jump_if(.NC, "bonk")
         }
-        for dy in [5u8, 15] {
-            probe_hero(mut p, side.3, dy)
-            p.jump_if(.NC, "bonk_cell")
-        }
+        probe_hero(mut p, side.3, 5)
+        p.jump_if(.NC, "bonk_cell")
+        probe_hero(mut p, side.3, 15)
+        p.jump_if(.NC, "bonk_feet")
         if name == "right" { p.inc("px") } else { p.dec("px") }
         p.ret()
     }
+    // His feet met wall A at (qx, qy) with the rest of him clear. In the air, pushing towards it and nearly over, he's set
+    // on top.
+    p.label("bonk_feet")
+    p.op([0x47])
+    p.cp(pepper.knight_rooms.WEB)
+    p.jump_if(.Z, "bonk_cell")
+    p.load("ground")
+    p.op([0x4F])
+    for busy in ["roll_time", "dash_time", "push", "stagger"] {
+        p.load(busy)
+        p.op([0xB1, 0x4F])
+    }
+    p.jump_if(.NZ, "no_lift")
+    p.load("qy")
+    p.and(15)
+    p.cp(LIFT)
+    p.jump_if(.NC, "no_lift")
+    // E = two pixels that way, so that a foot is on it.
+    p.load("qx")
+    p.sub_var("px")
+    p.cp(8)
+    p.op([0x1E, 2, 0x0E, KEY_RIGHT])
+    p.when(.C) { p => p.op([0x1E, 0xFE, 0x0E, KEY_LEFT]) }
+    p.load("keys")
+    p.op([0xA1])
+    p.jump_if(.Z, "no_lift")
+    // D = his height once he's up there. Nothing to burn him, and room for his head.
+    p.load("qy")
+    p.and(0xF0)
+    p.sub(16)
+    p.cp(HERO_CEILING)
+    p.jump_if(.C, "no_lift")
+    p.op([0x57])
+    p.store("qy")
+    p.call("probe")
+    p.cp(pepper.knight_rooms.SPIKES)
+    p.jump_if(.Z, "no_lift")
+    p.cp(pepper.knight_rooms.HOT_WAX)
+    p.jump_if(.Z, "no_lift")
+    p.op([0x7A])
+    p.add(HERO_TOP)
+    p.store("qy")
+    p.call("probe")
+    p.cp(pepper.knight_rooms.SOLID)
+    p.jump_if(.NC, "no_lift")
+    for dx in [HERO_LEFT, HERO_LEFT + HERO_WIDE - 1] {
+        p.load("px")
+        p.add(dx)
+        p.store("qx")
+        p.call("probe")
+        p.cp(pepper.knight_rooms.SOLID)
+        p.jump_if(.NC, "no_lift")
+    }
+    p.op([0x7A])
+    p.store("py")
+    p.load("px")
+    p.op([0x83])
+    p.store("px")
+    zero(mut p, "vy vfrac bounce")
+    p.ret()
+    p.label("no_lift")
+    p.op([0x78])
+
     // Rolling into something breakable smashes it. In a dead end too low to stand in, the roll turns round.
     p.label("bonk_cell")
     p.op([0x47])
@@ -4530,6 +4602,27 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.tick_down("coyote") }
     p.ret()
 
+    // `.C` when there's floor just below his feet, solid or a ledge he'd land on.
+    p.label("near_floor")
+    p.load("py")
+    p.add(NEAR_FLOOR)
+    p.cp_var("room_bottom")
+    p.ret_if(.NC)
+    for dx in [HERO_LEFT + 1, HERO_LEFT + HERO_WIDE - 2] {
+        probe_hero(mut p, dx, 16 + NEAR_FLOOR)
+        p.op([0x3F])
+        p.ret_if(.C)
+        p.cp(pepper.knight_rooms.LEDGE)
+        p.when(.Z) { p =>
+            p.load("qy")
+            p.and(15)
+            p.cp(NEAR_FLOOR + 1)
+            p.ret_if(.C)
+        }
+    }
+    p.op([0xB7])
+    p.ret()
+
     p.label("remember_ground")
     for dx in [0xFEu8, 17] {
         probe_hero(mut p, dx, 16)
@@ -4549,14 +4642,23 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("coyote")
     p.test_a()
     p.when(.Z) { p =>
-        // Wings: one more jump in the air.
+        // Falling and nearly down, it waits for the floor and is a whole jump.
+        when_negative(mut p, "vy", { _ => }, { p =>
+            p.call("near_floor")
+            p.when(.C) { p =>
+                p.set("jump_wait", JUMP_BUFFER)
+                p.ret()
+            }
+        })
+        // One more jump in the air, and another with the wings.
+        p.op([0x06, 1])
         p.load("abilities")
         p.and(CAN_WINGS)
-        p.ret_if(.Z)
+        p.when(.NZ) { p => p.op([0x04]) }
         p.load("winged")
-        p.test_a()
-        p.ret_if(.NZ)
-        p.set("winged", 1)
+        p.op([0xB8])
+        p.ret_if(.NC)
+        p.inc("winged")
         p.set("vy", POGO)
         zero(mut p, "jump_wait bounce vfrac dash_time")
         p.op([0x0E, MOVE_JUMP])
@@ -5131,6 +5233,12 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
 
 // ---- things that live in rooms ----
 
+/// `.C` when state A is a dead creature's: FLUNG or BURST. SPECIAL comes after those two and is alive. Overwrites A.
+priv fn dead_state(mut p: pepper.sm83.Asm) {
+    p.sub(FLUNG)
+    p.cp(BURST - FLUNG + 1)
+}
+
 priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.label("actors_update")
     zero(mut p, "m_i k_loaded near_lamp near_weapon ready_ember back_n front_n")
@@ -5261,8 +5369,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
                 p.a(1)
                 p.store("soft")
                 p.call("wound")
-                p.load("m_state")
-                p.cp(FLUNG)
+                p.call("gone")
                 p.ret_if(.Z)
             }
         }
@@ -5319,7 +5426,12 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.and(SOFT)
         p.when(.NZ) { p =>
             p.call("overlaps_hit")
-            p.when(.C) { p => p.call("strike") }
+            p.when(.C) { p =>
+                p.call("strike")
+                // A shot may be inside it too, and it only dies once.
+                p.call("gone")
+                p.ret_if(.Z)
+            }
         }
     }
     p.load("k_traits")
@@ -5329,11 +5441,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.test_a()
         p.when(.NZ) { p => p.call("meet_shots") }
     }
-    p.load("m_kind")
-    p.test_a()
-    p.ret_if(.Z)
-    p.load("m_state")
-    p.cp(FLUNG)
+    p.call("gone")
     p.ret_if(.Z)
     p.load("k_traits")
     p.and(HURTS)
@@ -5423,13 +5531,18 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     })
     p.op([0xD1, 0xC1, 0xE1])
     // Nothing more can happen to it once it's gone.
-    p.load("m_state")
-    p.cp(FLUNG)
+    p.call("gone")
     p.ret_if(.Z)
+    p.jump("next_shot")
+
+    // Z once it's dead: gone, or a body in the air.
+    p.label("gone")
     p.load("m_kind")
     p.test_a()
     p.ret_if(.Z)
-    p.jump("next_shot")
+    p.load("m_state")
+    p.cp(FLUNG)
+    p.ret()
 
     // A body in flight: up a little, then down, until it hits a wall, the floor or another creature.
     p.label("fling")
@@ -5495,8 +5608,8 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.cp(27)
             p.when(.C) { p =>
                 p.op([0xE1, 0xE5, 0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
-                p.cp(FLUNG)
-                p.jump_if(.NZ, "body_hits")
+                dead_state(mut p)
+                p.jump_if(.NC, "body_hits")
             }
         }
     }
@@ -6110,8 +6223,8 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.cp(kind_of("smoke") - 1)
     p.jump_if(.NC, "aim_next")
     p.op([0x46, 0x23, 0x4E, 0x7D, 0xC6, F_STATE - 2, 0x6F, 0x7E])
-    p.cp(FLUNG)
-    p.jump_if(.Z, "aim_next")
+    dead_state(mut p)
+    p.jump_if(.C, "aim_next")
     // D = how far ahead, E = how far down or up.
     p.load("m_knock_dir")
     p.test_a()
@@ -7066,8 +7179,8 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.cp(kind_of("smoke") - 1)
     p.when(.C) { p =>
         p.op([0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
-        p.cp(FLUNG)
-        p.when(.C) { p => p.op([0x0C]) }
+        dead_state(mut p)
+        p.when(.NC) { p => p.op([0x0C]) }
         p.op([0x7D, 0xD6, F_STATE, 0x6F])
     }
     p.op([0x7D, 0xC6, 16, 0x6F, 0x05])

@@ -1,6 +1,7 @@
 """Proofs on the real ROM. ./py proofs.py [name...]"""
 from klib import *
-import traceback
+import traceback,ledge
+from ledge import LAST
 def arena(boot=150,room=1,x=60,y=80,**k):
     g=G(boot=boot,**k); g.goto(room,x,y); g.clear(); g.w('masks',4); g.w('inv',0); g.w('smoulder',0); g.step(2); return g
 def eq(a,b,m=''): assert a==b,f'{m}: got {a!r}, wanted {b!r}'
@@ -781,6 +782,100 @@ def other_files_may_change_a_blow():
         return g
     g=with_hook('power_hit',(0x3E,5,0x37,0xC9)); g.put(0,CRAWLER,84,80,40,1); g.step(1); g.press('b',n=2); g.step(12); eq(g.a(0,'hits'),30,'5, doubled')
     g=with_hook('power_hit',(0x3E,200,0x37,0xC9)); g.put(0,CRAWLER,84,80,250,1); g.step(1); g.press('b',n=2); g.step(2); assert g.a(0,'state')==5 or g.a(0,'hits')==0,'doubling stops at 255'
+@proof
+def every_spawn_pays_once():
+    "crowds thrown into each other: one kill for each creature, whatever flies into its body afterwards"
+    import random; rnd=random.Random(7); g=arena(room=LAST,x=100,y=176); g.w('waves',0); g.step(1); paid={}; wax=[0]; f=g.p.register_file; spawned=0; hits=[0]
+    g.p.hook_register(BANK['power_kill'],SYM['power_kill'],lambda _: paid.__setitem__(f.E>>4,paid.get(f.E>>4,0)+1),None)
+    g.p.hook_register(BANK['body_hits'],SYM['body_hits'],lambda _: (hits.__setitem__(0,hits[0]+1),bad.append(g.p.memory[f.HL]) if g.p.memory[f.HL] in(5,6) else None),None); bad=[]
+    for wave in range(12):
+        g.clear(); g.w('inv',255); g.w('glow',9); g.w('px',100); g.w('py',176); g.step(2); paid.clear()
+        for i in range(5): g.put(i,(CRAWLER,FLY)[i%2],116+rnd.randrange(0,34),176-(0 if i%2==0 else rnd.randrange(4,14)),rnd.choice((1,2,4)),1,rest=250); g.a(i,'open',200)
+        if wave%3==2:
+            for j,v in enumerate((40,112,170,1,0)): g.w('shots',v,j)
+        g.step(1); spawned+=5
+        for t in range(160):
+            g.w('inv',255); g.w('px',100); g.w('dir',0); g.w('face',0); g.hold(*(['b'] if t%14<3 else [])); g.step(1)
+            for i in range(5):
+                if g.a(i,'state')==0 and g.a(i,'kind') and t%14==13: g.a(i,'x',116+i*5)
+        eq({k:v for k,v in paid.items() if v!=1},{},f'wave {wave}'); eq(len(paid),5-len([i for i in range(5) if g.a(i,'kind')]),f'wave {wave}: as many kills as dead')
+    eq(bad,[],'a body never meets a body'); print('   creatures',spawned,'bodies that hit someone',hits[0]); assert hits[0]>=10
+    # a slash and a shot on the same frame
+    g=arena(); log=listen(g); g.put(0,CRAWLER,84,80,1,1); g.step(1); g.w('shots',40); g.w('shots',84,1); g.w('shots',78,2); g.w('shots',0,3); g.w('shots',0,4); g.hold('b'); g.step(4); g.hold(); g.step(30); eq(len(calls(log,'power_kill')),1,'killed twice at once')
+    # one that hides (SPECIAL) is alive: aimed at, hit, and counted
+    g=arena(room=LAST,x=60,y=100); g.w('waves',0); g.w('hang',250); g.put(0,FLY,84,100,1,1); g.put(1,FLY,144,76,30,1,rest=250); g.a(1,'open',120); g.a(1,'state',7); log=listen(g); g.step(1); y=g.r('py'); g.a(0,'y',y); g.a(1,'y',y-24); g.press('b',n=3); g.step(4); eq(calls(log,'power_kill',1),[(0,)],'not the last one'); g.step(56); assert g.a(1,'hits')<30,'the body found it'
+@proof
+def a_short_press_gets_onto_a_ledge_two_up():
+    missed=[(d,'left' if l else 'right') for l in (False,True) for d in range(0,25,2) if not ledge.go((6,d,l))[3]]; eq(missed,[],'6 frames held, from')
+def open_air(wings=0,**k):
+    g=ledge.bench({},abilities=wings,**k); g.w('px',80); g.w('py',176); g.w('masks',4); g.step(3); return g
+def speed_up(g): return (g.r('vy')^128)-128
+def air_presses(g,n=5,*keys):
+    "A pressed up to `n` times in the air, each at the top of the jump before. How many did something?"
+    did=0
+    for i in range(n):
+        while speed_up(g)<0: g.step(1)
+        g.hold(*keys); g.step(1)
+        if g.r('py')>150: break
+        g.hold('a',*keys); g.step(3); did+=speed_up(g)<-30
+    g.hold(*keys); return did
+@proof
+def two_jumps_or_three_with_the_wings():
+    for wings,air in ((0,1),(4,2)):
+        def fresh(*keys):
+            g=open_air(wings); g.w('inv',250); g.hold('a'); g.step(3); assert speed_up(g)<-50; eq(air_presses(g,4,*keys),air,f'jumps in the air, abilities {wings}, held {keys}'); return g
+        fresh('down'); g=fresh(); eq(g.r('winged'),air)
+        g.hold(); g.step(90); eq((g.r('ground')>0,g.r('winged')),(True,0),'landing gives them back'); g.hold('a'); g.step(3); eq(air_presses(g,4),air,'after landing')
+        # a pogo, with all of them spent
+        g=fresh(); g.hold('down'); g.put(0,BRUTE,g.r('px'),174,60,1,rest=250); hit=0
+        for f in range(90):
+            if 174-g.r('py')<20 and not hit: g.hold('down','b'); hit=1
+            g.step(1)
+            if g.r('bounce'): break
+        assert g.r('bounce'),'no pogo'; eq(g.r('winged'),0,'a pogo gives them back'); g.clear(); eq(air_presses(g,4),air,'after a pogo')
+        # a clash, the same
+        g=fresh(); g.w('inv',0); g.w('face',0); g.w('vy',0); g.put(0,CRAWLER,g.r('px')+26,g.r('py'),60,1); g.a(0,'state',2); g.a(0,'wait',10); g.step(1); g.hold('b')
+        for f in range(12):
+            g.step(1)
+            if g.a(0,'state')==4: break
+        eq((g.a(0,'state'),g.r('masks'),g.r('ground')),(4,4,0),'no clash in the air'); eq(g.r('winged'),0,'a clash gives them back')
+@proof
+def late_and_early_presses_count():
+    # off the edge of a floor, pressed so the game sees it on the n-th frame in the air. A press shows two steps later
+    def edge(at=None):
+        g=ledge.bench({12:'########........',13:'########........'}); g.w('px',100); g.w('py',176); g.step(3); g.hold('right')
+        for f in range(1,60):
+            if f==at: g.hold('right','a')
+            g.step(1)
+            if at is None and not g.r('ground'): return f
+            if at is not None and f==at+1: return speed_up(g)<-50,g.r('winged')
+    e=edge(); got=[edge(e+n-2) for n in range(1,12)]; print('   late',got); eq(got[:7],[(True,0)]*7,'seven frames late'); eq(got[8:],[(False,1)]*3,'later than that')
+    # falling with floor close below it waits and is a whole jump. Higher up it's the one in the air
+    def fall(px,vy,used=0,wait=0):
+        "his height when the game sees the press, whether a whole jump came of it, and how many in the air it cost"
+        g=open_air(); g.w('winged',used); g.w('py',176-px); g.w('vy',vy); g.w('coyote',0); g.w('ground',0); g.step(1+wait); g.hold('a'); g.step(1); y=g.r('py'); g.step(1); g.hold('a'); low=speed_up(g)
+        for f in range(20): g.step(1); low=min(low,speed_up(g))
+        return 176-y,low<-50,g.r('winged')
+    for vy in (0,16,40):
+        near=[r for r in (fall(px,vy) for px in range(4,14)) if 0<r[0]<=8]; assert len(near)>3; print('   near the floor at speed',vy,near); eq([r[1:] for r in near],[(True,0)]*len(near),f'near the floor at speed {vy}')
+        eq(fall(30,vy)[1:],(False,1),f'far from it at speed {vy}')
+    # with none left in the air, a press is kept until the floor comes, but not for long
+    got=[fall(40,40,1,w) for w in range(14)]; print('   early (height, whole jump, spent)',got); eq({r[1] for r in got if 0<r[0]<=17},{True}); eq({r[1] for r in got if r[0]>28},{False})
+@proof
+def the_lift_goes_only_where_he_can_stand():
+    wall={10:'........########',11:'........########'}
+    def lift(rows,left,vy,below=5,**k):
+        g=ledge.bench({**wall,**rows},left); g.w('masks',4); g.w('inv',0); g.w('px',ledge.side(114,left)); g.w('py',144+below); g.w('vy',vy); g.w('winged',1); g.w('coyote',0)
+        for n,v in k.items(): g.w(n,v)
+        g.hold('left' if left else 'right'); up=False
+        for f in range(16): g.step(1); up|=g.r('ground')>0 and g.r('py')==144
+        return up,g.r('masks')
+    for left in (False,True):
+        for vy,below in ((0,3),(20,-6),(-20,9)): eq(lift({},left,vy,below),(True,4),f'clear, left {left}, speed {vy}')
+        eq(lift({},left,20,12)[0],False,'too far below')
+        for rows,why in (({9:'........^^^^^^^^'},'spikes'),({9:'........vvvvvvvv'},'hot wax'),({8:'........########'},'too low to stand'),({10:'........--------',11:'.'*16},"a one-way ledge's side")):
+            for vy,below in ((0,3),(-20,9)): eq(lift(rows,left,vy,below),(False,4),f'{why}, left {left}, speed {vy}')
+        for busy in ('stagger','dash_time'): eq(lift({},left,20,3,**{busy:16})[0],False,busy)
 def one(n):
     import io,contextlib,signal
     def late(*_): raise AssertionError('ran longer than 25 seconds')
