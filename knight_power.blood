@@ -1429,6 +1429,9 @@ priv fn wax(mut p: pepper.sm83.Asm) {
     p.label("pw_pile")
     p.op([0xCB,0x38])
     p.when(.NC) { p => double(mut p); p.jump("pw_pile") }
+    p.op([0x4F])
+    p.label("pw_paid_wax")
+    p.op([0x79])
     p.add_var("pw_coins")
     p.when(.C) { p => p.a(255) }
     p.store("pw_coins")

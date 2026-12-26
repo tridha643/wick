@@ -9983,6 +9983,16 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
         p.op([0xC1])
         p.jump_if(.NC, "say_clink")
         p.op([0x79])
+        p.cp(pepper.knight_run.PAYS_WAX)
+        p.when(.Z) { p =>
+            // run_claim paid the treasure already. Show its value and scatter sparks.
+            p.op([0x0E, pepper.knight_run.WAX_TREASURE])
+            call_far(mut p, "pw_paid_wax")
+            p.assign("qx", "px")
+            p.assign("qy", "py")
+            p.call("burst")
+            p.jump("wax_taken")
+        }
         p.cp(pepper.knight_run.PAYS_ABILITY)
         p.a(pepper.knight_music.ABILITY)
         p.when_else(.Z, { p => p.call("cue") }, { p => p.call("say_full") })
@@ -10004,6 +10014,7 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     })
     p.label("taken")
     p.set("pin_flash", 20)
+    p.label("wax_taken")
     p.call("equip")
     p.call("lay_out")
     p.call("set_doors")

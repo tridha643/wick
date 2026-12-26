@@ -1680,6 +1680,14 @@ def on_lines(m,ours):
             lines[j]+=1
     return lost,asked
 @proof
+def wax_treasure_bursts_once():
+    g=rootwell(); node=node_of(g,TREASURE); g.w('run_pays',10,2); g.walk(node)
+    i=g.find(K['gift'])[0]; g.w('px',g.a(i,'x')); g.w('py',g.a(i,'y')); g.w('vy',0); g.step(6)
+    was=g.wax(); g.press('up',n=2); g.step()
+    eq((g.wax()-was,g.r('pw_coins'),g.find(K['gift'])),(30,30,[]))
+    g.step(8); assert g.r('power_pop'); g.press('up',n=2); g.step(8); eq(g.wax()-was,30)
+    g.walk(0); g.walk(node); eq(g.find(K['gift']),[])
+@proof
 def a_wax_cache_is_on_the_wall():
     # No crowd can take sprites from it. Broken, it leaves the wall that is there when he comes back.
     def wall(g,x,y): return [g.p.memory[b,0x9800+(y//16*2+j)%32*32+(x//16*2+i)%32] for b in (0,1) for j in (0,1) for i in (0,1)]
