@@ -11114,7 +11114,13 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
         // Only a boss takes turns with the creatures.
         p.load("boss_phase")
         p.test_a()
-        p.when(.NZ) { p => p.load("frame"); p.and(1) }
+        p.when(.Z) { p =>
+            p.call("draw_crowd")
+            p.call("draw_back")
+            p.jump("bow_effects")
+        }
+        p.load("frame")
+        p.and(1)
         p.when_else(.NZ, { p =>
             p.call("draw_extras")
             p.call("draw_actors")
@@ -11122,10 +11128,24 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
             p.call("draw_actors")
             p.call("draw_extras")
         })
+        p.label("bow_effects")
         p.assign("arm_extras", "oam_i")
         // A word goes before them too, or it would lose letters.
         p.call("power_draw")
         call_far(mut p, "bow_show")
+        // A full list advances the effects without adding sprites.
+        p.op([0xF0, 0x44])
+        p.cp(pepper.knight_bow.HEADS_ONLY)
+        p.when(.NC) { p =>
+            p.load("oam_i")
+            p.op([0xF5])
+            p.set("oam_i", 160)
+            p.call("draw_fx")
+            p.call("draw_sparks")
+            p.op([0xF1])
+            p.store("oam_i")
+            p.jump("drawn_all")
+        }
         p.call("draw_fx")
         p.call("draw_beads")
         p.call("draw_sparks")
@@ -11134,12 +11154,10 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.load("boss_phase")
     p.test_a()
     p.when_else(.Z, { p =>
-        // Even with a seven-sprite stroke there is room for at least part of two creatures.
-        p.call("draw_actors")
-        p.call("match_yields")
+        p.call("draw_crowd")
         p.assign("arm_extras", "oam_i")
         p.call("draw_shots")
-        p.call("draw_extras")
+        p.call("draw_back")
         p.call("draw_fx")
         call_far(mut p, "hero_kick")
     }, { p =>
@@ -11179,9 +11197,24 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
 
     p.label("draw_extras")
     p.call("draw_throws")
+    p.label("draw_back")
     p.hl("back")
     p.load("back_n")
     p.jump("draw_list")
+
+    // In a crowd put incoming shots ahead of the two creatures whose turn it is.
+    // As with wax_front, use the last picture's count to keep quiet rooms unchanged.
+    p.label("draw_crowd")
+    p.load("throws_n")
+    p.test_a()
+    p.jump_if(.Z, "draw_actors")
+    p.load("arm_count")
+    p.cp(3)
+    p.when(.C) { p =>
+        p.call("draw_actors")
+        p.jump("draw_throws")
+    }
+    p.call("draw_throws")
 
     // A line shows ten sprites. The first two creatures to be seen go first, and the next two on the frame after, so none of
     // six is gone for more than two frames. Then everything else.
@@ -11240,6 +11273,16 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     }
     p.call("draw_on")
     p.jump_if(.NZ, "draw_others_loop")
+    p.load("arm_count")
+    p.cp(3)
+    p.ret_if(.C)
+    p.load("boss_phase")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("cut")
+    p.hl("throws_n")
+    p.op([0xB6])
+    p.when(.NZ) { p => call_far(mut p, "arm_yields") }
     p.ret()
 
     // Five slots on, which meets each of the twelve once. Adding first would run past 255. `.Z` after the twelfth.

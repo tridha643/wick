@@ -66,6 +66,8 @@ const DEEPER: u8 = 9
 const LOWER: u8 = 1
 const TALL: u8 = 4
 const FAN: u8 = 8
+/// From this scanline there is only time for arrowheads and the effect clocks.
+pub const HEADS_ONLY: u8 = 120
 /// Creatures in view from which both rows are higher by one, over what crawls: a crowd's own sprites fill its lines.
 const CROWD: u8 = 3
 const ROW: u8 = 7
@@ -762,7 +764,6 @@ fn show(mut p: pepper.sm83.Asm) {
             or a
             call nz,bow_show_one
             ld a,l
-            and 0xF8
             add 8
             ld l,a
             cp $BURST_AT
@@ -794,9 +795,7 @@ fn show(mut p: pepper.sm83.Asm) {
             inc l
             ld a,[hl]
             ld [bow_kind],a
-            push de
             call bow_on_screen
-            pop de
             ld a,b
             add 8
             ld b,a
@@ -881,6 +880,13 @@ fn show(mut p: pepper.sm83.Asm) {
             ld a,[bow_kind]
             and 0xF0
             call nz,.into_rock
+            ; Late in the frame, keep the first piece that cleared the rock.
+            ld a,[0xFF44]
+            cp $HEADS_ONLY
+            jp c,.trail
+            ld a,1
+            ld [bow_hue],a
+        .trail:
             ld a,[oam_i]
             ld e,a
             ld d,0xC0
@@ -984,6 +990,9 @@ fn show(mut p: pepper.sm83.Asm) {
             ret z
             dec [hl]
             ret z
+            ld a,[0xFF44]
+            cp $HEADS_ONLY
+            ret nc
             ld a,[hl+]
             ld d,a
             ld b,[hl]
@@ -991,9 +1000,7 @@ fn show(mut p: pepper.sm83.Asm) {
             ld c,[hl]
             inc l
             ld e,[hl]
-            push de
             call bow_on_screen
-            pop de
             ld a,d
             cp 3
             ld l,$FIRE
@@ -1227,9 +1234,7 @@ fn show(mut p: pepper.sm83.Asm) {
             ld a,c
             sub 12
             ld c,a
-            push de
             call bow_on_screen
-            pop de
             call .pair
             ld a,[bow_attr]
             or 0x40
@@ -2459,6 +2464,10 @@ pub fn words(mut p: pepper.sm83.Asm) {
             ld a,[hl]
             or a
             jp nz,.waits
+            ; Leave time for the arrows instead of testing every sprite for room for a pop.
+            ld a,[0xFF44]
+            cp ${HEADS_ONLY - 4}
+            ret nc
             ld a,[pw_wide]
             ld d,a
             ld a,[oam_i]

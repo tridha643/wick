@@ -407,6 +407,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         }
     }
     for i in 0..5u64 { pin(mut p,i*3,pin_box(i)) }
+    arm_yields(mut p)
     match_pose(mut p)
     lunge(mut p)
     p.label("arm_pose")
@@ -1351,18 +1352,21 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.store("fire_age")
     p.ret()
 
-    // After the creatures. Among three or more the console picks the first ten sprites of each line by itself, so what
-    // gives way of his stroke moves to the end of the list.
-    p.label("match_yields")
-    p.load("arm_gives")
+    match_floor(mut p)
+}
+
+// In the weapons bank. Keep two sprites at the front of a stroke, except when
+// enemy shots need those places too. The rest can wait behind the crowd.
+fn arm_yields(mut p: pepper.sm83.Asm) {
+    p.label("arm_yields")
+    p.load("throws_n")
     p.test_a()
-    p.ret_if(.Z)
+    p.load("pw_front")
+    p.when(.Z) { p => p.add(8) }
     p.op([0x4F])
-    p.load("arm_count")
-    p.cp(3)
-    p.ret_if(.C)
     p.load("arm_body")
     p.op([0x91])
+    p.ret_if(.C)
     p.ret_if(.Z)
     // B = its bytes, HL = the first. With room left they're copied, and hidden where they were.
     p.op([0x47,0x69,0x26,0xC0])
@@ -1398,7 +1402,9 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.op([0x78,0xD6,4,0x47])
     p.jump_if(.NZ,on)
     p.ret()
+}
 
+fn match_floor(mut p: pepper.sm83.Asm) {
     // Draws what burns on the floor after everything else, so a full line drops a flame and never a creature.
     p.label("match_floor")
     // His blast's shake dies down.
