@@ -145,11 +145,11 @@ Area background palettes run BACK, PROP, ROCK, SLICK, DANGER, LAMP, GLOW, HUD. G
 
 ## To do
 
-**Room for outfits.** The hero's bank (16) has 112 bytes left, though pictures that lie the same way now share one sprite list. Ten banks (36 to 3f) were empty at the last count.
+**Room for outfits.** The hero's bank (1a) has about 4,700 bytes left, now that what he holds has a bank of its own. Count the empty banks again before planning whole outfits.
 
 | Way | Tiles, in any bank | In the hero's bank | Fits |
 |---|---|---|---|
-| Recolour and one worn piece, five outfits | about 1.3 KB | about 250 bytes (estimate) | only once something moves out of that bank |
+| Recolour and one worn piece, five outfits | about 1.3 KB | about 250 bytes (estimate) | yes |
 | Every pose redrawn, each outfit | 35 KB, a little over two banks | 2.7 KB of sprite lists, and 2 KB of frame rows if the shapes differ | no: lists and rows need a bank of their own, and five need eleven banks for tiles |
 
 1. **Outfits.** Use the approved designs in `art/outfits.png`. Each needs a palette row in `palettes(outfit)`, and the worn piece as one or two sprites in BODY's colours at the frame's neck or head point, in two shapes (hanging, streaming). HEAD can't change per outfit, since points and smoke wear it. Count sprites a line before promising the scarf: streaming, it's two wide. `draw/hero.py` has older outfits with red in them; don't use those.
