@@ -5819,12 +5819,17 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.store("near_d")
     }
     p.label("actor_loop")
-    p.load("smoke")
-    p.test_a()
-    p.when(.NZ) { p => p.call("in_the_dark"); p.jump_if(.C, "actor_next") }
     p.load("m_i")
     p.op([0x6F, 0x26, 0xC4, 0x7E, 0xB7])
     p.when(.NZ) { p =>
+        p.load("smoke")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.call("in_the_dark")
+            p.jump_if(.C, "actor_next")
+            p.load("m_i")
+            p.op([0x6F, 0x26, 0xC4])
+        }
         p.de("m_kind")
         for _ in 0..16u64 { p.op([0x2A, 0x12, 0x1C]) }
         // The same kind as the last one: its row is still here.
