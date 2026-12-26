@@ -475,6 +475,102 @@ pub const KEPT_FROM: u8 = 128
 /// How many tiles each half of what's free has.
 pub fn TileSet.most(s: TileSet) -> u8 { ((256 - s.kept) / 2).to_u8() }
 
+/// The wall records use one tile per change. Light records keep a whole cell, lit and unlit.
+priv fn patch_tiles(r: Room, baked: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at = r.width() * (r.height() + 8 * r.picture_rows()) + LIVES
+    for size in [4u64, 17] {
+        for _ in 0..4u64 {
+            let count = baked[at].to_u64()
+            at += 1
+            for _ in 0..count {
+                if size == 4 { out.push(at + 2) }
+                else { for k in 0..4u64 { out.push(at + 1 + k); out.push(at + 9 + k) } }
+                at += size
+            }
+        }
+    }
+    assert at == baked.len()
+    out
+}
+
+// Carvings use letters only. Reuse their ten digit slots and two spare tiles after the toys.
+priv fn beam_tile(n: u64) -> u64 { if n < 10 { pepper.knight_art.CARVED.to_u64() + n } else { SIGN_TILES - 3 + n - 10 } }
+
+/// A 32-pixel beam. Reflect the upper half for the lower, transpose it for a shaft.
+pub fn add_beams(mut tiles: Vec<u8>, hall: bool) {
+    let dither = [0u64,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5]
+    for n in 0..12u64 {
+        let (u, v) = [(0u64,0u64),(0,1),(1,0),(1,1),(2,1),(3,1)][n % 6]
+        for y in 0..8u64 {
+            let mid: u8 = 0
+            let rim: u8 = 0
+            for x in 0..8u64 {
+                let depth = 8 * u + if n < 6 { x } else { y }
+                let edge = 15 - (8 * v + if n < 6 { y } else { x })
+                let slant = depth + 2 * edge
+                let shade = depth + edge / 3 + (std.num.max(slant, 23) - 23) + dither[y % 4 * 4 + x % 4]
+                if slant < 33 && shade < 34 {
+                    mid |= 0x80u8 >> x.to_u8()
+                    if depth < 2 || shade < if hall { 9 } else { 16 } { rim |= 0x80u8 >> x.to_u8() }
+                }
+            }
+            let at = beam_tile(n) * 16 + y * 2
+            tiles.items.set(at, rim)
+            tiles.items.set(at + 1, mid)
+        }
+    }
+}
+
+/// Per side: count, then each cell's location and four tiles and colours for each state.
+/// A floor beam stays below the lip. Keep shelves, signs and lamps in front of the light.
+priv fn beams(mut out: Vec<u8>, r: Room, c: Canvas) {
+    let w = r.width()
+    let h = r.height()
+    for side in 0..4u64 {
+        let start = out.len()
+        out.push(0)
+        let door: Vec<u64> = []
+        for k in 0..if side < 2 { h } else { w } {
+            if r.letter([0u64, w-1, k, k][side], [k, k, 0, h-1][side]) == '.' { door.push(k) }
+        }
+        if door.len() < 2 { continue }
+        for depth in 0..if side == 3 { 1u64 } else { 2 } {
+            for j in 0..2u64 {
+                let k = door[door.len() - 2 + j]
+                let x = [depth, w-1-depth, k, k][side]
+                let y = [k, k, depth, h-1-depth][side]
+                let letter = r.letter(x, y)
+                if letter != '.' && letter != '*' && letter != '$' { continue }
+                out.push((16*y + x).to_u8())
+                let tiles: Vec<u8> = []
+                let attrs: Vec<u8> = []
+                let old: Vec<u8> = []
+                let colours: Vec<u8> = []
+                for q in 0..4u64 {
+                    let at = (2*y + q/2) * c.wide + 2*x + q%2
+                    let away = 2*depth + if side < 2 { q%2 ^ side } else { q/2 ^ (side - 2) }
+                    let across = if side < 2 { q/2 } else { q%2 }
+                    let inner = across ^ j
+                    let flip = if side < 2 { side + j*2 } else { j + (side - 2)*2 }
+                    if (away >= 2 && inner == 0) || (side == 3 && away == 1 && inner == 0) {
+                        tiles.push(c.tiles[at])
+                        attrs.push(c.colours[at])
+                    } else {
+                        let part = if away < 2 { away*2 + inner } else { away + 2 }
+                        tiles.push(beam_tile(part + if side < 2 { 0 } else { 6 }).to_u8())
+                        attrs.push(AREA_BANK | pepper.knight_scenery.ROCK | (flip << 5).to_u8())
+                    }
+                    old.push(c.tiles[at])
+                    colours.push(c.colours[at])
+                }
+                for bytes in [tiles, attrs, old, colours] { for b in bytes { out.push(b) } }
+            }
+        }
+        out.items.set(start, ((out.len() - start - 1) / 17).to_u8())
+    }
+}
+
 /// Packs the tiles of the rooms that are `mine`, and renumbers those rooms.
 pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: pepper.knight_scenery.Scenery, toys: Toys) -> TileSet {
     let now: Vec<u8> = Vec.filled(256, 0u8)
@@ -491,12 +587,7 @@ pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: peppe
         if mine[n] {
             let cells = rooms[n].width() * rooms[n].height()
             for i in 0..rooms[n].width() * rooms[n].picture_rows() * 4 { wanted.push(baked[n][cells + i]) }
-            let at = cells + rooms[n].width() * rooms[n].picture_rows() * 8 + LIVES
-            for _ in 0..4u64 {
-                let count = baked[n][at].to_u64()
-                at += 1
-                for _ in 0..count { wanted.push(baked[n][at + 2]); at += 4 }
-            }
+            for i in patch_tiles(rooms[n], baked[n]) { wanted.push(baked[n][i]) }
         }
     }
     for t in wanted {
@@ -511,6 +602,8 @@ pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: peppe
     let all = art.tiles.clone()
     for b in pepper.knight_art.carved_letters() { all.push(b) }
     for b in toys.tiles { all.push(b) }
+    all.resize_u8(4096, 0)
+    add_beams(mut all, false)
     let tiles: Vec<u8> = Vec.filled(4096, 0u8)
     for i in 0..kept.len() {
         for k in 0..16u64 { tiles.items.set((128 + i) * 16 + k, all[kept[i] * 16 + k]) }
@@ -520,12 +613,7 @@ pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: peppe
             let cells = rooms[n].width() * rooms[n].height()
             let room = baked[n].clone()
             for i in 0..rooms[n].width() * rooms[n].picture_rows() * 4 { room.items.set(cells + i, now[room[cells + i].to_u64()]) }
-            let at = cells + rooms[n].width() * rooms[n].picture_rows() * 8 + LIVES
-            for _ in 0..4u64 {
-                let count = baked[n][at].to_u64()
-                at += 1
-                for _ in 0..count { room.items.set(at + 2, now[room[at + 2].to_u64()]); at += 4 }
-            }
+            for i in patch_tiles(rooms[n], baked[n]) { room.items.set(i, now[room[i].to_u64()]) }
             baked.items.set(n, move room)
         }
     }
@@ -764,6 +852,7 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
         assert count < 64
         out.items.set(start, count.to_u8())
     }
+    beams(mut out, r, canvas)
     out
 }
 

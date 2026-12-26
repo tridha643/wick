@@ -223,10 +223,11 @@ def layout_is_saved():
 def living(g): return [i for i in range(12) if 0<g.a(i,'kind')<SMOKE and g.a(i,'state') not in(5,6)]
 def fight_it_out(g):
     "kills everyone, wave after wave. How many waves there were, and the most alive at once"
-    seen=set(); most=0; shut=[a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]
+    # g.m and g.r read the same end-of-frame snapshot, even while the next frame is opening doors.
+    seen=set(); most=0; shut=[a for a in range(0xC700,0xC7E0) if g.m(a)==0x85]
     for f in range(4000):
         g.w('inv',50); live=living(g); most=max(most,len(live))
-        if g.r('ambush'): seen.add(g.r('waves')); shut=shut or [a for a in range(0xC700,0xC7E0) if g.p.memory[a]==0x85]; assert shut and all(g.p.memory[a]==0x85 for a in shut),'doors shut'
+        if g.r('ambush'): seen.add(g.r('waves')); shut=shut or [a for a in range(0xC700,0xC7E0) if g.m(a)==0x85]; assert shut and all(g.m(a)==0x85 for a in shut),'doors shut'
         if g.r('rain') and not g.r('ambush'): break
         if f%40==39:
             for i in live: g.a(i,'hits',0)
@@ -567,7 +568,7 @@ def turned(s): return [r[::-1] for r in s[0]],[r[::-1] for r in s[1]],[[c^0x20 f
 def rooms_turn_round_and_so_does_what_changes_in_them():
     for room in (*range(WAKING,GREAT_HALL+1),YARD):
         a,b=G(boot=150),G(boot=150)
-        for flip,g in enumerate((a,b)): g.door(room,flip=flip); g.step(30)
+        for flip,g in enumerate((a,b)): g.door(room,flip=flip,side=flip); g.step(30)
         eq((a.r('room_flip'),b.r('room_flip')),(0,1)); x,y=room_state(a),room_state(b)
         for n,p,q in zip(('cells','tiles','colours'),turned(x),y): eq(q,p,f'room {room} {n}')
         rr=a.r('room_right'); m=a.p.memory; k=b.p.memory
@@ -730,7 +731,7 @@ def every_pool_room_loads_both_ways_round():
     for i,n in enumerate(names):
         at=poolview.FIRST+i
         for flip in (0,1):
-            g.door(at,flip=flip)
+            g.door(at,flip=flip,side=flip)
             for _ in range(60):
                 g.step(1)
                 if g.r('room')==at and not g.r('leave') and g.r('shade_bg')==3: break
