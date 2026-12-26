@@ -11,8 +11,8 @@ Handoff snapshot from 2026-12-26. Where a note says `docs/` or `wick-knight/*.md
 | Moth, Snuffer, ending | `work/bosses-late` | all playable, not proven, not installed | page after the credits, fairness of the Snuffer, proofs | Opus 5.6 |
 | Pages | `work/pages` | working in a private build with the old menu art | move to the new art, purchase power-cut proof | Astra |
 | Power, points, combos | `work/power` | written, waiting for B1 | real-input proofs for every combo | Astra |
-| 16 weapons | `work/weapons` | written; hides creatures in crowds | fix the crowd problem, timings | Astra |
-| Music | `work/music` | Rootwell, Belfry, Cistern **approved** | Mothwood, Hall, title, Crossing, bosses, ending, credits, short ones | Astra |
+| 16 weapons | `work/weapons` | finished and rechecked by the lead: all 16 suites, 69/69 engine proofs, nobody vanishes in crowds. File and engine patch go in together | engine worker joins it after B1, then reprofile | Astra |
+| Music | `work/music` | all 19 songs written and measured, approved, blind test running | joined together with the effects | Astra |
 | Rooms | `tools`, `knight_pool.blood` | 97 rooms proven for the old jump | double jump from the start: teach the solver, fix the wings locks | Astra |
 | Playtest | `work/playtest`, `emulator` | new | find bugs with sloppy, human input | Astra |
 | Sound effects | `work/effects` | 14 core sounds and a before/after fight, pending comparison | blind test with Neon, then all sounds once approved | Astra |
