@@ -15,11 +15,11 @@ Get as close to Dead Cells' loop, combat and animation as this hardware allows. 
 | Air stall: attacking near an enemy holds you up briefly | An air slash that hits holds you up for 6 frames |
 | A fast kill streak gives a speed boost, renewed by kills | The kill rush in "Momentum" |
 | Passages between areas: heal, pick one mutation per area (3 at most), spend cells | A rest room after each boss: full health, pick one of three **oils** (3 at most), spend wax on permanent unlocks |
-| Doors that open only if you were fast, or killed many without being hit | Two doors in each rest room: beat the area's target time, or kill 15 in a row unhurt. Each holds a weapon or wax |
+| Doors that open only if you were fast, or killed many without being hit | Two open shelves in each rest room. Beat the area's target time or kill 15 in a row unhurt to earn a weapon or wax. Only earned prizes appear |
 | Tougher areas push you to swap weapons | Weapons found in later areas hit harder |
 
-**Roll input:** Down+A on the ground rolls the way you face, or the way you hold. On a one-way ledge, Down+A alone drops through and Down+direction+A rolls. The roll ends at running speed when you leave the ground, so it adds nothing to a jump's reach. Collision box while rolling: 10x14 (same width as standing, so a roll never starts or ends inside a wall); he stays tucked until there is headroom.
-**Rootwell's ability is now the air dash** (Down+direction+B in the air), since the roll is there from the start. The dash numbers and gates don't change. It has no invincibility.
+**Roll input:** Down+B on the ground rolls the way you face, or the way you hold. On a one-way ledge, Down+B alone drops through and Down+direction+B rolls. The roll ends at running speed when you leave the ground, so it adds nothing to a jump's reach. Collision box while rolling: 10x14 (same width as standing, so a roll never starts or ends inside a wall); he stays tucked until there is headroom.
+**Rootwell's ability is now the air dash** (Down+direction+B in the air), since the roll is there from the start. It has no invincibility.
 **Oils, first set:** kill rush lasts twice as long; every fifth kill fills the glow; the first hit in each room costs nothing; finishers heal one; shots pierce once; rolling through a creature hurts it; smouldering lasts twice as long; wax drops double but so does the damage you take; once per run, survive a killing blow.
 
 Numbers from https://deadcells.wiki.gg/wiki/Mechanics and https://deadcells.wiki.gg/wiki/Mutations. Left out: the parry shield (our clash does that job), the dive attack (our down slash does), skills, curses and stat scrolls.
@@ -49,10 +49,10 @@ In Layout 2 a jump needs a fresh press of Up, so holding Up to aim never causes 
 |---|---|---|
 | The five areas, how they join, where abilities, bosses and Great Lamps are | Which handmade rooms you get and in what order, creatures, weapon and wax drops | Abilities, lit Great Lamps, unlocked weapons, health upgrades, banked wax |
 
-- **Rooms are handmade; only their order is random.** About 12 per area, so about 60 in all, plus the Crossing. Every room is 10-16 cells wide, 8-16 tall, with doorways at standard heights so any two fit.
-- **Each area is a small graph, filled from its pool:** entrance, fight, fight or ambush, a fork (treasure or shop), fight, lamp, boss, Great Lamp. Rootwell is short and straight; later areas branch more.
-- **The ability shrine is a fixed node**, guarded by a tough creature, until you take it. Locked side doors (dash, cling, wings, Flare) appear in every run from the start, so the player sees the lock before the key.
-- **Route:** Crossing, Rootwell, then Belfry or Cistern, Mothwood, Snuffer's Hall. A lit Great Lamp opens a door to the next area straight from the Crossing. Skipping ahead saves time, but you arrive with fewer weapons.
+- **The rooms are handmade.** The run chooses from 97 rooms. Each is 10–16 cells wide and 8–16 tall.
+- **Each area has a fixed route.** Most have a fork with two open ways forward and a reward picture over each one. A quiet lamp room precedes the boss.
+- **The shrine has a guardian.** Win the fight and touch the gift on your way out. Side doors appear only when you have the move to use them. Other walls look like rock. A closed door always means a fight.
+- **Route.** From the Crossing go to Rootwell, then the Belfry or Cistern, Mothwood and any remaining area before Snuffer's Hall. Defeating each boss lights its Great Lamp and opens that area's shortcut. The Hall appears after all four wins.
 - A run is about 15-25 minutes (a target, not measured). The game saves at every doorway, so the handheld can be switched off any time.
 
 ## Death
@@ -60,7 +60,7 @@ The run ends and the next candle starts in the Crossing. You keep everything in 
 The Crossing keeps a shelf of your burnt candles, each showing how far it got and what beat it.
 
 ## Fairness, on a short leash
-- Every room is proven crossable from each doorway to each other doorway with the abilities it is tagged as needing. The generator only places a room if those are owned, or if it is a locked side door.
+- Every room is proven crossable from each doorway to each other doorway with the abilities it is tagged as needing. The main route requires only the air dash, and only after Rootwell’s shrine.
 - Every area offers at least two weapons. Never the one you are holding.
 - No ambush straight after an ambush. Always a quiet room before a boss.
 - The run's shuffle comes from a saved seed, so a bug or a great run can be replayed.
