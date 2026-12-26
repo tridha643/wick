@@ -1,0 +1,56 @@
+/// The last bosses: the great moth, the Snuffer, and the ending. ENGINE.md says what a boss may call and what each routine is
+/// given; `pepper.knight_rig` plays the art's poses and moves.
+namespace pepper.knight_bosses_late
+
+const MOTH: u64 = 3
+const SNUFFER: u64 = 4
+const FLOOR: i64 = 160
+
+pub fn bosses() -> Vec<pepper.knight.Boss> {
+    [
+        pepper.knight.Boss {
+            name: "great moth", area: 4, hits: MOTH_HITS, start: "moth_start", think: "moth_think", draw: "moth_draw", hit: "moth_hit",
+            over: "moth_over", tiles: rig.rig_tiles(moth_rig()), art: MOTH.to_u8(),
+        },
+//SNUFFER
+    ]
+}
+
+pub fn emit(mut p: pepper.sm83.Asm) {
+    memory(mut p)
+    moth(mut p)
+//SNUFFER_EMIT
+}
+
+/// Both fights' own bytes, in `boss_ram`: nought when a fight starts.
+priv fn memory(mut p: pepper.sm83.Asm) {
+    let at: u64 = 0xDE00
+    for name in "wait beat plan kind last repeats goal side twice burn_ok push_wait stage dark fade fade_wait row light_x light_y light_part light_dir down".split(" ") {
+        p.place("late_$name", at)
+        at += 1
+    }
+    p.place("late_spare", 0xDE20)
+}
+
+priv fn cue(boss: u64, name: str) -> u8 { pepper.knight_boss_art.cue_id(boss.to_u8(), name) }
+
+/// The art's own move, for `table`. Whatever hurts in it can be clashed, and `always` can be struck in every step.
+priv fn fair_move(boss: u64, name: str, always: u8) -> Vec<rig.Step> {
+    let out = rig.art_move(boss.to_u8(), name)
+    for i in 0..out.len() {
+        let s = out[i].clone()
+        s.clash = s.hurts
+        s.soft = s.soft | always
+        out.items.set(i, s)
+    }
+    out
+}
+
+/// `rig_face` = the way to the hero, whose middle is left in B.
+priv fn face_him(mut p: pepper.sm83.Asm) {
+    p.load("rig_x_2")
+    p.op([0x4F])
+    p.load("px")
+    p.op([0xC6, 8, 0x47, 0xB9, 0x3E, 0, 0x8F])
+    p.store("rig_face")
+}

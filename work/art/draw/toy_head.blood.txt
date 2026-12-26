@@ -1,0 +1,40 @@
+/// The toys: things in a room to hit, wade through, burn, pull or run from. All are background tiles in the areas' own
+/// palettes, so they cost no sprites, and they work in the dark and the lit set alike.
+///
+/// `art(mut p, bank)` fills whole banks and returns how many it used, tables included. Load a toy's pictures into spare
+/// background tiles (TILE_LIMIT of `knight_scenery` and up) as its frame changes; none is over 25 tiles.
+///
+/// `toy_pictures`, 8 bytes each: bank, address of tiles, tiles, address of the map (same bank), width and height in tiles. The
+/// map has two bytes a cell: tile, then the attribute byte complete with palette, flips and priority. Tile 255: put the
+/// room's own tile back.
+/// `toy_moves`, 2 bytes each: the address of a list. A list is its count, plus 128 if it loops, then for each frame a picture,
+/// how many frames to hold it, and 1 to mirror it (swap the columns and toggle flip bit 32).
+/// `toy(name)` finds a move: `toy("bell_hit")`. `picture(name)` finds a picture.
+///
+///   bell, bell_hit        40x40, hung by its top middle. It rings on frame 3. For a hit from the right, mirror every frame.
+///   water                 one cell of surface, tiled sideways. Its tiles have priority: they hide the hero's legs. `water_deep` goes in any cell below.
+///   water_drains, _rises  the same cell emptying and filling. Drain from the top cell down. It ends as a wet floor.
+///   hold, hold_catches    a 32x32 web that holds whoever walks in. It pulls tight while they struggle.
+///   hold_burns, web_burns fire from the middle out, the second for a `%` cell. Then draw `back`.
+///   lever, lever_pulled, lever_back   both ways. The first and last pictures are the scenery's own.
+///   levergate_opens, _shuts   the bars slide up into the rock. For a tall gate run every cell at once.
+///   crumble_AREA          a breakable cell coming apart, four frames in that area's stone. Then draw `back`.
+///   smoke_wall            the edge of the dark, 16x32, to repeat down the room. Frames 1 to 4 creep 2 pixels each, so do 5 to 8: move the column on by
+///                         one tile after the fourth. To hold it still use frames 1 and 5. Fill everything behind it with `smoke_dark`.
+namespace pepper.knight_toys
+
+struct Pic { palette: u8, front: bool, w: u64, h: u64, px: Vec<u8> }
+
+fn pic(palette: u8, front: bool, text: str) -> Pic {
+    let px: Vec<u8> = []
+    let w: u64 = 0
+    let first = true
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '.' || c >= '1' && c <= '3' {
+            px.push(if c == '.' { 0 } else { c - '0' })
+            if first { w += 1 }
+        } else if w > 0 { first = false }
+    }
+    Pic { palette: palette, front: front, w: w / 8, h: px.len() / w / 8, px: move px }
+}

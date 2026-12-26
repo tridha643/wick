@@ -1,0 +1,35 @@
+"""Writes ../knight_ui.blood from the UI drawings."""
+from ui_pack import *
+wrap = lambda b: '\n'.join('    ' + b.hex().upper()[i:i + 128] for i in range(0, len(b) * 2, 128))
+B = {'ui_base': b''.join(map(enc, BASE_ART)), **B}
+pages = [k for k, _, _ in PAGES] + ['card']; skip = {f'ui_{k}_{t}' for k in pages for t in ('tiles', 'map')}
+out = [open('ui_head.blood.txt').read()]
+out.append(f'''/// Tiles that stay loaded.
+pub const BASE: u64 = {len(BASE)}
+/// Where the bar's pieces start among them.
+pub const FIRST_PIECE: u8 = {1 + len(CHARS)}
+/// Tiles of a sign's frame.
+pub const FRAME: u64 = {FRAME}
+/// Different numbers in `ui_points`.
+pub const POINTS: u64 = {len(VALUES)}
+const LETTERS: str = "{CHARS}"
+const PIECES: str = "{' '.join(HUD)}"
+const ICONS: str = "{' '.join(NAMES)}"
+const SIGNS: str = "{' '.join(SG.SIGNS)}"
+const PAGES: str = "{' '.join(pages)}"
+''')
+out.append('pub fn places() -> Vec<Place> {\n    [\n' + ''.join(f'        place("{a}", "{b}", {", ".join(map(str, r))}),\n' for a, b, *r in PLACES) + '    ]\n}\n')
+def const(n, b): out.append(f'const {n}: str = """\n{wrap(b)}\n    """\n')
+use = [k for k in B if k not in skip]; bins = []                       # biggest first into the first bank with room, then written bank by bank
+for k in sorted(use, key=lambda k: -len(B[k])):
+    n = -(-len(B[k]) // 16) * 16
+    for b in bins:
+        if b[0] + n <= 16384: b[0] += n; b[1].append(k); break
+    else: bins.append([n, [k]])
+use = [k for b in sorted(bins, key=lambda b: -b[0]) for k in b[1]]
+for k in use: const(k[3:].upper() + '_HEX', B[k])
+for k in pages: const(k.upper() + '_TILES', B[f'ui_{k}_tiles']); const(k.upper() + '_MAP', B[f'ui_{k}_map'])
+out.append('/// Every block, by what its label ends in.\nfn blocks() -> Vec<(str, str)> {\n    [\n' + ''.join(f'        ("{k[3:]}", {k[3:].upper()}_HEX),\n' for k in use) + '    ]\n}\n')
+out.append('fn screens() -> Vec<Screen> {\n    [\n' + ''.join(f'        Screen {{ name: "{k}", tiles: {k.upper()}_TILES, map: {k.upper()}_MAP }},\n' for k in pages) + '    ]\n}\n')
+out.append(open('ui_tail.blood.txt').read())
+if __name__ == '__main__': t = '\n'.join(out); open('../knight_ui.blood', 'w').write(t); print(len(t), 'bytes of source,', sum(map(len, B.values())), 'in the cartridge')

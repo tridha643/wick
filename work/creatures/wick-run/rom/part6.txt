@@ -1,0 +1,843 @@
+
+/// Things that happen in a fight.
+priv fn emit_events(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; The room's fight is over. A = the wax an unhurt ambush paid, or 0.
+        rx_clear:
+            ld a,[run_node]
+            get run_state
+            and $CLEARED
+            jp nz,rx_no
+            ld a,$CLEARED
+            call rx_mark
+            ld a,[run_kind]
+            cp $AMBUSH
+            jp nz,rx_no
+            ld a,[run_hurt_here]
+            or a
+            jp nz,rx_no
+            ld a,1
+            call rx_outfit
+            ld a,$WAX_UNHURT
+            call rx_gain
+            ld a,$WAX_UNHURT
+            ret
+
+        ; A kill. A = KILL_TOUGH and KILL_BY_EMBER as they apply. A = bits for the engine: KILL_FILLS_GLOW, KILL_HEALS,
+        ; KILL_DROPS_WAX. B = the flare it drops, or NOTHING.
+        rx_kill:
+            ld [run_index],a
+            ld hl,run_kills
+            inc [hl]
+            jp nz,.counted
+            inc hl
+            inc [hl]
+            jp nz,.counted
+            inc hl
+            inc [hl]
+        .counted:
+            ld hl,run_streak
+            inc [hl]
+            jp nz,.streak
+            dec [hl]
+        .streak:
+            ld a,[hl]
+            cp $UNHURT_KILLS
+            jp c,.oil
+            ld hl,run_prize
+            ld a,[hl]
+            or 1
+            ld [hl],a
+        .oil:
+            ld b,0
+            ld hl,run_fifth
+            inc [hl]
+            ld a,[hl]
+            cp 5
+            jp c,.weapon
+            ld [hl],0
+            ld a,[run_oil_mask]
+            bit $FIFTH_KILL,a
+            jp z,.weapon
+            ld b,$KILL_FILLS_GLOW
+        .weapon:
+            ld hl,run_blade_temper
+            ld a,[run_index]
+            and $KILL_BY_EMBER
+            jp z,.hand
+            ld hl,run_ember_temper
+        .hand:
+            ld a,[hl+]
+            ld c,a
+            bit $GREEDY,c
+            jp z,.hungry
+            ld a,b
+            or $KILL_DROPS_WAX
+            ld b,a
+        .hungry:
+            bit $HUNGRY,c
+            jp z,.flare
+            inc [hl]
+            ld a,[hl]
+            cp $HUNGRY_KILLS
+            jp c,.flare
+            ld [hl],0
+            ld a,b
+            or $KILL_HEALS
+            ld b,a
+        .flare:
+            ld a,[run_met]
+            and $MET_FLARES
+            ld a,$NOTHING
+            jp z,.told
+            ; Until one has been taken, the first kill of a room always drops one, and always the same.
+            ld hl,run_flare_due
+            ld a,[hl]
+            ld [hl],0
+            or a
+            ld a,$WHITE_HEAT
+            jp nz,.told
+            ; Every twelfth kill unhurt, or one tough one in four.
+            push bc
+            call rx_kill_dice
+            ld c,0
+            ld hl,run_flare_kills
+            inc [hl]
+            ld a,[hl]
+            cp $FLARE_KILLS
+            jp c,.tough
+            ld [hl],0
+            inc c
+        .tough:
+            call rx_random
+            and 3
+            jp nz,.due
+            ld a,[run_index]
+            and $KILL_TOUGH
+            or c
+            ld c,a
+        .due:
+            ld a,c
+            or a
+            ld a,$NOTHING
+            call nz,rx_which_flare
+            pop bc
+        .told:
+            ld c,b
+            ld b,a
+            ld a,c
+            ret
+
+        ; Dice that depend only on the seed and the number of kills. Overwrites BC and HL.
+        rx_kill_dice:
+            ld a,[run_kills]
+            or 0x80
+            jp rx_stream
+
+        ; A = any flare but the one burning. Overwrites BC and E.
+        rx_which_flare:
+            ld b,$FLARES
+            ld a,[run_flare]
+            ld e,a
+            cp $NOTHING
+            jp z,.any
+            dec b
+        .any:
+            call rx_below
+            cp e
+            ret c
+            inc a
+            ret
+
+        ; Says whether this room's first kill has to drop a flare.
+        rx_flare_due:
+            ld a,[run_met]
+            and $FLARE_BITS
+            cp $MET_FLARES
+            ld a,0
+            jp nz,.none
+            inc a
+        .none:
+            ld [run_flare_due],a
+            ret
+
+        ; A = the flare to drop as an ambush starts its last wave, or NOTHING before the first ones.
+        rx_drop_flare:
+            ld a,[run_met]
+            and $MET_FLARES
+            ld a,$NOTHING
+            ret z
+            call rx_kill_dice
+            call rx_random
+            jp rx_which_flare
+
+        ; Walks through flare A. It replaces the one burning. Carry: lit.
+        rx_take_flare:
+            cp $FLARES
+            ret nc
+            ld [run_flare],a
+            ld a,[run_flare_full]
+            ld [run_flare_time],a
+            clr run_flare_hits
+            ld [run_flare_due],a
+            ld hl,run_met
+            ld a,[hl]
+            or $TOOK_FLARE
+            ld [hl],a
+            scf
+            ret
+
+        ; A = health left after damage A to a candle with health B. Z when that kills it.
+        rx_hurt:
+            ld c,a
+            ; Hard wax takes three hits, and none of them count as being hurt.
+            ld a,[run_flare]
+            cp $HARD_WAX
+            jp nz,.oils
+            ld hl,run_flare_hits
+            inc [hl]
+            ld a,[hl]
+            cp $HARD_WAX_HITS
+            jp c,.safe
+            clr run_flare_time
+            ld a,$NOTHING
+            ld [run_flare],a
+        .safe:
+            ld a,b
+            or a
+            ret
+        .oils:
+            ld a,[run_oil_mask]
+            ld d,a
+            bit $FIRST_HIT,d
+            jp z,.felt
+            ld hl,run_warded
+            ld a,[hl]
+            or a
+            jp nz,.felt
+            inc [hl]
+            ld a,b
+            or a
+            ret
+        .felt:
+            bit $GREED,d
+            jp z,.count
+            sla c
+        .count:
+            xor a
+            ld [run_streak],a
+            ld [run_flare_kills],a
+            inc a
+            ld [run_hurt_here],a
+            ld a,b
+            sub c
+            jp c,.fatal
+            ret nz
+        .fatal:
+            ld a,[run_oil_mask+1]
+            and 1
+            ret z
+            ld hl,run_spent
+            ld a,[hl]
+            xor 1
+            ret z
+            ld [hl],a
+            ret
+
+        ; DE points, two digits a byte, times B, the chain, doubled for style. C, D and E = the points that made, for the number
+        ; that pops: six digits, highest first. They stop at 999999.
+        rx_score:
+            ld c,0
+            ld h,c
+            ld l,c
+        .times:
+            ld a,l
+            add e
+            daa
+            ld l,a
+            ld a,h
+            adc d
+            daa
+            ld h,a
+            ld a,c
+            adc 0
+            daa
+            ld c,a
+            dec b
+            jp nz,.times
+            ld d,h
+            ld e,l
+            ld hl,run_points+2
+            call .add
+            ld hl,run_area_points+2
+        .add:
+            ld a,[hl]
+            add e
+            daa
+            ld [hl-],a
+            ld a,[hl]
+            adc d
+            daa
+            ld [hl-],a
+            ld a,[hl]
+            adc c
+            daa
+            ld [hl],a
+            ret nc
+            ld a,0x99
+            ld b,3
+            jp rx_fill_bytes
+
+        ; A more wax in the purse, twice that with the Greed oil, and twice again under a Magnet.
+        rx_earn:
+            ld b,a
+            ld a,[run_flare]
+            cp $MAGNET
+            call z,.poured
+        .poured:
+            ld a,[run_oil_mask]
+            bit $GREED,a
+            ld a,b
+            call nz,rx_gain
+            ld a,b
+        ; A more wax, just as it is. Keeps BC.
+        rx_gain:
+            push bc
+            call rx_digits
+            ld hl,wax
+            call rx_add
+            pop bc
+            ret
+
+        ; A creature that carries weapon A is dead. Carry: it drops, A = the weapon and B its level. Always the first time.
+        ; Never in the opening: the first one falls in Rootwell.
+        rx_drop:
+            ld d,a
+            ld a,[run_area]
+            cp $OPENING_AREA
+            jp z,rx_no
+            ld a,d
+            cp 16
+            jp nc,rx_no
+            ld hl,run_ready
+            call rx_in_set
+            jp z,rx_no
+            ld hl,blade
+            ld a,d
+            cp [hl]
+            jp z,rx_no
+            ld hl,ember
+            cp [hl]
+            jp z,rx_no
+            ld hl,run_found
+            call rx_in_set
+            jp z,.drops
+            ; After that, one time in four.
+            call rx_kill_dice
+            call rx_random
+            call rx_random
+            call rx_random
+            and 3
+            jp nz,rx_no
+        .drops:
+            ld a,d
+            ld hl,run_found
+            call rx_add_to_set
+            ld a,[run_level]
+            ld b,a
+            ld a,d
+            scf
+            ret
+
+        ; The area's boss is dead. Pays its wax and answers like `run_drop`.
+        rx_boss:
+            ld a,$CLEARED
+            call rx_mark
+            ld a,$WAX_BOSS
+            call rx_earn
+            ld a,[run_area]
+            ld b,3
+            cp 2
+            jp z,.outfit
+            inc b
+            cp 4
+            jp nz,.drop
+        .outfit:
+            ld a,b
+            call rx_outfit
+        .drop:
+            ld a,[run_area]
+            dec a
+            get run_boss_weapons
+            jp rx_drop
+
+        ; The Great Lamp catches. Its arena opens, and so does its door in the Crossing.
+        rx_light:
+            ld a,[run_area]
+            cp $OPENING_AREA
+            jp nz,.known
+            xor a
+        .known:
+            call rx_bit
+            ld hl,lit
+            or [hl]
+            ld [hl],a
+            jp rx_look
+
+        ; Your smoke is beaten: the wax comes back. What it held can still be read from `smoke_blade` on: number, level, tempers
+        ; and kills of the blade, then the same for `run_smoke_ember`.
+        rx_smoke:
+            ld hl,wax
+            ld de,smoke_wax
+            call rx_add
+            ld hl,smoke_wax
+            xor a
+            ld b,4
+            call rx_fill_bytes
+            ld [run_smoke_area],a
+            ld [run_smoke_here],a
+            ret
+
+        ; A = a creature's hits, in quarters, for the area and night. At most 255.
+        rx_health:
+            ld b,a
+            ld a,[run_hits]
+            ld c,a
+            xor a
+        .add:
+            add b
+            jp c,.most
+            dec c
+            jp nz,.add
+            ret
+        .most:
+            ld a,255
+            ret
+
+        ; A = what damage A does with a weapon of level B, in the same quarters.
+        rx_power:
+            ld c,a
+            ld a,b
+            add 3
+            ld b,a
+            xor a
+        .add:
+            add c
+            dec b
+            jp nz,.add
+            ret
+
+        ; B = column and C = row on the map for node A, D = its kind, E = its state. No carry: there is no such node.
+        rx_map:
+            cp $MOST_NODES
+            ret nc
+            ld e,a
+            ld hl,run_trial
+            cp [hl]
+            jp nz,.known
+            ld a,[run_knew]
+            and $MET_TRIALS
+            ret z
+        .known:
+            ld a,e
+            call rx_node
+            ld a,[hl+]
+            ld d,a
+            ld a,[hl]
+            cp $NOTHING
+            jp z,rx_no
+            ld a,e
+            push de
+            call rx_slot
+            ld bc,5
+            add hl,bc
+            ld a,[hl+]
+            ld c,[hl]
+            ld b,a
+            pop de
+            cp $NOTHING
+            jp nz,.state
+            ; A side room is drawn above or below its host.
+            push bc
+            push de
+            ld a,[run_treasure]
+            cp e
+            ld a,[run_plan+1]
+            jp z,.host
+            ld a,[run_plan+2]
+        .host:
+            call rx_slot
+            ld bc,5
+            add hl,bc
+            ld a,[hl]
+            pop de
+            pop bc
+            ld b,a
+        .state:
+            ld a,e
+            get run_state
+            ld e,a
+            scf
+            ret
+
+        ; Changes outfit to the next one unlocked, or the one before when A is 0xFF.
+        rx_dress:
+            ld c,a
+            ld a,[outfit]
+            ld b,a
+        .next:
+            ld a,b
+            add c
+            and 7
+            ld b,a
+            call rx_bit
+            ld hl,run_outfits
+            and [hl]
+            jp z,.next
+            ld a,b
+            ld [outfit],a
+            ret
+
+        ; Sets the next run's night to A. No carry if it isn't open yet, or you have left the Crossing.
+        rx_set_night:
+            ld b,a
+            ld a,[run_area]
+            or a
+            jp nz,rx_no
+            ld a,[run_nights]
+            cp b
+            jp c,rx_no
+            ld a,b
+            ld [run_night],a
+            call rx_look
+            scf
+            ret
+    ")
+}
+
+/// How a run ends, how the next one starts, and how much of the game is done.
+priv fn emit_ends(mut p: pepper.sm83.Asm) {
+    let fresh = where_is(p, "run_saved_end") - where_is(p, "run_fresh")
+    code(mut p, "
+        ; Dead, by creature A. Leaves the smoke, puts the candle on the shelf, wakes the next one in the Crossing and saves.
+        rx_die:
+            call rx_shelve
+            ; The first death ever pays for a first look at the cabinet.
+            ld hl,run_met
+            ld a,[hl]
+            ld b,a
+            or $MET_CABINET
+            ld [hl],a
+            ld a,b
+            and $MET_CABINET
+            ld [run_index],a
+            jp z,.halve
+            ld a,[run_up+$KEEP_HALF]
+            or a
+            jp z,.lost
+        .halve:
+            ; Half, rounded down, goes to the bank.
+            ld hl,wax
+            ld de,run_digits
+            ld bc,0x0400
+        .half:
+            ld a,[hl+]
+            add c
+            ld c,0
+            srl a
+            jp nc,.even
+            ld c,10
+        .even:
+            ld [de],a
+            inc de
+            dec b
+            jp nz,.half
+            ; What is left is the purse less that half.
+            ld hl,run_digits
+            ld a,[hl+]
+            swap a
+            or [hl]
+            ld b,a
+            inc hl
+            ld a,[hl+]
+            swap a
+            or [hl]
+            ld c,a
+            push bc
+            ld a,[run_index]
+            or a
+            jp nz,.fair
+            ld hl,run_digits
+            ld a,[hl+]
+            or [hl]
+            jp nz,.fair
+            inc hl
+            ld a,[hl]
+            cp $FIRST_GIFT_TENS
+            jp nc,.fair
+            ld a,$FIRST_GIFT_TENS
+            ld [hl+],a
+            ld [hl],0
+        .fair:
+            ld hl,run_digits
+            call rx_bank
+            pop bc
+            ld hl,wax
+            call rx_pay
+        .lost:
+            ; Dying in the Crossing or its opening rooms leaves the smoke where Rootwell will find it.
+            ld a,[run_area]
+            or a
+            jp z,.rootwell
+            cp $OPENING_AREA
+            jp nz,.place
+        .rootwell:
+            ld a,1
+        .place:
+            ld [run_smoke_area],a
+            ld hl,wax
+            ld de,smoke_wax
+            ld b,4
+            call rx_copy
+            ld hl,blade
+            ld de,smoke_blade
+            ld b,8
+            call rx_copy
+            jp rx_finish
+
+        ; The Snuffer is out. Opens the next Colder night, banks the purse, and from now on everything has been met.
+        rx_win:
+            ld a,$WON
+            call rx_shelve
+            ld a,0xFF
+            ld [run_met],a
+            ld hl,run_wins
+            inc [hl]
+            jp nz,.won
+            dec [hl]
+        .won:
+            ld a,[run_night]
+            ld hl,run_nights
+            cp [hl]
+            jp nz,.opened
+            cp 3
+            jp z,.opened
+            inc [hl]
+        .opened:
+            ; The Hall has no rest room, so its points are paid for here.
+            call rx_exchange
+            ld hl,wax
+            call rx_bank
+            ; The best time, where 0 means none yet.
+            ld hl,run_best
+            ld a,[hl+]
+            ld b,[hl]
+            ld c,a
+            or b
+            jp z,.faster
+            ld a,[run_time]
+            sub c
+            ld a,[run_time+1]
+            sbc b
+            jp nc,rx_finish
+        .faster:
+            ld a,[run_time]
+            ld [run_best],a
+            ld a,[run_time+1]
+            ld [run_best+1],a
+
+        rx_finish:
+            ld hl,run_runs
+            inc [hl]
+            jp nz,.time
+            inc hl
+            inc [hl]
+        .time:
+            ld a,[run_time]
+            ld [run_last_time],a
+            ld b,a
+            ld a,[run_time+1]
+            ld [run_last_time+1],a
+            ld c,a
+            ld hl,run_total
+            ld a,[hl]
+            add b
+            ld [hl+],a
+            ld a,[hl]
+            adc c
+            ld [hl+],a
+            jp nc,.seed
+            inc [hl]
+        .seed:
+            call rx_new_seed
+            call rx_wake
+            jp rx_save
+
+        ; The next candle, in the Crossing or, the first time ever, in the opening rooms.
+        rx_wake:
+            ld hl,run_fresh
+            ld b,$fresh
+            xor a
+            call rx_fill_bytes
+            ld a,$FIRST_BLADE
+            ld [blade],a
+            ld a,$FIRST_EMBER
+            ld [ember],a
+            ld a,1
+            ld [run_blade_level],a
+            ld [run_ember_level],a
+            ld hl,run_oils
+            ld a,$NOTHING
+            ld [run_flare],a
+            ld b,3
+            call rx_fill_bytes
+            call rx_vessels
+            ld a,[run_has_opening]
+            or a
+            jp z,rx_arrive
+            ld hl,run_runs
+            ld a,[hl+]
+            or [hl]
+            ld hl,run_opened
+            or [hl]
+            jp nz,rx_arrive
+            ld a,$OPENING_AREA
+            ld [run_area],a
+            jp rx_arrive
+
+        ; Stirs the old seed with whatever has no pattern: `run_dust` from the engine, and the hardware's clock.
+        rx_new_seed:
+            ld a,0x7F
+            call rx_stream
+            ld hl,run_dust
+            call rx_random
+            xor [hl]
+            ld [run_seed],a
+            inc hl
+            call rx_random
+            xor [hl]
+            ld hl,run_ticks
+            add [hl]
+            ld b,a
+            ld a,[div]
+            xor b
+            ld [run_seed+1],a
+            ret
+
+        ; Puts the candle that is burning on the shelf, first of eight: area times 16 plus node, then what beat it, and its
+        ; points. `run_shelf_best` is where the best one ever stands, or NOTHING once it has gone off the end.
+        rx_shelve:
+            push af
+            ld hl,run_shelf+$SHELF_LAST
+            ld de,run_shelf+$SHELF_END
+            ld b,$SHELF_LAST
+            inc b
+            call .along
+            ld hl,run_shelf_points+$POINTS_LAST
+            ld de,run_shelf_points+$POINTS_END
+            ld b,$POINTS_LAST
+            inc b
+            call .along
+            ld a,[run_area]
+            swap a
+            ld hl,run_node
+            or [hl]
+            ld hl,run_shelf
+            ld [hl+],a
+            pop af
+            ld [hl],a
+            ld de,run_shelf_points
+            call .points
+            ld hl,run_points
+            ld de,run_best_points
+            ld b,3
+        .compare:
+            ld a,[de]
+            cp [hl]
+            jp c,.best
+            jp nz,.older
+            inc de
+            inc hl
+            dec b
+            jp nz,.compare
+        .older:
+            ld hl,run_shelf_best
+            ld a,[hl]
+            cp $NOTHING
+            ret z
+            inc a
+            ld [hl],a
+            cp 8
+            ret c
+            ld [hl],$NOTHING
+            ret
+        .best:
+            clr run_shelf_best
+            ld de,run_best_points
+        .points:
+            ld hl,run_points
+            ld b,3
+            jp rx_copy
+        .along:
+            ld a,[hl-]
+            ld [de],a
+            dec de
+            dec b
+            jp nz,.along
+            ret
+
+        ; A = how much of the game is done, out of 100.
+        rx_percent:
+            ld b,0
+            ld a,[lit]
+            and 0x1E
+            ld c,5
+            call .bits
+            ld a,[abilities]
+            and 0x0F
+            ld c,5
+            call .bits
+            ld a,[run_found]
+            ld c,2
+            call .bits
+            ld a,[run_found+1]
+            ld c,2
+            call .bits
+            ld a,[run_outfits]
+            and 0x3E
+            ld c,1
+            call .bits
+            ld hl,run_up
+            ld c,$UPGRADES
+        .steps:
+            ld a,[hl+]
+            add b
+            ld b,a
+            dec c
+            jp nz,.steps
+            ld a,[run_wins]
+            or a
+            jp z,.nights
+            inc b
+        .nights:
+            ; Three for each Colder night opened.
+            ld a,[run_nights]
+            ld c,a
+            add a
+            add c
+            add b
+            ret
+        .bits:
+            srl a
+            jp nc,.zero
+            push af
+            ld a,b
+            add c
+            ld b,a
+            pop af
+        .zero:
+            or a
+            jp nz,.bits
+            ret
+    ")
+}

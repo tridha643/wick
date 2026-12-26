@@ -1,0 +1,1217 @@
+/// The rig: one player for all five bosses. It plays a boss's poses, joins its parts so they lag, swing and settle, sends its
+/// pictures, changes its background, and gives the engine the boxes. The brain only picks moves and answers cues.
+///
+/// Each boss's rig is turned into straight code of its own, so nothing is looked up at 60 frames a second. A boss is about 9
+/// lines a frame, 16 at the busiest. Its tables and its code share a bank, which must be the brain's bank too.
+///
+/// HOW A BOSS USES IT. `N` is the rig's `name`. In the row: `tiles: rig_tiles(my_rig())`, and `crowd` the same as the rig's.
+/// In `emit`, in this order:
+///   next_bank(mut p)                                every boss has a bank to itself
+///   let r = my_rig()                                a `Rig`: which boss, where its floor is, the first tile of each part
+///   rig_tables(mut p, r)                            its poses and pictures. Names the rig's memory too, so no need for `rig_memory`
+///   move_table(mut p, r, "dive", art_move(3, "dive"))   a move as the art has it, or any list of `Step`s
+///   rig_code(mut p, r)                              every `N_...` below, N_begin too. The art's own tiles are used, not copied
+///   then the brain: N_start, N_think, N_draw, N_hit, and N_over if you want one.
+///
+///   N_start   B, C = where it stands, `p.call("N_begin")`. Set `rig_min` and `rig_max` (how far x may go) and `rig_face` (1 = left).
+///             `play(mut p, r, "enter")`.
+///   N_think   Call N_rig: one frame. `rig_done` is 1 if the move has ended: `play` another. Then `rig_cue` is this frame's cue or
+///             0, so look at it after choosing: `on(mut p, 3) { p => .. }` does its body and returns if A is 3. Last, call N_parts,
+///             which fills in `parts`.
+///   N_draw    Call N_draw_all. While it dies `think` no longer runs, so call N_rig and look at `rig_cue` here instead.
+///   N_wince   Only with `wince: true`. Runs before part 0 is shown while `rig_wince` isn't 0. A = `rig_wince`, B = its picture, as
+///             `rig_shown` has it. Count it down and leave another in B: `picture * 4`, 2 more if turned round, plus `rig_look`.
+///
+/// `rig_x_2`, `rig_y_2` are the boss's own place in the room and `rig_x`, `rig_y` their fractions. You may move it between steps.
+/// `rig_spot` is where a step with AIM last saw the candle's middle. `rig_time` counts the step down. `rig_parts` + 8 * part has each
+/// part's x at byte 1 and y at byte 3. `rig_flags`, `rig_hurts`, `rig_soft` and `rig_clash` are this step's, and yours to change.
+///
+/// - Two parts with the same `at` share their tiles: the second shows the first one's picture, turned its own way.
+/// - The art's whole parts, whichever they are, load beside the old ones and swap together. `spare` has a place for each, in order.
+/// - A step's `wall` changes the background. The brain must have called `bg_place` first.
+/// - Pictures in no pose, like shots and dust, stay in video memory. List them in `stay`, throw with `tile(crowd, n)`, and draw them
+///   with `in_front`, or `ready` and N_sprites (x in `rig_dx`, y in A).
+/// - `say(mut p, "moth_dive")` plays one of the bosses' sounds.
+///
+/// It keeps CD00 to CEFF: the path a worm's head took, then `rig_...`. Boss fights only. N_begin clears it.
+namespace pepper.knight_rig
+
+// Step flags. The first ones mean what they do in the art file. OPEN is for the brain: the rig does nothing with it.
+const OPEN: u8 = 2
+const AIM: u8 = 4
+/// It carries on at the last step's speed.
+const KEEP: u8 = 8
+const TRAIL: u8 = 16
+const SHAKE: u8 = 32
+/// `vy` is a height from the floor to ease to, and `ay` how gently.
+const REACH: u8 = 64
+/// It creeps after the candle, two pixels a frame.
+const FOLLOW: u8 = 128
+
+const NONE: u8 = 255
+/// Behind a sprite list's address: its box, then how many sprites and their colours.
+const BOX: u8 = 4
+
+const RIG_STEP: u64 = 17
+
+struct Step {
+    pose: u64, frames: u8,
+    /// Sixteenths of a pixel a frame, and 256ths added to `vy` each frame.
+    vx: i64 = 0, vy: i64 = 0, ay: i64 = 0,
+    flags: u8 = 0,
+    /// Parts, a bit each: touching them hurts, they can be hurt, a slash stops them.
+    hurts: u8 = 0, soft: u8 = 0, clash: u8 = 0,
+    cue: u8 = 0,
+    /// Frames below half health, if not the same.
+    low: u8 = 0,
+    /// The background to change to, as `bg_show` takes it, and the one below half health. Without that, `Rig.walls` further on.
+    wall: u8 = pepper.knight.BG_KEEP, wall_low: u8 = pepper.knight.BG_KEEP,
+}
+
+struct Rig {
+    boss: u64,
+    name: str,
+    /// Where the floor is in its arena.
+    floor: u8,
+    /// Each part's first tile, counted from 0 as in `Boss.tiles`.
+    at: Vec<u8>,
+    /// Where the parts that change all together (the art's whole parts, in order) keep their next pictures.
+    spare: Vec<u8> = [],
+    /// Small creatures it may have about at once, as in its row. Each costs it 8 tiles.
+    crowd: u8 = 3,
+    /// How much further on a background's copy for below half health is.
+    walls: u8 = 0,
+    /// Poses of our own, after the art's.
+    more: Vec<Vec<i64>> = [],
+    /// Parts the candle can ever meet, a bit each: only the first eight can.
+    acts: u8,
+    /// Parts that ring when nothing of it can be hurt. With a `rank`, whenever they themselves can't be.
+    hard: u8 = 0,
+    /// Parts a slash downwards bounces off, soft or not.
+    bounces: u8 = 0,
+    /// Which part goes in each of the engine's places, if not in order: a swing counts for the first it meets, so weak ones first.
+    rank: Vec<u64> = [],
+    /// Up to three parts, 8 sprites each at most, that take turns to be drawn before the candle and everything else. For a weak
+    /// spot, or whatever small creatures crowd out: a line has room for ten sprites, and creatures are drawn before a boss.
+    ahead: Vec<u64> = [],
+    /// Pictures that never leave video memory: name and first tile.
+    stay: Vec<(str, u8)> = [],
+    /// It has a routine for the moment it's struck: N_wince.
+    wince: bool = false,
+}
+
+/// The tile a boss's own tile `n` lands on. The same sum as the engine's `own_tile`.
+fn tile(crowd: u8, n: u8) -> u8 {
+    let at = crowd * 8 + n
+    if at < 56 { at } else { at - 56 + pepper.knight_art.SHEET }
+}
+
+const COLOURS: [u8; 4] = [pepper.knight.PALE, pepper.knight.GRAND, pepper.knight.DANGER, pepper.knight.COLD]
+
+/// The rig's names, once however many bosses there are.
+fn rig_memory(mut p: pepper.sm83.Asm) {
+    if (p.labels.get_cloned("rig_path") ?? 0) != 0 { return }
+    p.place("rig_path", 0xCD00)
+    // 8 bytes a part: x and y with 8 bits of fraction, then its speeds if it swings.
+    p.place("rig_parts", 0xCE00)
+    // What each part shows: picture * 4 + 2 if turned round, or NONE.
+    p.place("rig_shown", 0xCE60)
+    p.place("rig_next", 0xCE70)
+    let at: u64 = 0xCE80
+    // The step in play, as it stands in the cartridge. `rig_vy` holds the height and `rig_ay` the shift of a REACH.
+    for name in "rig_time rig_pose rig_pose_2 rig_flags rig_vx rig_vx_2 rig_vy rig_vy_2 rig_ay rig_ay_2 rig_hurts rig_soft rig_clash rig_cued rig_low rig_wall rig_wall_low rig_x rig_x_2 rig_y rig_y_2 rig_at rig_at_2 rig_left rig_cue rig_done rig_face rig_spot_0 rig_spot rig_min rig_max rig_look rig_wince rig_head rig_turn rig_draw rig_dx rig_dy rig_hue rig_goal rig_stage rig_side rig_going rig_bits rig_part rig_even rig_last".split(" ") {
+        p.place(name, at)
+        at += 1
+    }
+}
+
+priv fn low_byte(n: i64) -> u8 { ((n + 65536) % 256).to_u8() }
+priv fn high_byte(n: i64) -> u8 { ((n + 65536) % 65536 / 256).to_u8() }
+/// A signed number as a byte. NONE stays as it is.
+fn byte(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
+
+/// A move: how many steps, then the steps.
+fn move_table(mut p: pepper.sm83.Asm, r: Rig, name: str, steps: [Step]) {
+    p.label("${r.name}_$name")
+    p.op([steps.len().to_u8()])
+    let row = pepper.knight_boss_art.parts(r.boss).len() * 4
+    for s in steps {
+        let reach = s.flags & REACH != 0
+        p.addr(s.frames, "${r.name}_poses", s.pose * row)
+        p.op([s.flags, low_byte(s.vx * 16), high_byte(s.vx * 16)])
+        p.op(if reach { [byte(s.vy + r.floor.to_i64()), 0] } else { [low_byte(s.vy * 16), high_byte(s.vy * 16)] })
+        p.op(if reach { [if s.ay == 0 { 3 } else { s.ay.to_u8() }, 0] } else { [low_byte(s.ay), high_byte(s.ay)] })
+        let low = if s.wall_low != pepper.knight.BG_KEEP { s.wall_low } else if s.wall < pepper.knight.BG_NONE { s.wall + r.walls } else { s.wall }
+        p.op([s.hurts, s.soft, s.clash, s.cue, s.low, s.wall, low])
+    }
+}
+
+/// A move as the art file has it.
+fn art_move(boss: u8, name: str) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for s in pepper.knight_boss_art.moves(boss.to_u64())[pepper.knight_boss_art.move_id(boss, name).to_u64()] {
+        out.push(Step { pose: s[0].to_u64(), frames: s[1].to_u8(), vx: s[2], vy: s[3], ay: s[4], flags: s[5].to_u8(),
+            hurts: (s[6] % 256).to_u8(), soft: (s[7] % 256).to_u8(), cue: s[8].to_u8(), wall: s[9].to_u8(), wall_low: s[10].to_u8() })
+    }
+    out
+}
+
+/// A picture's number and which way round it is, as `rig_shown` has it.
+fn shown(pic: i64, flip: i64) -> u8 { if pic == 255 { NONE } else { (pic * 4 + flip * 2).to_u8() } }
+
+/// The boss's tables: its pictures' sprites both ways round, then poses for both ways it can face, then where the pictures are.
+fn rig_tables(mut p: pepper.sm83.Asm, r: Rig) {
+    rig_memory(mut p)
+    p.align_page()
+    let body = pepper.knight_boss_art.parts(r.boss)
+    let drawn = pepper.knight_boss_art.pictures(r.boss)
+    for i in 0..drawn.len() {
+        let q = pepper.knight_boss_art.extent(drawn[i])
+        for f in 0..2u64 {
+            p.op([byte(if f == 0 { q[0] } else { -q[0] - q[2] }), byte(q[1]), byte(q[2]), byte(q[3])])
+            p.label("${r.name}_look_${i}_$f")
+            p.op([drawn[i].spots.len().to_u8(), COLOURS[drawn[i].palette.to_u64()] | (if f == 1 { 0x20 } else { 0 })])
+            for s in drawn[i].spots { p.op([byte(if f == 0 { s.0 } else { -8 - s.0 }), byte(s.1)]) }
+        }
+    }
+    // Two bytes for each way round of each picture, from the start of a page, so a `rig_shown` finds its own.
+    p.align_page()
+    p.label("${r.name}_looks")
+    for i in 0..drawn.len() {
+        for f in 0..2u64 { pepper.knight_boss_art.word(mut p, "${r.name}_look_${i}_$f") }
+    }
+    let all = pepper.knight_boss_art.poses(r.boss)
+    for q in r.more { all.push(q.clone()) }
+    p.label("${r.name}_poses")
+    for face in 0..2i64 {
+        for pose in all {
+            for i in 0..body.len() {
+                let x = pose[i * 4]
+                let flip = pose[i * 4 + 3]
+                // A place that counts from the spot the candle stood on has nothing to do with the part's own.
+                if flip < 2 { x += body[i][1] }
+                if face == 1 { x = 0 - x }
+                let round = if body[i][7] != 1 && flip % 2 != face { 1 } else { 0 }
+                // A part that picks its picture by itself is told only which.
+                p.op([byte(x), byte(pose[i * 4 + 1] + body[i][2]), shown(pose[i * 4 + 2], round), if flip > 1 { 1 } else { 0 }])
+            }
+        }
+    }
+    p.label("${r.name}_pictures")
+    for i in 0..drawn.len() {
+        let name = "boss_tiles_${r.boss}_$i"
+        p.bank_fixups.push(pepper.sm83.BankFixup { at: p.rom.len(), label: name.clone() })
+        p.op([0])
+        p.fixups.push(pepper.sm83.Fixup { at: p.rom.len(), label: name, offset: 0 })
+        p.op([0, 0])
+        p.op([(drawn[i].spots.len() * 2).to_u8()])
+    }
+}
+
+/// On to the start of a bank that nothing is in yet.
+fn next_bank(mut p: pepper.sm83.Asm) {
+    let n = p.rom.len() / pepper.sm83.BANK_SIZE + 1
+    p.bank(n)
+}
+
+/// The tiles its row brings along: the pictures that stay.
+fn rig_tiles(r: Rig) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled((106 - r.crowd.to_u64() * 8) * 16, 0)
+    let drawn = pepper.knight_boss_art.pictures(r.boss)
+    for s in r.stay {
+        let t = pepper.knight_boss_art.tiles(drawn[pepper.knight_boss_art.picture_id(r.boss.to_u8(), s.0).to_u64()])
+        for i in 0..t.len() { out.items.set(s.1.to_u64() * 16 + i, t[i]) }
+    }
+    out
+}
+
+// Where part `i` keeps its place: x is byte 0 and 1, y 2 and 3, speeds 4 to 7.
+priv fn seat(i: u64) -> u64 { i * 8 }
+
+/// Two bytes: the low one's name and offset. The high one follows.
+struct Spot { name: str, at: u64 }
+
+fn spot_of(parent: i64, axis: u64) -> Spot {
+    if parent == 255 { Spot { name: "rig_x", at: axis * 2 } } else { Spot { name: "rig_parts", at: parent.to_u64() * 8 + axis * 2 } }
+}
+
+/// D = the byte at `from` plus the signed A, kept between 0 and 255. Overwrites A and B.
+priv fn aim_at(mut p: pepper.sm83.Asm, from: Spot) {
+    let below = p.fresh()
+    let done = p.fresh()
+    p.op([0x47])
+    p.load_at(from.name, from.at + 1)
+    p.op([0xCB, 0x78])
+    p.jump_if(.NZ, below)
+    p.op([0x80])
+    p.jump_if(.NC, done)
+    p.a(255)
+    p.jump(done)
+    p.label(below)
+    p.op([0x80])
+    p.jump_if(.C, done)
+    p.op([0xAF])
+    p.label(done)
+    p.op([0x57])
+}
+
+/// DE = how far the part is from D and the fraction at `from`, over 2^`by`. BC = its place. 17 bits, so nothing is too far.
+priv fn way_to(mut p: pepper.sm83.Asm, me: u64, from: Spot, by: u64) {
+    p.load_at("rig_parts", me)
+    p.op([0x4F])
+    p.load_at(from.name, from.at)
+    p.op([0x91, 0x5F])
+    p.load_at("rig_parts", me + 1)
+    p.op([0x47, 0x7A, 0x98, 0x1F, 0xCB, 0x1B])
+    for _ in 1..by { p.op([0xCB, 0x2F, 0xCB, 0x1B]) }
+    p.op([0x57])
+}
+
+/// One axis of a part: A = its place beside its parent, on entry.
+priv fn follow(mut p: pepper.sm83.Asm, me: u64, from: Spot, how: i64, lag: i64, most: i64) {
+    aim_at(mut p, from.clone())
+    if how == 0 {
+        p.op([0x7A])
+        p.store_at("rig_parts", me + 1)
+        p.load_at(from.name, from.at)
+        p.store_at("rig_parts", me)
+        return
+    }
+    if how == 1 && lag == 1 {
+        // Half way is the average. Rounding up and down in turn gets it there, so it needs no fraction.
+        p.load("rig_even")
+        p.op([0x1F])
+        p.load_at("rig_parts", me + 1)
+        p.op([0x8A, 0x1F])
+    } else if how == 2 {
+        // speed += way >> 3, speed -= speed >> 3, place += speed.
+        way_to(mut p, me, from.clone(), (lag & 15).to_u64())
+        p.op([0xE5, 0xC5])
+        p.load_at("rig_parts", me + 4)
+        p.op([0x6F])
+        p.load_at("rig_parts", me + 5)
+        p.op([0x67, 0x19, 0x54, 0x5D])
+        for _ in 0..(lag >> 4) { p.op([0xCB, 0x2A, 0xCB, 0x1B]) }
+        p.op([0x7D, 0x93, 0x6F, 0x7C, 0x9A, 0x67, 0x7D])
+        p.store_at("rig_parts", me + 4)
+        p.op([0x7C])
+        p.store_at("rig_parts", me + 5)
+        // Past the edge of the room it stops there, or it would come in at the other side.
+        p.op([0x54, 0xC1, 0x09, 0x7A, 0x1F, 0xAA, 0x07])
+        p.when(.C) { p =>
+            p.op([0x21, 0, 0xFF, 0xCB, 0x7A])
+            p.when(.NZ) { p => p.op([0x26, 0]) }
+            p.op([0xAF])
+            p.store_at("rig_parts", me + 4)
+            p.store_at("rig_parts", me + 5)
+        }
+        p.op([0x7D])
+        p.store_at("rig_parts", me)
+        p.op([0x7C, 0xE1])
+    } else {
+        way_to(mut p, me, from.clone(), lag.to_u64())
+        p.op([0x7B, 0x81])
+        p.store_at("rig_parts", me)
+        p.op([0x7A, 0x88])
+    }
+    if most > 0 {
+        // No farther than `most` from its parent.
+        let fine = p.fresh()
+        let reach = most.to_u8()
+        p.op([0x57])
+        p.load_at(from.name, from.at + 1)
+        p.op([0x4F, 0x7A, 0x91])
+        p.cp(reach + 1)
+        p.jump_if(.C, fine)
+        p.cp((256 - most).to_u8())
+        p.jump_if(.NC, fine)
+        p.op([0xCB, 0x7F, 0x79])
+        p.when_else(.NZ, { p => p.sub(reach) }, { p => p.add(reach) })
+        p.op([0x57])
+        p.label(fine)
+        p.op([0x7A])
+    }
+    p.store_at("rig_parts", me + 1)
+}
+
+/// A = 0 to 3 for which picture lies along the line from (`a`) to (`b`): level, rising, standing, falling.
+priv fn slant(mut p: pepper.sm83.Asm, a: i64, b: i64) {
+    // C = the distance down, B = across, D's top bits their signs.
+    p.op([0x16, 0])
+    for axis in 0..2u64 {
+        let me = spot_of(a, 1 - axis)
+        let to = spot_of(b, 1 - axis)
+        p.load_at(me.name, me.at + 1)
+        p.op([0x47])
+        p.load_at(to.name, to.at + 1)
+        p.op([0x90])
+        p.when(.C) { p => p.op([0x2F, 0x3C, 0x14]) }
+        p.op([if axis == 0 { 0x4F } else { 0x47 }])
+    }
+    let done = p.fresh()
+    p.op([0x79, 0x87])
+    let steep = p.fresh()
+    // Twice as far down as an eighth of the room goes past a byte: then it stands.
+    p.jump_if(.C, steep)
+    p.op([0xB8, 0x3E, 0])
+    p.jump_if(.C, done)
+    p.op([0x78, 0x87, 0xB9])
+    p.when(.C) { p =>
+        p.label(steep)
+        p.a(2)
+        p.jump(done)
+    }
+    // One sign turned: rising.
+    p.op([0xCB, 0x42, 0x3E, 3])
+    p.jump_if(.Z, done)
+    p.a(1)
+    p.label(done)
+}
+
+/// Shows picture B (as `rig_shown` has it) for part `i`, once its tiles are on their way. Until then the old one stays.
+priv fn show_part(mut p: pepper.sm83.Asm, r: Rig, i: u64) {
+    let done = p.fresh()
+    let change = p.fresh()
+    p.load_at("rig_shown", i)
+    p.op([0xB8])
+    p.jump_if(.Z, done)
+    p.op([0xA8])
+    p.and(0xFC)
+    p.jump_if(.Z, change)
+    p.op([0x78, 0x3C])
+    p.jump_if(.Z, change)
+    p.op([0xC5, 0x1E, tile(r.crowd, r.at[i])])
+    p.call("${r.name}_send")
+    p.op([0xC1])
+    p.jump_if(.NC, done)
+    p.label(change)
+    p.op([0x78])
+    p.store_at("rig_shown", i)
+    p.label(done)
+}
+
+/// Everything `N_...` the header names.
+fn rig_code(mut p: pepper.sm83.Asm, r: Rig) {
+    let n = r.name
+    let body = pepper.knight_boss_art.parts(r.boss)
+    let count = body.len()
+    let fact = pepper.knight_boss_art.facts(r.boss)
+    let row = count * 4
+    let stances = pepper.knight_boss_art.poses(r.boss).len() + r.more.len()
+
+    // Picture B to tile E. `.C` when it goes. Keeps HL.
+    p.label("${n}_send")
+    p.op([0xE5, 0x78, 0xE6, 0xFC, 0x6F, 0x26, 0])
+    p.addr(0x01, "${n}_pictures", 0)
+    p.op([0x09, 0x2A, 0x4F, 0x2A, 0x56, 0x23, 0x46, 0x62, 0x6F, 0x79])
+    p.call("send_soon")
+    p.op([0xE1])
+    p.ret()
+
+    p.label("${n}_play")
+    p.op([0x2A])
+    p.store("rig_left")
+    p.op([0x7D])
+    p.store("rig_at")
+    p.op([0x7C])
+    p.store("rig_at_2")
+    p.op([0xAF])
+    p.store("rig_done")
+    p.label("${n}_step")
+    p.dec("rig_left")
+    // A KEEP step has the last one's speed.
+    for v in ["rig_vx", "rig_vx_2", "rig_vy", "rig_vy_2"] { p.load(v); p.op([0xF5]) }
+    p.load("rig_at")
+    p.op([0x6F])
+    p.load("rig_at_2")
+    p.op([0x67])
+    p.de("rig_time")
+    p.op([0x06, RIG_STEP.to_u8()])
+    p.label("${n}_step_copy")
+    p.op([0x2A, 0x12, 0x1C, 0x05])
+    p.jump_if(.NZ, "${n}_step_copy")
+    p.op([0x7D])
+    p.store("rig_at")
+    p.op([0x7C])
+    p.store("rig_at_2")
+    p.assign("rig_cue", "rig_cued")
+    p.load("rig_flags")
+    p.and(KEEP)
+    p.when_else(.NZ, { p =>
+        for v in ["rig_vy_2", "rig_vy", "rig_vx_2", "rig_vx"] { p.op([0xF1]); p.store(v) }
+    }, { p => p.op([0xE8, 8]) })
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.set("rig_look", (fact[1] * 4).to_u8())
+        p.load("rig_low")
+        p.test_a()
+        p.when(.NZ) { p => p.store("rig_time") }
+    }
+    p.load("rig_face")
+    p.test_a()
+    p.when(.NZ) { p =>
+        // Poses for facing left follow the others.
+        let on = stances * row
+        p.load("rig_pose")
+        p.add((on % 256).to_u8())
+        p.store("rig_pose")
+        p.load("rig_pose_2")
+        p.adc((on / 256).to_u8())
+        p.store("rig_pose_2")
+        p.load("rig_flags")
+        p.and(KEEP)
+        p.when(.Z) { p =>
+            p.load("rig_vx")
+            p.op([0x5F, 0xAF, 0x93])
+            p.store("rig_vx")
+            p.load("rig_vx_2")
+            p.op([0x5F, 0x3E, 0, 0x9B])
+            p.store("rig_vx_2")
+        }
+    }
+    if pepper.knight_boss_art.walls(r.boss).len() > 0 {
+        p.load("boss_low")
+        p.test_a()
+        p.load("rig_wall")
+        p.when(.NZ) { p => p.load("rig_wall_low") }
+        p.call("bg_show")
+    }
+    p.load("rig_flags")
+    p.and(AIM)
+    p.when(.NZ) { p =>
+        p.load("px")
+        p.add(8)
+        p.store("rig_spot")
+        if fact[2] != 0 { p.store("rig_x_2") }
+    }
+    p.load("rig_flags")
+    p.and(SHAKE)
+    p.ret_if(.Z)
+    p.assign("shake", "rig_time")
+    p.ret()
+
+    p.label("${n}_rig")
+    p.op([0xAF])
+    p.store("rig_cue")
+    p.dec("rig_time")
+    p.when(.Z) { p =>
+        p.load("rig_left")
+        p.test_a()
+        p.when_else(.Z, { p =>
+            p.a(1)
+            p.store("rig_time")
+            p.store("rig_done")
+        }, { p => p.call("${n}_step") })
+    }
+    p.inc("rig_even")
+    // Where the boss itself goes.
+    p.load("rig_flags")
+    p.and(REACH)
+    p.when_else(.NZ, { p =>
+        // place += (height - place) >> shift
+        p.load("rig_y")
+        p.op([0x4F, 0xAF, 0x91, 0x5F])
+        p.load("rig_y_2")
+        p.op([0x47])
+        p.load("rig_vy")
+        p.op([0x98, 0x1F, 0xCB, 0x1B, 0x57])
+        p.load("rig_ay")
+        p.op([0x3D])
+        let more = p.fresh()
+        let there = p.fresh()
+        p.label(more)
+        p.jump_if(.Z, there)
+        p.op([0xCB, 0x2A, 0xCB, 0x1B, 0x3D])
+        p.jump(more)
+        p.label(there)
+        p.op([0x7B, 0x81])
+        p.store("rig_y")
+        p.op([0x7A, 0x88])
+        p.store("rig_y_2")
+    }, { p =>
+        p.load("rig_ay")
+        p.op([0x5F])
+        p.load("rig_vy")
+        p.op([0x83, 0x5F])
+        p.store("rig_vy")
+        p.load("rig_ay_2")
+        p.op([0x57])
+        p.load("rig_vy_2")
+        p.op([0x8A, 0x57])
+        p.store("rig_vy_2")
+        p.load("rig_y")
+        p.op([0x83])
+        p.store("rig_y")
+        p.load("rig_y_2")
+        p.op([0x8A, 0x47])
+        // Past either end of a byte it stays at the end.
+        p.op([0x1F, 0xAA, 0x07])
+        p.op([0x78])
+        p.when(.C) { p =>
+            p.op([0xCB, 0x7A, 0x3E, 255])
+            p.when(.NZ) { p => p.op([0xAF]) }
+        }
+        p.store("rig_y_2")
+    })
+    p.load("rig_vx")
+    p.op([0x5F])
+    p.load("rig_x")
+    p.op([0x83])
+    p.store("rig_x")
+    p.load("rig_vx_2")
+    p.op([0x57])
+    p.load("rig_x_2")
+    p.op([0x8A, 0x47])
+    p.load("rig_flags")
+    p.and(FOLLOW)
+    p.when(.NZ) { p =>
+        p.load("px")
+        p.op([0xC6, 8, 0x90])
+        p.when_else(.C, { p => p.op([0xFE, 254]); p.when(.C) { p => p.op([0x05, 0x05]) } }, { p => p.op([0xFE, 2]); p.when(.NC) { p => p.op([0x04, 0x04]) } })
+    }
+    p.load("rig_min")
+    p.op([0xB8])
+    p.when(.NC) { p => p.op([0x47]) }
+    p.load("rig_max")
+    p.op([0xB8])
+    p.when(.C) { p => p.op([0x47]) }
+    p.op([0x78])
+    p.store("rig_x_2")
+
+    // Every part in order, so a parent is always there first. HL walks along the pose.
+    let trails = false
+    for q in body { if q[9] > 0 { trails = true } }
+    if trails {
+        p.load("rig_flags")
+        p.and(TRAIL)
+        p.jump_if(.NZ, "${n}_trail")
+    }
+    p.load("rig_pose")
+    p.op([0x6F])
+    p.load("rig_pose_2")
+    p.op([0x67])
+    let i: u64 = 0
+    while i < count {
+        let q = body[i].clone()
+        if q[3] == 3 {
+            links(mut p, r, i)
+            i += 3
+            continue
+        }
+        for axis in 0..2u64 {
+            p.op([0x2A])
+            let from = spot_of(q[0], axis)
+            if axis == 0 && spotted(r, i) {
+                // Byte 3 says this x counts from the spot.
+                p.op([0x47, 0x23, 0x23, 0x7E, 0x2B, 0x2B, 0xB7, 0x78])
+                let usual = p.fresh()
+                let both = p.fresh()
+                p.jump_if(.Z, usual)
+                follow(mut p, seat(i), Spot { name: "rig_spot_0", at: 0 }, q[3], q[4], q[5])
+                p.jump(both)
+                p.label(usual)
+                follow(mut p, seat(i), from, q[3], q[4], q[5])
+                p.label(both)
+            } else { follow(mut p, seat(i) + axis * 2, from, q[3], q[4], q[5 + axis]) }
+        }
+        p.op([0x2A, 0x23, 0x47])
+        picture(mut p, r, i, q)
+        i += 1
+    }
+    if fact[3] != 0 { p.call("${n}_whole") }
+    p.ret()
+    if trails { trail(mut p, r) }
+    if fact[3] != 0 { whole(mut p, r) }
+    drawing(mut p, r)
+    boxes(mut p, r)
+    begin(mut p, r)
+}
+
+/// Whether any pose places part `i` from the spot.
+fn spotted(r: Rig, i: u64) -> bool {
+    for q in pepper.knight_boss_art.poses(r.boss) { if q[i * 4 + 3] > 1 { return true } }
+    for q in r.more { if q[i * 4 + 3] > 1 { return true } }
+    false
+}
+
+/// The first part with the same tiles as part `i`.
+priv fn twin(r: Rig, i: u64) -> u64 {
+    for j in 0..i { if r.at[j] == r.at[i] { return j } }
+    i
+}
+
+/// B = what the pose shows for part `i`. Adds the look below half health and the way it lies, then shows it.
+priv fn picture(mut p: pepper.sm83.Asm, r: Rig, i: u64, q: Vec<i64>) {
+    let fact = pepper.knight_boss_art.facts(r.boss)
+    let ready = p.fresh()
+    let skip = p.fresh()
+    p.op([0x78, 0x3C])
+    p.jump_if(.Z, ready)
+    p.load("rig_look")
+    p.op([0x80, 0x47])
+    if q[7] == 1 {
+        // They take turns: each looks again every fourth frame.
+        p.load("rig_even")
+        p.op([0xE6, 3, 0xFE, (i % 4).to_u8()])
+        p.jump_if(.NZ, skip)
+        p.op([0xC5])
+        slant(mut p, i.to_i64(), q[0])
+        p.op([0xC1, 0x87, 0x87, 0x80, 0x47])
+    }
+    if fact[3] >> i.to_i64() & 1 != 0 {
+        p.label(ready)
+        p.op([0x78])
+        p.store_at("rig_next", i)
+        p.label(skip)
+        return
+    }
+    if i == 0 && r.wince {
+        p.load("rig_wince")
+        p.test_a()
+        p.when(.NZ) { p => p.call("${r.name}_wince") }
+    }
+    p.label(ready)
+    let first = twin(r, i)
+    if first != i {
+        // It shows what the other one shows, turned its own way.
+        p.op([0x78, 0x3C])
+        p.when_else(.Z, { p => p.a(NONE) }, { p =>
+            p.load_at("rig_shown", first)
+            p.op([0x4F, 0x3C])
+            p.when_else(.Z, { p => p.op([0x3D]) }, { p => p.op([0x79, 0xE6, 0xFC, 0x4F, 0x78, 0xE6, 2, 0xB1]) })
+        })
+        p.store_at("rig_shown", i)
+    } else { show_part(mut p, r, i) }
+    p.label(skip)
+}
+
+/// Three links hang from the boss itself to part `to`, each so many eighths of the way. They lie the same way and share a picture.
+priv fn links(mut p: pepper.sm83.Asm, r: Rig, i: u64) {
+    let body = pepper.knight_boss_art.parts(r.boss)
+    let q = body[i].clone()
+    // Nothing to join when they don't show.
+    let show = p.fresh()
+    let hidden = p.fresh()
+    p.op([0xE5, 0x23, 0x23, 0x7E, 0x3C])
+    p.jump_if(.NZ, show)
+    p.op([0xE1, 0x7D, 0xC6, 12, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+    p.a(NONE)
+    for k in 0..3u64 { p.store_at("rig_shown", i + k) }
+    p.jump(hidden)
+    p.label(show)
+    for axis in 0..2u64 {
+        let base = spot_of(255, axis)
+        let to = spot_of(q[8], axis)
+        // DE = an eighth of the way, HL = where the last link was.
+        p.load_at(base.name, base.at)
+        p.op([0x6F])
+        p.load_at(to.name, to.at)
+        p.op([0x95, 0x5F])
+        p.load_at(base.name, base.at + 1)
+        p.op([0x67])
+        p.load_at(to.name, to.at + 1)
+        p.op([0x9C, 0x1F, 0xCB, 0x1B, 0xCB, 0x2F, 0xCB, 0x1B])
+        // Every link but the bell's first is two eighths on.
+        if q[4] == 1 { p.op([0xCB, 0x2F, 0xCB, 0x1B]) }
+        p.op([0x57])
+        for k in 0..3u64 {
+            if k == 1 && q[4] == 1 { p.op([0xCB, 0x23, 0xCB, 0x12]) }
+            p.op([0x19, 0x7C])
+            let rest = byte(body[i + k][1 + axis])
+            if rest != 0 { p.add(rest) }
+            p.store_at("rig_parts", seat(i + k) + axis * 2 + 1)
+        }
+    }
+    p.op([0xE1, 0x23, 0x23, 0x2A, 0x47])
+    p.op([0x7D, 0xC6, 9, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+    let gone = p.fresh()
+    let same = p.fresh()
+    p.op([0x78, 0x3C])
+    p.jump_if(.Z, gone)
+    p.load("rig_look")
+    p.op([0x80, 0x47])
+    if q[7] == 1 {
+        p.load("rig_even")
+        p.op([0xE6, 3, 0xFE, (i % 4).to_u8()])
+        p.jump_if(.NZ, same)
+        p.op([0xC5])
+        slant(mut p, 255, q[8])
+        p.op([0xC1, 0x87, 0x87, 0x80, 0x47])
+    }
+    p.label(gone)
+    show_part(mut p, r, i)
+    p.label(same)
+    p.load_at("rig_shown", i)
+    p.store_at("rig_shown", i + 1)
+    p.store_at("rig_shown", i + 2)
+    p.label(hidden)
+}
+
+/// The head leads and the rest go where it went, so many points of its path behind.
+priv fn trail(mut p: pepper.sm83.Asm, r: Rig) {
+    let n = r.name
+    let body = pepper.knight_boss_art.parts(r.boss)
+    let leap = pepper.knight_boss_art.poses(r.boss)[0].clone()
+    p.label("${n}_trail")
+    // The path, 128 points at most 2 pixels apart, newest at `rig_head`.
+    p.label("${n}_path")
+    p.load("rig_head")
+    p.op([0x6F, 0x26, 0xCD, 0x46, 0x2C, 0x4E, 0x16, 0])
+    for axis in [("rig_x_2", 0x90u8, 0x80u8, 0x47u8), ("rig_y_2", 0x91, 0x81, 0x4F)] {
+        let near = p.fresh()
+        p.load(axis.0)
+        p.op([axis.1])
+        p.cp(2)
+        p.jump_if(.C, near)
+        p.cp(255)
+        p.jump_if(.Z, near)
+        // Far things differ by more than half the room only if the path was never reset.
+        p.op([0x14, 0xCB, 0x7F, 0x3E, 2])
+        p.when(.NZ) { p => p.a(254) }
+        p.label(near)
+        p.op([axis.2, axis.3])
+    }
+    p.op([0x7A, 0xB7])
+    p.when(.NZ) { p =>
+        p.load("rig_head")
+        p.op([0xD6, 2])
+        p.store("rig_head")
+        p.op([0x6F, 0x70, 0x2C, 0x71])
+        p.jump("${n}_path")
+    }
+    for i in 0..body.len() {
+        if i == 0 {
+            p.load("rig_x_2")
+            p.store_at("rig_parts", 1)
+            p.load("rig_y_2")
+            p.store_at("rig_parts", 3)
+        } else {
+            p.load("rig_head")
+            p.op([0xC6, (body[i][9] * 2).to_u8(), 0x6F, 0x26, 0xCD, 0x2A])
+            p.store_at("rig_parts", seat(i) + 1)
+            p.op([0x7E])
+            p.store_at("rig_parts", seat(i) + 3)
+        }
+    }
+    // Which way it's heading: ahead, up ahead, up, and the same down. B = up or down, C = across, D = 3 going down.
+    p.load("rig_vy")
+    p.op([0x5F])
+    p.load("rig_vy_2")
+    p.op([0x16, 3, 0xCB, 0x7F])
+    p.when(.NZ) { p => p.op([0x57, 0xAF, 0x93, 0x5F, 0x3E, 0, 0x9A, 0x16, 1]) }
+    // Sixteenths of a pixel fit a byte.
+    p.op([0xCB, 0x37, 0xE6, 0xF0, 0x47, 0x7B, 0xCB, 0x37, 0xE6, 0x0F, 0xB0, 0x47])
+    p.load("rig_vx")
+    p.op([0x5F])
+    p.load("rig_vx_2")
+    p.op([0xCB, 0x7F])
+    p.when(.NZ) { p => p.op([0x4F, 0xAF, 0x93, 0x5F, 0x3E, 0, 0x99]) }
+    p.op([0xCB, 0x37, 0xE6, 0xF0, 0x4F, 0x7B, 0xCB, 0x37, 0xE6, 0x0F, 0xB1, 0x4F])
+    p.op([0x78, 0x87, 0xB9, 0x3E, 0])
+    p.when(.NC) { p =>
+        // Twice across against down: upright, or aslant.
+        p.op([0x79, 0x87, 0xB8, 0x7A])
+        p.when(.C) { p => p.op([0x3C]) }
+    }
+    p.op([0x87, 0x87, 0x47])
+    p.load("rig_face")
+    p.op([0x87, 0x80, 0x47])
+    p.load("rig_look")
+    p.op([0x80, 0x47])
+    show_part(mut p, r, 0)
+    for i in 1..body.len() {
+        p.op([0x06, shown(leap[i * 4 + 2], 0)])
+        picture(mut p, r, i, body[i].clone())
+    }
+    p.ret()
+
+    // Forgets the path: the whole body hangs straight down from the head.
+    p.label("${n}_hang")
+    p.op([0xAF])
+    p.store("rig_head")
+    p.load("rig_x_2")
+    p.op([0x47])
+    p.load("rig_y_2")
+    p.op([0x4F, 0x21, 0x00, 0xCD])
+    p.label("${n}_hang_loop")
+    p.op([0x78, 0x22, 0x79, 0x22, 0xC6, 2])
+    p.when(.C) { p => p.a(255) }
+    // The tail is 52 points behind, so 64 will do.
+    p.op([0x4F, 0xCB, 0x7D])
+    p.jump_if(.Z, "${n}_hang_loop")
+    p.ret()
+}
+
+/// The parts that are one body, first to last.
+priv fn body_parts(r: Rig) -> Vec<u64> {
+    let mask = pepper.knight_boss_art.facts(r.boss)[3]
+    let out: Vec<u64> = []
+    for i in 0..8u64 { if mask >> i.to_i64() & 1 != 0 { out.push(i) } }
+    out
+}
+
+/// Their next pictures load beside the old ones, and all change at once.
+priv fn whole(mut p: pepper.sm83.Asm, r: Rig) {
+    let n = r.name
+    let settle = "${n}_whole_shown"
+    let all = body_parts(r)
+    p.label("${n}_whole")
+    p.load_at("rig_next", all[0])
+    p.cp(NONE)
+    p.jump_if(.Z, settle)
+    p.and(0xFC)
+    p.op([0x47])
+    p.load("rig_going")
+    p.op([0xB8])
+    p.jump_if(.Z, settle)
+    p.load("rig_goal")
+    p.op([0xB8])
+    p.when(.NZ) { p =>
+        p.op([0x78])
+        p.store("rig_goal")
+        p.op([0xAF])
+        p.store("rig_stage")
+    }
+    for k in 0..all.len() {
+        let i = all[k]
+        let have = p.fresh()
+        p.load("rig_stage")
+        p.cp((k + 1).to_u8())
+        p.jump_if(.NC, have)
+        p.load_at("rig_next", i)
+        p.cp(NONE)
+        p.when(.NZ) { p =>
+            p.op([0x47])
+            p.load("rig_side")
+            p.op([0xB7, 0x1E, tile(r.crowd, r.at[i])])
+            p.when(.Z) { p => p.op([0x1E, tile(r.crowd, r.spare[k])]) }
+            p.call("${n}_send")
+            p.ret_if(.NC)
+        }
+        p.set("rig_stage", (k + 1).to_u8())
+        p.label(have)
+    }
+    p.assign("rig_going", "rig_goal")
+    p.load("rig_side")
+    p.xor(1)
+    p.store("rig_side")
+    p.label(settle)
+    for i in all {
+        p.load_at("rig_next", i)
+        p.store_at("rig_shown", i)
+    }
+    p.ret()
+}
+
+priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
+    let n = r.name
+    let order = pepper.knight_boss_art.order(r.boss)
+    let fact = pepper.knight_boss_art.facts(r.boss)
+    let first = fact[0].to_u64()
+    let rest = order.len() - first
+    p.label("${n}_draw_all")
+    // Those in front go first, but last on every third frame, or whatever is beside them on a crowded line never shows.
+    p.load("rig_last")
+    p.op([0x3D])
+    p.when(.Z) { p => p.a(3) }
+    p.store("rig_last")
+    p.op([0x3D])
+    p.when(.NZ) { p => p.call("${n}_draw_first") }
+    // The others take turns at going first, as a line only has room for ten sprites. About half of them on each frame, so
+    // that whoever was left out comes early next time.
+    let on = (rest + 1) / 2
+    while on > 1 && (rest % on == 0 || on % 2 == 0 && rest % 2 == 0) { on -= 1 }
+    p.load("rig_turn")
+    p.add(on.to_u8())
+    p.cp(rest.to_u8())
+    p.when(.NC) { p => p.sub(rest.to_u8()) }
+    p.store("rig_turn")
+    p.op([0x47, 0x0E, rest.to_u8()])
+    p.label("${n}_draw_rest")
+    p.op([0xC5, 0x78, 0x87, 0x5F, 0x16, 0])
+    p.hl("${n}_draws")
+    p.op([0x19, 0x2A, 0x66, 0x6F])
+    p.call("jump_hl")
+    p.op([0xC1, 0x04, 0x78])
+    p.cp(rest.to_u8())
+    p.when(.Z) { p => p.op([0x06, 0]) }
+    p.op([0x0D])
+    p.jump_if(.NZ, "${n}_draw_rest")
+    p.load("rig_last")
+    p.op([0x3D])
+    p.ret_if(.NZ)
+    // First to last, and back again on the frames when the engine draws creatures before all this.
+    p.label("${n}_draw_first")
+    if first > 1 {
+        p.load("frame")
+        p.op([0x1F])
+        p.when(.C) { p =>
+            for k in 0..first { p.call("${n}_draw_${order[first - 1 - k]}") }
+            p.ret()
+        }
+    }
+    for k in 0..first { p.call("${n}_draw_${order[k]}") }
+    p.ret()
+
+    for i in 0..order.len() {
+        p.label("${n}_draw_$i")
+        p.load_at("rig_shown", i)
+        p.cp(NONE)
+        p.ret_if(.Z)
+        p.op([0x6F])
+        let spare: u8 = NONE
+        let all = body_parts(r)
+        for k in 0..all.len() { if all[k] == i { spare = r.spare[k] } }
+        if spare != NONE {
+            p.load("rig_side")
+            p.op([0xB7, 0x0E, tile(r.crowd, r.at[i])])
+            p.when(.NZ) { p => p.op([0x0E, tile(r.crowd, spare)]) }
+        } else { p.op([0x0E, tile(r.crowd, r.at[i])]) }
+        p.load_at("rig_parts", seat(i) + 1)
+        p.store("rig_dx")
+        for k in 0..r.ahead.len() {
+            if r.ahead[k] == i {
+                p.load("rig_last")
+                p.cp((k + 1).to_u8())
+                p.when(.Z) { p =>
+                    // Unless somebody is there already.
+                    p.load("front_n")
+                    p.test_a()
+                    p.load_at("rig_parts", seat(i) + 3)
+                    p.jump_if(.Z, "${n}_ahead")
+                }
+            }
+        }
+        p.load_at("rig_parts", seat(i) + 3)
+        if i < order.len() - 1 { p.jump("${n}_sprites") }
+    }
+
+    // Picture L (as `rig_shown` has it) from tile C on, at x `rig_dx` and y A. What's under the floor isn't there.
+    let lists: Vec<(str, str)> = [("sprites", "back")]
+    if r.ahead.len() > 0 { lists.push(("ahead", "front")) }
+    for l in lists {
+        let (way, list) = l
+        p.label("${n}_$way")
+        p.cp(r.floor + 30)
+        p.ret_if(.NC)
+        p.store("rig_dy")
+        p.op([0x26, page(mut p, "${n}_looks"), 0x2A, 0x66, 0x6F, 0x2A, 0x47])
+        p.load("boss_flash")
+        p.op([0xFE, 3, 0x2A])
+        // White while it's struck.
+        p.when(.NC) { p => p.op([0xE6, 0xF8, 0xF6, 2]) }
+        p.store("rig_hue")
+        p.addr(0x11, list, 0)
+        p.load("${list}_n")
+        if list == "back" {
+            p.op([0x83, 0x5F, 0xB7])
+            p.ret_if(.Z)
+        }
+        let next = "${n}_${way}_next"
+        let under = p.fresh()
+        p.label(next)
+        p.load("rig_dx")
+        p.op([0x86, 0x23, 0x12, 0x1C])
+        p.load("rig_dy")
+        p.op([0x86, 0x23])
+        p.cp(r.floor)
+        p.jump_if(.NC, under)
+        p.op([0x12, 0x1C, 0x79, 0x12, 0x1C])
+        p.load("rig_hue")
+        p.op([0x12, 0x1C])
+        let full = p.fresh()
+        p.jump_if(.Z, full)
+        p.op([0x0C, 0x0C, 0x05])
+        p.jump_if(.NZ, next)
+        p.label(full)
+        p.op([0x7B, 0xD6, if list == "back" { 0xA0 } else { 0x80 }])
+        p.store("${list}_n")
+        p.ret()
+        p.label(under)
+        p.op([0x1D, 0x0C, 0x0C, 0x05])
+        p.jump_if(.NZ, next)
+        p.jump(full)
+    }
+    p.label("${n}_draws")
+    for k in first..order.len() { pepper.knight_boss_art.word(mut p, "${n}_draw_${order[k]}") }
+}
+
+fn page(mut p: pepper.sm83.Asm, name: str) -> u8 { ((p.labels.get_cloned(name) ?? 0) / 256).to_u8() }
+
+/// The boxes of whatever hurts or can be hurt in this step, for the engine.
+priv fn boxes(mut p: pepper.sm83.Asm, r: Rig) {
+    let n = r.name
+    let parts = pepper.knight_boss_art.parts(r.boss).len()
+    p.label("${n}_parts")
+    // C = every part that does something.
+    p.load("rig_soft")
+    p.op([0x4F])
+    if r.hard != 0 {
+        if r.rank.len() > 0 { p.op([0xF6, r.hard, 0x4F]) } else { p.op([0xB7]); p.when(.Z) { p => p.op([0x0E, r.hard]) } }
+    }
+    p.load("rig_hurts")
+    p.op([0xB1, 0x4F])
+    p.load("rig_clash")
+    p.op([0xB1, 0x4F])
+    for place in 0..(if r.rank.len() > 0 { r.rank.len() } else { parts }) {
+        let i = if r.rank.len() > 0 { r.rank[place] } else { place }
+        if r.acts >> i.to_u8() & 1 == 0 { continue }
+        let bit = 0x47 + (i * 8).to_u8()
+        let empty = p.fresh()
+        let done = p.fresh()
+        p.op([0xCB, bit - 6])
+        p.jump_if(.Z, empty)
+        // Bit 4 means nothing to the engine but that there's something to ring against.
+        p.op([0x06, if r.bounces >> i.to_u8() & 1 != 0 { 16 | pepper.knight.PART_BOUNCES } else { 16 }])
+        p.load("rig_hurts")
+        p.op([0xCB, bit])
+        p.when(.NZ) { p => p.op([0x04]) }
+        p.load("rig_soft")
+        p.op([0xCB, bit])
+        p.when(.NZ) { p => p.op([0x78, 0xF6, pepper.knight.PART_SOFT | pepper.knight.PART_BOUNCES, 0x47]) }
+        p.load("rig_clash")
+        p.op([0xCB, bit])
+        p.when(.NZ) { p => p.op([0xCB, 0xD0]) }
+        p.load_at("rig_shown", i)
+        p.op([0x6F, 0x3C])
+        p.jump_if(.Z, empty)
+        p.load_at("rig_parts", seat(i) + 3)
+        p.cp(r.floor + 12)
+        p.jump_if(.NC, empty)
+        p.op([0xC5, 0x67])
+        p.load_at("rig_parts", seat(i) + 1)
+        p.op([0x4F, 0x7C])
+        p.addr(0x11, "parts", place * 8)
+        p.call("${n}_box")
+        p.op([0xC1])
+        p.jump(done)
+        p.label(empty)
+        p.op([0xAF])
+        p.store_at("parts", place * 8)
+        p.label(done)
+    }
+    p.ret()
+
+    // Part DE does B. L = what it shows, at (C, A). What only hurts is 2 pixels smaller all round than it looks.
+    p.label("${n}_box")
+    p.op([0xF5, 0x26, page(mut p, "${n}_looks"), 0x2A, 0x66])
+    p.op([0xD6, BOX, 0x6F])
+    p.when(.C) { p => p.op([0x25]) }
+    p.op([0x78, 0x12, 0x1C, 0xE6, pepper.knight.PART_SOFT, 0x3E, 0])
+    p.when(.Z) { p => p.a(2) }
+    p.store("rig_bits")
+    p.op([0x86, 0x23, 0x81, 0x12, 0x1C, 0xC1, 0x48])
+    p.load("rig_bits")
+    p.op([0x86, 0x23, 0x81, 0x12, 0x1C])
+    p.load("rig_bits")
+    p.op([0x87, 0x4F])
+    for _ in 0..2u64 { p.op([0x2A, 0x91, 0x12, 0x1C]) }
+    p.ret()
+}
+
+/// Everything the rig keeps, as a fight starts: the boss stands at (`rig_x_2`, `rig_y_2`) in B and C and shows nothing yet.
+priv fn begin(mut p: pepper.sm83.Asm, r: Rig) {
+    p.label("${r.name}_begin")
+    p.hl("rig_path")
+    p.op([0x16, 32, 0xAF])
+    let wipe = p.fresh()
+    p.label(wipe)
+    for _ in 0..16u64 { p.op([0x22]) }
+    p.op([0x15])
+    p.jump_if(.NZ, wipe)
+    p.hl("rig_shown")
+    p.op([0x3E, NONE, 0x16, 32])
+    let none = p.fresh()
+    p.label(none)
+    p.op([0x22, 0x15])
+    p.jump_if(.NZ, none)
+    p.store("rig_going")
+    p.store("rig_goal")
+    p.op([0x78])
+    p.store("rig_x_2")
+    p.op([0x79])
+    p.store("rig_y_2")
+    for i in 0..pepper.knight_boss_art.parts(r.boss).len() {
+        p.op([0x78])
+        p.store_at("rig_parts", seat(i) + 1)
+        p.op([0x79])
+        p.store_at("rig_parts", seat(i) + 3)
+    }
+    p.set("rig_max", 255)
+    p.set("rig_last", 3)
+    p.ret()
+}
+
+/// Rock hides whatever is behind it, or doesn't any more. For the worm, and for hands that come out of water.
+fn rock_in_front(mut p: pepper.sm83.Asm, name: str, on: bool) {
+    p.label(name)
+    // Every solid cell is four tiles.
+    p.op([0x0E, 0])
+    let next = p.fresh()
+    p.label(next)
+    p.hl("cells")
+    p.op([0x69, 0x7E])
+    p.cp(0x80)
+    p.when(.Z) { p =>
+        p.call("cell_corner")
+        p.op([0x7C, 0xC6, 4, 0x67])
+        for step in [0x2Cu8, 0x2D] {
+            p.op([0xCB, if on { 0xFE } else { 0xBE }, step, 0xCB, if on { 0xFE } else { 0xBE }])
+            if step == 0x2C { p.op([0x7D, 0xC6, 32, 0x6F]) }
+        }
+    }
+    p.op([0x0C, 0x79])
+    p.cp(0xB0)
+    p.jump_if(.NZ, next)
+    p.set("send_map", 2)
+    p.ret()
+}
+
+/// Part of a cue table: A is the cue. If it's this one, does `body` and returns from the routine.
+fn on(mut p: pepper.sm83.Asm, cue: u8, body: (mut pepper.sm83.Asm) -> ()) {
+    let next = p.fresh()
+    p.cp(cue)
+    p.jump_if(.NZ, next)
+    body(mut p)
+    p.ret()
+    p.label(next)
+}
+
+// ---- for brains ----
+
+/// Starts move `name`. Set `rig_face` first if it should turn. Keeps BC and DE.
+fn play(mut p: pepper.sm83.Asm, r: Rig, name: str) {
+    p.op([0xC5, 0xD5])
+    p.hl("${r.name}_$name")
+    p.call("${r.name}_play")
+    p.op([0xD1, 0xC1])
+}
+
+/// Plays a sound of the bosses', by name.
+fn say(mut p: pepper.sm83.Asm, name: str) {
+    p.a(pepper.knight.sound_id(name))
+    p.call("say_world")
+}
+
+/// A kept picture in front of the candle, at x `rig_dx`.
+fn in_front(mut p: pepper.sm83.Asm, r: Rig, name: str, y: u8, colours: u8) {
+    let q = pepper.knight_boss_art.pictures(r.boss)[pepper.knight_boss_art.picture_id(r.boss.to_u8(), name).to_u64()].clone()
+    for s in r.stay {
+        if s.0 != name { continue }
+        for k in 0..q.spots.len() {
+            p.load("rig_dx")
+            p.op([0xC6, byte(q.spots[k].0), 0x47, 0x0E, byte(q.spots[k].1 + y.to_i64()), 0x16, tile(r.crowd, s.1 + (k * 2).to_u8()), 0x1E, colours])
+            p.call("add_front")
+        }
+    }
+}
+
+/// L and C for a kept picture, as N_sprites wants them.
+fn ready(mut p: pepper.sm83.Asm, r: Rig, name: str) {
+    for s in r.stay {
+        if s.0 == name { p.op([0x2E, pepper.knight_boss_art.picture_id(r.boss.to_u8(), name) * 4, 0x0E, tile(r.crowd, s.1)]) }
+    }
+}

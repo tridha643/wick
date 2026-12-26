@@ -1,0 +1,348 @@
+kind	id	name	family	proposed variation
+world	0	crawler	danger	creature alarm, short second rasp, leave noise for strikes
+world	1	fly	danger	creature alarm, long second rasp, leave noise for strikes
+world	2	hopper	danger	creature alarm, clipped second rasp, leave noise for strikes
+world	3	charger	danger	creature alarm, short second rasp, leave noise for strikes
+world	4	spitter	danger	creature alarm, long second rasp, leave noise for strikes
+world	5	shield	danger	creature alarm, clipped second rasp, leave noise for strikes
+world	6	wisp	danger	creature alarm, short second rasp, leave noise for strikes
+world	7	diver	danger	creature alarm, long second rasp, leave noise for strikes
+world	8	lunger	danger	creature alarm, clipped second rasp, leave noise for strikes
+world	9	dropper	danger	creature alarm, short second rasp, leave noise for strikes
+world	10	acolyte	danger	creature alarm, long second rasp, leave noise for strikes
+world	11	gunner	danger	creature alarm, clipped second rasp, leave noise for strikes
+world	12	ringer	danger	creature alarm, short second rasp, leave noise for strikes
+world	13	worm_burst	danger	boss alarm, long second rasp, leave noise for strikes
+world	14	worm_sweep	danger	boss alarm, clipped second rasp, leave noise for strikes
+world	15	thorn_rain	danger	boss alarm, short second rasp, leave noise for strikes
+world	16	bell_swing	danger	boss alarm, long second rasp, leave noise for strikes
+world	17	bell_slam	danger	boss alarm, clipped second rasp, leave noise for strikes
+world	18	call_flies	danger	boss alarm, short second rasp, leave noise for strikes
+world	19	arm_sweep	danger	boss alarm, long second rasp, leave noise for strikes
+world	20	arm_slam	danger	boss alarm, clipped second rasp, leave noise for strikes
+world	21	inhale	danger	boss alarm, short second rasp, leave noise for strikes
+world	22	moth_dive	danger	boss alarm, long second rasp, leave noise for strikes
+world	23	dust	danger	boss alarm, clipped second rasp, leave noise for strikes
+world	24	wings_push	danger	boss alarm, short second rasp, leave noise for strikes
+world	25	cap_slam	danger	boss alarm, long second rasp, leave noise for strikes
+world	26	clap	danger	boss alarm, clipped second rasp, leave noise for strikes
+world	27	mimic	danger	boss alarm, short second rasp, leave noise for strikes
+world	28	snuff	danger	boss alarm, long second rasp, leave noise for strikes
+world	29	blackout	danger	boss alarm, clipped second rasp, leave noise for strikes
+world	30	boss_hit	strike	crack into body, heavier for stagger, echo softer
+world	31	stagger	strike	crack into body, heavier for stagger, echo softer
+world	32	phase	danger	alarm before threat, extra gap for phase
+world	33	boss_death	reward	instant kit strike, chord reply or hook on grid
+world	34	slam	world	material texture, one mechanical motion
+world	35	open	world	material texture, one mechanical motion
+world	36	ambush	danger	alarm before threat, extra gap for phase
+world	37	clear	reward	one current-chord ring, ritual hook when safe
+world	38	wall	world	material texture, one mechanical motion
+world	39	bell	world	material texture, one mechanical motion
+world	40	lever	world	material texture, one mechanical motion
+world	41	splash	world	material texture, one mechanical motion
+world	42	surface	world	material texture, one mechanical motion
+world	43	web	world	material texture, one mechanical motion
+world	44	burn	world	material texture, one mechanical motion
+world	45	bounce	world	air and surface contact
+world	46	smoke_near	danger	alarm before threat, extra gap for phase
+world	47	smoke_back	reward	one current-chord ring, ritual hook when safe
+world	48	rest	reward	one current-chord ring, ritual hook when safe
+world	49	great_lamp	reward	one current-chord ring, ritual hook when safe
+world	50	wax	reward	one quiet degree 2 per collection group
+world	51	drop	world	short dry cue, no gain yet
+world	52	weapon	reward	one current-chord ring, ritual hook when safe
+world	53	ability	reward	one current-chord ring, ritual hook when safe
+world	54	jump	world	air and surface contact
+world	55	land	world	air and surface contact
+world	56	wings	world	air and surface contact
+world	57	dash	world	air and surface contact
+world	58	cling	world	air and surface contact
+world	59	hurt	loss	descending coarse buzz, duration by severity
+world	60	low	danger	low-level single rasp, rate limited
+world	61	full	reward	one current-chord ring, ritual hook when safe
+world	62	empty	loss	dry mechanism, wet hiss or spent glow with low stop
+world	63	death	loss	descending coarse buzz, duration by severity
+world	64	move	world	short dry cue, no gain yet
+world	65	choose	world	short dry cue, no gain yet
+world	66	refuse	loss	two low blocked knocks, no trigger
+world	67	buy	spend	three sizes, alternating metal scatter
+world	68	page	world	short dry cue, no gain yet
+world	69	title_start	world	short dry cue, no gain yet
+world	70	outfit	world	short dry cue, no gain yet
+world	71	flare_appear	world	short dry cue, no gain yet
+world	72	wildfire	reward	one ring with weapon texture
+world	73	white_heat	reward	one ring with weapon texture
+world	74	hard_wax	reward	one ring with weapon texture
+world	75	quicksilver	reward	one ring with weapon texture
+world	76	magnet	reward	one ring with weapon texture
+world	77	flare_low	danger	low-level single rasp, rate limited
+world	78	flare_end	loss	descending coarse buzz, duration by severity
+world	79	flare_fade	world	short dry cue, no gain yet
+world	80	forge	world	material texture, one mechanical motion
+world	81	temper	reward	one current-chord ring, ritual hook when safe
+world	82	oil	reward	one current-chord ring, ritual hook when safe
+world	83	upgrade	reward	one current-chord ring, ritual hook when safe
+world	84	echo	strike	crack into body, heavier for stagger, echo softer
+script		ability	reward	one current-chord ring, ritual hook when safe
+script		acolyte	danger	creature alarm, long second rasp, leave noise for strikes
+script		ambush	danger	alarm before threat, extra gap for phase
+script		arm_slam	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		arm_sweep	danger	boss alarm, long second rasp, leave noise for strikes
+script		bag_0	spend	three sizes, alternating metal scatter
+script		bag_1	spend	three sizes, alternating metal scatter
+script		bag_2	spend	three sizes, alternating metal scatter
+script		bag_3	spend	three sizes, alternating metal scatter
+script		bag_4	spend	three sizes, alternating metal scatter
+script		bag_5	spend	three sizes, alternating metal scatter
+script		bell	world	material texture, one mechanical motion
+script		bell_slam	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		bell_swing	danger	boss alarm, long second rasp, leave noise for strikes
+script		black_cap	reward	chord answer, signature uses hook with weapon edge
+script		blackout	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		blazing	reward	accent the chord answer or quote the hook
+script		boss_death	reward	instant kit strike, chord reply or hook on grid
+script		boss_hit	strike	crack into body, heavier for stagger, echo softer
+script		bounce	world	air and surface contact
+script		burn	world	material texture, one mechanical motion
+script		burning	reward	accent the chord answer or quote the hook
+script		burst	strike	crack into body, heavier for stagger, echo softer
+script		burst_1047	reward	legacy ring by step
+script		burst_330	reward	legacy ring by step
+script		burst_392	reward	legacy ring by step
+script		burst_440	reward	legacy ring by step
+script		burst_523	reward	legacy ring by step
+script		burst_587	reward	legacy ring by step
+script		burst_659	reward	legacy ring by step
+script		burst_784	reward	legacy ring by step
+script		burst_880	reward	legacy ring by step
+script		cadence	reward	instant kit strike, chord reply or hook on grid
+script		call_flies	danger	boss alarm, short second rasp, leave noise for strikes
+script		cap	strike	7 CAP release, see weapon table
+script		cap_slam	danger	boss alarm, long second rasp, leave noise for strikes
+script		catch	reward	chord answer, signature uses hook with weapon edge
+script		chain_low	danger	low-level single rasp, rate limited
+script		chain_note	reward	instant kit strike, chord reply or hook on grid
+script		chain_up_note	reward	accent the chord answer or quote the hook
+script		charger	danger	creature alarm, short second rasp, leave noise for strikes
+script		choose	world	short dry cue, no gain yet
+script		clap	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		clash	strike	metal edge on contact, no reward interval
+script		clear	reward	one current-chord ring, ritual hook when safe
+script		cling	world	air and surface contact
+script		clink	strike	metal edge on contact, no reward interval
+script		combo_l	reward	chord answer, signature uses hook with weapon edge
+script		combo_m	reward	chord answer, signature uses hook with weapon edge
+script		combo_s	reward	chord answer, signature uses hook with weapon edge
+script		count_note	reward	one restrained tally group, longer final stamp
+script		crack	strike	crack into body, heavier for stagger, echo softer
+script		crawler	danger	creature alarm, short second rasp, leave noise for strikes
+script		cross_cut	reward	chord answer, signature uses hook with weapon edge
+script		cut	strike	0 PIN release, see weapon table
+script		dash	world	air and surface contact
+script		death	loss	descending coarse buzz, duration by severity
+script		discovery	reward	chord answer, signature uses hook with weapon edge
+script		diver	danger	creature alarm, long second rasp, leave noise for strikes
+script		drip	loss	dry mechanism, wet hiss or spent glow with low stop
+script		drop	world	short dry cue, no gain yet
+script		dropper	danger	creature alarm, short second rasp, leave noise for strikes
+script		dust	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		echo	strike	crack into body, heavier for stagger, echo softer
+script		empty	loss	dry mechanism, wet hiss or spent glow with low stop
+script		expired	loss	descending coarse buzz, duration by severity
+script		finish	strike	crack into body, heavier for stagger, echo softer
+script		finisher	reward	instant kit strike, chord reply or hook on grid
+script		fire_line	reward	chord answer, signature uses hook with weapon edge
+script		fizzle	loss	dry mechanism, wet hiss or spent glow with low stop
+script		flare_appear	world	short dry cue, no gain yet
+script		flare_fade	world	short dry cue, no gain yet
+script		flicker	danger	low-level single rasp, rate limited
+script		fly	danger	creature alarm, long second rasp, leave noise for strikes
+script		forge	world	material texture, one mechanical motion
+script		full_hit	strike	crack into body, heavier for stagger, echo softer
+script		gob	strike	10 GOB release, see weapon table
+script		grade	reward	one restrained tally group, longer final stamp
+script		great	reward	one current-chord ring, ritual hook when safe
+script		great_lamp	reward	one current-chord ring, ritual hook when safe
+script		gunner	danger	creature alarm, clipped second rasp, leave noise for strikes
+script		halo	strike	13 HALO release, see weapon table
+script		hammer	strike	6 HAMMER release, see weapon table
+script		hard_wax	reward	one ring with weapon texture
+script		hat	world	music-only, yield to any effect
+script		heartbeat	danger	low-level single rasp, rate limited
+script		hit_cap	strike	7 CAP contact, see weapon table
+script		hit_cut	strike	0 PIN contact, see weapon table
+script		hit_gob	strike	10 GOB contact, see weapon table
+script		hit_halo	strike	13 HALO contact, see weapon table
+script		hit_hammer	strike	6 HAMMER contact, see weapon table
+script		hit_hook	strike	4 HOOK contact, see weapon table
+script		hit_jet	strike	14 JET contact, see weapon table
+script		hit_mines	strike	12 MINES contact, see weapon table
+script		hit_needle	strike	11 NEEDLE contact, see weapon table
+script		hit_scatter	strike	9 SCATTER contact, see weapon table
+script		hit_scissors	strike	3 SCISSORS contact, see weapon table
+script		hit_shot	strike	8 SPARK contact, see weapon table
+script		hit_spear	strike	2 MATCH contact, see weapon table
+script		hit_swarm	strike	15 MOTHS contact, see weapon table
+script		hit_twins	strike	1 NEEDLES contact, see weapon table
+script		hit_whip	strike	5 WHIP contact, see weapon table
+script		hook	strike	4 HOOK release, see weapon table
+script		hopper	danger	creature alarm, clipped second rasp, leave noise for strikes
+script		hurt	loss	descending coarse buzz, duration by severity
+script		inhale	danger	boss alarm, short second rasp, leave noise for strikes
+script		jet	strike	14 JET release, see weapon table
+script		jump	world	air and surface contact
+script		kick	world	music-only, yield to any effect
+script		kill_cap	reward	7 CAP attack under one kill ring
+script		kill_cut	reward	0 PIN attack under one kill ring
+script		kill_gob	reward	10 GOB attack under one kill ring
+script		kill_halo	reward	13 HALO attack under one kill ring
+script		kill_hammer	reward	6 HAMMER attack under one kill ring
+script		kill_hook	reward	4 HOOK attack under one kill ring
+script		kill_jet	reward	14 JET attack under one kill ring
+script		kill_mines	reward	12 MINES attack under one kill ring
+script		kill_needle	reward	11 NEEDLE attack under one kill ring
+script		kill_note	reward	instant kit strike, chord reply or hook on grid
+script		kill_scatter	reward	9 SCATTER attack under one kill ring
+script		kill_scissors	reward	3 SCISSORS attack under one kill ring
+script		kill_shot	reward	8 SPARK attack under one kill ring
+script		kill_spear	reward	2 MATCH attack under one kill ring
+script		kill_swarm	reward	15 MOTHS attack under one kill ring
+script		kill_twins	reward	1 NEEDLES attack under one kill ring
+script		kill_whip	reward	5 WHIP attack under one kill ring
+script		kindle	world	quiet action during healing
+script		land	world	air and surface contact
+script		lever	world	material texture, one mechanical motion
+script		lit	reward	accent the chord answer or quote the hook
+script		loss	loss	descending coarse buzz, duration by severity
+script		lunger	danger	creature alarm, clipped second rasp, leave noise for strikes
+script		magnet	reward	one ring with weapon texture
+script		mimic	danger	boss alarm, short second rasp, leave noise for strikes
+script		mines	strike	12 MINES release, see weapon table
+script		moth_dive	danger	boss alarm, long second rasp, leave noise for strikes
+script		move	world	short dry cue, no gain yet
+script		needle	strike	11 NEEDLE release, see weapon table
+script		oil	reward	one current-chord ring, ritual hook when safe
+script		open	world	material texture, one mechanical motion
+script		outfit	world	short dry cue, no gain yet
+script		page	world	short dry cue, no gain yet
+script		payout	reward	one restrained tally group, longer final stamp
+script		phase	danger	alarm before threat, extra gap for phase
+script		quicksilver	reward	one ring with weapon texture
+script		ready	world	short dry cue, no gain yet
+script		rear	danger	alarm before threat, extra gap for phase
+script		rekindled	reward	one current-chord ring, ritual hook when safe
+script		rest	reward	one current-chord ring, ritual hook when safe
+script		ringer	danger	creature alarm, short second rasp, leave noise for strikes
+script		roll	world	air and surface contact
+script		rush	world	short dry cue, no gain yet
+script		scatter	strike	9 SCATTER release, see weapon table
+script		scissors	strike	3 SCISSORS release, see weapon table
+script		settled	reward	one restrained tally group, longer final stamp
+script		shield	danger	creature alarm, clipped second rasp, leave noise for strikes
+script		shot	strike	8 SPARK release, see weapon table
+script		slam	world	material texture, one mechanical motion
+script		smoke	world	material texture, one mechanical motion
+script		smoke_back	reward	one current-chord ring, ritual hook when safe
+script		smoke_near	danger	alarm before threat, extra gap for phase
+script		snare	world	music-only, yield to any effect
+script		snip	reward	chord answer, signature uses hook with weapon edge
+script		snuff	danger	boss alarm, long second rasp, leave noise for strikes
+script		spear	strike	2 MATCH release, see weapon table
+script		spin	reward	chord answer, signature uses hook with weapon edge
+script		spitter	danger	creature alarm, long second rasp, leave noise for strikes
+script		splash	world	material texture, one mechanical motion
+script		stagger	strike	crack into body, heavier for stagger, echo softer
+script		stun	reward	chord answer, signature uses hook with weapon edge
+script		style_note	reward	accent the chord answer or quote the hook
+script		surface	world	material texture, one mechanical motion
+script		swarm	strike	15 MOTHS release, see weapon table
+script		temper	reward	one current-chord ring, ritual hook when safe
+script		thorn_rain	danger	boss alarm, short second rasp, leave noise for strikes
+script		thorns	reward	chord answer, signature uses hook with weapon edge
+script		thud	strike	crack into body, heavier for stagger, echo softer
+script		ting	strike	metal edge on contact, no reward interval
+script		title_start	world	short dry cue, no gain yet
+script		tough_note	reward	instant kit strike, chord reply or hook on grid
+script		trill_acolyte	danger	creature alarm, long second rasp, leave noise for strikes
+script		trill_arm_slam	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		trill_arm_sweep	danger	boss alarm, long second rasp, leave noise for strikes
+script		trill_bell_slam	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		trill_bell_swing	danger	boss alarm, long second rasp, leave noise for strikes
+script		trill_blackout	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		trill_call_flies	danger	boss alarm, short second rasp, leave noise for strikes
+script		trill_cap_slam	danger	boss alarm, long second rasp, leave noise for strikes
+script		trill_charger	danger	creature alarm, short second rasp, leave noise for strikes
+script		trill_clap	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		trill_crawler	danger	creature alarm, short second rasp, leave noise for strikes
+script		trill_diver	danger	creature alarm, long second rasp, leave noise for strikes
+script		trill_dropper	danger	creature alarm, short second rasp, leave noise for strikes
+script		trill_dust	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		trill_fly	danger	creature alarm, long second rasp, leave noise for strikes
+script		trill_gunner	danger	creature alarm, clipped second rasp, leave noise for strikes
+script		trill_hopper	danger	creature alarm, clipped second rasp, leave noise for strikes
+script		trill_inhale	danger	boss alarm, short second rasp, leave noise for strikes
+script		trill_lunger	danger	creature alarm, clipped second rasp, leave noise for strikes
+script		trill_mimic	danger	boss alarm, short second rasp, leave noise for strikes
+script		trill_moth_dive	danger	boss alarm, long second rasp, leave noise for strikes
+script		trill_ringer	danger	creature alarm, short second rasp, leave noise for strikes
+script		trill_shield	danger	creature alarm, clipped second rasp, leave noise for strikes
+script		trill_snuff	danger	boss alarm, long second rasp, leave noise for strikes
+script		trill_spitter	danger	creature alarm, long second rasp, leave noise for strikes
+script		trill_thorn_rain	danger	boss alarm, short second rasp, leave noise for strikes
+script		trill_wings_push	danger	boss alarm, short second rasp, leave noise for strikes
+script		trill_wisp	danger	creature alarm, short second rasp, leave noise for strikes
+script		trill_worm_burst	danger	boss alarm, long second rasp, leave noise for strikes
+script		trill_worm_sweep	danger	boss alarm, clipped second rasp, leave noise for strikes
+script		twins	strike	1 NEEDLES release, see weapon table
+script		upgrade	reward	one current-chord ring, ritual hook when safe
+script		wall	world	material texture, one mechanical motion
+script		warm	reward	accent the chord answer or quote the hook
+script		wax_note	reward	one quiet degree 2 per collection group
+script		wax_top	reward	one quiet degree 2 per collection group
+script		weapon	reward	one current-chord ring, ritual hook when safe
+script		web	world	material texture, one mechanical motion
+script		whip	strike	5 WHIP release, see weapon table
+script		white_heat	reward	one ring with weapon texture
+script		wicked	reward	accent the chord answer or quote the hook
+script		wildfire	reward	one ring with weapon texture
+script		wings	world	air and surface contact
+script		wings_push	danger	boss alarm, short second rasp, leave noise for strikes
+script		wisp	danger	creature alarm, short second rasp, leave noise for strikes
+script		worm_burst	danger	boss alarm, long second rasp, leave noise for strikes
+script		worm_sweep	danger	boss alarm, clipped second rasp, leave noise for strikes
+reward	0	combo_s	reward	chord answer, signature uses hook with weapon edge
+reward	1	combo_m	reward	chord answer, signature uses hook with weapon edge
+reward	2	combo_l	reward	chord answer, signature uses hook with weapon edge
+reward	3	cross_cut	reward	chord answer, signature uses hook with weapon edge
+reward	4	fire_line	reward	chord answer, signature uses hook with weapon edge
+reward	5	spin	reward	chord answer, signature uses hook with weapon edge
+reward	6	snip	reward	chord answer, signature uses hook with weapon edge
+reward	7	catch	reward	chord answer, signature uses hook with weapon edge
+reward	8	thorns	reward	chord answer, signature uses hook with weapon edge
+reward	9	stun	reward	chord answer, signature uses hook with weapon edge
+reward	10	black_cap	reward	chord answer, signature uses hook with weapon edge
+reward	11	discovery	reward	chord answer, signature uses hook with weapon edge
+reward	12	warm	reward	accent the chord answer or quote the hook
+reward	13	lit	reward	accent the chord answer or quote the hook
+reward	14	burning	reward	accent the chord answer or quote the hook
+reward	15	blazing	reward	accent the chord answer or quote the hook
+reward	16	wicked	reward	accent the chord answer or quote the hook
+reward	17	grade	reward	one restrained tally group, longer final stamp
+reward	18	payout	reward	one restrained tally group, longer final stamp
+weapon	0	PIN	strike	cut / hit_cut / kill_cut (reward)
+weapon	1	NEEDLES	strike	twins / hit_twins / kill_twins (reward)
+weapon	2	MATCH	strike	spear / hit_spear / kill_spear (reward)
+weapon	3	SCISSORS	strike	scissors / hit_scissors / kill_scissors (reward)
+weapon	4	HOOK	strike	hook / hit_hook / kill_hook (reward)
+weapon	5	WHIP	strike	whip / hit_whip / kill_whip (reward)
+weapon	6	HAMMER	strike	hammer / hit_hammer / kill_hammer (reward)
+weapon	7	CAP	strike	cap / hit_cap / kill_cap (reward)
+weapon	8	SPARK	strike	shot / hit_shot / kill_shot (reward)
+weapon	9	SCATTER	strike	scatter / hit_scatter / kill_scatter (reward)
+weapon	10	GOB	strike	gob / hit_gob / kill_gob (reward)
+weapon	11	NEEDLE	strike	needle / hit_needle / kill_needle (reward)
+weapon	12	MINES	strike	mines / hit_mines / kill_mines (reward)
+weapon	13	HALO	strike	halo / hit_halo / kill_halo (reward)
+weapon	14	JET	strike	jet / hit_jet / kill_jet (reward)
+weapon	15	MOTHS	strike	swarm / hit_swarm / kill_swarm (reward)

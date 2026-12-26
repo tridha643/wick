@@ -1,0 +1,90 @@
+/// The run module alone in a cartridge, with a loop that calls whatever the test script asks for.
+namespace pepper
+
+const WATCHED: [(str, u64); 3] = [("t_masks", 1), ("t_glow", 1), ("t_flags", 32)]
+
+priv fn cartridge(places: [pepper.knight_run.Place], ready: u64) -> pepper.sm83.Asm {
+    let p = pepper.sm83.Asm.new()
+    for w in WATCHED { p.array(w.0, w.1) }
+    // A, F, B, C, D, E in and out, and the routine to call.
+    p.vars("t_a t_f t_b t_c t_d t_e")
+    p.array("t_call", 2)
+    pepper.knight_run.memory(mut p, 0xC800)
+    p.op([0xF3, 0x31, 0xFE, 0xFF])
+    p.a(1)
+    p.op([0xEA, 0, 0x20])
+    p.label("t_loop")
+    p.op([0x00])
+    p.load("t_b")
+    p.op([0x47])
+    p.load("t_c")
+    p.op([0x4F])
+    p.load("t_d")
+    p.op([0x57])
+    p.load("t_e")
+    p.op([0x5F])
+    p.load("t_call")
+    p.op([0x6F])
+    p.load_at("t_call", 1)
+    p.op([0x67])
+    p.load("t_a")
+    p.label("t_go")
+    p.call("t_jump")
+    p.label("t_back")
+    p.op([0xF5])
+    p.store("t_a")
+    p.op([0x78])
+    p.store("t_b")
+    p.op([0x79])
+    p.store("t_c")
+    p.op([0x7A])
+    p.store("t_d")
+    p.op([0x7B])
+    p.store("t_e")
+    p.op([0xC1, 0x79])
+    p.store("t_f")
+    p.jump("t_loop")
+    p.label("t_jump")
+    p.op([0xE9])
+    p.place("t_player", p.rom.len())
+    pepper.knight_run.player(mut p, 1)
+    p.place("t_player_end", p.rom.len())
+    p.bank(1)
+    p.op([0])
+    p.bank(2)
+    pepper.knight_run.data(mut p, places, ready, WATCHED)
+    p.rom.items.set(0x147, 0x1B)
+    p.rom.items.set(0x149, 0x02)
+    p
+}
+
+/// The room designer's pool, as the engine will hand it over.
+priv fn real() -> Vec<pepper.knight_run.Place> {
+    let out: Vec<pepper.knight_run.Place> = []
+    for r in pepper.knight_pool.pool() {
+        out.push(pepper.knight_run.Place { area: r.room.area, kind: r.kind, enter: r.enter, leave: r.leave, side: r.side, needs: r.needs, side_needs: r.side_needs, mirror: r.mirror })
+    }
+    out
+}
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    std.sys.Fs.make_dir_all("build")?
+    for kind in [("pool", 0x0307u64), ("pool-all", 0xFFFF), ("run", 0x0307)] {
+        let name = kind.0
+        let places = if name == "run" { pepper.knight_run.stand_in() } else { real() }
+        let report = ""
+        for line in pepper.knight_run.problems(places) { report.push("$line\n") }
+        std.sys.write_text("build/$name.problems", report)?
+        let p = cartridge(places, kind.1)
+        std.sys.Fs.write("build/$name.gbc", p.finish("RUN")?)?
+        let sym = ""
+        for label in p.labels.keys_view() { sym.push("${p.banks.get_cloned(label) ?? 0} ${p.labels.get_cloned(label) ?? 0} $label\n") }
+        std.sys.write_text("build/$name.sym", sym)?
+        let rooms = ""
+        for r in places { rooms.push("${r.area} ${r.kind} ${r.enter} ${r.leave} ${r.side} ${r.needs} ${r.side_needs} ${r.mirror}\n") }
+        std.sys.write_text("build/$name.rooms", rooms)?
+    }
+    let grids = ""
+    for r in pepper.knight_pool.pool() { grids.push("${r.room.area}\t${r.kind}\t${r.room.name}\t${r.room.grid}\t${r.room.waves}\n") }
+    std.sys.write_text("build/grids.txt", grids)?
+}

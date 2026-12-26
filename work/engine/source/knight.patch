@@ -1,0 +1,150 @@
+--- a/knight.blood	2026-12-26 10:38:12
++++ b/knight.blood	2026-12-26 10:51:17
+@@ -326,20 +326,18 @@
+     pub knock: u8 = 0,
+ }
+ 
+-/// Weapon numbers, shared with `pepper.knight_sfx`: 0 Pin, 1 Match spear, 2 Twin needles, 3 Spark, 4 Scatter.
+-/// Kept for later: 5 Scissors, 6 Fishhook, 7 Thorn whip, 8 Bell hammer, 9 Snuffer's cap, 10 Gob, 11 Long needle,
+-/// 12 Wax mines, 13 Halo, 14 Drain jet, 15 Moth swarm.
++/// Weapon numbers are `pepper.knight_weapons`'. Below `FIRST_EMBER` is a blade.
+ pub fn blades() -> Vec<Blade> {
+     [
+         Blade {
+-            id: 0, name: "Pin", says: "RIGHT AFTER A ROLL", crit: "crit_after_roll", damage: 2, heavy: 4, every: 12, pause: 20,
++            id: pepper.knight_weapons.PIN, name: "Pin", says: "RIGHT AFTER A ROLL", crit: "crit_after_roll", damage: 2, heavy: 4, every: 12, pause: 20,
+             near: Body { x: 10, w: 27, y: 0xF4, h: 27 }, far: Body { x: 6, w: 39, y: 0xEC, h: 36 },
+             knock: 2, shove: 10,
+             moves: ["slash_a", "slash_b", "slash_c", "air_a", "air_b"], strokes: true,
+             arc: Arc { tile: "arc_side", wide: 3, high: 1, x: 9, y: 0xFE }, big_arc: Arc { tile: "arc_heavy", wide: 3, high: 2, x: 11, y: 0xF4 },
+         },
+         Blade {
+-            id: 1, name: "Match spear", says: "3RD THRUST IGNITES", crit: "crit_last_step", damage: 3, heavy: 3, every: 19, pause: 24, active: 6,
++            id: pepper.knight_weapons.MATCH, name: "Match spear", says: "3RD THRUST IGNITES", crit: "crit_last_step", damage: 3, heavy: 3, every: 19, pause: 24, active: 6,
+             near: Body { x: 10, w: 40, y: 0xFE, h: 14 }, far: Body { x: 10, w: 46, y: 0xFC, h: 18 },
+             knock: 4, shove: 6, stun: 20,
+             moves: ["thrust", "thrust", "thrust", "thrust", "thrust"],
+@@ -347,7 +345,7 @@
+             effect: BURNS,
+         },
+         Blade {
+-            id: 2, name: "Twin needles", says: "8 HITS IN A ROW", crit: "crit_streak", damage: 1, heavy: 2, steps: 5, every: 6, pause: 12, active: 3,
++            id: pepper.knight_weapons.NEEDLES, name: "Twin needles", says: "8 HITS IN A ROW", crit: "crit_streak", damage: 1, heavy: 2, steps: 5, every: 6, pause: 12, active: 3,
+             near: Body { x: 9, w: 20, y: 0xF8, h: 23 }, far: Body { x: 9, w: 24, y: 0xF6, h: 25 },
+             knock: 0, shove: 5, stun: 12,
+             moves: ["quick_a", "quick_b", "slash_a", "quick_a", "quick_b"],
+@@ -358,12 +356,15 @@
+ 
+ pub fn embers() -> Vec<Ember> {
+     [
+-        Ember { id: 3, name: "Spark", says: "SLASH THEN SHOOT", crit: "crit_slashed", damage: 2, every: 8, shots_per_glow: 3, speed: 5, life: 26 },
+-        Ember { id: 4, name: "Scatter", says: "POINT BLANK", crit: "crit_close", damage: 2, every: 20, shots_per_glow: 1, speed: 5, life: 8, pellets: 3, knock: 6 },
++        Ember { id: pepper.knight_weapons.SPARK_EMBER, name: "Spark", says: "SLASH THEN SHOOT", crit: "crit_slashed", damage: 2, every: 8, shots_per_glow: 3, speed: 5, life: 26 },
++        Ember { id: pepper.knight_weapons.SCATTER_EMBER, name: "Scatter", says: "POINT BLANK", crit: "crit_close", damage: 2, every: 20, shots_per_glow: 1, speed: 5, life: 8, pellets: 3, knock: 6 },
+     ]
+ }
+ 
+-const WEAPONS: u8 = 5
++const WEAPONS: u8 = 16
++const FIRST_EMBER: u8 = pepper.knight_weapons.BLADES.to_u8()
++/// Those with rows here, a bit each. Nothing else is ever offered.
++const READY_WEAPONS: u64 = 0x0307
+ /// A row is 64 bytes: 0 for a blade or 1 for an ember, then the bytes copied to `w_` or `e_`.
+ const PICTURE_BYTES: u64 = 6
+ const BLADE_BYTES: u64 = 37
+@@ -374,6 +375,12 @@
+     for w in embers() { if w.name == name { return w.id } }
+     assert false
+     0
++}
++
++/// A = which of `pepper.knight_art`'s weapon pictures weapon A has. There are three blades and then the embers.
++priv fn weapon_picture(mut p: pepper.sm83.Asm) {
++    p.cp(FIRST_EMBER)
++    p.when(.NC) { p => p.sub(FIRST_EMBER - 3) }
+ }
+ 
+ /// A name that isn't there means nothing drops.
+@@ -3784,6 +3791,7 @@
+     p.load("m_y")
+     p.op([0x92, 0x4F, 0x1E, 0x0B])
+     p.load("m_hits")
++    weapon_picture(mut p)
+     p.op([0x87, 0x87, 0xC6, pepper.knight_art.sprite("weapons"), 0x57])
+     p.call("show")
+     p.load("m_hits")
+@@ -7023,9 +7031,11 @@
+     p.label("offer_loop")
+     p.load("digit")
+     p.op([0x3C])
+-    p.cp(WEAPONS)
++    p.cp(5)
+     p.when(.NC) { p => p.a(1) }
+     p.store("digit")
++    p.cp(3)
++    p.when(.NC) { p => p.add(FIRST_EMBER - 3) }
+     p.op([0x47])
+     p.load("blade")
+     p.op([0xB8])
+@@ -8200,6 +8210,7 @@
+ 
+     for slot in [("blade", 0u64), ("ember", 2)] {
+         p.load(slot.0)
++        weapon_picture(mut p)
+         p.op([0x87, 0x87, 0xC6, pepper.knight_art.ICONS])
+         for at in [slot.1, slot.1 + 32, slot.1 + 1, slot.1 + 33] {
+             p.store_at("hud", at)
+@@ -8654,10 +8665,8 @@
+ // ---- sound ----
+ 
+ /// Every sound this file asks for. `pepper.knight_sfx` wants the selected bank in C.
+-const SOUNDS: [str; 18] = [
+-    "tick", "attack", "hit", "kill", "crit", "ready", "roll", "relight", "finisher", "clash", "fizzle", "clink", "rush",
+-    "kindle", "drip", "heal", "tough", "last",
+-]
++const SOUNDS: [str; 14] = ["tick", "crit", "ready", "roll", "relight", "finisher", "clash", "fizzle", "clink", "rush", "kindle", "drip", "heal", "last"]
++const WEAPON_SOUNDS: [str; 4] = ["attack", "hit", "kill", "tough"]
+ /// The same, for the ones in `pepper.knight_sfx_world`.
+ const WORLD_SOUNDS: [str; 33] = [
+     "jump", "land", "wings", "dash", "cling", "hurt", "low", "full", "empty", "death", "slam", "open", "ambush", "clear",
+@@ -8676,7 +8685,19 @@
+         p.label("say_$name")
+         p.a(sound_id(name))
+         p.jump("say_world")
++    }
++    // Those that ask which weapon it was. The sounds number weapons in an order of their own.
++    for name in WEAPON_SOUNDS {
++        p.label("say_$name")
++        p.hl("weapon_voices")
++        p.op([0x85, 0x6F])
++        p.when(.C) { p => p.op([0x24]) }
++        p.op([0x56])
++        p.hl("bank_now")
++        p.op([0x4E, 0x7A])
++        p.jump("sfx_$name")
+     }
++    p.data("weapon_voices", [0, 2, 1, 5, 6, 7, 8, 9, 3, 4, 10, 11, 12, 13, 14, 15])
+     for name in SOUNDS {
+         p.label("say_$name")
+         p.hl("bank_now")
+@@ -8844,6 +8865,9 @@
+ priv fn emit_tables(mut p: pepper.sm83.Asm) {
+     p.label("weapon_table")
+     for id in 0..WEAPONS {
++        // One that doesn't work yet has the first of its hand's row.
++        let known = READY_WEAPONS >> id.to_u64() & 1 == 1
++        let id = if known { id } else if id < FIRST_EMBER { pepper.knight_weapons.PIN } else { pepper.knight_weapons.SPARK_EMBER }
+         let start = p.rom.len()
+         for w in blades() {
+             if w.id == id {
+@@ -8872,7 +8896,9 @@
+     }
+     // Its name, then when it hits twice as hard.
+     p.label("weapon_text")
+-    for id in 0..WEAPONS {
++    for n in 0..WEAPONS {
++        let known = READY_WEAPONS >> n.to_u64() & 1 == 1
++        let id = if known { n } else if n < FIRST_EMBER { pepper.knight_weapons.PIN } else { pepper.knight_weapons.SPARK_EMBER }
+         for w in blades() { if w.id == id { push_text(mut p, " ${w.name.upper()}"); push_text(mut p, " ${w.says}") } }
+         for w in embers() { if w.id == id { push_text(mut p, " ${w.name.upper()}"); push_text(mut p, " ${w.says}") } }
+     }

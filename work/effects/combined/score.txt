@@ -1,0 +1,30 @@
+        // A. A double knock, a jump, and a short reply. Dm | G | Dm | Am.
+        ("D4.- D4 F4.. A4 ...- .. ~F4- | B4... A4.-. G4... -... | D4.- D4 F4.. A4 ...- .. ~F4- | E4... C4.-. A3... -...",
+         "D2..- .. A2. D3.-. A2. C3. | G2..- .. D3. G3.-. D3. E3. | D2..- .. A2. D3.-. A2. G2. | A2..- .. E3. A3.-. E3. C3.",
+         ".. F3. .. +A3. .. F3. .. +A3. | .. B3. .. +D4. .. B3. .. +G3. | .. F3. .. +A3. .. F3. .. +A3. | .. C4. .. +E4. .. C4. .. +G3.",
+         "K.h.Swh.K.h.Swh.K.h.Swh.K.K.Swh.K.h.Swh.K.h.Swh.K.h.Swh.K.K.S.gg"),
+        // B. Sequence the reply upward and leave the last snare exposed. F | C | G | Am.
+        ("A4... C5.. A4 ...- G4. F4. | E4... G4.. E4 ...- C4.-. | B3. D4. G4.. A4 .. B4. A4. G4. | E4.. C4 .. A3. -... .. +C4.",
+         "F2..- .. C3. F3.-. C3. E3. | C3..- .. G2. C3.-. E3. F3. | G2..- .. D3. B2.-. D3. G3. | A2..- .. E3. A2..- ....",
+         ".. A3. .. +C4. .. A3. .. +C4. | .. G3. .. +C4. .. G3. .. +C4. | .. B3. .. +D4. .. D4. .. +B3. | .. C4. .. +E4. .. C4. ....",
+         "K.h.Swh.K.h.Swh.K.h.Swh.K.K.Swh.K.h.Swh.K.h.Swh.K.h.Swh.K...S.gg"),
+        // C. A false ending. G | Am | Dm | Dm with a one-beat stop.
+        ("G4... D4.. G4 ...- A4. B4. | C5... B4.-. A4... .. +E4. | F4.- F4 E4.. D4 ...- A3. C4. | D4... -... ~D5.-. -...",
+         "G2..- .. D3. G3.-. D3. G2. | A2..- .. E3. A3.-. G3. E3. | D2..- .. A2. D3.-. C3. A2. | D2..- .. A2. D3.-. -...",
+         ".. B3. .. +D4. .. B3. .. +D4. | .. C4. .. +E4. .. C4. .. +E4. | .. A3. .. +F3. .. F3. .. +A3. | .. F3. .. +A3. .... ....",
+         "K.h.Swh.K.h.Swh.K.h.Swh.K.K.Swh.K.h.Swh.K.h.Swh.K.h.Swh.K......."),
+        // D. Broad tune above walking low notes. Bb | F | C | G.
+        ("D5... .... C5.. A4 .. F4. | A4... .... -... +C5. +A4. | G4... .... E4.. G4 .. C5. | B4... A4... G4..- .. +D4.",
+         "A#2... F3..- D3... C3..- | F2... A2..- C3... A2..- | C3... E3..- G3... E3..- | G2... B2..- D3... E3. F3.",
+         ".. F3. .. +A#3. .. F3. .. +A#3. | .. C4. .. +F3. .. A3. .. +C4. | .. E3. .. +G3. .. C4. .. +G3. | .. B3. .. +D4. .. B3. .. +G3.",
+         "Kwh.hwh.Swh.h.K.Kwh.hwh.Swh.h.K.Kwh.hwh.Swh.h.K.Kwh.hwh.S.g.S.gg"),
+        // E. Same opening, climb back to the A pedal. Bb | C | Dm | A7.
+        ("D5... .... C5.. A4 .. F4. | G4... E4... C4..- +E4. +G4. | A4.- A4 C5.. D5 ...- C5. A4. | G4.. E4 .. C#4. E4.-. -...",
+         "A#2... F3..- D3... C3..- | C3... E3..- G3... C3..- | D2..- .. A2. D3.-. C3. D3. | A2..- .. E3. A2..- E3. C#3.",
+         ".. F3. .. +A#3. .. F3. .. +A#3. | .. G3. .. +C4. .. G3. .. +C4. | .. F3. .. +A3. .. F3. .. +A3. | .. C#4. .. +G3. .. G3. .. +E3.",
+         "Kwh.hwh.Swh.h.K.Kwh.hwh.Swh.h.K.K.h.Swh.K.K.Swh.K.h.Swh.K.g.SgSg"),
+        // F. Two-bar turnaround after a half-length A. Bb | A7.
+        ("F4.. F4 .. D4. A#3... .. +D4. | E4.. G4 .. E4. C#4.-. ~A3.-.",
+         "A#2..- .. F3. A#2.-. F3. D3. | A2..- .. E3. A2..- E3. C#3.",
+         ".. D4. .. +F3. .. D4. .. +F3. | .. C#4. .. +G3. .. G3. .. +E3.",
+         "K.h.Swh.K.h.Swh.K.h.Swh.K.g.S.gg"),

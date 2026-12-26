@@ -1,0 +1,793 @@
+/// Pixel art for Wick: a stand-in candle, its weapons, the creatures and the status bar.
+///
+/// Sprites are text, except the arcs and stars, which are drawn from shapes. Rooms are drawn with
+/// `pepper.knight_scenery`; this file only blends its palettes and adds words to its tiles.
+namespace pepper.knight_art
+
+/// Rearing back before a lunge.
+/// Knocked open: on its back, legs in the air.
+const SMOKE_A: str = """
+    .......2........
+    .....2.22.......
+    ......2212......
+    .....21112......
+    ....2111112.....
+    ...211111112....
+    ..21111111112...
+    ..21133113312...
+    ..21133113312...
+    ..21113113112...
+    ..21111111112...
+    ...2111111112...
+    ...211211112....
+    ..21121211112...
+    .2..2..2112..2..
+    ........22......
+    """
+
+const SMOKE_B: str = """
+    ........2.......
+    .......22.2.....
+    ......2122......
+    ......21112.....
+    .....2111112....
+    ....211111112...
+    ...21111111112..
+    ...21133113312..
+    ...21133113312..
+    ...21113113112..
+    ...21111111112..
+    ...2111111112...
+    ....211112112...
+    ...21111212112..
+    ..2..2112..2..2.
+    ......22........
+    """
+
+const SMOKE_REAR: str = """
+    ....2......2....
+    ....22....22....
+    ...2112..2112...
+    ...2111221112...
+    ..211111111112..
+    ..211111111112..
+    .21133111133112.
+    .21133311333112.
+    .21113311331112.
+    .21111111111112.
+    .21113333331112.
+    ..211133331112..
+    ..211111111112..
+    ...2112112112...
+    ....22.22.22....
+    ................
+    """
+
+const CACHE: str = """
+    ................
+    ................
+    ................
+    ......11........
+    .....1331.......
+    .....13321.1....
+    ....1333211311..
+    ....1332213321..
+    ..1133322133211.
+    .13213322133211.
+    .133213221332211
+    1332213321332221
+    1332213321332221
+    1322223222322221
+    1222222222222221
+    1111111111111111
+    """
+
+const STAR: str = """
+    .......3........
+    .......3........
+    .2.....33.....2.
+    ..2....33....2..
+    ...2...33...2...
+    ....2.3333.2....
+    .....333333.....
+    333333333333333.
+    .333333333333333
+    .....333333.....
+    ....2.3333.2....
+    ...2...33...2...
+    ..2....33....2..
+    .2.....33.....2.
+    ........3.......
+    ........3.......
+    """
+
+const RING: str = """
+    ................
+    .....222222.....
+    ...22......22...
+    ..2..........2..
+    ..2..........2..
+    .2............2.
+    .2............2.
+    .2............2.
+    .2............2.
+    .2............2.
+    .2............2.
+    ..2..........2..
+    ..2..........2..
+    ...22......22...
+    .....222222.....
+    ................
+    """
+
+const PUFF_A: str = """
+    ................
+    ....22....22....
+    ...2332..2332...
+    ...23322223322..
+    ....2233333332..
+    ..2.2333333322..
+    .232333333332.2.
+    .23333333333323.
+    .22333333333332.
+    ...233333333322.
+    ..2233333332332.
+    .23323333322.22.
+    .2332.23332.....
+    ..22..2332......
+    .......22.......
+    ................
+    """
+
+const PUFF_B: str = """
+    ...2........2...
+    ..2.2......2.2..
+    ...2........2...
+    ................
+    ......2..2......
+    .2..........2...
+    2.2........2.2..
+    .2..........2...
+    ................
+    .....2....2.....
+    ................
+    ..2..........2..
+    .2.2...2....2.2.
+    ..2...2.2....2..
+    .......2........
+    ................
+    """
+
+const SPARK: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    ...2....
+    ..233...
+    ..332...
+    ...2....
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    """
+
+/// A bead of wax: the money.
+const BEAD: str = """
+    ........
+    ........
+    ........
+    ........
+    ...11...
+    ..1331..
+    .133321.
+    .133221.
+    .132221.
+    ..1221..
+    ...11...
+    ........
+    ........
+    ........
+    ........
+    ........
+    """
+
+const GLINT: str = """
+    ........
+    ........
+    ...3....
+    ...3....
+    .3.3.3..
+    ..333...
+    3333333.
+    ..333...
+    .3.3.3..
+    ...3....
+    ...3....
+    ........
+    ........
+    ........
+    ........
+    ........
+    """
+
+const SHOT_SIDE: str = """
+    ........
+    ........
+    ........
+    ........
+    ........
+    .11222..
+    12233322
+    12333333
+    12233322
+    .11222..
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    """
+
+const SHOT_TALL: str = """
+    ........
+    ........
+    ........
+    ...22...
+    ..2332..
+    .223322.
+    .233332.
+    .233332.
+    .223322.
+    .122221.
+    ..1221..
+    ...11...
+    ........
+    ........
+    ........
+    ........
+    """
+
+const ARROW_UP: str = """
+    ........
+    ........
+    ...33...
+    ..3333..
+    .333333.
+    33333333
+    ...33...
+    ...33...
+    ...33...
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    ........
+    """
+
+const PIN_ICON: str = """
+    ................
+    ............22..
+    ...........2332.
+    ...........2332.
+    ..........1222..
+    .........132....
+    ........132.....
+    .......132......
+    ......132.......
+    .....132........
+    ....132.........
+    ...132..........
+    ..131...........
+    ..11............
+    ................
+    ................
+    """
+
+const SPEAR_ICON: str = """
+    ............2...
+    ...........232..
+    ..........2332..
+    ..........2333..
+    ..........2332..
+    ..........122...
+    .........12.....
+    ........12......
+    .......12.......
+    ......12........
+    .....12.........
+    ....12..........
+    ...12...........
+    ..12............
+    ..1.............
+    ................
+    """
+
+const NEEDLES_ICON: str = """
+    ................
+    ...3........3...
+    ...3........3...
+    ...32......23...
+    ....3......3....
+    ....32....23....
+    .....3....3.....
+    .....32..23.....
+    ......3..3......
+    ......1331......
+    .......11.......
+    ......1331......
+    .....13..31.....
+    .....2....2.....
+    .....22..22.....
+    ................
+    """
+
+const SPARK_ICON: str = """
+    ................
+    .......3........
+    ......33........
+    ......333..2....
+    ...2.3333.......
+    .....33333......
+    ....333233..2...
+    ....332223......
+    ...3322223......
+    ...33211233.....
+    ...33211233.....
+    ....322223......
+    .....2222.......
+    ..2.........2...
+    ................
+    ................
+    """
+
+const SCATTER_ICON: str = """
+    ................
+    ...........33...
+    ........3..33...
+    .......33.......
+    ......33.....33.
+    .22..33..33..33.
+    .2222....33.....
+    .12222.......3..
+    .12222.......3..
+    .2222....33.....
+    .22..33..33..33.
+    ......33.....33.
+    .......33.......
+    ........3..33...
+    ...........33...
+    ................
+    """
+
+// ---- sprite sheets ----
+
+/// One tile bank holds creatures first, then what every area shares, then what the hero shows right now.
+pub const CREATURE_TILES: u64 = 128
+/// Where each of the hero's pictures goes: one in each hand, the slash, the flame and the hero.
+pub const HERO_TILES: [u8; 5] = [200, 206, 218, 212, 240]
+/// Where the four palettes of `pepper.knight_hero` sit among the eight. Steel doubles as smoke.
+pub const HERO_PALETTES: [u8; 4] = [0, 7, 3, 4]
+
+/// Tiles 0-55 are filled as creatures need them, eight each. Then come the pictures of what they throw, by their row
+/// in `pepper.knight_creatures`: how many 8x16 sprites each is across.
+pub const SHOTS: u8 = 56
+pub const SHOT_SPRITES: [u8; 8] = [1, 1, 2, 1, 1, 2, 2, 1]
+
+/// First tile of shot picture `n`.
+pub fn shot_tile(n: u8) -> u8 {
+    let at = SHOTS
+    for i in 0..n { at += SHOT_SPRITES[i.to_u64()] * 2 }
+    at
+}
+
+/// What stays loaded after those. A boss may have its own tiles from here on.
+pub const SHEET: u8 = 78
+priv fn creature_sheet() -> Vec<(str, str)> {
+    [("cache", CACHE), ("smoke", SMOKE_A), ("smoke_b", SMOKE_B), ("smoke_rear", SMOKE_REAR)]
+}
+
+priv fn common_sheet() -> Vec<(str, str)> {
+    [
+        ("star", STAR), ("ring", RING), ("puff", PUFF_A), ("puff_b", PUFF_B),
+        ("shot_side", SHOT_SIDE), ("shot_tall", SHOT_TALL),
+        ("spark", SPARK), ("bead", BEAD), ("glint", GLINT), ("arrow", ARROW_UP),
+    ]
+}
+
+/// Swings have three frames: full, thinner, then breaking up.
+const ARC_FRAMES: u64 = 3
+
+/// The second sheet: name, columns and rows of 8x16 a frame, frames. It lives in the other tile bank, so its
+/// sprites need attribute bit 3.
+const ARCS: [(str, u64, u64, u64); 6] = [
+    ("arc_side", 3, 1, 3), ("arc_up", 3, 1, 3), ("arc_heavy", 3, 2, 3), ("arc_thrust", 4, 1, 3), ("arc_stab", 2, 1, 3),
+    ("weapons", 2, 1, 5),
+]
+
+/// First tile of a named sprite, in whichever sheet has it.
+pub fn sprite(name: str) -> u8 {
+    let at = SHEET
+    for entry in creature_sheet() {
+        if entry.0 == name { return at }
+        at += (pepper.art.pixels(entry.1).len() / 64).to_u8()
+    }
+    at = CREATURE_TILES.to_u8()
+    for entry in common_sheet() {
+        if entry.0 == name { return at }
+        at += (pepper.art.pixels(entry.1).len() / 64).to_u8()
+    }
+    if name == "big_star" { return at }
+    at = 0
+    for arc in ARCS {
+        if arc.0 == name { return at }
+        at += (arc.1 * arc.2 * arc.3 * 2).to_u8()
+    }
+    assert false
+    0
+}
+
+/// Weapon pictures: the three blades that work, by weapon number, then the embers.
+priv fn weapon_art() -> [str; 5] { [PIN_ICON, NEEDLES_ICON, SPEAR_ICON, SPARK_ICON, SCATTER_ICON] }
+
+/// Whether the pixel centre (x, y) is inside an ellipse. Everything is in half pixels.
+priv fn inside(x: i64, y: i64, cx: i64, cy: i64, rx: i64, ry: i64) -> bool {
+    let dx = x * 2 + 1 - cx
+    let dy = y * 2 + 1 - cy
+    dx * dx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry
+}
+
+/// A crescent 24 pixels long and 16 across: white in the middle, warm at the edges.
+/// Later frames thin out from the inside and break up.
+priv fn arc(frame: u64, upward: bool) -> Vec<u8> {
+    let px: Vec<u8> = []
+    let thin: i64 = match frame { 0 => 0, 1 => 5, _ => 9 }
+    for y in 0..16i64 {
+        for x in 0..24i64 {
+            let outer = if upward { inside(x, y, 24, 34, 24, 34) } else { inside(x, y, 0, 16, 46, 16) }
+            let inner = if upward { inside(x, y, 24, 46 - thin, 23, 34) } else { inside(x, y, 0 - 14 + thin, 16, 46, 17) }
+            let near_outer = if upward { inside(x, y, 24, 35, 21, 30) } else { inside(x, y, 0, 16, 42, 13) }
+            let near_inner = if upward { inside(x, y, 24, 43 - thin, 23, 34) } else { inside(x, y, 0 - 10 + thin, 16, 46, 17) }
+            let c: u8 = if !outer || inner { 0 } else if !near_outer { 2 } else if near_inner { 1 } else { 3 }
+            if frame == 2 && (x + y * 2) % 5 < 2 { c = 0 }
+            if frame == 2 && c == 3 { c = 2 }
+            px.push(c)
+        }
+    }
+    px
+}
+
+/// The finisher: 24 across and 32 tall, thick enough to feel in the wrist.
+priv fn heavy_arc(frame: u64) -> Vec<u8> {
+    let px: Vec<u8> = []
+    let thin: i64 = match frame { 0 => 0, 1 => 8, _ => 14 }
+    for y in 0..32i64 {
+        for x in 0..24i64 {
+            let outer = inside(x, y, 0, 32, 47, 31)
+            let inner = inside(x, y, 0 - 26 + thin, 32, 50, 34)
+            let near_outer = inside(x, y, 0, 32, 42, 27)
+            let near_inner = inside(x, y, 0 - 20 + thin, 32, 50, 34)
+            let c: u8 = if !outer || inner { 0 } else if !near_outer { 2 } else if near_inner { 1 } else { 3 }
+            if frame == 2 && (x + y * 2) % 5 < 2 { c = 0 }
+            if frame == 2 && c == 3 { c = 2 }
+            px.push(c)
+        }
+    }
+    px
+}
+
+/// A thrust: a long streak, brightest at the tip, `wide` pixels long.
+priv fn thrust(frame: u64, wide: i64, thick: i64) -> Vec<u8> {
+    let px: Vec<u8> = []
+    let gone: i64 = match frame { 0 => 0, 1 => wide / 3, _ => wide * 5 / 8 }
+    for y in 0..16i64 {
+        for x in 0..wide {
+            let off = if y < 8 { 7 - y } else { y - 8 }
+            // It swells towards the tip, then closes to a point.
+            let half = if x > wide - 7 { (wide - x) * thick / 7 } else { 1 + x * thick / wide }
+            let c: u8 = if x < gone || off >= half { 0 } else if off == half - 1 { 1 } else if off * 2 >= half { 2 } else { 3 }
+            if frame == 2 && (x + y) % 3 == 0 { c = 0 }
+            px.push(c)
+        }
+    }
+    px
+}
+
+/// The left half of a critical's star, 16 across and 32 tall.
+priv fn half_star() -> Vec<u8> {
+    let px: Vec<u8> = []
+    for y in 0..32i64 {
+        for x in 0..16i64 {
+            let dx = 16 - x
+            let dy = if y < 16 { 16 - y } else { y - 15 }
+            let near = dx * dy
+            let c: u8 = if near <= 14 { 3 } else if near <= 24 { 2 } else if near <= 30 && dx < 9 && dy < 9 { 1 } else { 0 }
+            px.push(c)
+        }
+    }
+    px
+}
+
+priv fn push_sheet(mut out: Vec<u8>, sheet: [(str, str)]) {
+    for entry in sheet {
+        let px = pepper.art.pixels(entry.1)
+        let wide = px.len() / 16
+        push_columns(mut out, px, wide)
+    }
+}
+
+pub fn creature_tiles() -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(SHEET.to_u64() * 16, 0)
+    push_sheet(mut out, creature_sheet())
+    out.resize_u8(CREATURE_TILES * 16, 0)
+    out
+}
+
+pub fn common_tiles() -> Vec<u8> {
+    let out: Vec<u8> = []
+    push_sheet(mut out, common_sheet())
+    push_halves(mut out, half_star(), 16)
+    out
+}
+
+pub fn arcs() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for upward in [false, true] {
+        for frame in 0..ARC_FRAMES { push_columns(mut out, arc(frame, upward), 24) }
+    }
+    for frame in 0..ARC_FRAMES { push_halves(mut out, heavy_arc(frame), 24) }
+    for frame in 0..ARC_FRAMES { push_columns(mut out, thrust(frame, 32, 6), 32) }
+    for frame in 0..ARC_FRAMES { push_columns(mut out, thrust(frame, 16, 4), 16) }
+    for art in weapon_art() { push_columns(mut out, pepper.art.pixels(art), 16) }
+    out
+}
+
+/// Cuts a 32 pixel tall picture into two rows of 8x16 sprites.
+priv fn push_halves(mut out: Vec<u8>, px: [u8], wide: u64) {
+    for half in 0..2u64 { push_columns(mut out, [px[half * wide * 16 + i] for i in 0..wide * 16], wide) }
+}
+
+/// Cuts a 16 pixel tall picture into 8x16 hardware sprites, left to right.
+priv fn push_columns(mut out: Vec<u8>, px: [u8], wide: u64) {
+    for column in 0..wide / 8 {
+        for b in pepper.art.tile(px, wide, column * 8, 0) { out.push(b) }
+        for b in pepper.art.tile(px, wide, column * 8, 8) { out.push(b) }
+    }
+}
+
+// ---- text and status bar ----
+
+pub const HUD_BLANK: u8 = 0
+// One tile each on the status bar.
+pub const MASK: u8 = 37
+pub const NO_MASK: u8 = 38
+/// Lost, but it can still be won back.
+pub const SMOULDER: u8 = 39
+pub const GLOW_ON: u8 = 40
+pub const GLOW_OFF: u8 = 41
+/// Cracked by your smoke.
+pub const GLOW_LOST: u8 = 42
+pub const WAX_ICON: u8 = 43
+/// Five weapons of 2x2 tiles, then the same again in white.
+pub const ICONS: u8 = 44
+
+/// The small ones, in that order. 0 is steel, 1 the bar, 2 ember, 3 wax white.
+const BAR_ART: str = """
+    11111111
+    13333331
+    13333331
+    13333331
+    13333331
+    13333331
+    13333331
+    11111111
+
+    11111111
+    10000001
+    10111101
+    10111101
+    10111101
+    10111101
+    10000001
+    11111111
+
+    11111111
+    12222221
+    12121221
+    12212121
+    12121221
+    12212121
+    12222221
+    11111111
+
+    11111111
+    13333333
+    12223222
+    12222222
+    12222222
+    12121212
+    11212121
+    11111111
+
+    11111111
+    10101010
+    11111111
+    10101010
+    11111111
+    10101010
+    11111111
+    11111111
+
+    11111111
+    11011101
+    11101011
+    11110111
+    11101011
+    11011101
+    11111111
+    11111111
+
+    11111111
+    11133111
+    11323211
+    13222321
+    12222221
+    12222221
+    11222211
+    11111111
+    """
+
+/// Status bar and text tiles. Colour 1 is the bar itself, so the bar can hide sprites behind it.
+/// A boss's health: nine tiles, from empty to full.
+pub const BOSS_BAR: u8 = 64
+pub fn hud_tiles() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in pepper.art.tile(Vec.filled(64, 1u8), 8, 0, 0) { out.push(b) }
+    for glyph in 0..36u64 {
+        for row in 0..8u64 {
+            out.push(0xFF)
+            out.push(if row > 0 { font_row(glyph, row - 1) } else { 0 })
+        }
+    }
+    let small = pepper.art.pixels(BAR_ART)
+    for i in 0..small.len() / 64 { for b in pepper.art.tile(small, 8, 0, i * 8) { out.push(b) } }
+    // Weapon pictures: nothing becomes the bar, and their dark edge becomes steel.
+    for art in weapon_art() {
+        let px = [match c { 0 => 1u8, 1 => 0, _ => c } for c in pepper.art.pixels(art)]
+        push_columns(mut out, px, 16)
+    }
+    // A boss's health: only the first three lines show. 0 to 8 dots of it, then 8 with a notch.
+    for full in 0..10u64 {
+        let px: Vec<u8> = []
+        for y in 0..8u64 {
+            for x in 0..8u64 { px.push(if y > 1 || full == 9 && x == 0 { 1 } else if x < full { 3 - y.to_u8() } else { 0 }) }
+        }
+        for b in pepper.art.tile(px, 8, 0, 0) { out.push(b) }
+    }
+    out
+}
+
+priv fn font_row(glyph: u64, row: u64) -> u8 {
+    let digits: Vec<u8> = []
+    for i in 0..pepper.art.FONT.len() {
+        let c = pepper.art.FONT.byte(i)
+        if c != '\n' && c != ' ' { digits.push(pepper.art.hex(c)) }
+    }
+    let at = (glyph * 7 + row) * 2
+    (digits[at] * 16 + digits[at + 1]) * 4
+}
+
+/// Digits then letters.
+pub fn glyph_index(c: u8) -> u8 { if c >= 'A' { 10 + c - 'A' } else { c - '0' } }
+
+// ---- colour ----
+
+@derive(Copy)
+pub struct Rgb { r: u64, g: u64, b: u64 }
+
+priv fn rgb(r: u64, g: u64, b: u64) -> Rgb { Rgb { r: r, g: g, b: b } }
+
+/// `step` of 3 is `to`, 0 is `from`.
+priv fn mix(from: Rgb, to: Rgb, step: u64) -> Rgb {
+    rgb((from.r * (3 - step) + to.r * step) / 3, (from.g * (3 - step) + to.g * step) / 3, (from.b * (3 - step) + to.b * step) / 3)
+}
+
+priv fn push_colour(mut out: Vec<u8>, c: Rgb) {
+    let packed = c.r | c.g << 5 | c.b << 10
+    out.push((packed & 0xFF).to_u8())
+    out.push((packed >> 8).to_u8())
+}
+
+/// Four steps from one palette set to another, one page.
+priv fn push_blend(mut out: Vec<u8>, from: [Rgb], to: [Rgb]) {
+    for step in 0..4u64 { for i in 0..32u64 { push_colour(mut out, mix(from[i], to[i], step)) } }
+}
+
+/// Colours for the status bar: glass and empty masks, the bar, glow, and wax white.
+priv fn bar_colours() -> [Rgb; 4] { [rgb(9, 11, 14), rgb(0, 1, 2), rgb(31, 18, 4), rgb(30, 28, 23)] }
+
+/// Packed palettes back into colours. In a set of eight, the status bar's are the last.
+priv fn unpack(bytes: [u8]) -> Vec<Rgb> {
+    let out: Vec<Rgb> = []
+    for i in 0..std.num.min(28, bytes.len() / 2) {
+        let packed = bytes[i * 2].to_u64() | bytes[i * 2 + 1].to_u64() << 8
+        out.push(rgb(packed & 31, packed >> 5 & 31, packed >> 10 & 31))
+    }
+    if bytes.len() == 64 { for c in bar_colours() { out.push(c) } }
+    out
+}
+
+/// Three pages an area: black to dark, black to lit, dark to lit.
+pub fn area_palettes(art: pepper.knight_scenery.Scenery) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let black: Vec<Rgb> = [rgb(0, 0, 0) for _ in 0..32u64]
+    let dark = unpack(art.dark)
+    let lit = unpack(art.lit)
+    push_blend(mut out, black, dark)
+    push_blend(mut out, black, lit)
+    push_blend(mut out, dark, lit)
+    out
+}
+
+/// Letters and digits for carving into walls, after the scenery's own tiles. Colour 3 on the wall itself.
+pub const CARVED: u8 = 160
+pub fn carved_letters() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for glyph in 0..36u64 {
+        for row in 0..8u64 {
+            let bits: u8 = if row > 0 { font_row(glyph, row - 1) } else { 0 }
+            out.push(bits)
+            out.push(bits)
+        }
+    }
+    out
+}
+
+/// Sprites: 0 the hero's body, 1 plain creatures, 2 struck, 3 fire, wax and the slash, 4 steel, smoke and the wisp,
+/// 5 tough creatures, 6 danger, 7 the hero's head. Four steps from black, a page for each area in each outfit.
+pub fn sprite_palettes(outfit: u64, area: u64) -> Vec<u8> {
+    let none = rgb(0, 0, 0)
+    let colours: Vec<Rgb> = [
+        none, none, none, none,
+        none, none, none, none,
+        none, rgb(31, 22, 8), rgb(31, 31, 29), rgb(31, 31, 31),
+        none, none, none, none,
+        none, none, none, none,
+        none, none, none, none,
+        none, none, none, none,
+        none, none, none, none,
+    ]
+    let beasts = unpack(pepper.knight_creatures.palettes(area))
+    for i in 0..4u64 {
+        colours[4 + i] = beasts[i]
+        colours[20 + i] = beasts[4 + i]
+        colours[24 + i] = beasts[8 + i]
+    }
+    let look = pepper.knight_hero.palettes(outfit)
+    for i in 0..16u64 {
+        let c = look[i * 2].to_u64() + look[i * 2 + 1].to_u64() * 256
+        colours[HERO_PALETTES[i / 4].to_u64() * 4 + i % 4] = rgb(c % 32, c / 32 % 32, c / 1024)
+    }
+    let out: Vec<u8> = []
+    let black: Vec<Rgb> = [none for _ in 0..32u64]
+    push_blend(mut out, black, colours)
+    out
+}
+
+test "art fits its tile ranges" {
+    assert creature_tiles().len() == CREATURE_TILES * 16
+    assert common_tiles().len() / 16 == sprite("big_star").to_u64() + 8 - CREATURE_TILES
+    assert CREATURE_TILES + common_tiles().len() / 16 <= HERO_TILES[0].to_u64()
+    assert arcs().len() == 128 * 16
+    assert CARVED.to_u64() == pepper.knight_scenery.TILE_LIMIT
+    assert BOSS_BAR == ICONS + 20 && hud_tiles().len() == (BOSS_BAR.to_u64() + 10) * 16
+    assert area_palettes(pepper.knight_scenery.area(0)).len() == 768 && sprite_palettes(0, 0).len() == 256
+}

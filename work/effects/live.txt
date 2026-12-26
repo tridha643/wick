@@ -1,0 +1,18 @@
+live
+286 213 22 4 Counter({'kill': 193, 'wax': 58, 'attack': 25, 'hit': 5, 'full': 4, 'fly': 1})
+462 214 31 6 Counter({'pulse_chain_note': 191, 'noise_kill_shot': 157, 'noise_kill_cut': 36, 'pulse_wax_note': 20, 'noise_cut': 15, 'pulse_cut': 14, 'pulse_shot': 10, 'noise_shot': 10, 'pulse_wax_top': 6, 'pulse_kill_note': 1, 'pulse_fly': 1, 'pulse_rekindled': 1})
+first kills [(4, 'kill', 0, 0, 0), (7, 'kill', 0, 1, 1), (16, 'kill', 0, 2, 2), (21, 'kill', 0, 3, 3), (30, 'kill', 0, 4, 4), (35, 'kill', 0, 5, 5), (44, 'kill', 0, 6, 6), (49, 'kill', 0, 7, 7), (58, 'kill', 0, 8, 8), (63, 'kill', 0, 9, 9)]
+steps 1203
+ROM sha256 30fecce895385e4540f91dff53d6463eadd58de9ba95e4e0d84ac586ddd6f008
+skip-burst
+275 179 23 6 Counter({'wax': 113, 'attack': 70, 'kill': 30, 'hit': 20, 'fizzle': 19, 'full': 13, 'last': 10})
+343 162 29 8 Counter({'pulse_wax_note': 70, 'pulse_wax_top': 39, 'noise_cut': 30, 'noise_kill_cut': 30, 'noise_shot': 30, 'pulse_cut': 29, 'pulse_chain_note': 29, 'pulse_shot': 20, 'noise_fizzle': 19, 'pulse_hit_shot': 10, 'noise_hit_shot': 10, 'pulse_cadence': 10, 'noise_cadence': 10, 'pulse_rekindled': 6, 'pulse_kill_note': 1})
+first kills [(4, 'kill', 0, 0, 0), (7, 'kill', 0, 1, 1), (16, 'kill', 0, 2, 2), (124, 'kill', 0, 4, 4), (127, 'kill', 0, 5, 5), (136, 'kill', 0, 6, 6), (244, 'kill', 0, 8, 8), (247, 'kill', 0, 9, 9), (256, 'kill', 0, 9, 9), (364, 'kill', 0, 9, 9)]
+steps 863
+ROM sha256 30fecce895385e4540f91dff53d6463eadd58de9ba95e4e0d84ac586ddd6f008
+range
+357 243 29 6 Counter({'wax': 136, 'attack': 90, 'fizzle': 36, 'kill': 23, 'hit': 20, 'full': 19, 'ready': 10, 'fly': 10, 'rush': 10, 'crawler': 3})
+396 207 36 4 Counter({'pulse_wax_note': 75, 'noise_shot': 60, 'pulse_shot': 47, 'noise_cut': 30, 'pulse_cut': 26, 'pulse_wax_top': 23, 'pulse_chain_note': 16, 'pulse_rekindled': 16, 'noise_fizzle': 16, 'noise_kill_shot': 13, 'noise_hit_cut': 10, 'noise_kill_cut': 10, 'pulse_fly': 10, 'noise_hit_shot': 10, 'pulse_rush': 10, 'noise_rush': 10, 'pulse_hit_shot': 9, 'pulse_crawler': 3, 'pulse_hit_cut': 1, 'pulse_kill_note': 1})
+first kills [(26, 'kill', 0, 0, 0), (79, 'kill', 3, 1, 1), (146, 'kill', 0, 2, 2), (199, 'kill', 3, 3, 3), (266, 'kill', 0, 4, 4), (316, 'kill', 3, 5, 5), (323, 'kill', 3, 6, 6), (386, 'kill', 0, 7, 7), (432, 'kill', 3, 8, 8), (506, 'kill', 0, 9, 9)]
+steps 884
+ROM sha256 30fecce895385e4540f91dff53d6463eadd58de9ba95e4e0d84ac586ddd6f008

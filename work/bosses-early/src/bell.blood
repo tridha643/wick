@@ -1,0 +1,522 @@
+        pepper.knight.Boss {
+            name: "great bell", area: 2, hits: 100, start: "bell_start", think: "bell_think", draw: "bell_draw", hit: "bell_hit",
+            over: "bell_over", tiles: rig.rig_tiles(bell_rig()), art: pepper.knight_boss_art.BELL,
+        },
+//ROW
+
+// ---- the great bell ----
+//
+// It hangs from the ceiling and swings through the hall like the pendulum it is, drops on you and sends a wave each way, or
+// rings for flies. Bronze only rings: its clapper is what hurts. That dangles under it while it hangs still, and when it has
+// dropped it tips over with the clapper sticking out at you, for over a second. A slash into the swing stops it and tips it too.
+
+const BELL_FLOOR: u8 = 160
+/// Where the ring at its top is, from the floor: hanging, lifted, on the floor, tipped over, and at the end of a swing.
+const HANGS: i64 = -76
+const LIFTED: i64 = -98
+const DOWN: i64 = -46
+const TIPPED: i64 = -36
+const AWAY: i64 = -92
+
+// Its poses. All count from the ring, where the chain holds it.
+const B_POSES: u64 = 24
+const CALM: u64 = 24
+const GLARE: u64 = 25
+const LEAN: u64 = 26
+const LEAN_LEFT: u64 = 27
+const FAR: u64 = 28
+const FAR_LEFT: u64 = 29
+const TIP: u64 = 30
+const RING: u64 = 31
+const RING_BACK: u64 = 32
+const HIT: u64 = 33
+const CRACK: u64 = 34
+const SPLIT: u64 = 35
+const HEAP: u64 = 36
+const NO_BELL: u64 = 37
+
+const BRONZE: u8 = 7
+const CLAPPER: u8 = 8
+
+// Its cues.
+const C_CREAK: u8 = 1
+const C_AIMS: u8 = 2
+const C_LANDS: u8 = 3
+const C_GAPES: u8 = 4
+const C_CALLS: u8 = 5
+const C_TOLLS: u8 = 6
+const C_FLIES: u8 = 7
+const C_CRACKS: u8 = 8
+const C_SNAPS: u8 = 9
+const C_WAKES: u8 = 10
+
+// `boss_state`.
+const B_ENTERS: u8 = 0
+const B_SWINGS: u8 = 1
+const B_SLAMS: u8 = 2
+const B_CALLS: u8 = 3
+const B_HANGS: u8 = 4
+const B_CLASHED: u8 = 5
+const B_DIES: u8 = 6
+
+// Its bytes in `boss_ram`: how far through a swing, what it swings from, where it's gliding to, frames until the second wave,
+// that its chain has snapped, and what its flies are.
+const B_SWING: u64 = 2
+const B_PIVOT: u64 = 4
+const B_GOAL: u64 = 5
+const B_WAVE: u64 = 6
+const B_SNAPPED: u64 = 7
+const B_FLY: u64 = 8
+
+/// A quarter of a swing: how far to the side of what it hangs from, and how far down the room.
+const SWAY: [i64; 33] = [74, 74, 73, 73, 73, 72, 72, 71, 70, 69, 67, 66, 64, 63, 61, 59, 57, 54, 51, 49, 46, 43, 39, 36, 32, 29, 25, 21, 17, 13, 8, 4, 0]
+const DROP: [i64; 33] = [68, 68, 68, 68, 69, 70, 71, 72, 73, 74, 76, 77, 79, 81, 82, 84, 86, 88, 90, 92, 94, 95, 97, 99, 100, 101, 103, 104, 104, 105, 106, 106, 106]
+/// How much lower it swings below half health.
+const LOWER: u8 = 10
+
+fn bell_rig() -> rig.Rig {
+    rig.Rig {
+        boss: 1, name: "bell", floor: BELL_FLOOR, at: [0, 14, 32, 26, 42, 42, 42], spare: [44, 58, 70], more: bell_poses(),
+        acts: BRONZE | CLAPPER, hard: BRONZE, bounces: BRONZE, rank: [3, 0, 1, 2], ahead: [3, 2], stay: [("link", 42)],
+    }
+}
+
+/// The body at (x, y) in the three strips of picture `n`, and where the clapper swings to. The chain is drawn by hand.
+priv fn bell_pose(x: i64, y: i64, n: i64, flip: i64, cx: i64, cy: i64) -> Vec<i64> {
+    [x, y - 30, n, flip, 0, 0, n + 1, flip, 0, 0, n + 2, flip, cx, cy, 15, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0]
+}
+
+priv fn bell_poses() -> Vec<Vec<i64>> {
+    [
+        bell_pose(0, 0, 0, 0, 0, 0), bell_pose(0, 0, 3, 0, 0, 0),
+        bell_pose(0, 0, 6, 0, 15, -3), bell_pose(0, 0, 6, 1, -15, -3),
+        bell_pose(0, 0, 9, 0, 28, -10), bell_pose(0, 0, 9, 1, -28, -10),
+        bell_pose(0, 0, 12, 0, 42, -27),
+        bell_pose(3, 2, 6, 0, 14, -4), bell_pose(-3, 2, 6, 1, -14, -4),
+        bell_pose(-5, 0, 9, 0, 20, -20), bell_pose(0, 0, 9, 0, 10, -8),
+        [-12, -20, 9, 0, 6, 4, 10, 0, -6, 10, 11, 0, 24, 10, 15, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0],
+        [-20, 8, 9, 0, 0, 0, 255, 0, 20, -30, 11, 0, 56, -11, 15, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0],
+        [-20, 8, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0],
+    ]
+}
+
+/// Hanging still, with the clapper within reach.
+priv fn bell_still(pose: u64, frames: u8, cue: u8) -> rig.Step {
+    rig.Step { pose: pose, frames: frames, vy: HANGS, flags: rig.REACH, soft: CLAPPER, cue: cue }
+}
+
+/// Lifted and trembling. It follows the candle unless told not to.
+priv fn bell_lifted(pose: u64, frames: u8, low: u8, follows: bool, cue: u8) -> rig.Step {
+    rig.Step { pose: pose, frames: frames, vy: LIFTED, ay: 2, flags: rig.REACH | (if follows { rig.FOLLOW } else { 0 }), cue: cue, low: low }
+}
+
+/// Over it goes, and lies there with its clapper out. Laid open by its own slam it takes double.
+priv fn bell_tips(frames: u8, open: u8) -> Vec<rig.Step> {
+    [
+        rig.Step { pose: TIP, frames: 14, vy: TIPPED, ay: 2, flags: rig.REACH | open, soft: CLAPPER, cue: C_GAPES },
+        rig.Step { pose: TIP, frames: frames, vy: TIPPED, flags: rig.REACH | open, soft: CLAPPER },
+        rig.Step { pose: CALM, frames: 26, vy: HANGS, flags: rig.REACH },
+    ]
+}
+
+priv fn bell(mut p: pepper.sm83.Asm) {
+    rig.next_bank(mut p)
+    let r = bell_rig()
+    rig.rig_tables(mut p, r)
+
+    rig.move_table(mut p, r, "enter", [bell_still(CALM, 40, 0), bell_still(GLARE, 40, C_WAKES), bell_still(CALM, 14, 0)])
+    rig.move_table(mut p, r, "hang", [rig.Step { pose: CALM, frames: 24, vy: HANGS, flags: rig.REACH, soft: CLAPPER, low: 12 }])
+    // Three passes of 48 frames, or four of 42.
+    for side in [("right", FAR), ("left", FAR_LEFT)] {
+        rig.move_table(mut p, r, "swing_${side.0}", [
+            rig.Step { pose: GLARE, frames: 12, vy: AWAY, flags: rig.REACH, cue: C_CREAK },
+            rig.Step { pose: side.1, frames: 34, vy: AWAY, flags: rig.REACH, low: 28 },
+            rig.Step { pose: side.1, frames: 144, hurts: BRONZE, clash: BRONZE, low: 168 },
+            rig.Step { pose: CALM, frames: 30, vy: HANGS, flags: rig.REACH, soft: CLAPPER },
+        ])
+    }
+    let slam: Vec<rig.Step> = [bell_lifted(GLARE, 12, 9, true, C_AIMS)]
+    for i in 0..4u64 { slam.push(bell_lifted(if i % 2 == 0 { RING } else { RING_BACK }, 6, 5, true, 0)) }
+    slam.push(bell_lifted(GLARE, 14, 0, false, 0))
+    slam.push(rig.Step { pose: GLARE, frames: 9, ay: 300, hurts: BRONZE })
+    slam.push(rig.Step { pose: GLARE, frames: 5, vy: DOWN, ay: 1, flags: rig.REACH | rig.SHAKE, hurts: BRONZE, cue: C_LANDS })
+    slam.push(rig.Step { pose: GLARE, frames: 5, vy: DOWN - 7, ay: 1, flags: rig.REACH })
+    slam.push(rig.Step { pose: CALM, frames: 14, vy: DOWN, ay: 1, flags: rig.REACH })
+    for s in bell_tips(56, rig.OPEN) { slam.push(s.clone()) }
+    rig.move_table(mut p, r, "slam", slam)
+    rig.move_table(mut p, r, "call", [
+        bell_still(RING, 9, C_CALLS), bell_still(RING_BACK, 9, 0), bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0),
+        bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0), bell_still(GLARE, 14, C_FLIES), bell_still(CALM, 30, 0),
+    ])
+    let clashed: Vec<rig.Step> = [rig.Step { pose: HIT, frames: 10, vy: AWAY, ay: 2, flags: rig.REACH, cue: C_TOLLS }]
+    for s in bell_tips(56, 0) { clashed.push(s.clone()) }
+    rig.move_table(mut p, r, "clashed", clashed)
+    rig.move_table(mut p, r, "death", [
+        rig.Step { pose: CRACK, frames: 20, vy: HANGS, flags: rig.REACH | rig.SHAKE, cue: C_CRACKS },
+        rig.Step { pose: GLARE, frames: 14, vy: HANGS, flags: rig.REACH | rig.SHAKE },
+        rig.Step { pose: CRACK, frames: 16, vy: HANGS, flags: rig.REACH | rig.SHAKE, cue: C_CRACKS },
+        rig.Step { pose: SPLIT, frames: 14, vy: HANGS, flags: rig.REACH, cue: C_SNAPS },
+        rig.Step { pose: HEAP, frames: 30, vy: HANGS, flags: rig.REACH, cue: 0 },
+        rig.Step { pose: NO_BELL, frames: 200, vy: HANGS, flags: rig.REACH, cue: C_TOLLS },
+    ])
+    rig.rig_code(mut p, r)
+
+    // The whole swing, 128 places: how far to the side, and how far down the room.
+    p.align_page()
+    p.label("bell_path")
+    for n in 0..128u64 {
+        let k = n % 64
+        let q = if k > 32 { 64 - k } else { k }
+        let out = SWAY[q] * (if k > 32 { -1 } else { 1 }) * (if n > 63 { -1 } else { 1 })
+        p.op([((out + 256) % 256).to_u8(), DROP[q].to_u8()])
+    }
+
+    p.label("bell_start")
+    p.op([0x06, 128, 0x0E, 30])
+    p.call("bell_begin")
+    p.set("rig_min", 36)
+    p.set("rig_max", 220)
+    p.a(128)
+    p.store_at("boss_ram", B_GOAL)
+    rig.play(mut p, r, "enter")
+    p.jump("bell_cue")
+
+    p.label("bell_think")
+    p.call("bell_swung")
+    p.call("bell_rig")
+    p.load("rig_done")
+    p.test_a()
+    p.when(.NZ) { p => p.call("bell_choose") }
+    p.call("bell_cue")
+    // The second wave of a pair.
+    p.load_at("boss_ram", B_WAVE)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store_at("boss_ram", B_WAVE)
+        p.when(.Z) { p => p.call("bell_waves") }
+    }
+    p.load("rig_x_2")
+    p.sub(8)
+    p.store("boss_x")
+    p.set("boss_y", BELL_FLOOR - 16)
+    p.jump("bell_parts")
+
+    // Where the bell itself is this frame: along its swing, falling, or gliding to `B_GOAL`.
+    p.label("bell_swung")
+    p.load("rig_hurts")
+    p.test_a()
+    p.jump_if(.Z, "bell_glide")
+    p.load("boss_state")
+    p.cp(B_SWINGS)
+    p.when(.NZ) { p =>
+        // Falling, nothing lags: the crash is the floor's, on the frame it gets there.
+        p.load("rig_x_2")
+        p.store_at("rig_parts", 1)
+        p.load("rig_y_2")
+        p.store_at("rig_parts", 3)
+        p.ret()
+    }
+    // 128 places take two passes: 4/3 of a place a frame, or a little more than 3/2.
+    p.load("boss_low")
+    p.test_a()
+    p.op([0x11, 85, 1])
+    p.when(.NZ) { p => p.op([0x11, 134, 1]) }
+    p.load_at("boss_ram", B_SWING)
+    p.op([0x83])
+    p.store_at("boss_ram", B_SWING)
+    p.load_at("boss_ram", B_SWING + 1)
+    p.op([0x8A, 0xE6, 127])
+    p.store_at("boss_ram", B_SWING + 1)
+    p.op([0x87, 0x6F])
+    p.op([0x26, ((p.labels.get_cloned("bell_path") ?? 0) / 256).to_u8()])
+    // It comes to rest under what it hangs from.
+    p.load_at("boss_ram", B_PIVOT)
+    p.store_at("boss_ram", B_GOAL)
+    p.op([0x86])
+    p.store("rig_x_2")
+    // Which way it leans: D = the picture for right, E for left.
+    p.op([0x2A, 0x47, 0x4E])
+    p.load("boss_low")
+    p.test_a()
+    p.op([0x79])
+    p.when(.NZ) { p => p.add(LOWER) }
+    p.store("rig_y_2")
+    p.op([0x78, 0xCB, 0x7F])
+    p.when(.NZ) { p => p.op([0x2F, 0x3C]) }
+    p.cp(16)
+    p.when(.C) { p => p.addr(0x21, "bell_poses", GLARE * 28); p.jump("bell_lean") }
+    p.cp(50)
+    p.op([0xCB, 0x78])
+    p.when_else(.C, { p =>
+        p.addr(0x21, "bell_poses", LEAN * 28)
+        p.when(.NZ) { p => p.addr(0x21, "bell_poses", LEAN_LEFT * 28) }
+    }, { p =>
+        p.addr(0x21, "bell_poses", FAR * 28)
+        p.when(.NZ) { p => p.addr(0x21, "bell_poses", FAR_LEFT * 28) }
+    })
+    p.label("bell_lean")
+    p.op([0x7D])
+    p.store("rig_pose")
+    p.op([0x7C])
+    p.store("rig_pose_2")
+    p.ret()
+
+    p.label("bell_glide")
+    p.load_at("boss_ram", B_GOAL)
+    p.op([0xB7])
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.load("rig_x_2")
+    p.op([0x4F, 0x78, 0x91])
+    p.when_else(.C, { p =>
+        p.op([0x2F, 0x3C])
+        p.cp(3)
+        p.when(.NC) { p => p.a(3) }
+        p.op([0x47, 0x79, 0x90])
+    }, { p =>
+        p.cp(3)
+        p.when(.NC) { p => p.a(3) }
+        p.op([0x81])
+    })
+    p.store("rig_x_2")
+    p.ret()
+
+    p.label("bell_choose")
+    p.op([0xAF])
+    p.store("rig_face")
+    p.load("boss_state")
+    p.cp(B_HANGS)
+    p.when(.NZ) { p =>
+        p.set("boss_state", B_HANGS)
+        rig.play(mut p, r, "hang")
+        p.ret()
+    }
+    choose(mut p, "bell", B_SWINGS, B_SLAMS, B_CALLS)
+
+    p.label("bell_go_${B_SLAMS}")
+    p.a(B_SLAMS)
+    p.call("bell_note")
+    p.op([0xAF])
+    p.store_at("boss_ram", SINCE)
+    p.store_at("boss_ram", B_GOAL)
+    rig.play(mut p, r, "slam")
+    p.ret()
+
+    // Two flies about are enough: then it swings.
+    p.label("bell_go_${B_CALLS}")
+    p.op([0x21, 0x00, 0xC4, 0x01, 0, 12])
+    p.label("bell_count")
+    p.load_at("boss_ram", B_FLY)
+    p.op([0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xBE])
+        p.when(.Z) { p => p.op([0x0C]) }
+    }
+    p.op([0x7D, 0xC6, 16, 0x6F, 0x05])
+    p.jump_if(.NZ, "bell_count")
+    p.op([0x79, 0xFE, 2])
+    p.jump_if(.NC, "bell_go_${B_SWINGS}")
+    p.a(B_CALLS)
+    p.call("bell_note")
+    rig.play(mut p, r, "call")
+    p.ret()
+
+    // From the candle's side, so that it starts in sight. It hangs from somewhere near the middle.
+    p.label("bell_go_${B_SWINGS}")
+    p.a(B_SWINGS)
+    p.call("bell_note")
+    p.load("px")
+    p.add(8)
+    p.cp(118)
+    p.when(.C) { p => p.a(118) }
+    p.cp(138)
+    p.when(.NC) { p => p.a(138) }
+    p.store_at("boss_ram", B_PIVOT)
+    p.op([0x4F])
+    p.load("px")
+    p.cp(120)
+    p.when(.C) { p =>
+        p.op([0x79, 0xD6, 74])
+        p.store_at("boss_ram", B_GOAL)
+        p.a(64)
+        p.store_at("boss_ram", B_SWING + 1)
+        rig.play(mut p, r, "swing_left")
+        p.ret()
+    }
+    p.op([0x79, 0xC6, 74])
+    p.store_at("boss_ram", B_GOAL)
+    p.op([0xAF])
+    p.store_at("boss_ram", B_SWING + 1)
+    rig.play(mut p, r, "swing_right")
+    p.ret()
+
+    // The frame's cue.
+    p.label("bell_cue")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    rig.on(mut p, C_CREAK) { p => rig.say(mut p, "bell_swing") }
+    rig.on(mut p, C_AIMS) { p => rig.say(mut p, "bell_slam") }
+    rig.on(mut p, C_CALLS) { p => rig.say(mut p, "call_flies") }
+    rig.on(mut p, C_TOLLS) { p =>
+        p.set("shake", 4)
+        rig.say(mut p, "bell")
+    }
+    rig.on(mut p, C_WAKES) { p =>
+        p.set("shake", 20)
+        rig.say(mut p, "phase")
+    }
+    rig.on(mut p, C_LANDS) { p =>
+        p.set("shake", 12)
+        p.call("say_slam")
+        p.load("boss_low")
+        p.test_a()
+        p.when(.NZ) { p =>
+            // Long enough to land from a jump over the first and jump again.
+            p.a(38)
+            p.store_at("boss_ram", B_WAVE)
+        }
+        // It tips towards the candle.
+        p.load("rig_x_2")
+        p.op([0x47])
+        p.load("px")
+        p.op([0xC6, 8, 0xB8, 0x3E, 0, 0x8F])
+        p.store("rig_face")
+        p.jump("bell_waves")
+    }
+    rig.on(mut p, C_GAPES) { p => rig.say(mut p, "lever") }
+    rig.on(mut p, C_FLIES) { p => p.call("bell_flies") }
+    rig.on(mut p, C_CRACKS) { p =>
+        p.call("bell_shards")
+        rig.say(mut p, "stagger")
+    }
+    rig.on(mut p, C_SNAPS) { p =>
+        p.a(1)
+        p.store_at("boss_ram", B_SNAPPED)
+        p.call("bell_shards")
+        p.call("say_slam")
+    }
+    p.ret()
+
+    p.label("bell_waves")
+    p.load("rig_x_2")
+    p.sub(8)
+    p.op([0x47, 0x0E, BELL_FLOOR - 16])
+    p.jump("wave_both")
+
+    // One from each side and one over the middle, high up.
+    p.label("bell_flies")
+    for at in [(40u8, 30u8), (184, 30), (112, 22)] {
+        p.set("new_kind", pepper.knight.kind_of("fly"))
+        p.set("new_x", at.0)
+        p.set("new_y", at.1)
+        p.op([0xAF])
+        p.store("new_flag")
+        p.call("add_actor")
+        p.load("new_kind")
+        p.store_at("boss_ram", B_FLY)
+    }
+    p.ret()
+
+    p.label("bell_shards")
+    p.set("shake", 10)
+    for at in [(0xF0u8, 12u8), (4, 30)] {
+        p.load("rig_x_2")
+        p.add(at.0)
+        p.store("fx_x")
+        p.store("qx")
+        p.load("rig_y_2")
+        p.add(at.1)
+        p.store("fx_y")
+        p.store("qy")
+        p.set("fx_kind", 3)
+        p.call("add_fx")
+        p.call("burst")
+    }
+    p.ret()
+
+    // Only the clapper is ever soft. It flies the way it's struck, and laid out it takes twice as much. A slash into the swing
+    // stops it dead, and over it goes.
+    p.label("bell_hit")
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        p.set("boss_state", B_CLASHED)
+        p.op([0xAF])
+        p.store_at("boss_ram", B_GOAL)
+        p.load("rig_x_2")
+        p.op([0x47])
+        p.load("px")
+        p.op([0xC6, 8, 0xB8, 0x3E, 0, 0x8F])
+        p.store("rig_face")
+        rig.play(mut p, r, "clashed")
+        p.ret()
+    }
+    p.load("rig_flags")
+    p.and(rig.OPEN)
+    p.when(.NZ) { p => p.op([0xCB, 0x20]) }
+    p.op([0x7A, 0xB7, 0x3E, 3])
+    p.when(.NZ) { p => p.a(253) }
+    p.store_at("rig_parts", 29)
+    p.ret()
+
+    p.label("bell_over")
+    p.set("boss_state", B_DIES)
+    p.op([0xAF])
+    p.store_at("boss_ram", B_WAVE)
+    rig.play(mut p, r, "death")
+    p.jump("bell_cue")
+
+    p.label("bell_draw")
+    p.load("boss_state")
+    p.cp(B_DIES)
+    p.when(.Z) { p =>
+        p.call("bell_rig")
+        p.call("bell_cue")
+    }
+    p.call("bell_draw_all")
+    // The chain: links up from its ring, leaning to what it hangs from, until they are out of sight or it has snapped.
+    p.load_at("boss_ram", B_SNAPPED)
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load_at("rig_parts", 1)
+    p.op([0x47, 0x0E, 0])
+    p.load("boss_state")
+    p.cp(B_SWINGS)
+    p.when(.Z) { p =>
+        // A sixth of the way for each link, near enough.
+        p.load_at("boss_ram", B_PIVOT)
+        p.op([0x90, 0xCB, 0x2F, 0xCB, 0x2F, 0xCB, 0x2F, 0x4F, 0xCB, 0x2F, 0xCB, 0x2F, 0x81, 0x4F])
+    }
+    // E = how far up each is from the last. Aslant, they're nearer above each other.
+    p.op([0x79, 0xCB, 0x7F])
+    p.when(.NZ) { p => p.op([0x2F, 0x3C]) }
+    p.op([0xD6, 7, 0x1E, 14])
+    p.when(.NC) { p =>
+        // C less a quarter of it.
+        p.op([0x1E, 9, 0x79, 0xCB, 0x2F, 0xCB, 0x2F, 0x57, 0x79, 0x92, 0x4F])
+    }
+    p.op([0x78, 0xD6, 4])
+    p.store("rig_dx")
+    p.load_at("rig_parts", 3)
+    p.op([0x93, 0x3D, 0x57])
+    p.label("bell_chain")
+    // D = how far down, C = how far each goes to the side. Nothing above the picture or in the ceiling.
+    p.load("rig_dx")
+    p.op([0x81])
+    p.store("rig_dx")
+    p.op([0x47])
+    p.load("cam_y")
+    p.op([0xD6, 14])
+    p.when(.C) { p => p.op([0xAF]) }
+    p.op([0xBA])
+    p.ret_if(.NC)
+    p.op([0x7A])
+    p.cp(9)
+    p.ret_if(.C)
+    p.op([0xC5, 0xD5, 0x4A, 0x16, rig.tile(3, 42), 0x1E, pepper.knight.COLD])
+    p.call("boss_back")
+    p.op([0xD1, 0xC1, 0x7A, 0x93, 0x57])
+    p.jump_if(.NC, "bell_chain")
+    p.ret()
+}

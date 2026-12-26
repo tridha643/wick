@@ -1,0 +1,38 @@
+PASS warnings 
+   bell_slam above half warned 50 to 50 frames, 12 times
+   bell_slam below half warned 43 to 43 frames, 13 times
+   bell_swing above half warned 46 to 46 frames, 11 times
+   bell_swing below half warned 40 to 40 frames, 11 times
+   call_flies 3 times
+PASS avoidable 
+   high flip 0 from 60 frames 3000 hurts 0 []
+   high flip 0 from 190 frames 3000 hurts 0 []
+   high flip 1 from 60 frames 3000 hurts 0 []
+   high flip 1 from 190 frames 3000 hurts 0 []
+   low flip 0 from 60 frames 3000 hurts 0 []
+   low flip 0 from 190 frames 3000 hurts 0 []
+   low flip 1 from 60 frames 3000 hurts 0 []
+   low flip 1 from 190 frames 3000 hurts 0 []
+PASS beaten 
+   flip 0 from 60 52 s hurts 1 health left 0
+   flip 0 from 190 94 s hurts 3 health left 0
+   flip 1 from 60 82 s hurts 3 health left 0
+   flip 1 from 190 89 s hurts 3 health left 0
+PASS openings 
+   openings 12 last [31, 70] frames; most between them 8.3 s
+   order [0, 4, 1, 4, 3, 4, 2, 4, 3, 4, 1, 4, 2, 4, 1, 4, 3, 4, 2, 4, 1, 4, 2, 4, 1, 4, 3, 4, 2, 4, 1, 4, 2, 4, 1, 4, 2, 4, 3, 4, 1, 4, 2, 4, 3, 4, 2, 4, 1, 4, 3, 4, 2, 4, 3, 4, 1, 4, 2, 4, 3, 4, 2]
+PASS on_screen 
+   flip 0 from 60 off screen []
+   flip 1 from 190 off screen []
+   flip 0 from 190 off screen []
+PASS sprites 
+   most sprites 40 of 40, boss list 24 of 24, most on a line 28 (over ten in 1446 of 3102 frames) longest gone 2 frames, or 2 behind his own slash; part-frames past two: 0 (437, 2, 2, 2, 14)
+PASS hero_dies_midfight 
+   died after 168 now in room 0 phase 0 split 0
+PASS room_restored 
+   cells changed in the map 0 [] screen differs from map 0
+PASS timing 
+   above half think and draw: most [(34, 3, 14), (34, 3, 14), (32, 2, 6)] mean 19.1 whole frame at most 145
+   below half think and draw: most [(35, 3, 14), (35, 3, 14), (35, 3, 14)] mean 19.4 whole frame at most 133
+   the busiest fight: most 151 of 154 lines, missed frames 0
+failed: 0 of 9

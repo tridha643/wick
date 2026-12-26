@@ -1,0 +1,2055 @@
+/// The creatures the areas add. ENGINE.md says what a routine is given and what it may call.
+///
+/// One shape, one trick, one answer each. What they share is at the bottom: `beast_calm` decides when to attack, and
+/// `beast_spring` is the leap anybody makes who hasn't been able to reach the candle for three seconds.
+///
+/// CALM is always a safe place to start from: whatever knocks, lifts or stuns a creature leaves it there, and each
+/// routine works out from where it now stands whether it is hanging, under water or on the ground.
+///
+/// Of a creature's own bytes the shared routines keep 4 to 12, `leap` 13 to 15. The rest are each creature's.
+namespace pepper.knight_beasts
+
+const CALM: u8 = 0
+const REAR: u8 = 1
+const RUSH: u8 = 2
+const TIRED: u8 = 3
+const BROKEN: u8 = 4
+const FLUNG: u8 = 5
+const SPECIAL: u8 = 7
+
+const WATER: u8 = 4
+const LEDGE: u8 = 1
+const SOLID: u8 = 0x80
+const CRUMBLE: u8 = 0x81
+
+/// Own bytes: frames it still goes the other way round, where its last leap started, whether a leap may cross a pit because there is floor where it comes down, the way it was walking when it crouched, the fraction of a step up or down, how fast a leap goes sideways, that step's fraction, whether it is
+/// springing, and how long since it could do anything about the candle.
+const O_DETOUR: u8 = 4
+const O_FROM: u8 = 5
+const O_CROSSES: u8 = 6
+const O_WAY: u8 = 7
+const O_FRAC_Y: u8 = 8
+const O_ACROSS: u8 = 9
+const O_FRAC_X: u8 = 10
+const O_SPRINGS: u8 = 11
+const O_PATIENCE: u8 = 12
+const O_AIR: u8 = 13
+const O_FALL: u8 = 14
+/// Three seconds without a chance, and it springs. If that didn't help, it tries again after one.
+const IMPATIENT: u8 = 180
+const AGAIN: u8 = 120
+/// Frames of warning before a spring.
+const CROUCH: u8 = 20
+const TOUGH_CROUCH: u8 = 26
+
+const WEAK: u8 = pepper.knight.HURTS | pepper.knight.SOFT | pepper.knight.FALLS | pepper.knight.ALIVE
+const HOVERS: u8 = pepper.knight.HURTS | pepper.knight.SOFT | pepper.knight.ALIVE
+const HEAVY: u8 = WEAK | pepper.knight.HEAVY
+
+pub fn creatures() -> Vec<pepper.knight.Creature> {
+    [
+        pepper.knight.Creature {
+            letter: 'h', name: "hopper", hits: 4, wax: 1, think: "think_hopper", art: 'h',
+            body: pepper.knight.Body { x: 1, w: 14, y: 4, h: 11 }, traits: WEAK, tired: 30, rest: 50,
+        },
+        pepper.knight.Creature {
+            letter: 'H', name: "tough hopper", hits: 20, wax: 8, think: "think_hopper", art: 'H', colour: pepper.knight.GRAND,
+            body: pepper.knight.Body { x: 1, w: 14, y: 0xFE, h: 17 }, traits: HEAVY, tired: 44, rest: 50, drops: "Twin needles",
+        },
+        pepper.knight.Creature {
+            letter: 'x', name: "charger", hits: 6, wax: 1, think: "think_charger", art: 'x',
+            body: pepper.knight.Body { x: 1, w: 14, y: 4, h: 11 }, traits: WEAK, rush: 90, tired: 36, rest: 60,
+        },
+        pepper.knight.Creature {
+            letter: 'X', name: "tough charger", hits: 20, wax: 8, think: "think_charger", art: 'X', colour: pepper.knight.GRAND,
+            body: pepper.knight.Body { x: 0, w: 16, y: 0xFC, h: 19 }, traits: HEAVY, rush: 100, tired: 40, rest: 60, drops: "Scatter",
+        },
+        pepper.knight.Creature {
+            letter: 's', name: "spitter", hits: 4, wax: 1, think: "think_spitter", art: 's',
+            body: pepper.knight.Body { x: 1, w: 14, y: 2, h: 13 }, traits: WEAK, rush: 16, tired: 30, rest: 80,
+        },
+        pepper.knight.Creature {
+            letter: 'k', name: "shield bearer", hits: 6, wax: 1, think: "think_shield", struck: "struck_shield", art: 'k',
+            body: pepper.knight.Body { x: 1, w: 14, y: 2, h: 13 }, traits: WEAK, rush: 14, tired: 40, rest: 60,
+        },
+        pepper.knight.Creature {
+            letter: 'K', name: "tough shield bearer", hits: 18, wax: 8, think: "think_shield", struck: "struck_shield", art: 'K',
+            colour: pepper.knight.GRAND, body: pepper.knight.Body { x: 0, w: 16, y: 0xFC, h: 19 }, traits: HEAVY, rush: 14, tired: 50, rest: 50,
+            drops: "Match spear",
+        },
+        pepper.knight.Creature {
+            letter: 'w', name: "wisp", hits: 4, wax: 1, think: "think_wisp", art: 'w', colour: pepper.knight.COLD,
+            body: pepper.knight.Body { x: 2, w: 12, y: 2, h: 12 }, traits: HOVERS, rush: 34, tired: 40, rest: 60, when_lit: "lit wisp",
+        },
+        // By lamplight it can't go through walls.
+        pepper.knight.Creature {
+            letter: ' ', name: "lit wisp", hits: 4, wax: 1, think: "think_wisp", art: 'w',
+            body: pepper.knight.Body { x: 2, w: 12, y: 2, h: 12 }, traits: HOVERS, rush: 34, tired: 40, rest: 60,
+        },
+        pepper.knight.Creature {
+            letter: 'd', name: "diver", hits: 4, wax: 1, think: "think_diver", art: 'd',
+            body: pepper.knight.Body { x: 2, w: 12, y: 0, h: 15 }, traits: HOVERS, rush: 60, tired: 56, rest: 40,
+        },
+        pepper.knight.Creature {
+            letter: 'e', name: "lunger", hits: 4, wax: 1, think: "think_lunger", struck: "struck_lunger", art: 'e',
+            body: pepper.knight.Body { x: 1, w: 14, y: 5, h: 10 }, traits: WEAK, tired: 36, rest: 40,
+        },
+        pepper.knight.Creature {
+            letter: 'p', name: "dropper", hits: 4, wax: 1, think: "think_dropper", spawn: "spawn_dropper", struck: "struck_dropper", art: 'p',
+            body: pepper.knight.Body { x: 2, w: 12, y: 3, h: 12 }, pace: 0, traits: WEAK, rush: 90, tired: 22, rest: 24,
+        },
+        pepper.knight.Creature {
+            letter: 'P', name: "tough dropper", hits: 16, wax: 8, think: "think_dropper", spawn: "spawn_dropper", struck: "struck_dropper", art: 'P',
+            colour: pepper.knight.GRAND, body: pepper.knight.Body { x: 1, w: 14, y: 1, h: 14 }, pace: 0, traits: HEAVY, rush: 90, tired: 40, rest: 20,
+            drops: "Twin needles",
+        },
+        pepper.knight.Creature {
+            letter: 'a', name: "acolyte", hits: 6, wax: 1, think: "think_acolyte", struck: "struck_acolyte", art: 'a',
+            body: pepper.knight.Body { x: 2, w: 12, y: 0xFA, h: 21 }, traits: WEAK, rush: 14, tired: 40, rest: 60,
+        },
+        pepper.knight.Creature {
+            letter: 'A', name: "tough acolyte", hits: 18, wax: 8, think: "think_acolyte", struck: "struck_acolyte", art: 'A', colour: pepper.knight.GRAND,
+            body: pepper.knight.Body { x: 1, w: 14, y: 0xF8, h: 23 }, traits: HEAVY, rush: 16, tired: 44, rest: 50, drops: "Scatter",
+        },
+        pepper.knight.Creature {
+            letter: 'q', name: "gunner", hits: 4, wax: 1, think: "think_gunner", struck: "struck_gunner", art: 'q',
+            body: pepper.knight.Body { x: 2, w: 12, y: 0xFC, h: 19 }, traits: WEAK, rush: 36, tired: 76, rest: 40,
+        },
+        pepper.knight.Creature {
+            letter: 'R', name: "ringer", hits: 24, wax: 8, think: "think_ringer", art: 'R', colour: pepper.knight.GRAND,
+            body: pepper.knight.Body { x: 1, w: 14, y: 0xF6, h: 25 }, pace: 3, traits: HEAVY, rush: 22, tired: 50, rest: 50, drops: "Scatter",
+        },
+        // It isn't alive: no glow, no wax, and no fight waits for it. Its letter goes two cells above the floor.
+        pepper.knight.Creature {
+            letter: 'r', name: "straw dummy", hits: 40, think: "think_dummy", spawn: "spawn_dummy", struck: "struck_dummy",
+            body: pepper.knight.Body { x: 0, w: 16, y: 6, h: 24 }, traits: pepper.knight.SOFT,
+        },
+    ]
+}
+
+pub fn emit(mut p: pepper.sm83.Asm) {
+    hopper(mut p)
+    charger(mut p)
+    spitter(mut p)
+    shield(mut p)
+    wisp(mut p)
+    diver(mut p)
+    lunger(mut p)
+    dropper(mut p)
+    acolyte(mut p)
+    gunner(mut p)
+    ringer(mut p)
+    crossing(mut p)
+    shared(mut p)
+}
+
+// ---- small words ----
+
+/// HL = its own byte `n`, A = what's in it, with Z set for nothing.
+priv fn own(mut p: pepper.sm83.Asm, n: u8) {
+    pepper.knight.own(mut p, n)
+    p.op([0x7E, 0xB7])
+}
+
+priv fn put(mut p: pepper.sm83.Asm, n: u8, value: u8) {
+    pepper.knight.own(mut p, n)
+    p.op([0x36, value])
+}
+
+/// Z when it is in this state.
+priv fn state_is(mut p: pepper.sm83.Asm, state: u8) {
+    p.load("m_state")
+    p.cp(state)
+}
+
+/// Z when it is the creature of this name.
+priv fn is_a(mut p: pepper.sm83.Asm, name: str) {
+    p.load("m_kind")
+    p.cp(pepper.knight.kind_of(name))
+}
+
+/// `.C` when the routine may start its own attack. Otherwise it has had its moment: go on walking.
+priv fn calm(mut p: pepper.sm83.Asm, rows: u8, wide: u8) {
+    p.set("rows", rows)
+    p.set("wide", wide)
+    p.call("beast_calm")
+}
+
+/// Crouches for a leap at the candle, with this creature's own warning. Ends the routine.
+priv fn spring(mut p: pepper.sm83.Asm, frames: u8, sound: str) {
+    p.op([0x06, frames, 0x0E, pepper.knight.sound_id(sound)])
+    p.jump("beast_spring")
+}
+
+/// Z on the first frame of its rush.
+priv fn rush_starts(mut p: pepper.sm83.Asm) {
+    p.load("m_wait")
+    p.cp_var("k_rush")
+}
+
+// ---- Rootwell ----
+
+/// Crouches, then arcs to where the candle stood and lands hard. Roll under it.
+/// The tough one stops at the top of its leap, follows the candle from there, and slams straight down. Rolling when it
+/// jumps is too early: roll when it falls.
+priv fn hopper(mut p: pepper.sm83.Asm) {
+    p.label("think_hopper")
+    is_a(mut p, "tough hopper")
+    p.when(.Z) { p =>
+        state_is(mut p, RUSH)
+        p.jump_if(.Z, "hopper_hangs")
+    }
+    p.call("beast_busy")
+    put(mut p, 0, 0)
+    calm(mut p, 40, 72)
+    p.when(.C) { p =>
+        p.load("k_traits")
+        p.and(pepper.knight.HEAVY)
+        p.when(.NZ) { p => spring(mut p, 28, "hopper") }
+        spring(mut p, 20, "hopper")
+    }
+    p.jump("beast_walk")
+
+    // Byte 0 = frames left at the top. 0 on the way up, and 1 again from when it falls.
+    p.label("hopper_hangs")
+    own(mut p, 0)
+    p.jump_if(.Z, "hopper_rises")
+    p.op([0x3D])
+    p.jump_if(.Z, "beast_busy_now")
+    p.op([0x35])
+    p.cp(1)
+    p.when(.Z) { p =>
+        // Down, straight and fast.
+        put(mut p, O_FALL, 60)
+        put(mut p, O_ACROSS, 0)
+        p.jump("say_rush")
+    }
+    p.call("gap")
+    p.cp(3)
+    p.ret_if(.C)
+    p.call("face_hero")
+    p.assign("go", "m_dir")
+    p.call("beast_guard")
+    p.ret_if(.NC)
+    p.jump("go_step")
+    p.label("hopper_rises")
+    pepper.knight.own(mut p, O_FALL)
+    p.op([0x7E, 0xC6, 5, 0xCB, 0x7F])
+    p.jump_if(.NZ, "beast_busy_now")
+    put(mut p, 0, 18)
+    p.ret()
+}
+
+/// A long wind-up, then a long run. Clash with it, or roll through and let it run into a wall: that breaks it open.
+/// It runs through weak walls, and off ledges, but never into a pit.
+/// The tough one only turns round at the first wall and comes back. The second wall breaks it open.
+priv fn charger(mut p: pepper.sm83.Asm) {
+    p.label("think_charger")
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(CALM)
+    p.when(.Z) { p =>
+        put(mut p, 0, 0)
+        calm(mut p, 14, 104)
+        p.when(.C) { p => pepper.knight.wind_up(mut p, 36, "charger") }
+        p.jump("beast_walk")
+    }
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    p.assign("go", "m_dir")
+    p.call("beast_guard")
+    p.when(.NC) { p =>
+        // A pit. It digs its heels in.
+        p.set("m_wait", 1)
+        p.jump("next_state")
+    }
+    for _ in 0..2u64 {
+        p.call("go_step")
+        p.jump_if(.NC, "charger_wall")
+    }
+    p.load("m_wait")
+    p.and(1)
+    p.when(.Z) { p =>
+        p.call("go_step")
+        p.jump_if(.NC, "charger_wall")
+    }
+    p.jump("next_state")
+
+    p.label("charger_wall")
+    // Caught in a web instead.
+    p.load("m_state")
+    p.test_a()
+    p.ret_if(.Z)
+    p.call("beast_breaks")
+    p.jump_if(.Z, "next_state")
+    p.set("shake", 8)
+    p.a(pepper.knight.sound_id("slam"))
+    p.call("say_world")
+    is_a(mut p, "tough charger")
+    p.when(.Z) { p =>
+        own(mut p, 0)
+        p.when(.Z) { p =>
+            p.op([0x36, 1])
+            p.call("face_hero")
+            pepper.knight.wind_up(mut p, 24, "charger")
+        }
+    }
+    p.load("m_x")
+    p.add(4)
+    p.store("qx")
+    p.assign("qy", "m_y")
+    p.call("burst")
+    p.set("m_state", BROKEN)
+    p.set("m_open", 96)
+    p.set("m_rest", 40)
+    p.ret()
+}
+
+// ---- Cistern ----
+
+/// Lobs a shot at where the candle stands and keeps its distance. Roll in, or slash the shot back.
+priv fn spitter(mut p: pepper.sm83.Asm) {
+    p.label("think_spitter")
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(CALM)
+    p.when(.Z) { p =>
+        calm(mut p, 72, 104)
+        p.when(.C) { p => pepper.knight.wind_up(mut p, 24, "spitter") }
+        p.a(48)
+        p.jump("beast_distance")
+    }
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    rush_starts(mut p)
+    p.when(.Z) { p =>
+        // A ball takes 40 frames to come back to its own height, 52 to one 40 pixels higher.
+        p.call("face_hero")
+        p.call("gap")
+        p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x4F])
+        p.load("py")
+        p.add(24)
+        p.cp_var("m_y")
+        p.op([0x79])
+        p.when_else(.C, { p => p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x1E, 0xC0]) }, { p => p.op([0xCB, 0x3F, 0x1E, 0xD8]) })
+        p.op([0x81, 0x57])
+        p.load("m_dir")
+        p.test_a()
+        p.when(.NZ) { p => p.op([0xAF, 0x92, 0x57]) }
+        p.load("m_x")
+        p.add(4)
+        p.op([0x47])
+        p.load("m_y")
+        p.sub(6)
+        p.op([0x4F])
+        p.a(pepper.knight.GLOB)
+        p.call("throw")
+    }
+    p.jump("next_state")
+}
+
+/// Hides under black water and swims below the candle. Bubbles, then it bursts out. On land it flops about.
+/// A lever that drains the water leaves it lying there.
+priv fn lunger(mut p: pepper.sm83.Asm) {
+    p.label("think_lunger")
+    // Byte 0 = it's coming out of the water, and can't hurt until it has.
+    own(mut p, 0)
+    p.when(.NZ) { p =>
+        state_is(mut p, REAR)
+        p.when_else(.Z, { p => p.set("m_flash", 2) }, { p =>
+            put(mut p, 0, 0)
+            p.a(pepper.knight.sound_id("splash"))
+            p.call("say_world")
+        })
+    }
+    p.call("beast_busy")
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.load("m_y")
+    p.add(8)
+    p.store("qy")
+    p.call("probe")
+    p.cp(WATER)
+    p.jump_if(.Z, "lunger_hides")
+    state_is(mut p, SPECIAL)
+    p.when(.Z) { p =>
+        p.set("m_state", CALM)
+        p.set("m_open", 90)
+        p.ret()
+    }
+    calm(mut p, 24, 60)
+    p.when(.C) { p => spring(mut p, 20, "lunger") }
+    p.jump("beast_walk")
+
+    p.label("lunger_hides")
+    p.set("m_state", SPECIAL)
+    p.set("m_flash", 2)
+    // One bubble at a time, up to the top of the water.
+    p.load("m_timer")
+    p.and(31)
+    p.op([0x4F])
+    p.load("m_y")
+    p.op([0x91, 0x4F])
+    p.store("qy")
+    p.call("probe")
+    p.cp(WATER)
+    p.when(.Z) { p =>
+        p.load("m_timer")
+        p.and(4)
+        p.add_var("m_x")
+        p.add(2)
+        p.op([0x47, 0x16, pepper.knight_art.sprite("bead"), 0x1E, pepper.knight.COLD])
+        p.call("add_back")
+    }
+    put(mut p, 0, 1)
+    calm(mut p, 72, 48)
+    p.when(.C) { p => spring(mut p, 24, "lunger") }
+    put(mut p, 0, 0)
+    // After the candle, as far as the water goes.
+    p.load("m_timer")
+    p.and(1)
+    p.ret_if(.NZ)
+    p.call("gap")
+    p.cp(6)
+    p.ret_if(.C)
+    p.call("face_hero")
+    p.assign("go", "m_dir")
+    p.test_a()
+    p.a(18)
+    p.when(.NZ) { p => p.a(0xFE) }
+    p.add_var("m_x")
+    p.store("qx")
+    p.load("m_y")
+    p.add(8)
+    p.store("qy")
+    p.call("probe")
+    p.cp(WATER)
+    p.ret_if(.NZ)
+    p.jump("go_step")
+
+    // Found under water, it's flushed out.
+    p.label("struck_lunger")
+    state_is(mut p, SPECIAL)
+    p.when(.Z) { p => p.set("m_state", CALM) }
+    p.a(1)
+    p.ret()
+}
+
+// ---- Belfry ----
+
+/// Its shield stops everything from the front. It turns slowly, so get behind it; or the last swing of a chain knocks the
+/// shield away; or strike while it stabs, with the shield down.
+/// The tough one stabs, then turns round and stabs behind it too. Wait for the second one before going in.
+priv fn shield(mut p: pepper.sm83.Asm) {
+    p.label("think_shield")
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(CALM)
+    p.jump_if(.Z, "shield_calm")
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    p.call("beast_lunge")
+    p.load("m_state")
+    p.cp(RUSH)
+    p.ret_if(.NZ)
+    is_a(mut p, "tough shield bearer")
+    p.jump_if(.NZ, "next_state")
+    p.load("m_wait")
+    p.cp(1)
+    p.jump_if(.NZ, "next_state")
+    own(mut p, 1)
+    p.jump_if(.NZ, "next_state")
+    p.op([0x36, 1])
+    p.call("face_hero")
+    pepper.knight.wind_up(mut p, 24, "shield")
+
+    // Byte 0 = frames the candle has been behind it, byte 1 = it has stabbed twice.
+    p.label("shield_calm")
+    put(mut p, 1, 0)
+    p.load("py")
+    p.sub_var("m_y")
+    p.add(20)
+    p.cp(41)
+    p.jump_if(.NC, "shield_looks")
+    // Going the long way round, it has its back to him on purpose.
+    own(mut p, O_DETOUR)
+    p.jump_if(.NZ, "shield_looks")
+    p.load("px")
+    p.cp_var("m_x")
+    p.op([0x3E, 0, 0x8F])
+    p.cp_var("m_dir")
+    p.when(.NZ) { p =>
+        pepper.knight.own(mut p, 0)
+        p.op([0x34, 0x7E])
+        p.cp(26)
+        p.ret_if(.C)
+        p.op([0x36, 0])
+        p.jump("face_hero")
+    }
+    p.label("shield_looks")
+    put(mut p, 0, 0)
+    calm(mut p, 14, 34)
+    p.when(.C) { p => pepper.knight.wind_up(mut p, 24, "shield") }
+    p.jump("beast_walk")
+
+    p.label("struck_shield")
+    // Open, or its shield is down.
+    p.load("m_open")
+    p.op([0x47])
+    p.load("m_state")
+    p.op([0xB0])
+    p.when(.NZ) { p =>
+        p.a(1)
+        p.ret()
+    }
+    p.op([0x7B, 0xB7])
+    p.when(.Z) { p =>
+        // From above or below there's no shield.
+        p.load("cut_aim")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.a(1)
+            p.ret()
+        }
+    }
+    p.load("m_dir")
+    p.op([0xBA])
+    p.when(.Z) { p =>
+        // From behind it bites twice as deep.
+        p.op([0x7B, 0xB7])
+        p.when(.Z) { p => p.set("cut_crit", 1) }
+        p.a(1)
+        p.ret()
+    }
+    p.op([0x7B, 0xB7])
+    p.when(.Z) { p =>
+        p.load("heavy")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.set("m_open", 60)
+            p.set("m_knock", 3)
+            p.load("k_traits")
+            p.and(pepper.knight.HEAVY)
+            p.when(.Z) { p => p.set("m_state", BROKEN) }
+            p.set("shake", 6)
+            p.call("say_clash")
+            p.a(pepper.knight.CRITICAL)
+            p.call("ladder")
+            p.a(2)
+            p.ret()
+        }
+    }
+    // It answers a blow on its shield.
+    p.load("m_rest")
+    p.cp(12)
+    p.when(.NC) { p => p.set("m_rest", 12) }
+    p.op([0xAF])
+    p.ret()
+}
+
+/// Flies along under the ceiling after the candle, then drops like a stone. Step aside: it sticks in the floor.
+priv fn diver(mut p: pepper.sm83.Asm) {
+    p.label("think_diver")
+    p.load("m_state")
+    p.cp(CALM)
+    p.jump_if(.Z, "diver_flies")
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    rush_starts(mut p)
+    p.when(.Z) { p =>
+        p.a(0)
+        p.call("leap")
+        put(mut p, O_FALL, 40)
+    }
+    p.call("arc")
+    p.when(.NC) { p =>
+        p.set("m_wait", 1)
+        p.set("shake", 5)
+        p.a(pepper.knight.sound_id("land"))
+        p.call("say_world")
+        p.load("m_x")
+        p.add(4)
+        p.store("qx")
+        p.load("m_y")
+        p.add(8)
+        p.store("qy")
+        p.call("burst")
+    }
+    p.jump("next_state")
+
+    p.label("diver_flies")
+    // Over him, with nothing in between?
+    p.load("m_y")
+    p.add(28)
+    p.cp_var("py")
+    p.when(.C) { p =>
+        p.call("gap")
+        p.cp(12)
+    }
+    p.when(.C) { p =>
+        // Asked first: a turn it can't use is a turn somebody else doesn't get.
+        p.call("beast_drop_clear")
+        p.when(.C) { p =>
+            p.set("rows", 120)
+            p.set("wide", 12)
+            p.call("wants")
+            p.when(.C) { p =>
+                p.label("diver_drops")
+                put(mut p, O_PATIENCE, 0)
+                pepper.knight.wind_up(mut p, 22, "diver")
+            }
+        }
+    }
+    // Three seconds without a way to him, and it comes through the rafters.
+    p.call("beast_waits")
+    p.when(.C) { p =>
+        p.load("py")
+        p.sub(40)
+        p.when(.C) { p => p.op([0xAF]) }
+        p.cp_var("m_y")
+        p.when(.NZ) { p => p.when_else(.C, { p => p.dec("m_y") }, { p => p.inc("m_y") }) }
+        p.call("gap")
+        p.cp(4)
+        p.when(.NC) { p =>
+            p.call("face_hero")
+            p.jump("glide")
+        }
+        p.load("m_y")
+        p.add(44)
+        p.cp_var("py")
+        p.ret_if(.C)
+        p.call("beast_turn")
+        p.ret_if(.NC)
+        p.jump("diver_drops")
+    }
+    // Byte 0 = frames it still sinks, to get round a wall.
+    own(mut p, 0)
+    p.when_else(.NZ, { p =>
+        p.op([0x35])
+        p.a(16)
+        p.call("beast_open")
+        p.when(.C) { p => p.inc("m_y") }
+    }, { p =>
+        // Up to the ceiling, or 72 above him.
+        p.load("py")
+        p.sub(72)
+        p.when(.C) { p => p.op([0xAF]) }
+        p.cp_var("m_y")
+        p.when(.C) { p =>
+            p.a(0xFF)
+            p.call("beast_open")
+            p.when(.C) { p => p.dec("m_y") }
+        }
+    })
+    p.call("gap")
+    p.cp(5)
+    p.ret_if(.C)
+    p.cp(40)
+    p.when(.C) { p =>
+        p.load("m_timer")
+        p.and(1)
+        p.ret_if(.NZ)
+    }
+    p.call("face_hero")
+    p.assign("go", "m_dir")
+    p.call("go_step")
+    p.ret_if(.C)
+    own(mut p, 0)
+    p.ret_if(.NZ)
+    p.op([0x36, 56])
+    p.ret()
+}
+
+/// Hammers the floor, and a wave runs out both ways. Jump the wave, then punish: it's slow to lift the hammer again.
+/// There is no weak one.
+priv fn ringer(mut p: pepper.sm83.Asm) {
+    p.label("think_ringer")
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(CALM)
+    p.when(.Z) { p =>
+        calm(mut p, 24, 84)
+        p.when(.C) { p => pepper.knight.wind_up(mut p, 38, "ringer") }
+        p.jump("beast_walk")
+    }
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    rush_starts(mut p)
+    p.when(.Z) { p =>
+        p.set("shake", 8)
+        p.a(pepper.knight.sound_id("bell"))
+        p.call("say_world")
+        p.load("m_x")
+        p.op([0x47])
+        p.load("m_y")
+        p.op([0x4F])
+        p.call("wave_both")
+    }
+    p.jump("next_state")
+}
+
+// ---- Mothwood ----
+
+/// Drifts through walls while the area is dark, and slips back from a swing. Shoot it, or catch it when its rush is over.
+priv fn wisp(mut p: pepper.sm83.Asm) {
+    p.label("think_wisp")
+    p.load("m_state")
+    p.cp(CALM)
+    p.jump_if(.Z, "wisp_drifts")
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    rush_starts(mut p)
+    p.when(.Z) { p =>
+        // Straight at where he is now.
+        p.op([0x06, 36])
+        p.call("beast_aim")
+        p.op([0xD5])
+        pepper.knight.own(mut p, 0)
+        p.op([0xD1, 0x7A, 0x22, 0x73])
+    }
+    // Across.
+    own(mut p, 0)
+    p.op([0xCB, 0x7F, 0x0E, 0])
+    p.when(.NZ) { p => p.op([0x0C, 0x2F, 0x3C]) }
+    p.op([0x47, 0x79])
+    p.store("m_dir")
+    pepper.knight.own(mut p, O_FRAC_X)
+    p.op([0x78])
+    p.call("beast_whole")
+    p.when(.NZ) { p =>
+        let step = p.fresh()
+        p.label(step)
+        p.op([0xC5])
+        p.call("wisp_step")
+        p.op([0xC1, 0x05])
+        p.jump_if(.NZ, step)
+    }
+    // Up or down, and never out of the room.
+    pepper.knight.own(mut p, 1)
+    p.op([0x4E])
+    pepper.knight.own(mut p, O_FRAC_Y)
+    p.op([0x79])
+    p.call("drift")
+    p.load("room_bottom")
+    p.op([0x47])
+    p.load("m_y")
+    p.op([0xB8])
+    p.when(.NC) { p =>
+        p.op([0x78, 0xCB, 0x79])
+        p.when(.NZ) { p => p.op([0xAF]) }
+        p.store("m_y")
+    }
+    p.jump("next_state")
+
+    p.label("wisp_step")
+    is_a(mut p, "lit wisp")
+    p.jump_if(.NZ, "glide")
+    p.assign("go", "m_dir")
+    p.jump("go_step")
+
+    p.label("wisp_drifts")
+    // Byte 2 = frames it still slips back, byte 3 = until it can again.
+    own(mut p, 3)
+    p.when(.NZ) { p => p.op([0x35]) }
+    own(mut p, 2)
+    p.when(.NZ) { p =>
+        p.op([0x35])
+        p.label("wisp_back")
+        p.call("face_hero")
+        p.xor(1)
+        p.store("m_dir")
+        for _ in 0..3u64 { p.call("wisp_step") }
+        p.jump("face_hero")
+    }
+    p.load("cut")
+    p.test_a()
+    p.when(.NZ) { p =>
+        own(mut p, 3)
+        p.when(.Z) { p =>
+            p.set("rows", 36)
+            p.set("wide", 50)
+            p.call("notice")
+            p.when(.C) { p =>
+                put(mut p, 2, 12)
+                put(mut p, 3, 110)
+                p.jump("wisp_back")
+            }
+        }
+    }
+    p.set("rows", 72)
+    p.set("wide", 76)
+    p.call("wants")
+    p.when(.C) { p => pepper.knight.wind_up(mut p, 24, "wisp") }
+    p.load("m_timer")
+    p.and(1)
+    p.ret_if(.NZ)
+    // A little above him, and out of the blade's reach.
+    p.load("py")
+    p.sub(14)
+    p.when(.C) { p => p.op([0xAF]) }
+    p.cp_var("m_y")
+    p.when(.NZ) { p => p.when_else(.C, { p => p.dec("m_y") }, { p => p.inc("m_y") }) }
+    p.call("face_hero")
+    p.call("gap")
+    p.cp(44)
+    p.when(.C) { p =>
+        p.load("m_dir")
+        p.xor(1)
+        p.store("m_dir")
+        p.call("wisp_step")
+        p.jump("face_hero")
+    }
+    p.cp(56)
+    p.jump_if(.NC, "wisp_step")
+    p.ret()
+}
+
+/// Lets itself down on a thread, waits over the candle, then drops and runs at him. Cut the thread, or it, while it hangs:
+/// it lands broken open.
+/// The tough one climbs back up after every drop, so it has to be caught on the ground, or cut down first.
+priv fn dropper(mut p: pepper.sm83.Asm) {
+    // Byte 0 = where the thread is tied, byte 1 = it hangs. While it hangs `leap` holds it up, so any blow that
+    // ends a leap lets it fall.
+    p.label("spawn_dropper")
+    p.load("m_y")
+    p.and(0xF0)
+    p.op([0x4F])
+    p.label("dropper_hangs")
+    pepper.knight.own(mut p, 0)
+    p.op([0x71, 0x23, 0x36, 1])
+    put(mut p, O_PATIENCE, 0)
+    p.set("m_state", SPECIAL)
+    p.a(0)
+    p.jump("leap")
+
+    p.label("think_dropper")
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(SPECIAL)
+    p.jump_if(.Z, "dropper_waits")
+    p.cp(TIRED)
+    p.jump_if(.Z, "next_state")
+    p.cp(REAR)
+    p.when(.Z) { p =>
+        p.call("dropper_thread")
+        state_is(mut p, REAR)
+        p.ret_if(.NZ)
+        p.jump("next_state")
+    }
+    p.cp(RUSH)
+    p.when(.Z) { p =>
+        rush_starts(mut p)
+        p.when(.Z) { p =>
+            put(mut p, 1, 0)
+            put(mut p, O_FALL, 32)
+        }
+        p.call("arc")
+        p.when(.NC) { p =>
+            p.set("m_wait", 1)
+            p.set("shake", 3)
+        }
+        p.jump("next_state")
+    }
+    // On the ground. The tough one climbs as soon as it can, if he's on this floor.
+    put(mut p, 1, 0)
+    is_a(mut p, "tough dropper")
+    p.when(.Z) { p =>
+        p.load("py")
+        p.sub_var("m_y")
+        p.add(24)
+        p.cp(48)
+        p.when(.C) { p =>
+            pepper.knight.own(mut p, O_PATIENCE)
+            p.op([0x7E])
+            p.cp(40)
+            p.jump_if(.NC, "dropper_climbs")
+        }
+    }
+    calm(mut p, 16, 40)
+    p.when(.C) { p => spring(mut p, 18, "dropper") }
+    p.jump("beast_walk")
+
+    // Finds something above to tie its thread to.
+    p.label("dropper_climbs")
+    p.load("m_x")
+    p.add(8)
+    p.op([0xCB, 0x37, 0xE6, 0x0F, 0x47])
+    p.load("m_y")
+    p.op([0xE6, 0xF0, 0xB0, 0x6F, 0x26, 0xC7])
+    p.label("dropper_looks_up")
+    p.op([0x7D, 0xD6, 16])
+    p.when(.NC) { p =>
+        p.op([0x6F, 0x7E])
+        p.cp(SOLID)
+        p.when(.C) { p =>
+            p.cp(LEDGE)
+            p.jump_if(.NZ, "dropper_looks_up")
+        }
+        p.op([0x7D])
+    }
+    p.add(16)
+    p.op([0xE6, 0xF0, 0x4F])
+    p.jump("dropper_hangs")
+
+    p.label("dropper_waits")
+    p.call("dropper_thread")
+    state_is(mut p, SPECIAL)
+    p.ret_if(.NZ)
+    // It wants to be 40 above him, but no higher than its thread.
+    p.load("py")
+    p.sub(40)
+    p.when(.C) { p => p.op([0xAF]) }
+    p.op([0x47])
+    pepper.knight.own(mut p, 0)
+    p.op([0x78, 0xBE])
+    p.when(.C) { p => p.op([0x7E]) }
+    p.cp_var("m_y")
+    p.when(.NZ) { p =>
+        p.when_else(.C, { p => p.dec("m_y") }, { p =>
+            p.a(16)
+            p.call("beast_open")
+            p.when(.C) { p => p.inc("m_y") }
+        })
+    }
+    // Along the ceiling, while there is one.
+    p.load("m_timer")
+    p.and(1)
+    p.when(.Z) { p =>
+        p.call("gap")
+        p.cp(4)
+        p.when(.NC) { p =>
+            p.call("face_hero")
+            p.assign("go", "m_dir")
+            p.test_a()
+            p.a(17)
+            p.when(.NZ) { p => p.a(0xFF) }
+            p.add_var("m_x")
+            p.store("qx")
+            pepper.knight.own(mut p, 0)
+            p.op([0x7E, 0xB7])
+            p.a(0xFF)
+            p.when(.NZ) { p =>
+                p.op([0x7E, 0x3D])
+                p.store("qy")
+                p.call("probe")
+            }
+            p.cp(LEDGE)
+            p.when_else(.Z, { p => p.call("go_step") }, { p =>
+                p.cp(SOLID)
+                p.when(.NC) { p => p.call("go_step") }
+            })
+        }
+    }
+    p.load("m_y")
+    p.add(30)
+    p.cp_var("py")
+    p.when(.C) { p =>
+        // On the frames it doesn't move along: both at once is too much for one.
+        p.load("m_timer")
+        p.and(1)
+        p.when(.NZ) { p =>
+            p.set("rows", 80)
+            p.set("wide", 12)
+            p.call("wants")
+            p.jump_if(.C, "dropper_lets_go")
+        }
+    }
+    // Nobody comes: it goes down and looks for him.
+    p.call("beast_waits")
+    p.ret_if(.NC)
+    p.call("beast_turn")
+    p.ret_if(.NC)
+    p.label("dropper_lets_go")
+    put(mut p, O_PATIENCE, 0)
+    p.op([0x06, 22, 0x0E, pepper.knight.sound_id("dropper")])
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.when(.NZ) { p => p.op([0x06, 26]) }
+    p.jump("beast_rears")
+
+    // Draws the thread, 32 pixels of it, and cuts it if a blade or a shot goes through.
+    p.label("dropper_thread")
+    pepper.knight.own(mut p, 0)
+    p.load("m_y")
+    p.op([0x96])
+    p.ret_if(.Z)
+    p.cp(32)
+    p.when(.NC) { p => p.a(32) }
+    p.op([0x57])
+    // D = how much of it there is.
+    p.load("hit_on")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("hit_w")
+        p.add(3)
+        p.op([0x47])
+        p.load("m_x")
+        p.add(9)
+        p.sub_var("hit_x")
+        p.op([0xB8])
+        p.when(.C) { p =>
+            p.load("hit_h")
+            p.op([0x82, 0x3D, 0x47])
+            p.load("m_y")
+            p.op([0x3D])
+            p.sub_var("hit_y")
+            p.op([0xB8])
+            p.jump_if(.C, "dropper_cut")
+        }
+    }
+    p.load("shots_n")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("m_x")
+        p.add(9)
+        p.op([0x47])
+        p.load("m_y")
+        p.op([0x4F])
+        p.hl("shots")
+        p.label("dropper_shots")
+        p.op([0x2A, 0xB7])
+        p.when(.NZ) { p =>
+            // Its corner at most 9 to the left, and 8 below it at the height of the thread.
+            p.op([0x78, 0x96])
+            p.cp(11)
+            p.when(.C) { p =>
+                p.op([0x23, 0x79, 0x96, 0xD6, 8, 0xBA])
+                p.jump_if(.C, "dropper_cut")
+            }
+        }
+        p.op([0x7D, 0xE6, 0xF8, 0xC6, 8, 0x6F])
+        p.cp(0x80 + 48)
+        p.jump_if(.NZ, "dropper_shots")
+    }
+    // Two pieces, the upper one no higher than the knot.
+    p.op([0xD5])
+    p.load("m_y")
+    p.op([0x92, 0x4F])
+    p.call("dropper_piece")
+    p.op([0xD1, 0x7A])
+    p.cp(17)
+    p.ret_if(.C)
+    p.load("m_y")
+    p.sub(16)
+    p.op([0x4F])
+    p.label("dropper_piece")
+    p.load("m_x")
+    p.add(4)
+    p.op([0x47, 0x16, pepper.knight_art.shot_tile(pepper.knight_creatures.THREAD), 0x1E, pepper.knight.PALE])
+    p.jump("add_back")
+
+    p.label("dropper_cut")
+    put(mut p, 1, 0)
+    p.call("unleap")
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.a(CALM)
+    p.when(.Z) { p => p.a(BROKEN) }
+    p.store("m_state")
+    p.set("m_open", 100)
+    p.set("m_rest", 30)
+    p.assign("fx_x", "m_x")
+    p.load("m_y")
+    p.sub(8)
+    p.store("fx_y")
+    p.a(pepper.knight.sound_id("web"))
+    p.call("say_world")
+    p.a(pepper.knight.CRITICAL)
+    p.jump("ladder")
+
+    p.label("struck_dropper")
+    own(mut p, 1)
+    p.when(.Z) { p =>
+        p.a(1)
+        p.ret()
+    }
+    p.op([0x7B, 0xB7])
+    p.when(.Z) { p =>
+        p.load("cut_aim")
+        p.cp(2)
+        p.when(.Z) { p => p.call("pogo") }
+        // One glow a swing.
+        p.load("glow_used")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.set("glow_used", 1)
+            p.call("gain_glow")
+        }
+    }
+    p.call("dropper_cut")
+    p.a(2)
+    p.ret()
+}
+
+// ---- Snuffer's Hall ----
+
+/// Rolls through the first slash to the candle's other side and strikes from there. Hold back the second slash, turn, and
+/// land it while its arm is up: that counts double. Or shoot it: it never rolls from a shot.
+/// The tough one rolls twice, so it comes from the side you just turned away from.
+priv fn acolyte(mut p: pepper.sm83.Asm) {
+    // Byte 0 = frames until it can roll again, byte 1 = which way it rolls, byte 2 = rolls to come, byte 3 = this is its counter.
+    p.label("think_acolyte")
+    own(mut p, 0)
+    p.when(.NZ) { p => p.op([0x35]) }
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(SPECIAL)
+    p.jump_if(.Z, "acolyte_rolls")
+    p.cp(CALM)
+    p.when(.Z) { p =>
+        put(mut p, 3, 0)
+        calm(mut p, 14, 40)
+        p.jump_if(.C, "acolyte_rears")
+        p.jump("beast_walk")
+    }
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    p.call("beast_lunge")
+    state_is(mut p, RUSH)
+    p.ret_if(.NZ)
+    p.jump("next_state")
+
+    p.label("acolyte_rolls")
+    // Nothing touches it, and it touches nobody.
+    p.set("m_flash", 2)
+    pepper.knight.own(mut p, 1)
+    p.op([0x7E])
+    p.store("go")
+    p.store("m_dir")
+    p.call("beast_guard")
+    p.when(.C) { p =>
+        for _ in 0..3u64 { p.call("go_step") }
+        // In a web.
+        state_is(mut p, SPECIAL)
+        p.ret_if(.NZ)
+    }
+    p.dec("m_wait")
+    p.ret_if(.NZ)
+    p.call("face_hero")
+    pepper.knight.own(mut p, 2)
+    p.op([0x35])
+    p.when(.NZ) { p =>
+        p.op([0x2B])
+        p.load("m_dir")
+        p.op([0x77])
+        p.set("m_wait", 20)
+        p.jump("say_roll")
+    }
+    put(mut p, 3, 1)
+    p.label("acolyte_rears")
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.when(.NZ) { p => pepper.knight.wind_up(mut p, 26, "acolyte") }
+    pepper.knight.wind_up(mut p, 22, "acolyte")
+
+    p.label("struck_acolyte")
+    p.op([0x7B, 0xB7])
+    p.when(.NZ) { p =>
+        // A shot. It never sees one coming.
+        p.label("acolyte_hit")
+        state_is(mut p, SPECIAL)
+        p.when(.Z) { p => p.set("m_state", CALM) }
+        p.a(1)
+        p.ret()
+    }
+    state_is(mut p, SPECIAL)
+    p.when(.Z) { p =>
+        p.a(2)
+        p.ret()
+    }
+    p.cp(REAR)
+    p.when(.Z) { p =>
+        own(mut p, 3)
+        p.when(.NZ) { p => p.set("cut_crit", 1) }
+        p.jump("acolyte_hit")
+    }
+    p.test_a()
+    p.jump_if(.NZ, "acolyte_hit")
+    p.load("m_open")
+    p.test_a()
+    p.jump_if(.NZ, "acolyte_hit")
+    own(mut p, 0)
+    p.jump_if(.NZ, "acolyte_hit")
+    p.op([0x36, 150, 0x23, 0x7A, 0xEE, 1, 0x22, 0x36, 1])
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.when(.NZ) { p => p.op([0x34]) }
+    put(mut p, O_SPRINGS, 0)
+    p.set("m_state", SPECIAL)
+    p.set("m_wait", 20)
+    p.call("unleap")
+    p.call("say_roll")
+    p.a(2)
+    p.ret()
+}
+
+/// Three straight shots, all along the line it picked when it raised the gun. Slash them, or step off the line. Then it
+/// reloads, and every slash counts double.
+priv fn gunner(mut p: pepper.sm83.Asm) {
+    p.label("think_gunner")
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(CALM)
+    p.when(.Z) { p =>
+        // Rock in the way? Then it's no use asking for a turn. It walks, and leaps at him before long.
+        p.load("m_rest")
+        p.test_a()
+        p.when_else(.NZ, { p => p.op([0x37]) }, { p => p.call("beast_sees") })
+        p.when(.NC) { p =>
+            p.call("beast_waits")
+            p.jump_if(.NC, "beast_walk")
+        }
+        calm(mut p, 80, 112)
+        p.when(.C) { p => pepper.knight.wind_up(mut p, 28, "gunner") }
+        p.a(56)
+        p.jump("beast_distance")
+    }
+    p.cp(REAR)
+    p.when(.Z) { p =>
+        // It takes aim a frame later: both at once is too much for one.
+        p.load("m_wait")
+        p.cp(28)
+        p.when(.Z) { p =>
+            p.op([0x06, 40])
+            p.call("beast_aim")
+            p.op([0xD5])
+            pepper.knight.own(mut p, 0)
+            p.op([0xD1, 0x7A, 0x22, 0x73])
+        }
+        p.jump("next_state")
+    }
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    p.load("m_wait")
+    for at in [34u8, 24, 14] {
+        p.cp(at)
+        p.jump_if(.Z, "gunner_fires")
+    }
+    p.jump("next_state")
+    p.label("gunner_fires")
+    pepper.knight.own(mut p, 0)
+    p.op([0x56, 0x23, 0x5E])
+    p.load("m_dir")
+    p.test_a()
+    p.a(12)
+    p.when(.NZ) { p => p.a(0xFC) }
+    p.add_var("m_x")
+    p.op([0x47])
+    p.load("m_y")
+    p.sub(5)
+    p.op([0x4F])
+    p.a(pepper.knight.BOLT)
+    p.call("throw")
+    p.call("say_attack")
+    p.jump("next_state")
+
+    p.label("struck_gunner")
+    state_is(mut p, TIRED)
+    p.when(.Z) { p =>
+        p.op([0x7B, 0xB7])
+        p.when(.Z) { p => p.set("cut_crit", 1) }
+    }
+    p.a(1)
+    p.ret()
+}
+
+// ---- the Crossing ----
+
+/// Hangs on a rope and takes any beating. It swings when it's hit, flies up when a slash lifts it, can be hit again up
+/// there, and falls back to its rope.
+///
+/// (m_x, m_y) is the knot of its rope. Byte 2 is the picture to show, a row of `ui_dummy`, mirrored when m_dir is 1.
+priv fn crossing(mut p: pepper.sm83.Asm) {
+    // Byte 0 = where the knot belongs, byte 1 = how far into a swing it is, byte 3 = it's in the air, byte 4 = its hits.
+    p.label("spawn_dummy")
+    pepper.knight.own(mut p, 0)
+    p.load("m_y")
+    p.op([0x77])
+    pepper.knight.own(mut p, 4)
+    p.load("m_hits")
+    p.op([0x77])
+    p.ret()
+
+    p.label("think_dummy")
+    pepper.knight.own(mut p, 4)
+    p.op([0x7E])
+    p.store("m_hits")
+    own(mut p, 3)
+    p.when(.NZ) { p =>
+        // Up and down again. Three frames of being lifted, then it tumbles.
+        p.op([0x34])
+        p.cp(4)
+        p.a(7)
+        p.when(.NC) { p =>
+            p.op([0x7E, 0x3D, 0x3D, 0x3D, 0x3D, 0x3D])
+            let third = p.fresh()
+            p.label(third)
+            p.sub(15)
+            p.jump_if(.NC, third)
+            p.add(15)
+            p.op([0x06, 8])
+            p.cp(5)
+            p.when(.NC) { p => p.op([0x04]) }
+            p.cp(10)
+            p.when(.NC) { p => p.op([0x04]) }
+            p.op([0x78])
+        }
+        p.call("dummy_shows")
+        pepper.knight.own(mut p, O_FALL)
+        p.op([0x7E, 0xC6, 4, 0x77, 0x23])
+        p.call("drift")
+        p.load("m_y")
+        p.op([0x47])
+        pepper.knight.own(mut p, 0)
+        p.op([0x78, 0xBE])
+        p.ret_if(.C)
+        // Unless it went over the top of the room.
+        p.cp(240)
+        p.ret_if(.NC)
+        p.op([0x7E])
+        p.store("m_y")
+        put(mut p, 3, 0)
+        put(mut p, 1, 38)
+        p.ret()
+    }
+    own(mut p, 1)
+    p.when(.Z) { p =>
+        // Still, but for the draught.
+        p.load("m_timer")
+        p.cp(192)
+        p.when(.NC) { p => p.sub(192) }
+        for _ in 0..3u64 {
+            p.cp(48)
+            p.when(.NC) { p => p.sub(48) }
+        }
+        p.cp(24)
+        p.a(0)
+        p.when(.NC) { p => p.a(1) }
+        p.jump("dummy_shows")
+    }
+    p.op([0x34, 0x7E])
+    p.cp(68)
+    p.when(.NC) { p =>
+        p.op([0x36, 0])
+        p.ret()
+    }
+    // Halfway through it swings back the other way.
+    p.cp(38)
+    p.when(.Z) { p =>
+        p.load("m_dir")
+        p.xor(1)
+        p.store("m_dir")
+        p.a(38)
+    }
+    p.when(.NC) { p => p.sub(30) }
+    p.op([0x06, 2])
+    for from in [4u8, 8, 14, 20] {
+        p.cp(from)
+        p.when(.NC) { p => p.op([0x04]) }
+    }
+    for from in [26u8, 32] {
+        p.cp(from)
+        p.when(.NC) { p => p.op([0x05]) }
+    }
+    p.op([0x78])
+    p.label("dummy_shows")
+    p.op([0x47])
+    pepper.knight.own(mut p, 2)
+    p.op([0x70])
+    p.ret()
+
+    p.label("struck_dummy")
+    p.op([0x7A])
+    p.store("m_dir")
+    put(mut p, 1, 1)
+    p.op([0x16, 0xB0])
+    own(mut p, 3)
+    p.when(.Z) { p =>
+        // On its rope. Only a slash upwards lifts it.
+        p.op([0x16, 0])
+        p.op([0x7B, 0xB7])
+        p.when(.Z) { p =>
+            p.load("cut_aim")
+            p.cp(1)
+            p.when(.Z) { p => p.op([0x16, 0xA8]) }
+        }
+    }
+    p.op([0x7A, 0xB7])
+    p.when(.NZ) { p =>
+        pepper.knight.own(mut p, O_FALL)
+        p.op([0x72])
+        put(mut p, 3, 1)
+    }
+    p.a(1)
+    p.ret()
+
+    // The slice's crawler, but it drops off ledges after him and springs when it can't get at him.
+    p.label("think_creeper")
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(CALM)
+    p.when(.Z) { p =>
+        calm(mut p, 14, 46)
+        p.when(.C) { p => pepper.knight.wind_up(mut p, 28, "crawler") }
+        p.jump("beast_walk")
+    }
+    p.cp(RUSH)
+    p.when(.Z) { p =>
+        p.call("beast_lunge")
+        state_is(mut p, RUSH)
+        p.ret_if(.NZ)
+    }
+    p.jump("next_state")
+
+    // The tough crawler lunges as the weak one does, then stamps, and a wave runs on ahead of it. Backing away
+    // isn't enough any more: go through it, or jump the wave.
+    p.label("think_brute")
+    p.call("beast_busy")
+    p.load("m_state")
+    p.cp(CALM)
+    p.jump_if(.Z, "think_creeper")
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    p.call("beast_lunge")
+    state_is(mut p, RUSH)
+    p.ret_if(.NZ)
+    p.load("m_wait")
+    p.cp(1)
+    p.when(.Z) { p =>
+        p.set("shake", 6)
+        p.a(pepper.knight.sound_id("land"))
+        p.call("say_world")
+        p.load("m_dir")
+        p.test_a()
+        p.op([0x16, 26])
+        p.when(.NZ) { p => p.op([0x16, 0xE6]) }
+        p.load("m_x")
+        p.op([0x47])
+        p.load("m_y")
+        p.op([0x4F, 0x1E, 0])
+        p.a(pepper.knight.WAVE)
+        p.call("throw")
+    }
+    p.jump("next_state")
+
+    // The tough fly darts, turns round, and darts again from the other side. Hit it after the second.
+    p.label("think_needle_fly")
+    p.load("m_state")
+    p.cp(CALM)
+    p.when(.Z) { p =>
+        put(mut p, 0, 0)
+        pepper.knight.call_far(mut p, "think_fly")
+        p.ret()
+    }
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    p.call("glide")
+    p.call("glide")
+    p.load("m_y")
+    p.sub_var("py")
+    p.cp(128)
+    p.when(.NC) { p =>
+        p.inc("m_y")
+        p.inc("m_y")
+    }
+    p.load("m_wait")
+    p.cp(1)
+    p.jump_if(.NZ, "next_state")
+    own(mut p, 0)
+    p.jump_if(.NZ, "next_state")
+    p.op([0x36, 1])
+    p.call("face_hero")
+    pepper.knight.wind_up(mut p, 24, "fly")
+}
+
+// ---- what they share ----
+
+priv fn shared(mut p: pepper.sm83.Asm) {
+    // Call it first. While the creature springs, this does everything and the caller never gets its turn.
+    p.label("beast_busy")
+    own(mut p, O_SPRINGS)
+    p.ret_if(.Z)
+    p.op([0x3D])
+    p.when(.NZ) { p =>
+        // Only up a step.
+        own(mut p, O_AIR)
+        p.when(.NZ) { p =>
+            p.set("m_flash", 2)
+            p.assign("go", "m_dir")
+            p.call("go_step")
+            p.op([0xF1])
+            p.jump("arc")
+        }
+        put(mut p, O_SPRINGS, 0)
+        p.ret()
+    }
+    p.load("m_state")
+    p.test_a()
+    p.when(.Z) { p =>
+        // Something knocked it out of its spring.
+        p.op([0x36, 0])
+        p.ret()
+    }
+    p.op([0xF1])
+    p.label("beast_busy_now")
+    state_is(mut p, REAR)
+    p.when(.Z) { p =>
+        p.dec("m_wait")
+        p.ret_if(.NZ)
+        p.set("m_state", RUSH)
+        p.call("say_rush")
+        pepper.knight.own(mut p, O_FROM)
+        p.load("m_x")
+        p.op([0x77])
+        // Half the way across in sixteenths a frame gets it there in the time a level leap takes.
+        p.call("gap")
+        p.op([0xCB, 0x3F])
+        p.cp(6)
+        p.when(.C) { p => p.a(6) }
+        p.cp(40)
+        p.when(.NC) { p => p.a(40) }
+        p.op([0x4F])
+        pepper.knight.own(mut p, O_ACROSS)
+        p.op([0x71, 0x23, 0x36, 0])
+        // Is there floor where it comes down?
+        p.call("gap")
+        p.cp(75)
+        p.when(.NC) { p => p.a(75) }
+        p.op([0x47])
+        p.load("m_dir")
+        p.test_a()
+        p.op([0x78])
+        p.when(.NZ) { p => p.op([0x2F, 0x3C]) }
+        p.add_var("m_x")
+        p.add(8)
+        p.store("qx")
+        p.load("m_y")
+        p.op([0x47])
+        p.load("py")
+        p.op([0xB8])
+        p.when(.NC) { p => p.op([0x78]) }
+        p.call("beast_below_at")
+        p.op([0x3E, 0, 0x17, 0x4F])
+        pepper.knight.own(mut p, O_CROSSES)
+        p.op([0x71])
+        // How far up is he?
+        p.load("m_y")
+        p.sub_var("py")
+        p.jump_if(.C, "beast_down")
+        p.op([0x0E, 76])
+        for step in [(16u8, 92u8), (36, 108), (52, 118), (68, 127)] {
+            p.cp(step.0)
+            p.when(.NC) { p => p.op([0x0E, step.1]) }
+        }
+        p.op([0x79])
+        p.jump("leap")
+        p.label("beast_down")
+        p.cp(0xEC)
+        p.when(.C) { p =>
+            // Give it time to look for the way down before the next one.
+            put(mut p, O_PATIENCE, 0)
+            // He's well below. Through the ledge it stands on, if he's near and it's only a ledge.
+            p.call("gap")
+            p.cp(36)
+            p.when(.C) { p =>
+                p.load("m_x")
+                p.add(8)
+                p.store("qx")
+                p.load("m_y")
+                p.add(16)
+                p.store("qy")
+                p.call("probe")
+                p.cp(LEDGE)
+                p.when(.Z) { p =>
+                    p.op([0x7D, 0xC6, 16, 0x6F, 0x7E])
+                    p.cp(SOLID)
+                    p.when(.C) { p =>
+                        p.load("m_y")
+                        p.add(6)
+                        p.store("m_y")
+                        p.a(0)
+                        p.jump("leap")
+                    }
+                }
+                // Rock. It goes the way it was walking until there's an edge.
+                put(mut p, O_ACROSS, 30)
+                pepper.knight.own(mut p, O_WAY)
+                p.op([0x7E])
+                p.store("m_dir")
+            }
+        }
+        p.a(76)
+        p.jump("leap")
+    }
+    p.cp(TIRED)
+    p.when(.Z) { p =>
+        p.load("m_wait")
+        p.cp_var("k_tired")
+        p.when(.Z) { p => p.call("beast_landed") }
+        p.jump("next_state")
+    }
+    p.cp(RUSH)
+    p.jump_if(.NZ, "next_state")
+    p.call("beast_flies")
+    p.ret_if(.C)
+    p.load("m_state")
+    p.test_a()
+    p.ret_if(.Z)
+    p.set("m_state", TIRED)
+    p.assign("m_wait", "k_tired")
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.a(4)
+    p.when(.NZ) { p => p.a(9) }
+    p.store("shake")
+    p.a(pepper.knight.sound_id("land"))
+    p.jump("say_world")
+
+    // The frame after it landed.
+    p.label("beast_landed")
+    // It hardly got anywhere: next it tries the other way round.
+    pepper.knight.own(mut p, O_FROM)
+    p.load("m_x")
+    p.op([0x96])
+    p.add(9)
+    p.cp(19)
+    p.when(.C) { p =>
+        p.call("gap")
+        p.cp(32)
+        p.when(.NC) { p =>
+            put(mut p, O_DETOUR, 80)
+            p.load("m_dir")
+            p.xor(1)
+            p.store("m_dir")
+        }
+    }
+    p.load("m_y")
+    p.add(23)
+    p.cp_var("py")
+    p.when(.C) { p =>
+        p.load("m_x")
+        p.add(8)
+        p.store("qx")
+        p.load("m_y")
+        p.add(16)
+        p.store("qy")
+        p.call("beast_breaks")
+    }
+    p.ret()
+
+    // Breaks the cell at (qx, qy) if it's weak, and says Z. A step that stopped at the room's edge looked at none.
+    p.label("beast_breaks")
+    p.load("room_right")
+    p.op([0x3D, 0x47])
+    p.load("m_x")
+    p.op([0x3D, 0xB8, 0x3E, 1])
+    p.when(.NC) { p =>
+        p.test_a()
+        p.ret()
+    }
+    p.call("probe")
+    p.cp(CRUMBLE)
+    p.ret_if(.NZ)
+    pepper.knight.call_far(mut p, "smash")
+    p.op([0xAF])
+    p.ret()
+
+    // One frame of a spring. `.C` while it's in the air.
+    p.label("beast_flies")
+    p.assign("go", "m_dir")
+    pepper.knight.own(mut p, O_ACROSS)
+    p.op([0x7E, 0x23])
+    p.call("beast_whole")
+    p.when(.NZ) { p =>
+        p.op([0xC5])
+        own(mut p, O_CROSSES)
+        p.op([0x37])
+        p.when(.Z) { p => p.call("beast_guard") }
+        p.op([0xC1])
+        p.when(.C) { p =>
+            let step = p.fresh()
+            p.label(step)
+            p.op([0xC5])
+            p.call("go_step")
+            p.op([0xC1])
+            p.when_else(.C, { p =>
+                p.op([0x05])
+                p.jump_if(.NZ, step)
+            }, { p => p.call("beast_breaks") })
+        }
+        // A web caught it.
+        p.load("m_state")
+        p.test_a()
+        p.ret_if(.Z)
+    }
+    p.jump("arc")
+
+    // A = B = how many whole pixels a speed of A sixteenths makes this frame, Z for none. HL = where the rest is kept.
+    p.label("beast_whole")
+    p.op([0x86, 0x47, 0xE6, 0x0F, 0x77, 0x78, 0xCB, 0x37, 0xE6, 0x0F, 0x47])
+    p.ret()
+
+    // Call it every calm frame with `rows` and `wide`. `.C` when the attack may start. When it hasn't had a chance for three
+    // seconds, or is sent at a candle on another floor, it springs instead, and the caller never gets its turn.
+    p.label("beast_calm")
+    p.call("beast_waits")
+    p.when_else(.C, { p =>
+        p.call("beast_turn")
+        p.ret_if(.NC)
+    }, { p =>
+        // `wants` turns it to face him, so the way it was walking is kept.
+        p.call("wants")
+        p.ret_if(.NC)
+        p.load("rows")
+        p.op([0x47])
+        p.load("py")
+        p.sub_var("m_y")
+        p.op([0x80, 0xCB, 0x20, 0xB8])
+        p.when(.C) { p =>
+            // Sent from too far away to hit him, it stays impatient.
+            p.call("gap")
+            p.op([0x47])
+            p.load("wide")
+            p.op([0xB8])
+            p.when(.NC) { p => put(mut p, O_PATIENCE, 0) }
+            p.op([0x37])
+            p.ret()
+        }
+    })
+    p.op([0xF1, 0x06, CROUCH, 0x0E, pepper.knight.sound_id("hopper")])
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.when(.NZ) { p => p.op([0x06, TOUGH_CROUCH]) }
+
+    // Crouches for B frames with warning C, then leaps at him.
+    p.label("beast_spring")
+    pepper.knight.own(mut p, O_WAY)
+    p.load("m_dir")
+    p.op([0x77])
+    pepper.knight.own(mut p, O_SPRINGS)
+    p.op([0x36, 1, 0x23, 0x36, AGAIN])
+    p.op([0xC5])
+    p.call("face_hero")
+    p.op([0xC1])
+    // Rears for B frames. Nobody hears warning C from off screen.
+    p.label("beast_rears")
+    p.set("m_state", REAR)
+    p.op([0x78])
+    p.store("m_wait")
+    p.op([0xC5])
+    p.call("in_view")
+    p.op([0xC1, 0x79])
+    p.jump_if(.C, "say_world")
+    p.ret()
+
+    // `.C` when it may attack now. Off screen it needn't ask: it's only on its way.
+    p.label("beast_turn")
+    p.call("in_view")
+    p.jump_if(.C, "may_attack")
+    p.op([0x37])
+    p.ret()
+
+    // Counts the frames since it saw him without a chance to attack. `.C` when that's too long.
+    p.label("beast_waits")
+    p.hl("more")
+    p.load("m_i")
+    p.op([0xC6, 8, 0x6F, 0x7E, 0xB7])
+    p.ret_if(.Z)
+    pepper.knight.own(mut p, O_PATIENCE)
+    p.op([0x34])
+    p.when(.Z) { p => p.op([0x35]) }
+    p.op([0x3E, IMPATIENT - 1, 0xBE])
+    p.ret()
+
+    // Two pixels forward. A pit ends the rush.
+    p.label("beast_lunge")
+    p.assign("go", "m_dir")
+    p.call("beast_guard")
+    p.when(.NC) { p =>
+        p.set("m_wait", 1)
+        p.ret()
+    }
+    p.call("go_step")
+    p.jump("go_step")
+
+    // Walks after him, down off ledges and up steps. It stops short of a pit, and only a spring takes it further up than two
+    // cells. Until it has seen him it goes back and forth.
+    p.label("beast_walk")
+    p.hl("more")
+    p.load("m_i")
+    p.op([0xC6, 8, 0x6F, 0x7E, 0xB7])
+    p.jump_if(.Z, "walk")
+    p.load("py")
+    p.add(40)
+    p.cp_var("m_y")
+    p.jump_if(.C, "walk")
+    p.load("k_pace")
+    p.op([0x47])
+    p.load("m_timer")
+    p.op([0xA0])
+    p.ret_if(.NZ)
+    own(mut p, O_DETOUR)
+    p.when(.NZ) { p =>
+        p.op([0x35])
+        p.jump("beast_walk_on")
+    }
+    p.load("m_y")
+    p.add(23)
+    p.cp_var("py")
+    p.jump_if(.C, "beast_walk_down")
+    p.call("gap")
+    p.cp(20)
+    p.ret_if(.C)
+    p.call("face_hero")
+    p.assign("go", "m_dir")
+    p.call("beast_guard")
+    p.ret_if(.NC)
+    p.call("go_step")
+    p.ret_if(.C)
+    p.jump("beast_steps_up")
+
+    // He's below. On from edge to edge until there's a way down. From a ledge right above him it soon jumps through.
+    p.label("beast_walk_down")
+    p.call("gap")
+    p.cp(32)
+    p.when(.C) { p =>
+        p.load("m_x")
+        p.add(8)
+        p.store("qx")
+        p.load("m_y")
+        p.add(16)
+        p.store("qy")
+        p.call("probe")
+        p.cp(LEDGE)
+        p.when(.Z) { p =>
+            pepper.knight.own(mut p, O_PATIENCE)
+            p.op([0x7E])
+            p.cp(IMPATIENT - 30)
+            p.when(.C) { p => p.op([0x36, IMPATIENT - 30]) }
+        }
+    }
+    p.label("beast_walk_on")
+    p.assign("go", "m_dir")
+    p.call("beast_guard")
+    p.when(.C) { p =>
+        p.call("go_step")
+        p.ret_if(.C)
+        p.call("beast_steps_up")
+        p.ret_if(.C)
+    }
+    p.load("m_dir")
+    p.xor(1)
+    p.store("m_dir")
+    p.ret()
+
+    // A wall stopped it. When that's one or two cells high it hops up, and can't hurt until it's down. `.C` when it does.
+    p.label("beast_steps_up")
+    p.load("m_x")
+    p.op([0x47])
+    p.load("room_right")
+    p.op([0xB8, 0x78])
+    p.when(.NZ) { p => p.test_a() }
+    p.when(.Z) { p =>
+        p.op([0xB7])
+        p.ret()
+    }
+    p.call("probe")
+    p.cp(SOLID)
+    p.op([0x3F])
+    p.ret_if(.NC)
+    // Room over its own head?
+    p.op([0xE5])
+    p.a(0xF4)
+    p.call("beast_open")
+    p.op([0xE1])
+    p.ret_if(.NC)
+    for power in [64u8, 90] {
+        p.op([0x7D, 0xD6, 16, 0x6F, 0x7E])
+        p.cp(SOLID)
+        p.a(power)
+        p.jump_if(.C, "beast_hops")
+    }
+    p.ret()
+    p.label("beast_hops")
+    p.call("leap")
+    put(mut p, O_SPRINGS, 2)
+    p.op([0x37])
+    p.ret()
+
+    // Keeps A pixels away, facing him, and otherwise walks.
+    p.label("beast_distance")
+    p.op([0x4F])
+    p.load("py")
+    p.sub_var("m_y")
+    p.add(40)
+    p.cp(64)
+    p.jump_if(.NC, "beast_walk")
+    p.op([0xC5])
+    p.call("gap")
+    p.op([0xC1, 0xB9])
+    p.when(.NC) { p =>
+        // Near enough already, if he's in sight.
+        p.sub(40)
+        p.op([0xB9])
+        p.jump_if(.NC, "beast_walk")
+        p.call("in_view")
+        p.jump_if(.NC, "beast_walk")
+        p.jump("face_hero")
+    }
+    p.call("face_hero")
+    p.load("k_pace")
+    p.op([0x47])
+    p.load("m_timer")
+    p.op([0xA0])
+    p.ret_if(.NZ)
+    p.load("m_dir")
+    p.xor(1)
+    p.store("go")
+    p.call("floor_ahead")
+    p.ret_if(.C)
+    p.jump("go_step")
+
+    // `.C` when a step towards `go` is safe: there's floor there, near or far below. Off the edge of a pit it isn't, unless
+    // it's over one already.
+    p.label("beast_guard")
+    p.call("floor_ahead")
+    p.when(.NC) { p =>
+        p.op([0x37])
+        p.ret()
+    }
+    p.call("beast_below")
+    p.ret_if(.C)
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.call("beast_below")
+    p.op([0x3F])
+    p.ret()
+
+    // `.C` when there's something to stand on below its feet at `qx`, before any spikes or hot wax.
+    p.label("beast_below")
+    p.load("m_y")
+    // The same, from the feet of somebody whose corner is at A.
+    p.label("beast_below_at")
+    p.op([0x4F])
+    p.load("room_bottom")
+    p.op([0x47])
+    p.load("qx")
+    p.op([0xCB, 0x37, 0xE6, 0x0F, 0x6F, 0x79])
+    p.op([0xC6, 16, 0xE6, 0xF0, 0xB5, 0x6F, 0x26, 0xC7])
+    p.label("beast_below_loop")
+    p.op([0x7E, 0xFE, SOLID, 0x3F])
+    p.ret_if(.C)
+    p.op([0x3D, 0xFE, 1])
+    p.ret_if(.C)
+    p.cp(3)
+    p.when(.NC) { p =>
+        p.op([0x7D, 0xC6, 16, 0x6F])
+        p.when(.NC) { p =>
+            p.op([0xE6, 0xF0, 0x4F, 0x78, 0xB9])
+            p.jump_if(.NC, "beast_below_loop")
+        }
+    }
+    p.op([0xB7])
+    p.ret()
+
+    // `.C` when nothing solid is A pixels below its corner, in the middle.
+    p.label("beast_open")
+    p.add_var("m_y")
+    p.store("qy")
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.call("probe")
+    p.cp(SOLID)
+    p.ret()
+
+    // `.C` when it could fall from here to his feet.
+    p.label("beast_drop_clear")
+    p.load("py")
+    p.op([0xE6, 0xF0, 0x47])
+    p.load("m_x")
+    p.add(8)
+    p.op([0xCB, 0x37, 0xE6, 0x0F, 0x4F])
+    p.load("m_y")
+    p.op([0xE6, 0xF0, 0xB1, 0x6F, 0x26, 0xC7])
+    p.label("beast_drop_loop")
+    p.op([0x7D, 0xE6, 0xF0, 0xB8, 0x3F])
+    p.ret_if(.C)
+    p.op([0x7E, 0xFE, SOLID])
+    p.ret_if(.NC)
+    p.op([0xFE, LEDGE])
+    p.when(.Z) { p =>
+        p.op([0xB7])
+        p.ret()
+    }
+    p.op([0x7D, 0xC6, 16, 0x6F])
+    p.jump("beast_drop_loop")
+
+    // `.C` when there's no rock between them, going by three points on the way.
+    p.label("beast_sees")
+    p.load("m_x")
+    p.op([0x47])
+    p.load("px")
+    p.op([0x80, 0x1F, 0x57])
+    p.load("m_y")
+    p.op([0x47])
+    p.load("py")
+    p.op([0x80, 0x1F, 0x5F])
+    p.op([0x7A])
+    p.call("beast_sees_at")
+    p.ret_if(.NC)
+    for at in [("m_x", "m_y"), ("px", "py")] {
+        p.load(at.1)
+        p.op([0x83, 0x1F, 0x4F])
+        p.load(at.0)
+        p.op([0x82, 0x1F, 0xD5, 0x59])
+        p.call("beast_sees_at")
+        p.op([0xD1])
+        p.ret_if(.NC)
+    }
+    p.ret()
+    p.label("beast_sees_at")
+    p.add(8)
+    p.store("qx")
+    p.op([0x7B])
+    p.add(4)
+    p.store("qy")
+    p.call("probe")
+    p.cp(SOLID)
+    p.ret()
+
+    // (D, E) = the speed that goes straight at him, B sixteenths a frame along the longer side.
+    p.label("beast_aim")
+    p.op([0x0E, 0])
+    p.load("px")
+    p.sub_var("m_x")
+    p.when(.C) { p => p.op([0x2F, 0x3C, 0xCB, 0xC1]) }
+    p.op([0x57])
+    p.load("py")
+    p.sub_var("m_y")
+    p.when(.C) { p => p.op([0x2F, 0x3C, 0xCB, 0xC9]) }
+    p.op([0x5F, 0x7A, 0xBB])
+    p.when(.C) { p => p.op([0x53, 0x5F, 0xCB, 0xD1]) }
+    p.op([0x7A, 0xB7])
+    p.when(.Z) { p => p.op([0x14]) }
+    // HL = the shorter side times B, then divided by the longer.
+    p.op([0xC5, 0x4A, 0x16, 0, 0x21, 0, 0, 0x3E, 8])
+    p.label("beast_aim_times")
+    p.op([0x29, 0xCB, 0x20])
+    p.when(.C) { p => p.op([0x19]) }
+    p.op([0x3D])
+    p.jump_if(.NZ, "beast_aim_times")
+    p.op([0x1E, 0xFF])
+    p.label("beast_aim_over")
+    p.op([0x1C, 0x7D, 0x91, 0x6F, 0x7C, 0xDE, 0, 0x67])
+    p.jump_if(.NC, "beast_aim_over")
+    p.op([0xC1, 0x50, 0xCB, 0x51])
+    p.when(.NZ) { p => p.op([0x7A, 0x53, 0x5F]) }
+    p.op([0xCB, 0x41])
+    p.when(.NZ) { p => p.op([0xAF, 0x92, 0x57]) }
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p => p.op([0xAF, 0x93, 0x5F]) }
+    p.ret()
+}

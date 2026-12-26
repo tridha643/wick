@@ -1,0 +1,630 @@
+/// Wick's run: the shuffle, what each door leads to, what each room pays, and everything the battery keeps.
+///
+/// A run is a chain of rooms for one area at a time. `graphs` says what kinds of room an area has and in what
+/// order. When you walk into an area, `rx_build` fills that chain from the pool, using nothing but the run's seed
+/// and what you held at that door, so a saved game only keeps the seed and builds the same rooms again.
+///
+/// The search can't fail. When the cartridge is built, `layout` works out every way of placing the shop and the
+/// side doors that has an answer, and one finished answer an area. The machine picks among the first, and falls
+/// back on the second if its search runs long.
+///
+/// `player` goes in bank 0: a short stub an entry point, and the clock. `data` goes anywhere in a switchable bank.
+/// The engine reads the answers from `run_` variables. Nothing here touches video, sprites or the hero.
+namespace pepper.knight_run
+
+// ---- the pool's numbers, as in FULL.md ----
+
+pub const LEFT: u8 = 0
+pub const RIGHT: u8 = 1
+pub const UP: u8 = 2
+pub const DOWN: u8 = 3
+pub const NO_SIDE: u8 = 0xFF
+
+pub const FIGHT: u8 = 0
+pub const AMBUSH: u8 = 1
+pub const FORK: u8 = 2
+pub const TREASURE: u8 = 3
+pub const TRIAL: u8 = 4
+pub const LAMP: u8 = 5
+pub const ENTRANCE: u8 = 6
+pub const SHRINE: u8 = 7
+pub const BOSS: u8 = 8
+pub const REST: u8 = 9
+pub const CHANDLER: u8 = 10
+pub const CHASE: u8 = 11
+pub const CROSSING: u8 = 12
+pub const OPENING: u8 = 13
+
+/// Ability bits, as in the engine's `abilities`.
+pub const DASH: u8 = 1
+pub const CLING: u8 = 2
+pub const WINGS: u8 = 4
+pub const FLARE: u8 = 8
+
+/// What the run needs to know about a room. Its number is its place in the list.
+@derive(Copy)
+pub struct Place {
+    pub area: u8, pub kind: u8,
+    pub enter: u8 = LEFT, pub leave: u8 = RIGHT, pub side: u8 = NO_SIDE,
+    pub needs: u8 = 0, pub side_needs: u8 = 0,
+    pub mirror: bool = true,
+}
+
+// ---- what the engine reads ----
+
+/// `run_exits`: a node number, SHUT, or TO_AREA plus the area the door leads to.
+pub const SHUT: u8 = 0xFF
+pub const TO_AREA: u8 = 0x80
+/// `run_locks`: ability bits still missing, or this when the room's Great Lamp is dark.
+pub const DARK_LAMP: u8 = 0x80
+
+/// `run_area` counts the Crossing as 0, then the five areas. The first run ever starts in this one.
+pub const OPENING_AREA: u8 = 6
+
+/// `run_reward` and `run_signs`.
+pub const PAYS_NOTHING: u8 = 0
+pub const PAYS_WEAPON: u8 = 1
+pub const PAYS_CHOICE: u8 = 2
+pub const PAYS_SHOP: u8 = 3
+pub const PAYS_OIL: u8 = 4
+pub const PAYS_ABILITY: u8 = 5
+pub const PAYS_SHARD: u8 = 6
+pub const PAYS_OILS: u8 = 7
+pub const PAYS_START: u8 = 8
+pub const PAYS_FORGE: u8 = 9
+pub const PAYS_WAX: u8 = 10
+
+/// Bits of `run_state`, one byte a node. The top four are the engine's, for caches and the like.
+pub const SEEN: u8 = 1
+pub const CLEARED: u8 = 2
+pub const TAKEN: u8 = 4
+
+/// Why something can't be had: A when an entry point returns without carry.
+pub const TOO_DEAR: u8 = 1
+pub const GONE: u8 = 2
+pub const HANDS_FULL: u8 = 3
+
+pub const NOTHING: u8 = 0xFF
+
+/// Oils. Bits of `run_oil_mask` in this order, the ninth in its second byte.
+pub const LONG_RUSH: u8 = 0
+pub const FIFTH_KILL: u8 = 1
+pub const FIRST_HIT: u8 = 2
+pub const FINISH_HEALS: u8 = 3
+pub const PIERCING: u8 = 4
+pub const ROLL_BURNS: u8 = 5
+pub const LONG_SMOULDER: u8 = 6
+pub const GREED: u8 = 7
+pub const LAST_SPARK: u8 = 8
+const OILS: u8 = 9
+
+/// Permanent upgrades.
+pub const TALLER_CANDLE: u8 = 0
+pub const DEEPER_GLOW: u8 = 1
+pub const START_CHOICE: u8 = 2
+pub const THIRD_ITEM: u8 = 3
+pub const KEEP_HALF: u8 = 4
+pub const LONGER_FLARES: u8 = 5
+pub const THIRD_CARD: u8 = 6
+pub const FIRST_OIL: u8 = 7
+const UPGRADES: u64 = 8
+
+/// `run_flare`: which one burns now, or NOTHING.
+pub const WILDFIRE: u8 = 0
+pub const WHITE_HEAT: u8 = 1
+pub const HARD_WAX: u8 = 2
+pub const QUICKSILVER: u8 = 3
+pub const MAGNET: u8 = 4
+const FLARES: u8 = 5
+/// `run_flare_time` counts down in steps of four frames, from `run_flare_full`: ten seconds, or fourteen with the upgrade.
+const FLARE_STEPS: u8 = 150
+const LONGER_STEPS: u8 = 60
+/// Frames a flare lies on the floor. The engine counts these.
+pub const FLARE_FADES: u64 = 480
+const FLARE_KILLS: u8 = 12
+const HARD_WAX_HITS: u8 = 3
+
+/// Bits of `run_blade_temper` and `run_ember_temper`. A weapon holds two.
+pub const BURNING: u8 = 0
+pub const GREEDY: u8 = 1
+pub const HUNGRY: u8 = 2
+pub const HEAVY: u8 = 3
+pub const BRIGHT: u8 = 4
+pub const KEEN: u8 = 5
+pub const ECHO: u8 = 6
+pub const BRITTLE: u8 = 7
+const HUNGRY_KILLS: u8 = 10
+
+/// For `run_score`. Points are kept two decimal digits a byte, highest first, so they print as they are.
+pub const POINTS_WEAK: u64 = 0x0010
+pub const POINTS_TOUGH: u64 = 0x0050
+pub const POINTS_SMOKE: u64 = 0x0100
+pub const POINTS_BOSS: u64 = 0x1000
+/// The bit of `run_prize` for a rest room's forge, once used.
+const FORGE_USED: u8 = 16
+
+/// Bits of `run_met`: what the player has come across, in any run. Until then it isn't there at all. LEARN.md has the order.
+/// The first rest room: oils, and points turning into wax.
+pub const MET_OILS: u8 = 1
+/// The first death: the cabinet and the shelf of candles.
+pub const MET_CABINET: u8 = 2
+/// The second area ever entered, not counting the same one twice.
+pub const MET_FLARES: u8 = 4
+pub const MET_FORGE: u8 = 8
+pub const MET_PRIZES: u8 = 16
+/// The third. Shards come with the trials.
+pub const MET_CHANDLER: u8 = 32
+pub const MET_TRIALS: u8 = 64
+/// A flare has been taken, so they no longer drop on the first kill of every room.
+pub const TOOK_FLARE: u8 = 128
+const FLARE_BITS: u8 = 4 | 128
+const SECOND_AREA: u8 = 1 | 4 | 8 | 16
+const THIRD_AREA: u8 = 32 | 64
+/// What must have been met before the cabinet sells each upgrade.
+const UPGRADE_NEEDS: [u8; 8] = [2, 2, 2, 2 | 32, 2, 2 | 4, 2 | 8, 2 | 1]
+
+/// What `run_kill` is told, and the bits of its answer.
+pub const KILL_TOUGH: u8 = 1
+pub const KILL_BY_EMBER: u8 = 2
+pub const KILL_FILLS_GLOW: u8 = 1
+pub const KILL_HEALS: u8 = 2
+pub const KILL_DROPS_WAX: u8 = 4
+
+// ---- tuning ----
+
+/// Weapons anyone may find. The rest join once found: Pin, Twin needles, Match spear, Spark, Scatter.
+const FIRST_POOL: u64 = 1 << pepper.knight_weapons.PIN.to_u64() | 1 << pepper.knight_weapons.NEEDLES.to_u64() | 1 << pepper.knight_weapons.MATCH.to_u64() | 1 << pepper.knight_weapons.SPARK_EMBER.to_u64() | 1 << pepper.knight_weapons.SCATTER_EMBER.to_u64()
+/// What a new game has met: Pin and Spark.
+const FIRST_FOUND: u64 = 1 << FIRST_BLADE.to_u64() | 1 << FIRST_EMBER.to_u64()
+const FIRST_BLADE: u8 = pepper.knight_weapons.PIN
+const FIRST_EMBER: u8 = pepper.knight_weapons.SPARK_EMBER
+const LONG_NEEDLE: u8 = pepper.knight_weapons.NEEDLE_EMBER
+const WAX_MINES: u8 = pepper.knight_weapons.MINES
+/// Bits of the weapons that go in the blade hand: the first eight.
+const BLADE_BITS: u64 = (1 << pepper.knight_weapons.BLADES) - 1
+
+/// One more in the first run ever.
+pub const HEALTH_FIRST: u8 = 5
+pub const GLOW_FIRST: u8 = 9
+const GLOW_STEP: u8 = 2
+const SHARDS_A_STEP: u8 = 4
+/// Wax for a fourth shard when the candle can't get taller.
+const SHARD_WAX: u8 = 40
+
+pub const WAX_WEAK: u8 = 1
+pub const WAX_TOUGH: u8 = 8
+pub const WAX_CACHE: u8 = 10
+pub const WAX_BOSS: u8 = 60
+pub const WAX_UNHURT: u8 = 15
+pub const WAX_PRIZE: u8 = 40
+pub const WAX_TREASURE: u8 = 30
+/// What a treasure room holds: one of these eight, all as likely.
+const TREASURES: [u8; 8] = [PAYS_WEAPON, PAYS_WEAPON, PAYS_WEAPON, PAYS_OIL, PAYS_OIL, PAYS_WAX, PAYS_WAX, PAYS_SHARD]
+pub const UNHURT_KILLS: u8 = 15
+
+/// The chandler's shelf, in the order `run_buy` counts: two weapons, a third, one health, one oil.
+const SHOP_PRICES: [u64; 5] = [25, 40, 55, 15, 50]
+const SHOP_AREAS: u64 = 5
+/// The very first death banks half of what was carried, and at least this many tens: the price of the first step of health.
+const FIRST_GIFT_TENS: u8 = 6
+const UPGRADE_PRICES: [[u64; 4]; 8] = [
+    [60, 240, 400, 650], [100, 220, 380, 0], [200, 0, 0, 0], [150, 0, 0, 0], [300, 0, 0, 0],
+    [180, 0, 0, 0], [220, 0, 0, 0], [350, 0, 0, 0],
+]
+
+/// How hard an area is on one of the four nights. Health and damage are in quarters: see `run_health` and `run_power`.
+@derive(Copy)
+struct Hardship { health: u8, pain: u8, level: u8, heal: u8 }
+
+/// `area` 0 to 5, `night` 0 to 3. Each Colder night an area's creatures are as tough as those one area on.
+priv fn hardship(area: u64, night: u64) -> Hardship {
+    let depth: [u64; 6] = [0, 0, 1, 1, 2, 3]
+    let pain: [[u8; 6]; 4] = [[1, 1, 1, 1, 1, 2], [1, 1, 1, 1, 2, 2], [1, 1, 2, 2, 2, 2], [1, 2, 2, 2, 2, 3]]
+    let better: [u64; 4] = [0, 1, 1, 2]
+    let heal: [u8; 4] = [3, 4, 4, 5]
+    Hardship {
+        health: (4 + 2 * (depth[area] + night)).to_u8(),
+        pain: pain[night][area],
+        level: std.num.min(5u64, 1 + depth[area] + better[night]).to_u8(),
+        heal: heal[night],
+    }
+}
+
+/// An area's chain. `fork` stands for three nodes: the fork, then the rooms behind its two doors.
+struct Graph {
+    path: str,
+    /// Abilities that open its side doors, or NOTHING when it has no such door.
+    treasure: u8, trial: u8,
+    boss_weapon: u8,
+    /// Seconds to beat for the first prize door.
+    target: u64,
+}
+
+priv fn graphs() -> [Graph; 5] {
+    [
+        Graph { path: "entrance fight fight fork ambush shrine lamp boss rest", treasure: 0, trial: NOTHING, boss_weapon: pepper.knight_weapons.WHIP, target: 240 },
+        Graph { path: "entrance fight climb fork ambush shrine fight lamp boss rest", treasure: DASH, trial: WINGS, boss_weapon: pepper.knight_weapons.HAMMER, target: 300 },
+        Graph { path: "entrance fight drop fork ambush shrine fight lamp boss rest", treasure: DASH, trial: CLING, boss_weapon: pepper.knight_weapons.JET_EMBER, target: 300 },
+        Graph { path: "entrance fight fight fork ambush shrine fight ambush lamp boss rest", treasure: CLING, trial: WINGS, boss_weapon: pepper.knight_weapons.MOTHS, target: 330 },
+        Graph { path: "entrance chase fight ambush chase lamp boss", treasure: FLARE, trial: NOTHING, boss_weapon: pepper.knight_weapons.CAP, target: 0 },
+    ]
+}
+
+// ---- sizes ----
+
+const MOST_NODES: u64 = 16
+/// The spare row of an area's slots describes the chandler, who may stand behind either door of a fork.
+const SHOP_SLOT: u64 = 15
+const MOST_ROWS: u64 = 48
+const MOST_ROOMS: u64 = 32
+const NO_FORK: u8 = 0x80
+/// Rooms the search may look at before it takes the finished answer.
+const PATIENCE: u8 = 160
+/// How a room's way out may meet the next one's way in: across from it, any way but straight back, or any way at all.
+/// Six fights an area leave few chains whose doors are all ACROSS: four in Rootwell with `stand_in`. An area with fewer
+/// than ENOUGH orders of rooms settles for NOT_BACK, which only rules out leaving by one side to appear at that same side.
+const ACROSS: u8 = 0
+const NOT_BACK: u8 = 1
+const ANY: u8 = 2
+const ENOUGH: u64 = 60
+/// Burnt candles, two bytes each, and where the last byte that moves along comes from and goes to.
+const SHELF: u64 = 8
+const SHELF_BYTES: u64 = SHELF * 2
+const SHELF_LAST: u64 = SHELF * 2 - 3
+const SHELF_END: u64 = SHELF * 2 - 1
+/// The same for their points, three bytes each.
+const POINTS_BYTES: u64 = SHELF * 3
+const POINTS_LAST: u64 = SHELF * 3 - 4
+const POINTS_END: u64 = SHELF * 3 - 1
+/// On the shelf in place of a killer, for a candle that beat the Snuffer.
+pub const WON: u8 = 0xFE
+const SAVE_VERSION: u8 = 2
+const SAVE_MARK: u8 = 'W'
+/// The two copies start 512 bytes apart.
+const SAVE_ROOM: u64 = 512
+
+/// `player`, `data` and the engine share these. `at` is the first of `MEMORY` free bytes; the engine keeps 0xC800 for them.
+/// Ones without `run_` replace the engine's own: delete them from `declare_memory`.
+pub const MEMORY: u64 = 512
+pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
+    let next = at
+    for item in [
+        // Kept for good.
+        ("run_saved", 0u64), ("run_version", 1), ("run_count", 1), ("abilities", 1), ("lit", 1), ("layout", 1), ("outfit", 1),
+        ("run_outfits", 1), ("run_night", 1), ("run_nights", 1), ("run_shards", 1), ("run_opened", 1), ("run_met", 1),
+        ("run_been", 1), ("run_up", UPGRADES),
+        ("run_bank", 4), ("run_banked", 4), ("smoke_wax", 4), ("run_smoke_area", 1), ("smoke_blade", 1), ("run_smoke_blade_level", 1),
+        ("run_smoke_blade_temper", 1), ("run_smoke_blade_kills", 1), ("run_smoke_ember", 1), ("run_smoke_ember_level", 1),
+        ("run_smoke_ember_temper", 1), ("run_smoke_ember_kills", 1), ("run_found", 2), ("run_shelf", SHELF * 2),
+        ("run_shelf_points", POINTS_BYTES), ("run_shelf_best", 1), ("run_best_points", 3), ("run_runs", 2),
+        ("run_wins", 1), ("run_kills", 3), ("run_total", 3), ("run_last_time", 2), ("run_best", 2), ("run_seed", 2),
+        // This run.
+        ("run_fresh", 0), ("run_area", 1), ("run_step", 1), ("run_visited", 1), ("run_node", 1), ("run_arrive", 1), ("run_branch", 1),
+        ("run_sold", 1), ("run_had", 1), ("run_knew", 1), ("run_held", 2), ("run_pool", 2), ("blade", 1), ("run_blade_level", 1),
+        ("run_blade_temper", 1), ("run_blade_kills", 1), ("ember", 1), ("run_ember_level", 1), ("run_ember_temper", 1),
+        ("run_ember_kills", 1), ("run_flare", 1), ("run_flare_time", 1), ("run_flare_hits", 1), ("run_flare_kills", 1),
+        ("run_points", 3), ("run_area_points", 3), ("wax", 4), ("run_oils", 3), ("run_spent", 1), ("run_fifth", 1), ("run_streak", 1), ("run_prize", 1),
+        ("run_time", 2), ("run_area_time", 2), ("run_state", MOST_NODES), ("run_saved_end", 0),
+        // Worked out again after loading. First, answers about the current node.
+        ("run_kind", 1), ("run_room", 1), ("run_flip", 1), ("run_enter", 1), ("run_leave", 1), ("run_side", 1),
+        ("run_exits", 4), ("run_locks", 4), ("run_signs", 4), ("run_reward", 1), ("run_offer", 4), ("run_prices", 10),
+        ("run_hard", 0), ("run_hits", 1), ("run_pain", 1), ("run_level", 1), ("run_heal", 1),
+        ("run_smoke_here", 1), ("run_gates", 1), ("run_options", 4), ("masks_max", 1), ("run_glow_max", 1), ("run_oil_mask", 2),
+        ("run_flare_full", 1), ("run_flare_due", 1), ("run_novice", 1), ("run_forge_open", 1), ("run_cards", 3),
+        ("run_points_wax", 2), ("run_new_outfit", 1), ("run_hurt_here", 1), ("run_warded", 1), ("run_ticks", 1), ("run_dust", 2), ("run_rng", 4),
+        // The builder's desk.
+        ("run_a", 0), ("run_end", 1), ("run_treasure", 1), ("run_trial", 1), ("run_lock_t", 1), ("run_lock_r", 1), ("run_fork", 1),
+        ("run_rows", 2), ("run_slots", 2), ("run_ranges", 2), ("run_plain", 2), ("run_dash", 2),
+        ("run_setup", 2), ("run_plan", 3), ("run_pays", 3), ("run_mask_t", 1), ("run_mask_r", 1), ("run_loose", 1),
+        ("run_slot", 1), ("run_first", 1), ("run_many", 1), ("run_want", 1), ("run_deny", 1), ("run_ask", 1), ("run_match", 1),
+        ("run_left", 1), ("run_row", 1), ("run_cursor", 1), ("run_keep", 1), ("run_canned", 1), ("run_came", 1), ("run_index", 1), ("run_swap", 1),
+        ("run_digits", 4), ("run_list_fresh", 1), ("run_list_all", 1), ("run_list", 16), ("run_used", MOST_ROOMS),
+        ("run_order", MOST_ROWS), ("run_nodes", MOST_NODES * 8), ("run_memory_end", 0),
+    ] {
+        p.place(item.0, next)
+        next += item.1
+    }
+    assert next <= at + MEMORY
+}
+
+// ---- working out each area when the cartridge is built ----
+
+@derive(Copy)
+struct Slot { kind: u8, want: u8 = NO_SIDE, gains: u8 = 0, col: u8 = 0xFF, row: u8 = 1, base: u8 = 0 }
+
+/// A room one way round.
+@derive(Copy)
+struct Row { room: u8, flip: u8, enter: u8, leave: u8, side: u8, twin: u8, needs: u8, side_needs: u8, kind: u8 }
+
+/// Which doors: `shop` is 0 for no chandler at the fork, or 1 or 2 for the door he is behind. Then the nodes with side doors.
+@derive(Copy)
+struct Plan { shop: u64, treasure: u64, trial: u64 }
+
+struct Layout {
+    end: u64, fork: u64, slots: Vec<Slot>, rows: Vec<Row>,
+    /// Nodes of the side rooms, or NOWHERE.
+    treasure: u64, trial: u64, lock_t: u8, lock_r: u8,
+    /// ACROSS, NOT_BACK or ANY.
+    facing: u8,
+}
+const NOWHERE: u64 = 0xFF
+
+priv fn other(side: u8, flip: bool) -> u8 { if flip && side <= RIGHT { side ^ 1 } else { side } }
+
+priv fn slots_of(area: u64, places: [Place]) -> Layout {
+    let l = Layout { end: 0, fork: NOWHERE, slots: [], rows: [], treasure: NOWHERE, trial: NOWHERE, lock_t: 0, lock_r: 0, facing: ACROSS }
+    if area == 0 || area == OPENING_AREA.to_u64() {
+        let kind = if area == 0 { CROSSING } else { OPENING }
+        for r in places { if r.kind == kind { l.slots.push(Slot { kind: kind, col: l.slots.len().to_u8() }) } }
+        l.end = l.slots.len()
+        return l
+    }
+    let g = graphs()[area - 1]
+    let gains: u8 = 0
+    let col: u8 = 0
+    for word in g.path.split(" ") {
+        let kind = match word {
+            "entrance" => ENTRANCE, "fight" | "climb" | "drop" => FIGHT, "fork" => FORK, "ambush" => AMBUSH, "shrine" => SHRINE,
+            "lamp" => LAMP, "boss" => BOSS, "rest" => REST, _ => CHASE,
+        }
+        let want = match word { "climb" => UP, "drop" => DOWN, _ => NO_SIDE }
+        l.slots.push(Slot { kind: kind, want: want, gains: gains, col: col })
+        col += 1
+        if kind == FORK {
+            l.fork = l.slots.len() - 1
+            for row in [0u8, 2] { l.slots.push(Slot { kind: FIGHT, gains: gains, col: col, row: row }) }
+            col += 1
+        }
+        if kind == SHRINE && area == 1 { gains = DASH }
+    }
+    l.end = l.slots.len()
+    if g.treasure != NOTHING {
+        l.treasure = l.slots.len()
+        l.lock_t = g.treasure
+        l.slots.push(Slot { kind: TREASURE, row: 2 })
+    }
+    if g.trial != NOTHING {
+        l.trial = l.slots.len()
+        l.lock_r = g.trial
+        l.slots.push(Slot { kind: TRIAL, row: 0 })
+    }
+    // Where each prize starts in the area's shuffled list of weapons, so no two rooms offer the same one.
+    let base: u8 = 0
+    for turn in [(AMBUSH, 2u8), (TREASURE, 1), (FIGHT, 3), (SHRINE, 2)] {
+        for i in 0..l.slots.len() {
+            if l.slots[i].kind == turn.0 && (turn.0 != FIGHT || (l.fork != NOWHERE && (i == l.fork + 1 || i == l.fork + 2))) {
+                l.slots.items.set(i, Slot { base: base, ..l.slots[i] })
+                base += turn.1
+            }
+        }
+    }
+    l
+}
+
+/// Every room of `kind` this area can use, each way round.
+priv fn add_rows(mut l: Layout, area: u64, places: [Place], kind: u8, mut twin: u8) {
+    let shared = kind == REST || kind == CHANDLER
+    let fixed = kind == CROSSING || kind == OPENING
+    let lock: u8 = if kind == TREASURE { l.lock_t } else if kind == TRIAL { l.lock_r } else { 0 }
+    for i in 0..places.len() {
+        let r = places[i]
+        if r.kind != kind || (!shared && !fixed && r.area.to_u64() != area) { continue }
+        if kind == FORK && r.side == NO_SIDE { continue }
+        // Side rooms may ask for what their door asks for, and the dash once Rootwell is behind you.
+        let reach = if area > 1 { lock | DASH } else { lock }
+        if (kind == TREASURE || kind == TRIAL) && r.needs & (reach ^ 0xFF) != 0 { continue }
+        if r.leave == NO_SIDE && !fixed && (kind == FIGHT || kind == AMBUSH || kind == FORK || kind == LAMP || kind == ENTRANCE || kind == SHRINE || kind == CHASE || kind == CHANDLER) { continue }
+        for flip in [false, true] {
+            if flip && (!r.mirror || fixed) { continue }
+            l.rows.push(Row {
+                room: i.to_u8(), flip: if flip { 1 } else { 0 }, enter: other(r.enter, flip), leave: other(r.leave, flip),
+                side: other(r.side, flip), twin: twin, needs: r.needs, side_needs: r.side_needs, kind: kind,
+            })
+        }
+        twin += 1
+    }
+}
+
+priv fn Layout.kind_at(l: Layout, plan: Plan, s: u64) -> u8 {
+    if l.fork != NOWHERE && plan.shop > 0 && s == l.fork + plan.shop { CHANDLER } else { l.slots[s].kind }
+}
+
+/// Bits of the sides a room may be entered by after leaving another by `side`. The machine's is `rx_facing`.
+priv fn Layout.beyond(l: Layout, side: u8) -> u8 {
+    match l.facing { ACROSS => bit(side ^ 1), NOT_BACK => bit(side) ^ 0x0F, _ => 0x0F }
+}
+
+/// Whether some room for a side door can be entered from the far side of it.
+priv fn Layout.meets(l: Layout, kind: u8, side: u8) -> bool {
+    if side == NO_SIDE { return false }
+    for r in l.rows { if r.kind == kind && l.beyond(side) & bit(r.enter) != 0 { return true } }
+    false
+}
+
+/// The same rules as `rx_try`, without its looking ahead.
+priv fn Layout.fits(l: Layout, plan: Plan, owned: u8, picked: [u64], n: u64) -> bool {
+    let s = picked.len()
+    let r = l.rows[n]
+    if r.kind != l.kind_at(plan, s) { return false }
+    for old in picked { if l.rows[old].twin == r.twin { return false } }
+    if l.slots[s].want != NO_SIDE && r.leave != l.slots[s].want { return false }
+    if r.needs & ((owned | l.slots[s].gains) ^ 0xFF) != 0 { return false }
+    if s > 0 {
+        let from = if l.fork != NOWHERE && s == l.fork + 2 { l.beyond(l.rows[picked[l.fork]].side) }
+            else if l.fork != NOWHERE && s == l.fork + 3 { l.beyond(l.rows[picked[l.fork + 1]].leave) & l.beyond(l.rows[picked[s - 1]].leave) }
+            else { l.beyond(l.rows[picked[s - 1]].leave) }
+        if from & bit(r.enter) == 0 { return false }
+    }
+    // Side doors are few, so they are kept for a slot further on that has to have one.
+    if r.side != NO_SIDE && s != plan.treasure && s != plan.trial {
+        for host in [plan.treasure, plan.trial] { if host != NOWHERE && host > s && l.kind_at(plan, host) == r.kind { return false } }
+    }
+    if s == plan.treasure && (r.side_needs & (l.lock_t ^ 0xFF) != 0 || !l.meets(TREASURE, r.side)) { return false }
+    if s == plan.trial && (r.side_needs & (l.lock_r ^ 0xFF) != 0 || !l.meets(TRIAL, r.side)) { return false }
+    true
+}
+
+priv fn Layout.fill(l: Layout, plan: Plan, owned: u8, mut picked: Vec<u64>, mut left: u64) -> bool {
+    if picked.len() == l.end { return true }
+    for n in 0..l.rows.len() {
+        if left == 0 { return false }
+        left -= 1
+        if l.fits(plan, owned, picked, n) {
+            picked.push(n)
+            if l.fill(plan, owned, mut picked, mut left) { return true }
+            picked.truncate(picked.len() - 1)
+        }
+    }
+    false
+}
+
+/// For each node, the sides it can be entered from with a way on to the end, not counting rooms already used.
+priv fn Layout.ways_in(l: Layout, owned: u8) -> Vec<u8> {
+    let ways: Vec<u8> = Vec.filled(l.end, 0u8)
+    for back in 0..l.end {
+        let s = l.end - 1 - back
+        for r in l.rows {
+            let branch = l.fork != NOWHERE && (s == l.fork + 1 || s == l.fork + 2)
+            if r.kind != l.slots[s].kind && !(branch && r.kind == CHANDLER) { continue }
+            if l.slots[s].want != NO_SIDE && r.leave != l.slots[s].want { continue }
+            if r.needs & ((owned | l.slots[s].gains) ^ 0xFF) != 0 { continue }
+            let next = if l.fork != NOWHERE && s == l.fork + 1 { s + 2 } else { s + 1 }
+            if next < l.end && ways[next] & l.beyond(r.leave) == 0 { continue }
+            if s == l.fork && ways[s + 2] & l.beyond(r.side) == 0 { continue }
+            ways.items.set(s, ways[s] | bit(r.enter))
+        }
+    }
+    ways
+}
+priv fn bit(side: u8) -> u8 { if side > 3 { 0 } else { 1u8 << side } }
+
+/// Sides a side room can be entered from.
+priv fn Layout.doors(l: Layout, kind: u8) -> u8 {
+    let out: u8 = 0
+    for r in l.rows { if r.kind == kind { out |= bit(r.enter) } }
+    out
+}
+
+/// Every plan with an answer, and one answer for the first of them.
+priv fn Layout.plans(l: Layout, owned: u8, mut answer: Vec<u64>) -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    let hosts_t: Vec<u64> = if l.treasure == NOWHERE { [NOWHERE] } else { [] }
+    let hosts_r: Vec<u64> = if l.trial == NOWHERE { [NOWHERE] } else { [] }
+    for s in 0..l.end {
+        let kind = l.slots[s].kind
+        if kind == FORK || kind == REST || kind == BOSS || (l.fork != NOWHERE && (s == l.fork + 1 || s == l.fork + 2)) { continue }
+        let holds_t = false
+        let holds_r = false
+        for r in l.rows {
+            if r.kind == kind && r.side_needs & (l.lock_t ^ 0xFF) == 0 && l.meets(TREASURE, r.side) { holds_t = true }
+            if r.kind == kind && r.side_needs & (l.lock_r ^ 0xFF) == 0 && l.meets(TRIAL, r.side) { holds_r = true }
+        }
+        if l.treasure != NOWHERE && holds_t { hosts_t.push(s) }
+        if l.trial != NOWHERE && holds_r { hosts_r.push(s) }
+    }
+    for shop in 0..if l.fork == NOWHERE { 1u64 } else { 3 } {
+        for t in hosts_t {
+            for r in hosts_r {
+                if t == r && t != NOWHERE { continue }
+                let plan = Plan { shop: shop, treasure: t, trial: r }
+                let picked: Vec<u64> = []
+                let left: u64 = 200000
+                if l.fill(plan, owned, mut picked, mut left) {
+                    if out.is_empty() { answer = picked.clone() }
+                    out.push(plan)
+                }
+            }
+        }
+    }
+    out
+}
+
+/// How many orders of rooms these plans can give, not counting mirrors, up to ENOUGH.
+priv fn Layout.orders(l: Layout, plans: [Plan], owned: u8) -> u64 {
+    let seen: Set<str> = Set.new()
+    for plan in plans {
+        let picked: Vec<u64> = []
+        let left: u64 = 20000
+        l.count(plan, owned, mut picked, mut left, mut seen)
+        if seen.len() >= ENOUGH { break }
+    }
+    seen.len()
+}
+priv fn Layout.count(l: Layout, plan: Plan, owned: u8, mut picked: Vec<u64>, mut left: u64, mut seen: Set<str>) {
+    if picked.len() == l.end {
+        let order = ""
+        for n in picked { order.push("${l.rows[n].room} ") }
+        seen.insert(order)
+        return
+    }
+    for n in 0..l.rows.len() {
+        if left == 0 || seen.len() >= ENOUGH { return }
+        left -= 1
+        if l.fits(plan, owned, picked, n) {
+            picked.push(n)
+            l.count(plan, owned, mut picked, mut left, mut seen)
+            picked.truncate(picked.len() - 1)
+        }
+    }
+}
+
+/// An area's rooms and plans, with rules dropped only when nothing satisfies them.
+struct Charted { layout: Layout, plans: Vec<Plan>, answer: Vec<u64> }
+
+priv fn chart(area: u64, places: [Place], owned: u8) -> Charted {
+    let l = slots_of(area, places)
+    let twin: u8 = 0
+    let kinds: Vec<u8> = []
+    for s in l.slots { if !kinds.contains(s.kind) { kinds.push(s.kind) } }
+    if l.fork != NOWHERE { kinds.push(CHANDLER) }
+    for kind in kinds { add_rows(mut l, area, places, kind, mut twin) }
+    assert l.rows.len() <= MOST_ROWS && twin.to_u64() <= MOST_ROOMS && l.slots.len() <= SHOP_SLOT
+    let answer: Vec<u64> = []
+    if area == 0 || area == OPENING_AREA.to_u64() {
+        for i in 0..l.end { answer.push(i) }
+        return Charted { layout: l, plans: [], answer: answer }
+    }
+    // Give up as little as possible: how doors face first, then one side door, then both.
+    let treasure = l.treasure
+    let trial = l.trial
+    let plans: Vec<Plan> = []
+    for keep in [(true, true), (true, false), (false, true), (false, false)] {
+        for facing in [ACROSS, NOT_BACK, ANY] {
+            if !plans.is_empty() && (facing != NOT_BACK || l.orders(plans, owned) >= ENOUGH) { continue }
+            l.treasure = if keep.0 { treasure } else { NOWHERE }
+            l.trial = if keep.1 { trial } else { NOWHERE }
+            l.facing = facing
+            plans = l.plans(owned, mut answer)
+        }
+        if !plans.is_empty() { break }
+    }
+    Charted { layout: l, plans: plans, answer: answer }
+}
+
+priv fn owns(area: u64, late: bool) -> u8 { if area > 1 || late { DASH } else { 0 } }
+
+/// What the pool can't do yet, in words for whoever draws the rooms. Only a line about too few rooms or nowhere to put a
+/// side door is something a player could notice.
+pub fn problems(places: [Place]) -> Vec<str> {
+    let out: Vec<str> = []
+    let names = ["the Crossing", "Rootwell", "the Belfry", "the Cistern", "Mothwood", "Snuffer's Hall"]
+    if chart(0, places, 0).answer.len() != 3 { out.push("the Crossing needs its three rooms: Rootwell and the Belfry, the sealed door, the Cistern and Mothwood") }
+    for r in places { if r.kind == REST && (r.side == NO_SIDE || r.leave == NO_SIDE) { out.push("a rest room needs two ways on: leave and side") } }
+    for area in 1..6u64 {
+        for late in [false, true] {
+            if late && area > 1 { continue }
+            let c = chart(area, places, owns(area, late))
+            let name = names[area]
+            let who = if area == 1 && !late { " before the dash" } else { "" }
+            if c.plans.is_empty() { out.push("$name$who has too few rooms to fill its path") }
+            else if c.plans[0].shop > 0 { out.push("$name$who has no path without a chandler") }
+            else if c.layout.facing == NOT_BACK { out.push("$name$who has under $ENOUGH orders of rooms whose doors all face each other, so any door may join another that doesn't send you straight back") }
+            else if c.layout.facing == ANY { out.push("$name$who has no path that never sends you straight back") }
+            let g = graphs()[area - 1]
+            if (g.treasure != NOTHING && c.layout.treasure == NOWHERE) || (g.trial != NOTHING && c.layout.trial == NOWHERE) {
+                out.push("$name$who has nowhere to put its side doors")
+            }
+        }
+    }
+    out
+}

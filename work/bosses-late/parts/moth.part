@@ -1,0 +1,579 @@
+
+// ---- the great moth ----
+//
+// A round is two dives, dust or wind between them, and a third dive that ends on the floor, folded and worn out: that's the
+// opening. Dust hangs, and a shot lights it: fire runs from mote to mote, and burns the moth if it's still near its own
+// trail. A slash stops a dive and brings it down early. At half health its wings put the room out: from then on there's
+// only the ground around the candle, and two eyes.
+
+const MOTH_HITS: u64 = 125
+
+// `boss_state`.
+const HOVERS: u8 = 0
+const ACTS: u8 = 1
+
+// What it's about to do, in `late_plan`'s tables.
+const DIVE: u8 = 0
+const EITHER: u8 = 1
+const DUST: u8 = 2
+const GUST: u8 = 3
+const LAND: u8 = 4
+
+/// Orders of a round: two dives and the third that lands, with dust or wind among them. The last three are for the dark.
+const ROUNDS: [[u8; 6]; 6] = [
+    [DIVE, EITHER, DIVE, LAND, 0, 0], [EITHER, DIVE, DIVE, LAND, 0, 0], [DIVE, DIVE, EITHER, LAND, 0, 0],
+    [DIVE, EITHER, DIVE, LAND, 0, 0], [EITHER, DIVE, EITHER, LAND, 0, 0], [EITHER, DIVE, DIVE, LAND, 0, 0],
+]
+
+/// What one burning mote does to it.
+const BURN: u8 = 6
+const DUST_DOES: u8 = pepper.knight.THROW_GHOST | pepper.knight.THROW_HARD | pepper.knight.THROW_FLICKERS
+/// Its body can be struck in any pose, in flight too.
+const BODY: u8 = 1
+
+/// Where the pictures that aren't in any pose are, among its own tiles. The second of each pair follows the first.
+const EYES_TILE: u8 = 26
+const DUST_TILE: u8 = 40
+const GUST_TILE: u8 = 44
+const BURN_TILE: u8 = 52
+priv fn moth_tile(n: u8) -> u8 { rig.tile(moth_rig().crowd, n) }
+
+priv fn moth_rig() -> rig.Rig {
+    rig.Rig {
+        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32],
+        stay: [("eyes", EYES_TILE), ("dust_1", DUST_TILE), ("dust_2", DUST_TILE + 2), ("gust_1", GUST_TILE), ("gust_2", GUST_TILE + 4), ("burn_2", BURN_TILE), ("burn_3", BURN_TILE + 4)],
+    }
+}
+
+priv fn moth(mut p: pepper.sm83.Asm) {
+    let r = moth_rig()
+    rig.next_bank(mut p)
+    rig.rig_tables(mut p, r)
+    for name in ["hover", "dive", "dust", "gust", "land", "death"] { rig.move_table(mut p, r, name, fair_move(MOTH, name, if name == "death" { 0 } else { BODY })) }
+    // It has been met before, most times: a shorter way in than the artist's.
+    let all = fair_move(MOTH, "enter", BODY)
+    let enter: Vec<rig.Step> = []
+    for i in 0..all.len() { if i < 9 || i > 20 { enter.push(all[i].clone()) } }
+    rig.move_table(mut p, r, "enter", enter)
+    // Knocked out of the air: it reels, drops, and lies there as if it had landed.
+    let land = fair_move(MOTH, "land", BODY)
+    let knocked = fair_move(MOTH, "hurt", BODY)
+    for i in 3..9u64 { knocked.push(land[i].clone()) }
+    for i in 12..land.len() { knocked.push(land[i].clone()) }
+    rig.move_table(mut p, r, "knocked", knocked)
+    // Half its health gone: great beats of its wings blow the room out.
+    let gust = fair_move(MOTH, "gust", BODY)
+    let out: Vec<rig.Step> = []
+    for i in 0..14u64 { out.push(gust[i].clone()) }
+    rig.move_table(mut p, r, "blows", out)
+    rig.rig_code(mut p, r)
+
+    p.label("moth_start")
+    p.load("boss_x")
+    p.op([0xC6, 8, 0x47, 0x0E, (FLOOR - 78).to_u8()])
+    p.call("moth_begin")
+    p.set("rig_min", 30)
+    p.set("rig_max", 226)
+    face_him(mut p)
+    p.set("boss_state", ACTS)
+    // The first round begins at its first beat.
+    p.set("late_beat", 0xFF)
+    rig.play(mut p, moth_rig(), "enter")
+    p.jump("moth_cues")
+
+    p.label("moth_think")
+    p.call("moth_motes")
+    p.load("boss_phase")
+    p.cp(2)
+    p.ret_if(.NZ)
+    p.call("moth_wind")
+    // Half health: whatever it was doing, it puts the room out.
+    p.load("boss_low")
+    p.op([0x47])
+    p.load("late_stage")
+    p.op([0xB8])
+    p.when_else(.NZ, { p =>
+        p.op([0x78])
+        p.store("late_stage")
+        p.set("late_fade", 1)
+        p.set("late_fade_wait", 30)
+        p.set("boss_state", ACTS)
+        p.set("late_kind", GUST)
+        p.set("late_beat", 0xFF)
+        p.set("late_twice", 0)
+        rig.play(mut p, moth_rig(), "blows")
+        rig.say(mut p, "blackout")
+    }, { p =>
+        p.call("moth_dark")
+        p.load("boss_state")
+        p.test_a()
+        p.when(.Z) { p => p.call("moth_glide") }
+        p.call("moth_rig")
+        p.load("rig_done")
+        p.test_a()
+        p.when(.NZ) { p => p.call("moth_ended") }
+    })
+    p.call("moth_cues")
+    // Where its weapon falls: between the thorns.
+    p.set("boss_y", (FLOOR - 16).to_u8())
+    p.load("rig_x_2")
+    p.sub(8)
+    p.cp(88)
+    p.when(.C) { p => p.a(88) }
+    p.cp(152)
+    p.when(.NC) { p => p.a(152) }
+    p.store("boss_x")
+    p.jump("moth_parts")
+
+    p.label("moth_ended")
+    p.load("boss_state")
+    p.test_a()
+    p.when(.Z) { p =>
+        rig.play(mut p, moth_rig(), "hover")
+        p.ret()
+    }
+    // In the dark a dive comes straight back.
+    p.load("late_twice")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0xAF])
+        p.store("late_twice")
+        face_him(mut p)
+        rig.play(mut p, moth_rig(), "dive")
+        rig.say(mut p, "moth_dive")
+        p.ret()
+    }
+
+    moth_plans(mut p)
+    moth_moves(mut p)
+    moth_looks(mut p)
+}
+
+/// What it does next, and flying to where that starts.
+priv fn moth_plans(mut p: pepper.sm83.Asm) {
+    // The next beat of the round, or a new round. No round is played twice running.
+    p.label("moth_next")
+    p.load("late_beat")
+    p.op([0x3C])
+    p.store("late_beat")
+    p.op([0x47, 0xB7])
+    p.jump_if(.Z, "moth_new_round")
+    p.load("late_kind")
+    p.cp(LAND)
+    p.when(.Z) { p =>
+        p.label("moth_new_round")
+        p.op([0xAF])
+        p.store("late_beat")
+        p.label("moth_other_round")
+        p.call("random")
+        p.and(3)
+        p.jump_if(.Z, "moth_other_round")
+        p.op([0x3D, 0x47])
+        p.load("boss_low")
+        p.test_a()
+        p.when(.NZ) { p => p.op([0x04, 0x04, 0x04]) }
+        p.load("late_plan")
+        p.op([0xB8])
+        p.jump_if(.Z, "moth_other_round")
+        p.op([0x78])
+        p.store("late_plan")
+    }
+    p.load("late_plan")
+    p.op([0x87, 0x4F, 0x87, 0x81, 0x4F])
+    p.load("late_beat")
+    p.op([0x81, 0x5F, 0x16, 0])
+    p.hl("moth_rounds")
+    p.op([0x19, 0x7E])
+    p.cp(EITHER)
+    p.when(.Z) { p =>
+        // Dust or wind, but never the same three times running.
+        p.call("random")
+        p.and(1)
+        p.op([0xC6, DUST, 0x47])
+        p.load("late_last")
+        p.op([0xB8])
+        p.when_else(.Z, { p =>
+            p.load("late_repeats")
+            p.op([0x3C])
+            p.store("late_repeats")
+            p.cp(2)
+            p.when(.NC) { p =>
+                p.op([0x78, 0xEE, 1, 0x47, 0xAF])
+                p.store("late_repeats")
+            }
+        }, { p => p.op([0xAF]); p.store("late_repeats") })
+        p.op([0x78])
+        p.store("late_last")
+    }
+    p.store("late_kind")
+    p.set("boss_state", HOVERS)
+    p.load("boss_low")
+    p.test_a()
+    p.a(26)
+    p.when(.NZ) { p => p.a(12) }
+    p.store("late_wait")
+    p.op([0xAF])
+    p.store("late_twice")
+    rig.play(mut p, moth_rig(), "hover")
+    p.ret()
+
+    p.label("moth_rounds")
+    for round in ROUNDS { p.op(round) }
+
+    // Flies to where its next attack starts, and starts it once it's there and in sight.
+    p.label("moth_glide")
+    p.load("px")
+    p.op([0xC6, 8, 0x47])
+    // Always from the middle's side of him: rolling at it never ends in the thorns, and its wind blows towards them.
+    p.cp(128)
+    p.op([0x3E, 0, 0x3F, 0x8F, 0xEE, 1])
+    p.store("late_side")
+    p.load("late_kind")
+    p.cp(LAND)
+    p.when(.Z) { p =>
+        // It comes down between the thorns.
+        p.op([0x78])
+        p.cp(104)
+        p.when(.C) { p => p.a(104) }
+        p.cp(153)
+        p.when(.NC) { p => p.a(152) }
+        p.op([0x47])
+    }
+    p.load("late_kind")
+    p.op([0x5F, 0x16, 0])
+    p.hl("moth_reach")
+    p.op([0x19, 0x4E])
+    // C = the goal: that far to its side of him, or to the other side when there's no room.
+    p.load("late_side")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.op([0x78, 0x91])
+        p.when(.C) { p => p.a(0) }
+        p.cp(34)
+        p.when(.C) { p => p.set("late_side", 1) }
+    }
+    p.load("late_side")
+    p.test_a()
+    p.when_else(.Z, { p => p.op([0x78, 0x91]) }, { p =>
+        p.op([0x78, 0x81])
+        p.when(.C) { p => p.a(0xFF) }
+        p.cp(224)
+        p.when(.NC) { p =>
+            p.op([0xAF])
+            p.store("late_side")
+            p.op([0x78, 0x91])
+        }
+    })
+    p.op([0x4F])
+    // But where he can see it: 16 to 144 pixels into the view.
+    p.load("cam_x")
+    p.op([0xC6, 16, 0xB9])
+    p.when(.NC) { p => p.op([0x4F]) }
+    p.op([0xC6, 128])
+    p.when(.C) { p => p.a(0xFF) }
+    p.op([0xB9])
+    p.when(.C) { p => p.op([0x4F]) }
+    p.op([0x79])
+    // Its speed leans towards a sixteenth of the way there, so it sets off and pulls up softly. A = pixels to go.
+    p.hl("rig_x_2")
+    p.op([0x96, 0x4F, 0x1F, 0xA9, 0x07, 0x79])
+    p.when(.C) { p =>
+        p.op([0xB7, 0xCB, 0x7F, 0x3E, 0x7F])
+        p.when(.Z) { p => p.a(0x81) }
+    }
+    p.store("late_goal")
+    p.op([0xCB, 0x7F])
+    p.when_else(.Z, { p =>
+        p.cp(34)
+        p.when(.NC) { p => p.a(34) }
+    }, { p =>
+        p.cp(0xDE)
+        p.when(.C) { p => p.a(0xDE) }
+    })
+    p.op([0x6F, 0x07, 0x9F, 0x67, 0x29, 0x29, 0x29, 0x29])
+    // HL = the speed it wants; the one it has is in `late_spare`, and closes an eighth of the gap.
+    p.load("late_spare")
+    p.op([0x4F])
+    p.load_at("late_spare", 1)
+    p.op([0x47, 0x7D, 0x91, 0x5F, 0x7C, 0x98])
+    for _ in 0..3u64 { p.op([0xCB, 0x2F, 0xCB, 0x1B]) }
+    p.op([0x57, 0x7B, 0x81])
+    p.store("late_spare")
+    p.op([0x4F, 0x7A, 0x88])
+    p.store_at("late_spare", 1)
+    p.op([0x47])
+    p.hl("rig_x")
+    p.op([0x7E, 0x81, 0x22, 0x7E, 0x88, 0x77])
+    p.tick_down("late_wait")
+    p.load("late_wait")
+    p.test_a()
+    p.ret_if(.NZ)
+    // Near enough, and he can see it.
+    p.load("late_goal")
+    p.add(14)
+    p.cp(29)
+    p.ret_if(.NC)
+    p.load("rig_x_2")
+    p.sub_var("cam_x")
+    p.sub(12)
+    p.cp(137)
+    p.ret_if(.NC)
+
+    // The attack: its pose and its sound on one frame.
+    p.set("boss_state", ACTS)
+    p.op([0xAF])
+    p.store("late_spare")
+    p.store_at("late_spare", 1)
+    face_him(mut p)
+    p.load("late_kind")
+    p.cp(DUST)
+    p.when(.Z) { p =>
+        rig.play(mut p, moth_rig(), "dust")
+        rig.say(mut p, "dust")
+        p.ret()
+    }
+    p.cp(GUST)
+    p.when(.Z) { p =>
+        rig.play(mut p, moth_rig(), "gust")
+        rig.say(mut p, "wings_push")
+        p.ret()
+    }
+    p.cp(LAND)
+    p.when(.Z) { p =>
+        p.set("late_down", 1)
+        rig.play(mut p, moth_rig(), "land")
+        rig.say(mut p, "moth_dive")
+        p.ret()
+    }
+    p.assign("late_twice", "boss_low")
+    rig.play(mut p, moth_rig(), "dive")
+    rig.say(mut p, "moth_dive")
+    p.ret()
+    // How far from him each of them starts.
+    p.data("moth_reach", [50, 0, 42, 56, 33])
+}
+
+/// What its moves do to the room, and what a blow does to it.
+priv fn moth_moves(mut p: pepper.sm83.Asm) {
+    p.label("moth_cues")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    rig.on(mut p, cue(MOTH, "dust")) { p =>
+        // One mote from under each wing.
+        for side in [(0xEEu8, 0xFFu8), (10, 1)] {
+            p.load("rig_x_2")
+            p.op([0xC6, side.0, 0x47])
+            p.load("rig_y_2")
+            p.op([0xC6, 18, 0x4F, 0x16, side.1, 0x1E, 7, 0x3E, pepper.knight.DUST])
+            p.call("throw")
+            p.when(.Z) { p => p.op([0x7D, 0xC6, 7, 0x6F, 0x36, DUST_DOES, 0x2C, 0x36, moth_tile(DUST_TILE), 0x2C, 0x36, pepper.knight.DANGER]) }
+        }
+        p.ret()
+    }
+    rig.on(mut p, cue(MOTH, "gust")) { p =>
+        p.set("late_push_wait", 24)
+        // A streak of air each beat, high and low in turn: life, x and y.
+        p.addr(0x21, "late_spare", 2)
+        p.op([0x36, 32, 0x2C])
+        p.load("rig_x_2")
+        p.op([0x47])
+        p.load("px")
+        p.op([0xC6, 8, 0xB8, 0x3E, 16])
+        p.when(.C) { p => p.a(0xE0) }
+        p.op([0x80, 0x22])
+        p.load("rig_left")
+        p.op([0xE6, 6, 0x87, 0x87, 0xC6, (FLOOR - 44).to_u8(), 0x77])
+        p.ret()
+    }
+    rig.on(mut p, cue(MOTH, "thud")) { p =>
+        p.set("shake", 10)
+        rig.say(mut p, "slam")
+        p.load("rig_x_2")
+        p.op([0xD6, 20])
+        p.store("fx_x")
+        p.set("fx_y", (FLOOR - 14).to_u8())
+        p.set("fx_kind", 3)
+        p.call("add_fx")
+        p.load("rig_x_2")
+        p.op([0xC6, 6])
+        p.store("fx_x")
+        p.jump("add_fx")
+    }
+    rig.on(mut p, cue(MOTH, "ash")) { p =>
+        p.load("rig_x_2")
+        p.store("qx")
+        p.load("rig_y_2")
+        p.op([0xD6, 12])
+        p.store("qy")
+        p.call("burst")
+        p.call("burst")
+        rig.say(mut p, "burn")
+        p.ret()
+    }
+    rig.on(mut p, cue(MOTH, "light")) { p => p.call("moth_lit") }
+    p.ret()
+
+    // Wind: it pushes him away from the moth, two frames in three, or three in four in the dark. A roll goes through it.
+    p.label("moth_wind")
+    p.hl("late_push_wait")
+    p.op([0x7E, 0xB7, 0xC8, 0x35])
+    p.load("roll_time")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("late_push_wait")
+    p.and(3)
+    p.ret_if(.Z)
+    p.load("boss_low")
+    p.op([0x47])
+    p.load("late_push_wait")
+    p.and(1)
+    p.op([0xB0])
+    p.ret_if(.Z)
+    face_him(mut p)
+    p.load("rig_face")
+    p.test_a()
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p, "step_right")
+        p.ret()
+    }
+    pepper.knight.call_far(mut p, "step_left")
+    p.ret()
+
+    // Shots light dust, dust lights dust, and fire near the moth burns it. Half of the motes each frame.
+    p.label("moth_motes")
+    p.load("throws_n")
+    p.test_a()
+    p.ret_if(.Z)
+    // The even motes on even frames: 0x80, 0xA0, 0xC0, 0xE0, or those plus 16.
+    p.load("frame")
+    p.op([0xE6, 1, 0xCB, 0x37, 0xF6, 0x80, 0x6F, 0x26, 0xDA])
+    p.label("moth_motes_loop")
+    p.op([0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xE5, 0x57, 0x2C, 0x46, 0x2C, 0x2C, 0x4E, 0x7D, 0xC6, 5, 0x6F, 0x7E, 0xE1])
+        p.cp(moth_tile(DUST_TILE))
+        p.when(.Z) { p => p.op([0xE5]); p.call("mote_meets_shots"); p.op([0xE1]) }
+        p.cp(moth_tile(BURN_TILE))
+        p.when(.Z) { p => p.op([0xE5]); p.call("mote_burns"); p.op([0xE1]) }
+        p.load("boss_phase")
+        p.cp(2)
+        p.ret_if(.NZ)
+    }
+    p.op([0x7D, 0xC6, 32, 0x6F])
+    p.jump_if(.NC, "moth_motes_loop")
+    p.ret()
+
+    // HL = a mote's bytes, (B, C) = its corner. Leaves A something that isn't a burning tile.
+    p.label("mote_meets_shots")
+    p.load("shots_n")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x11, 0x80, 0xC6])
+    p.label("mote_shot_loop")
+    p.op([0x1A, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xD5, 0x1C, 0x1A, 0x90, 0xC6, 12])
+        p.cp(25)
+        p.when(.C) { p =>
+            p.op([0x1C, 0x1A, 0x91, 0xC6, 13])
+            p.cp(28)
+            p.when(.C) { p =>
+                p.op([0xD1, 0xAF, 0x12])
+                p.call("light_mote")
+                p.op([0xAF])
+                p.ret()
+            }
+        }
+        p.op([0xD1])
+    }
+    p.op([0x7B, 0xC6, 8, 0x5F])
+    p.cp(0x80 + 48)
+    p.jump_if(.NZ, "mote_shot_loop")
+    p.op([0xAF])
+    p.ret()
+
+    // The mote at HL catches. Keeps B and C.
+    p.label("light_mote")
+    p.op([0x36, 16, 0x2C, 0x7E, 0xD6, 4, 0x77, 0x7D, 0xC6, 4, 0x6F, 0xAF, 0x22, 0x22])
+    p.op([0x2C, 0x36, moth_tile(BURN_TILE), 0x2C, 0x36, pepper.knight.DANGER | pepper.knight.PAIR, 0xC5])
+    rig.say(mut p, "burn")
+    p.op([0xC1])
+    p.ret()
+
+    // D = the frames it still burns. Once, early on, it lights its neighbours and burns the moth.
+    p.label("mote_burns")
+    p.op([0x7A, 0xE6, 0xFE])
+    p.cp(12)
+    p.ret_if(.NZ)
+    p.op([0x21, 0x80, 0xDA])
+    p.label("mote_spreads")
+    p.op([0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xE5, 0x7D, 0xC6, 8, 0x6F, 0x7E, 0xE1])
+        p.cp(moth_tile(DUST_TILE))
+        p.when(.Z) { p =>
+            p.op([0xE5, 0x2C, 0x7E, 0x90, 0xC6, 32, 0xFE, 65])
+            p.when(.C) { p =>
+                p.op([0x2C, 0x2C, 0x7E, 0x91, 0xC6, 32, 0xFE, 65])
+                p.when(.C) { p =>
+                    p.op([0xE1, 0xE5])
+                    p.call("light_mote")
+                }
+            }
+            p.op([0xE1])
+        }
+    }
+    p.op([0x7D, 0xC6, 16, 0x6F])
+    p.jump_if(.NZ, "mote_spreads")
+    p.op([0x78])
+    p.store("fx_x")
+    p.hl("rig_x_2")
+    p.op([0x96, 0xC6, 44, 0xFE, 73, 0xD0, 0x79])
+    p.store("fx_y")
+    p.hl("rig_y_2")
+    p.op([0x96, 0xC6, 48, 0xFE, 105, 0xD0])
+    p.op([0xAF])
+    p.store("part_i")
+    p.set("late_burn_ok", 1)
+    p.op([0x01, 0, BURN, 0x1E, 1])
+    pepper.knight.call_far(mut p, "tell_boss")
+    p.op([0xAF])
+    p.store("late_burn_ok")
+    p.ret()
+
+    // In flight a blow half counts. Knocked down, or by its own burning dust, it counts whole.
+    p.label("moth_hit")
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        // A slash met its dive: down it comes.
+        p.set("boss_state", ACTS)
+        p.op([0xAF])
+        p.store("late_twice")
+        p.store("late_down")
+        rig.play(mut p, moth_rig(), "knocked")
+        rig.say(mut p, "stagger")
+        p.hl("parts")
+        p.op([0xAF, 0x06, 40])
+        p.label("moth_unhurts")
+        p.op([0x22, 0x05])
+        p.jump_if(.NZ, "moth_unhurts")
+        p.ret()
+    }
+    p.load("late_burn_ok")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("rig_flags")
+    p.and(rig.OPEN)
+    p.when(.NZ) { p =>
+        // Worn out by its own dive, it takes double.
+        p.load("late_down")
+        p.test_a()
+        p.ret_if(.Z)
+        p.op([0xCB, 0x20])
+        p.ret()
+    }
+    p.op([0x04, 0xCB, 0x38])
+    p.ret()
+}
+

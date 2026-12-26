@@ -1,0 +1,10 @@
+valley of shields: diver 4.8s ringer 4.7s shield_bearer 5.2s   | slow -
+one lever~: lunger 3.3s spitter 2.3s tough_shield_bearer 1.4s   | slow -
+valley of shields~: diver 4.3s ringer 4.7s shield_bearer 5.3s   | slow -
+dry fountain: lunger 2.6s spitter 3.8s tough_shield_bearer 4.3s   | slow -
+between the shields: diver 4.8s needle_fly 3.7s shield_bearer 8.3s   | slow {'shield_bearer': (501, 500, 2, (172, 160), (239, 144), 1)}
+dry fountain~: lunger 10.0s spitter 10.0s tough_shield_bearer 3.7s   | slow {'spitter': (600, 599, 2, (105, 176), (239, 160), 0), 'lunger': (600, 599, 5, (105, 176), (239, 160), 7)}
+between the shields~: diver 4.9s needle_fly 6.4s shield_bearer 7.1s   | slow {'needle_fly': (384, 983, 1, (76, 106), (32, 160), 1), 'shield_bearer': (424, 1025, 2, (66, 160), (32, 160), 1)}
+the plank: acolyte 4.2s gunner 3.0s shield_bearer 4.0s tough_acolyte 4.2s   | slow -
+one lever: lunger 3.3s spitter 3.7s tough_shield_bearer 2.7s   | slow -
+the plank~: acolyte 3.2s gunner 4.0s shield_bearer 4.0s tough_acolyte 4.5s   | slow -

@@ -1,0 +1,242 @@
+"""Writes ../knight_hero.blood from the poses. After that the Blood text is the source; edit it by hand."""
+import sys
+from fighter import *
+from hero_round import MOODS
+import flames as FLM
+SIZES = (1, 2, 3, 4)                                                  # nearly out, half, tall, and doubled at WICKED
+BODY, HEADP, FIREP, STEELP = 0, 1, 2, 3
+PALN = {'body': 'BODY', 'head': 'HEAD', 'fire': 'FIRE', 'flame': 'FIRE', 'blade': 'STEEL', 'gun': 'STEEL', 'iron': 'STEEL', 'arc': 'FIRE'}
+def pin(an, cut=0):
+    a = np.zeros((40, 40), np.uint8)
+    for (x, y), c in blade(an).items(): a[y + 20, x + 20] = c
+    a, x, y = crop(a); a = a[:a.shape[0] - cut]; a, dx, dy = (np.zeros((1, 1)), 0, 0) if not a.any() else crop0(a); return a, x + dx - 20, y + dy - 20
+def crop0(a):
+    ys, xs = np.nonzero(a); return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()), int(ys.min())
+crop = crop0
+def grip(n, aim, y):
+    """The pin's picture for a hand at height y: its angle, and how many rows go so the tip never sinks into the floor."""
+    a, _, oy = pin(aim); return aim, 0 if n.startswith(AIRBORNE) else max(0, y + oy + a.shape[0])
+def grips(n):
+    g = F[n]
+    return [] if gun_of(n) else [(grip(n, aim, at[1]), at) for aim, at in ((g.aim, g.hand), (g.aim2, g.palm)) if aim is not None]
+ANGLES = sorted({k for n in F for k, _ in grips(n)}, key=lambda k: (k[0] % 360, k[1]))
+GUNN = ['right', 'up', 'down']
+
+
+def crop(a):
+    ys, xs = np.nonzero(a); return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()), int(ys.min())
+
+
+def line_of(spots, dy=0):
+    l = np.zeros(160, int)
+    for _, y in spots: l[y + dy + 80:y + dy + 96] += 1
+    return l
+
+
+def ways(a, x, y):
+    """Packings in feet coordinates, best first by sprites per line, then by count."""
+    out = {}
+    for w in packs(a):
+        w = tuple((q[0] + x, q[1] + y) for q in w); out[w] = (int(line_of(w).max()), len(w))
+    return sorted(out, key=out.get)
+
+
+def small(mood, i, size):
+    """Flames at three sizes, one sprite wide wherever the shape allows."""
+    if mood == 'out': return FL[f'out_{i + 1}', min(size, 3)].a
+    return FLM.one(mood, i, size)
+
+
+def high(ws):
+    """The packing whose sprites reach least far down, off the body's lines."""
+    return min(ws, key=lambda w: (int(line_of(w).max()), len(w), max(y for _, y in w)))
+flames = {}
+for m in MOODS:
+    for i in range(len(MOODS[m][0])):
+        for s in SIZES:
+            q, ox, oy = roll_flame(i, s) if m == 'roll' else (small(m, i, s), -8, -15); oy -= max(0, q.shape[0] - 16); a, x, y = crop(q)
+            ws = ways(a, x + ox, y + oy); two = [w for w in ws if len(w) <= 2]; flames[m, i, s] = (a, x + ox, y + oy, high(two or ws))
+blades = {}
+for an in ANGLES:
+    a, x, y = pin(*an); blades[an] = (a, x, y, ways(a, x, y))
+guns = {}
+for k in GUNN:
+    q, (gx, gy) = GUNS[k]; a, x, y = crop(q); guns[k] = (a, x - gx, y - gy, ways(a, x - gx, y - gy))
+arcs = {}
+for k, v in ARCS.items():
+    for i, (p, x, y) in enumerate(v):
+        a, cx, cy = crop(p.a); arcs[k, i] = (a, x + cx, y + cy, ways(a, x + cx, y + cy))
+
+shows = {}                                                            # frame -> the (mood, arc) pairs it is seen with
+for k, (mood, _, st) in A.items():
+    i = 0
+    for n, h in st:
+        for _ in range(h):
+            q = (i - STRIKE[k]) // 3 if k in ARCS else -1
+            shows.setdefault(n, set()).add((mood, (k, q) if 0 <= q < 3 else None)); i += 1
+
+pick_blade = {k: 0 for k in blades}; pick_arc = {k: 0 for k in arcs}; frames = {}
+def held_of(n):
+    """What the near hand and the far one hold: sprites, where, the table's row."""
+    if gun_of(n): return [(guns[gun_of(n)][3][0], F[n].hand, 32 + GUNN.index(gun_of(n)))]
+    return [(blades[k][3][pick_blade[k]], at, ANGLES.index(k)) for k, at in grips(n)]
+def flame_at(n):
+    g = F[n]
+    if n.startswith('roll'): return 0, 0
+    _, hx, hy = head_of(g); return hx + (5 if g.head[1] > 9 else 4), hy + (3 if g.look == 'out' else 0)
+def others(n):
+    """Line counts of everything drawn over or under this frame, for each way it is seen."""
+    out = []
+    for mood, arc_ in shows[n]:
+        l = np.zeros(160, int)
+        if mood and flame_at(n):
+            l = np.max([line_of(flames[mood, i, z][3], flame_at(n)[1]) for i in range(len(MOODS[mood][0])) if mood != 'roll' or i == int(n[-1]) - 1 for z in SIZES], 0)
+        if arc_: l = l + line_of(arcs[arc_][3][pick_arc[arc_]])
+        else:
+            for w, (hx, hy), _ in held_of(n): l = l + line_of(w, hy)
+        out.append(l)
+    return out
+def best(n, tries=10):
+    ls = [(k, *crop(a)[:1], *[c + o for c, o in zip(crop(a)[1:], (x, y))]) for k, a, x, y, _ in parts(n, None) if k in ('body', 'head', 'iron')]
+    opts = [ways(a, x, y) for _, a, x, y in ls]; rest = others(n); b = None
+    rng = np.random.default_rng(2)
+    for t in range(tries):
+        pick = [0] * len(ls) if t == 0 else [int(rng.integers(len(o))) for o in opts]
+        for _ in range(3):
+            for i, o in enumerate(opts):
+                base = sum((line_of(opts[j][p]) for j, p in enumerate(pick) if j != i), np.zeros(160, int))
+                pick[i] = min(range(len(o)), key=lambda q: (max(int((base + line_of(o[q]) + r).max()) for r in rest), len(o[q])))
+        tot = sum(line_of(opts[j][p]) for j, p in enumerate(pick))
+        k = (max(int((tot + r).max()) for r in rest), sum(len(opts[j][p]) for j, p in enumerate(pick)))
+        if b is None or k < b[0]: b = (k, [(*l, opts[j][p]) for j, (l, p) in enumerate(zip(ls, pick))])
+    return b
+order = [n for v in A.values() for n, _ in v[2]]; order = list(dict.fromkeys(order))
+assert set(order) == set(F), set(F) - set(order)
+for n in order: frames[n] = best(n)
+def total(): return sum(max(0, b[0][0] - 6) for b in frames.values())
+for m, i, s in list(flames):                                          # a flame too: slide its sprites up, off the body's lines
+    hit = [n for n in order if frames[n][0][0] > 6 and any(q[0] == m for q in shows[n])]
+    if not hit: continue
+    a, x, y, w0 = flames[m, i, s]; had = (sum(max(0, frames[n][0][0] - 6) for n in hit), w0, {n: frames[n] for n in hit})
+    for w in ways(a, x, y):
+        if len(w) > 2 or w == w0: continue
+        flames[m, i, s] = (a, x, y, w); r = {n: best(n) for n in hit}; t = sum(max(0, b[0][0] - 6) for b in r.values())
+        if t < had[0]: had = (t, w, r)
+    flames[m, i, s] = (a, x, y, had[1]); frames.update(had[2])
+for k in list(arcs):                                                  # and the packings of an arc
+    on = [n for n in order if any(a == k for _, a in shows[n])]
+    if all(frames[n][0][0] <= 6 for n in on): continue
+    bestq = (99,)
+    for q in range(len(arcs[k][3])):
+        pick_arc[k] = q; r = {n: best(n, 40) for n in on}; t = (sum(max(0, b[0][0] - 6) for b in r.values()), len(arcs[k][3][q]))
+        if t < bestq[:2]: bestq = (*t, q, r)
+        if t[0] == 0: break
+    pick_arc[k] = bestq[2]; frames.update(bestq[3]); print(k, bestq[:3])
+for n in order: frames[n] = best(n, 30)
+worst = {n: b[0] for n, b in frames.items() if b[0][0] > 5}
+print('over 5 a line:', worst)
+print('most sprites in a frame:', max(b[0][1] for b in frames.values()), 'sprites in all:', sum(b[0][1] for b in frames.values()))
+print('flames', max(len(v[3]) for v in flames.values()), 'blades', max(len(v[3][0]) for v in blades.values()), 'arcs', max(len(v[3][0]) for v in arcs.values()))
+def art(name, a, note=''):
+    return (f'/// {note}\n' if note else '') + f'const {name}: str = """\n' + '\n'.join('    ' + ''.join('.123'[v] for v in r) for r in a) + '\n    """\n'
+def spots(w): return '[' + ', '.join(f'({x}, {y})' for x, y in w) + ']'
+def part(name, pal, x, y, w): return f'part({pal}, {name}, {x}, {y}, {spots(w)})'
+out = [open('hero_head.blood.txt').read()]
+names = {}
+def const(name, a, note=''):
+    k = (a.shape, a.tobytes())
+    if k not in names: names[k] = name; out.append(art(name, a, note))
+    return names[k]
+fr = []
+for n in order:
+    g = F[n]; ps = []
+    for k, a, x, y, w in frames[n][1]:
+        c = f'HEAD_{(g.look or "up").upper()}' if False else None
+        name = {'body': n.upper(), 'iron': 'GUN_BEHIND', 'fire': n.upper() + '_FIRE', 'flame': n.upper() + '_FIRE'}.get(k)
+        if k == 'head':
+            hk = next(h for h, v in HEAD.items() if (crop(v)[0].shape == a.shape and (crop(v)[0] == a).all())); name = 'HEAD_' + hk.upper()
+        ps.append(part(const(name, a), PALN[k], x, y, w))
+    h = held_of(n); fl = flame_at(n)
+    if h and g.aim is None and not gun_of(n): h = [(0, 0, 'NONE')] + h          # only the far hand holds something
+    hold = f'({g.hand[0]}, {g.hand[1]}), {h[0][2] if h else "NONE"}, ({g.palm[0]}, {g.palm[1]}), {h[1][2] if len(h) > 1 else "NONE"}'
+    fr.append(f'        frame("{n}", [{", ".join(ps)}],\n            {f"({fl[0]}, {fl[1]})" if fl else "NO_FLAME"}, {hold}, ({g.neck[0]}, {g.neck[1]})),')
+fb = []
+for m in MOODS:
+    for i in range(len(MOODS[m][0])):
+        for s in SIZES[:3]:
+            a, x, y, w = flames[m, i, s]; fb.append(f'        part(FIRE, {const(f"FLAME_{m.upper()}_{i + 1}_{s}", a)}, {x}, {y}, {spots(w)}),')
+fb += [f'        part(FIRE, {const(f"FLAME_{m.upper()}_{i + 1}_4", q[0])}, {q[1]}, {q[2]}, {spots(q[3])}),' for m in MOODS for i in range(len(MOODS[m][0])) for q in [flames[m, i, 4]]]
+bb = [f'        part(STEEL, {const(f"PIN_{k}", blades[an][0])}, {blades[an][1]}, {blades[an][2]}, {spots(blades[an][3][pick_blade[an]])}),' for k, an in enumerate(ANGLES)]
+gb = [f'        part(STEEL, {const(f"GUN_{k.upper()}", guns[k][0])}, {guns[k][1]}, {guns[k][2]}, {spots(guns[k][3][0])}),' for k in GUNN]
+ab = [f'        part(FIRE, {const(f"ARC_{k[0][-1].upper()}_{k[1] + 1}", v[0])}, {v[1]}, {v[2]}, {spots(v[3][pick_arc[k]])}),' for k, v in arcs.items()]
+nl = '\n'
+out.append(f'''// ---- the tables ----
+
+/// Every pose, in the order of the animations that use it.
+fn frames() -> Vec<Frame> {{
+    [
+{nl.join(fr)}
+    ]
+}}
+
+/// Flame pictures: mood by mood, each step nearly out, half and tall. Then every step again, doubled. Offsets are from a frame's `flame` point.
+fn flames() -> Vec<Part> {{
+    [
+{nl.join(fb)}
+    ]
+}}
+
+/// The pin, one picture per angle, some cut short where the tip would sink into the floor. Offsets are from the hand. In degrees, 0 level ahead and 90 straight down: {', '.join(str(a % 360) + (f' less {c}' if c else '') for a, c in ANGLES)}.
+fn blades() -> Vec<Part> {{
+    [
+{nl.join(bb)}
+    ]
+}}
+
+/// The ember gun level, pointing up and pointing down. Offsets are from the hand.
+fn guns() -> Vec<Part> {{
+    [
+{nl.join(gb)}
+    ]
+}}
+
+/// The slashes: three pictures each for the first, second and third cut. Offsets are from the feet.
+fn arcs() -> Vec<Part> {{
+    [
+{nl.join(ab)}
+    ]
+}}
+
+fn moods() -> Vec<Mood> {{
+    [
+{nl.join(f'        Mood {{ name: "{m}", steps: {len(v[0])}, hold: {v[1]} }},' for m, v in MOODS.items())}
+    ]
+}}
+
+fn animations() -> Vec<Animation> {{
+    [
+{nl.join(f'        Animation {{ name: "{k}", mood: "{m or ""}", loops: {"true" if l else "false"}, arc: {list(ARCS).index(k) * 3 if k in ARCS else "NONE"}, strike: {STRIKE.get(k, 0)}, steps: [{", ".join(f"({chr(34)}{n}{chr(34)}, {h})" for n, h in st)}] }},' for k, (m, l, st) in A.items())}
+    ]
+}}
+''')
+B, Hd, Fi, _ = LOOKS['suit']
+rgb = lambda p: ', '.join(f'rgb({r}, {g_}, {b})' for r, g_, b in p)
+out.append(f'''/// Palettes BODY, HEAD, FIRE and STEEL for an outfit, 32 bytes in the order the palette port takes them.
+/// Outfit 0 is the black suit.
+pub fn palettes(outfit: u64) -> Vec<u8> {{
+    assert outfit < OUTFITS
+    let out: Vec<u8> = []
+    for c in [
+        0u16, {rgb(B)},
+        0, {rgb(Hd)},
+        0, {rgb(Fi)},
+        0, {rgb(STEEL)},
+    ] {{
+        out.push((c & 255).to_u8())
+        out.push((c >> 8).to_u8())
+    }}
+    out
+}}
+''')
+out.append(open('hero_tail.blood.txt').read())
+open('../knight_hero.blood', 'w').write('\n'.join(out))

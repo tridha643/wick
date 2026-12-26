@@ -1,0 +1,52 @@
+/// The first three bosses. ENGINE.md says what a boss may call and what each routine is given, and `knight_rig.blood` how the rig
+/// that plays their parts is used. Here are only the brains: which move comes next, and what happens on each cue.
+///
+/// Every boss has a bank of its own: tables, then the code that reads them.
+namespace pepper.knight_bosses
+
+pub fn bosses() -> Vec<pepper.knight.Boss> {
+    [
+//BOSSES
+    ]
+}
+
+pub fn emit(mut p: pepper.sm83.Asm) {
+//EMIT
+}
+
+// ---- what they share ----
+
+// In `boss_ram` of each: the last attack, and how many since the last opening.
+const LAST: u64 = 0
+const SINCE: u64 = 1
+
+/// Picks one of three attacks and jumps to `NAME_go_N`: never the same twice running, and the one that leaves an opening at least
+/// every third time. The first of a fight is always `first`. `NAME_note` marks A as the attack under way.
+priv fn choose(mut p: pepper.sm83.Asm, name: str, first: u8, opener: u8, third: u8) {
+    p.load_at("boss_ram", LAST)
+    p.op([0x4F, 0xB7])
+    p.jump_if(.Z, "${name}_go_$first")
+    p.load_at("boss_ram", SINCE)
+    p.cp(2)
+    p.jump_if(.NC, "${name}_go_$opener")
+    p.op([0xC5])
+    p.call("random")
+    p.op([0xC1, 0x0F, 0x79])
+    p.when(.C) { p =>
+        p.cp(opener)
+        p.jump_if(.NZ, "${name}_go_$opener")
+        p.jump("${name}_go_$first")
+    }
+    p.cp(first)
+    p.jump_if(.Z, "${name}_go_$third")
+    p.cp(third)
+    p.jump_if(.Z, "${name}_go_$first")
+    p.jump("${name}_go_$third")
+
+    p.label("${name}_note")
+    p.store("boss_state")
+    p.store_at("boss_ram", LAST)
+    p.addr(0x21, "boss_ram", SINCE)
+    p.op([0x34])
+    p.ret()
+}

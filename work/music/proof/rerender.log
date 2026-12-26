@@ -1,0 +1,17 @@
+same-frame theft, exact row release OK [(0, 'noise'), (12, 'pulse'), (12, 'noise'), (24, 'noise'), (36, 'noise')]
+on-row pulse release, stop/restart, 900 warning pairs under repeated kill/crit/attack and 30 hurt overrides OK
+11 other ROM scores identical after decoding
+UserWarning: Using SDL2 binaries from pysdl2-dll 2.32.10
+UserWarning: Using SDL2 binaries from pysdl2-dll 2.32.10
+belfry-dark.wav 32 42.861 -25.85 -8.67
+belfry-lit.wav 32 42.861 -25.28 -8.67
+cistern-dark.wav 32 51.434 -25.91 -9.04
+cistern-lit.wav 32 51.434 -25.57 -9.42
+approved/rootwell-dark.wav matches
+approved/rootwell-fight.wav matches
+approved/rootwell-lit.wav matches
+areas/album/belfry-dark.wav matches
+areas/album/belfry-lit.wav matches
+areas/album/cistern-dark.wav matches
+areas/album/cistern-lit.wav matches
+

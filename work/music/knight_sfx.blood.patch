@@ -1,0 +1,105 @@
+--- a/knight_sfx.blood
++++ b/knight_sfx.blood
+@@ -294,25 +294,8 @@
+         p.set("burst_wait", 0)
+         p.call("fx_thud")
+     }
+-    // music_tick has just reloaded the timer on a new row. Percussion only takes idle noise.
+-    p.load("wicked")
+-    p.test_a()
+-    p.ret_if(.Z)
+-    p.load("noise")
+-    p.test_a()
+-    p.ret_if(.NZ)
+-    p.load("mu_wait")
+-    p.test_a()
+-    p.ret_if(.Z)
+-    p.cp_var("mu_speed")
+-    p.ret_if(.NZ)
+-    p.load("mu_rows")
+-    p.and(3)
+-    p.cp(3)
+-    p.jump_if(.Z, "fx_kick")
+-    p.cp(1)
+-    p.jump_if(.Z, "fx_snare")
+-    p.jump("fx_hat")
++    // Let effects expire or start first. Borrow only the rows and voices still free.
++    p.jump("mu_borrow")
+ 
+     // Arbitrate pulse and noise independently so a quieter effect can use a free voice.
+     for voice in [("pulse", 0x12u8), ("noise", 0x21)] {
+@@ -382,6 +365,65 @@
+         }
+         p.op([0x73, 0x23, 0x72])
+         p.ret()
++    }
++
++    p.label("mu_borrow")
++    p.load("mu_wait")
++    p.cp_var("mu_speed")
++    p.ret_if(.NZ)
++    p.load("quiet_wait")
++    p.test_a()
++    p.ret_if(.NZ)
++    for voice in ["pulse", "noise"] {
++        p.load(voice)
++        p.cp(8)
++        p.ret_if(.NC)
++    }
++    p.load("pulse")
++    p.test_a()
++    p.when(.Z) { p => p.call("mu_pluck") }
++    p.load("noise")
++    p.test_a()
++    p.ret_if(.NZ)
++    p.load("mu_kit")
++    p.test_a()
++    p.ret_if(.Z)
++    p.op([0x87, 0x5F, 0x16, 0])
++    p.hl("mu_instruments")
++    p.label("mu_drum_on")
++    p.op([0x19, 0x2A, 0xE0, 0x21, 0x7E, 0xE0, 0x22])
++    p.io(0x23, 0x80)
++    p.ret()
++
++    p.label("mu_pluck")
++    p.load("mu_comp")
++    p.test_a()
++    p.ret_if(.Z)
++    p.op([0x47, 0xCB, 0x7F])
++    p.when(.NZ) { p =>
++        p.load("mu_light")
++        p.test_a()
++        p.ret_if(.Z)
++    }
++    p.op([0x78])
++    p.and(63)
++    p.sub(16)
++    p.op([0x87, 0x5F, 0x16, 0])
++    p.hl("mu_instruments")
++    p.label("mu_comp_on")
++    p.op([0x2A, 0xE0, 0x11, 0x7E, 0xE0, 0x12])
++    p.hl("mu_comp_pitch")
++    p.op([0x19, 0x2A, 0xE0, 0x13, 0x7E, 0xE0, 0x14])
++    p.ret()
++
++    // Duty/envelope for comp, then envelope/polynomial pairs for K S h g w.
++    p.data("mu_instruments", [0x80, 0x32, 0x81, 0x54, 0x61, 0x25, 0x11, 0x12, 0x31, 0x35, 0x31, 0x12])
++    // C3 to B4. Keep the small lookup local so there is no extra bank swap.
++    p.label("mu_comp_pitch")
++    for hz in [130813u64,138591,146832,155563,164814,174614,184997,195998,207652,220000,233082,246942,
++               261626,277183,293665,311127,329628,349228,369994,391995,415305,440000,466164,493883] {
++        let pitch = 2048 - (131072000 + hz / 2) / hz
++        p.op([(pitch & 255).to_u8(), (pitch >> 8 | 0x80).to_u8()])
+     }
+ 
+     pitches(mut p)
+@@ -424,7 +466,7 @@
+     p.ret()
+ 
+     // Share keys across songs. Each row starts with two tonic-based octaves.
+-    p.data("fx_song_keys", [0, 1, 2, 3, 4, 5, 6, 6, 7, 6, 6, 6])
++    p.data("fx_song_keys", [0, 1, 2, 3, 4, 5, 6, 6, 7, 6, 6, 6, 6, 2, 3, 4, 7, 1, 6])
+     let minor = [0u64, 2, 3, 5, 7, 8, 10, 12]
+     let dorian = [0u64, 2, 3, 5, 7, 9, 10, 12]
+     let major = [0u64, 2, 4, 5, 7, 9, 11, 12]

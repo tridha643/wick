@@ -1,0 +1,4790 @@
+/// Wick's run: the shuffle, what each door leads to, what each room pays, and everything the battery keeps.
+///
+/// A run is a chain of rooms for one area at a time. `graphs` says what kinds of room an area has and in what
+/// order. When you walk into an area, `rx_build` fills that chain from the pool, using nothing but the run's seed
+/// and what you held at that door, so a saved game only keeps the seed and builds the same rooms again.
+///
+/// The search can't fail. When the cartridge is built, `layout` works out every way of placing the shop and the
+/// side doors that has an answer, and one finished answer an area. The machine picks among the first, and falls
+/// back on the second if its search runs long.
+///
+/// `player` goes in bank 0: a short stub an entry point, and the clock. `data` goes anywhere in a switchable bank.
+/// The engine reads the answers from `run_` variables. Nothing here touches video, sprites or the hero.
+namespace pepper.knight_run
+
+// ---- the pool's numbers, as in FULL.md ----
+
+pub const LEFT: u8 = 0
+pub const RIGHT: u8 = 1
+pub const UP: u8 = 2
+pub const DOWN: u8 = 3
+pub const NO_SIDE: u8 = 0xFF
+
+pub const FIGHT: u8 = 0
+pub const AMBUSH: u8 = 1
+pub const FORK: u8 = 2
+pub const TREASURE: u8 = 3
+pub const TRIAL: u8 = 4
+pub const LAMP: u8 = 5
+pub const ENTRANCE: u8 = 6
+pub const SHRINE: u8 = 7
+pub const BOSS: u8 = 8
+pub const REST: u8 = 9
+pub const CHANDLER: u8 = 10
+pub const CHASE: u8 = 11
+pub const CROSSING: u8 = 12
+pub const OPENING: u8 = 13
+
+/// Ability bits, as in the engine's `abilities`.
+pub const DASH: u8 = 1
+pub const CLING: u8 = 2
+pub const WINGS: u8 = 4
+pub const FLARE: u8 = 8
+
+/// What the run needs to know about a room. Its number is its place in the list.
+@derive(Copy)
+pub struct Place {
+    pub area: u8, pub kind: u8,
+    pub enter: u8 = LEFT, pub leave: u8 = RIGHT, pub side: u8 = NO_SIDE,
+    pub needs: u8 = 0, pub side_needs: u8 = 0,
+    pub mirror: bool = true,
+}
+
+// ---- what the engine reads ----
+
+/// `run_exits`: a node number, SHUT, or TO_AREA plus the area the door leads to.
+pub const SHUT: u8 = 0xFF
+pub const TO_AREA: u8 = 0x80
+/// `run_locks`: ability bits still missing, or this when the room's Great Lamp is dark.
+pub const DARK_LAMP: u8 = 0x80
+
+/// `run_area` counts the Crossing as 0, then the five areas. The first run ever starts in this one.
+pub const OPENING_AREA: u8 = 6
+
+/// `run_reward` and `run_signs`.
+pub const PAYS_NOTHING: u8 = 0
+pub const PAYS_WEAPON: u8 = 1
+pub const PAYS_CHOICE: u8 = 2
+pub const PAYS_SHOP: u8 = 3
+pub const PAYS_OIL: u8 = 4
+pub const PAYS_ABILITY: u8 = 5
+pub const PAYS_SHARD: u8 = 6
+pub const PAYS_OILS: u8 = 7
+pub const PAYS_START: u8 = 8
+pub const PAYS_FORGE: u8 = 9
+pub const PAYS_WAX: u8 = 10
+
+/// Bits of `run_state`, one byte a node. The top four are the engine's, for caches and the like.
+pub const SEEN: u8 = 1
+pub const CLEARED: u8 = 2
+pub const TAKEN: u8 = 4
+
+/// Why something can't be had: A when an entry point returns without carry.
+pub const TOO_DEAR: u8 = 1
+pub const GONE: u8 = 2
+pub const HANDS_FULL: u8 = 3
+
+pub const NOTHING: u8 = 0xFF
+
+/// Oils. Bits of `run_oil_mask` in this order, the ninth in its second byte.
+pub const LONG_RUSH: u8 = 0
+pub const FIFTH_KILL: u8 = 1
+pub const FIRST_HIT: u8 = 2
+pub const FINISH_HEALS: u8 = 3
+pub const PIERCING: u8 = 4
+pub const ROLL_BURNS: u8 = 5
+pub const LONG_SMOULDER: u8 = 6
+pub const GREED: u8 = 7
+pub const LAST_SPARK: u8 = 8
+const OILS: u8 = 9
+
+/// Permanent upgrades.
+pub const TALLER_CANDLE: u8 = 0
+pub const DEEPER_GLOW: u8 = 1
+pub const START_CHOICE: u8 = 2
+pub const THIRD_ITEM: u8 = 3
+pub const KEEP_HALF: u8 = 4
+pub const LONGER_FLARES: u8 = 5
+pub const THIRD_CARD: u8 = 6
+pub const FIRST_OIL: u8 = 7
+const UPGRADES: u64 = 8
+
+/// `run_flare`: which one burns now, or NOTHING.
+pub const WILDFIRE: u8 = 0
+pub const WHITE_HEAT: u8 = 1
+pub const HARD_WAX: u8 = 2
+pub const QUICKSILVER: u8 = 3
+pub const MAGNET: u8 = 4
+const FLARES: u8 = 5
+/// `run_flare_time` counts down in steps of four frames, from `run_flare_full`: ten seconds, or fourteen with the upgrade.
+const FLARE_STEPS: u8 = 150
+const LONGER_STEPS: u8 = 60
+/// Frames a flare lies on the floor. The engine counts these.
+pub const FLARE_FADES: u64 = 480
+const FLARE_KILLS: u8 = 12
+const HARD_WAX_HITS: u8 = 3
+
+/// Bits of `run_blade_temper` and `run_ember_temper`. A weapon holds two.
+pub const BURNING: u8 = 0
+pub const GREEDY: u8 = 1
+pub const HUNGRY: u8 = 2
+pub const HEAVY: u8 = 3
+pub const BRIGHT: u8 = 4
+pub const KEEN: u8 = 5
+pub const ECHO: u8 = 6
+pub const BRITTLE: u8 = 7
+const HUNGRY_KILLS: u8 = 10
+
+/// For `run_score`. Points are kept two decimal digits a byte, highest first, so they print as they are.
+pub const POINTS_WEAK: u64 = 0x0010
+pub const POINTS_TOUGH: u64 = 0x0050
+pub const POINTS_SMOKE: u64 = 0x0100
+pub const POINTS_BOSS: u64 = 0x1000
+/// The bit of `run_prize` for a rest room's forge, once used.
+const FORGE_USED: u8 = 16
+
+/// Bits of `run_met`: what the player has come across, in any run. Until then it isn't there at all. LEARN.md has the order.
+/// The first rest room: oils, and points turning into wax.
+pub const MET_OILS: u8 = 1
+/// The first death: the cabinet and the shelf of candles.
+pub const MET_CABINET: u8 = 2
+/// The second area ever entered, not counting the same one twice.
+pub const MET_FLARES: u8 = 4
+pub const MET_FORGE: u8 = 8
+pub const MET_PRIZES: u8 = 16
+/// The third. Shards come with the trials.
+pub const MET_CHANDLER: u8 = 32
+pub const MET_TRIALS: u8 = 64
+/// A flare has been taken, so they no longer drop on the first kill of every room.
+pub const TOOK_FLARE: u8 = 128
+const FLARE_BITS: u8 = 4 | 128
+const SECOND_AREA: u8 = 1 | 4 | 8 | 16
+const THIRD_AREA: u8 = 32 | 64
+/// What must have been met before the cabinet sells each upgrade.
+const UPGRADE_NEEDS: [u8; 8] = [2, 2, 2, 2 | 32, 2, 2 | 4, 2 | 8, 2 | 1]
+
+/// What `run_kill` is told, and the bits of its answer.
+pub const KILL_TOUGH: u8 = 1
+pub const KILL_BY_EMBER: u8 = 2
+pub const KILL_FILLS_GLOW: u8 = 1
+pub const KILL_HEALS: u8 = 2
+pub const KILL_DROPS_WAX: u8 = 4
+
+// ---- tuning ----
+
+/// Weapons anyone may find. The rest join once found: Pin, Twin needles, Match spear, Spark, Scatter.
+const FIRST_POOL: u64 = 1 << pepper.knight_weapons.PIN.to_u64() | 1 << pepper.knight_weapons.NEEDLES.to_u64() | 1 << pepper.knight_weapons.MATCH.to_u64() | 1 << pepper.knight_weapons.SPARK_EMBER.to_u64() | 1 << pepper.knight_weapons.SCATTER_EMBER.to_u64()
+/// What a new game has met: Pin and Spark.
+const FIRST_FOUND: u64 = 1 << FIRST_BLADE.to_u64() | 1 << FIRST_EMBER.to_u64()
+const FIRST_BLADE: u8 = pepper.knight_weapons.PIN
+const FIRST_EMBER: u8 = pepper.knight_weapons.SPARK_EMBER
+const LONG_NEEDLE: u8 = pepper.knight_weapons.NEEDLE_EMBER
+const WAX_MINES: u8 = pepper.knight_weapons.MINES
+/// Bits of the weapons that go in the blade hand: the first eight.
+const BLADE_BITS: u64 = (1 << pepper.knight_weapons.BLADES) - 1
+
+/// One more in the first run ever.
+pub const HEALTH_FIRST: u8 = 5
+pub const GLOW_FIRST: u8 = 9
+const GLOW_STEP: u8 = 2
+const SHARDS_A_STEP: u8 = 4
+/// Wax for a fourth shard when the candle can't get taller.
+const SHARD_WAX: u8 = 40
+
+pub const WAX_WEAK: u8 = 1
+pub const WAX_TOUGH: u8 = 8
+pub const WAX_CACHE: u8 = 10
+pub const WAX_BOSS: u8 = 60
+pub const WAX_UNHURT: u8 = 15
+pub const WAX_PRIZE: u8 = 40
+pub const WAX_TREASURE: u8 = 30
+/// What a treasure room holds: one of these eight, all as likely.
+const TREASURES: [u8; 8] = [PAYS_WEAPON, PAYS_WEAPON, PAYS_WEAPON, PAYS_OIL, PAYS_OIL, PAYS_WAX, PAYS_WAX, PAYS_SHARD]
+pub const UNHURT_KILLS: u8 = 15
+
+/// The chandler's shelf, in the order `run_buy` counts: two weapons, a third, one health, one oil.
+const SHOP_PRICES: [u64; 5] = [25, 40, 55, 15, 50]
+const SHOP_AREAS: u64 = 5
+/// The very first death banks half of what was carried, and at least this many tens: the price of the first step of health.
+const FIRST_GIFT_TENS: u8 = 6
+const UPGRADE_PRICES: [[u64; 4]; 8] = [
+    [60, 240, 400, 650], [100, 220, 380, 0], [200, 0, 0, 0], [150, 0, 0, 0], [300, 0, 0, 0],
+    [180, 0, 0, 0], [220, 0, 0, 0], [350, 0, 0, 0],
+]
+
+/// How hard an area is on one of the four nights. Health and damage are in quarters: see `run_health` and `run_power`.
+@derive(Copy)
+struct Hardship { health: u8, pain: u8, level: u8, heal: u8 }
+
+/// `area` 0 to 5, `night` 0 to 3. Each Colder night an area's creatures are as tough as those one area on.
+priv fn hardship(area: u64, night: u64) -> Hardship {
+    let depth: [u64; 6] = [0, 0, 1, 1, 2, 3]
+    let pain: [[u8; 6]; 4] = [[1, 1, 1, 1, 1, 2], [1, 1, 1, 1, 2, 2], [1, 1, 2, 2, 2, 2], [1, 2, 2, 2, 2, 3]]
+    let better: [u64; 4] = [0, 1, 1, 2]
+    let heal: [u8; 4] = [3, 4, 4, 5]
+    Hardship {
+        health: (4 + 2 * (depth[area] + night)).to_u8(),
+        pain: pain[night][area],
+        level: std.num.min(5u64, 1 + depth[area] + better[night]).to_u8(),
+        heal: heal[night],
+    }
+}
+
+/// An area's chain. `fork` stands for three nodes: the fork, then the rooms behind its two doors.
+struct Graph {
+    path: str,
+    /// Abilities that open its side doors, or NOTHING when it has no such door.
+    treasure: u8, trial: u8,
+    boss_weapon: u8,
+    /// Seconds to beat for the first prize door.
+    target: u64,
+}
+
+priv fn graphs() -> [Graph; 5] {
+    [
+        Graph { path: "entrance fight fight fork ambush shrine lamp boss rest", treasure: 0, trial: NOTHING, boss_weapon: pepper.knight_weapons.WHIP, target: 240 },
+        Graph { path: "entrance fight climb fork ambush shrine fight lamp boss rest", treasure: DASH, trial: WINGS, boss_weapon: pepper.knight_weapons.HAMMER, target: 300 },
+        Graph { path: "entrance fight drop fork ambush shrine fight lamp boss rest", treasure: DASH, trial: CLING, boss_weapon: pepper.knight_weapons.JET_EMBER, target: 300 },
+        Graph { path: "entrance fight fight fork ambush shrine fight ambush lamp boss rest", treasure: CLING, trial: WINGS, boss_weapon: pepper.knight_weapons.MOTHS, target: 330 },
+        Graph { path: "entrance chase fight ambush chase lamp boss", treasure: FLARE, trial: NOTHING, boss_weapon: pepper.knight_weapons.CAP, target: 0 },
+    ]
+}
+
+// ---- sizes ----
+
+const MOST_NODES: u64 = 16
+/// The spare row of an area's slots describes the chandler, who may stand behind either door of a fork.
+const SHOP_SLOT: u64 = 15
+const MOST_ROWS: u64 = 48
+const MOST_ROOMS: u64 = 32
+const NO_FORK: u8 = 0x80
+/// Rooms the search may look at before it takes the finished answer.
+const PATIENCE: u8 = 160
+/// How a room's way out may meet the next one's way in: across from it, any way but straight back, or any way at all.
+/// Six fights an area leave few chains whose doors are all ACROSS: four in Rootwell with `stand_in`. An area with fewer
+/// than ENOUGH orders of rooms settles for NOT_BACK, which only rules out leaving by one side to appear at that same side.
+const ACROSS: u8 = 0
+const NOT_BACK: u8 = 1
+const ANY: u8 = 2
+const ENOUGH: u64 = 60
+/// Burnt candles, two bytes each, and where the last byte that moves along comes from and goes to.
+const SHELF: u64 = 8
+const SHELF_BYTES: u64 = SHELF * 2
+const SHELF_LAST: u64 = SHELF * 2 - 3
+const SHELF_END: u64 = SHELF * 2 - 1
+/// The same for their points, three bytes each.
+const POINTS_BYTES: u64 = SHELF * 3
+const POINTS_LAST: u64 = SHELF * 3 - 4
+const POINTS_END: u64 = SHELF * 3 - 1
+/// On the shelf in place of a killer, for a candle that beat the Snuffer.
+pub const WON: u8 = 0xFE
+const SAVE_VERSION: u8 = 2
+const SAVE_MARK: u8 = 'W'
+/// The two copies start 512 bytes apart.
+const SAVE_ROOM: u64 = 512
+
+/// `player`, `data` and the engine share these. `at` is the first of `MEMORY` free bytes; the engine keeps 0xC800 for them.
+/// Ones without `run_` replace the engine's own: delete them from `declare_memory`.
+pub const MEMORY: u64 = 512
+pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
+    let next = at
+    for item in [
+        // Kept for good.
+        ("run_saved", 0u64), ("run_version", 1), ("run_count", 1), ("abilities", 1), ("lit", 1), ("layout", 1), ("outfit", 1),
+        ("run_outfits", 1), ("run_night", 1), ("run_nights", 1), ("run_shards", 1), ("run_opened", 1), ("run_met", 1),
+        ("run_been", 1), ("run_up", UPGRADES),
+        ("run_bank", 4), ("run_banked", 4), ("smoke_wax", 4), ("run_smoke_area", 1), ("smoke_blade", 1), ("run_smoke_blade_level", 1),
+        ("run_smoke_blade_temper", 1), ("run_smoke_blade_kills", 1), ("run_smoke_ember", 1), ("run_smoke_ember_level", 1),
+        ("run_smoke_ember_temper", 1), ("run_smoke_ember_kills", 1), ("run_found", 2), ("run_shelf", SHELF * 2),
+        ("run_shelf_points", POINTS_BYTES), ("run_shelf_best", 1), ("run_best_points", 3), ("run_runs", 2),
+        ("run_wins", 1), ("run_kills", 3), ("run_total", 3), ("run_last_time", 2), ("run_best", 2), ("run_seed", 2),
+        // This run.
+        ("run_fresh", 0), ("run_area", 1), ("run_step", 1), ("run_visited", 1), ("run_node", 1), ("run_arrive", 1), ("run_branch", 1),
+        ("run_sold", 1), ("run_had", 1), ("run_knew", 1), ("run_held", 2), ("run_pool", 2), ("blade", 1), ("run_blade_level", 1),
+        ("run_blade_temper", 1), ("run_blade_kills", 1), ("ember", 1), ("run_ember_level", 1), ("run_ember_temper", 1),
+        ("run_ember_kills", 1), ("run_flare", 1), ("run_flare_time", 1), ("run_flare_hits", 1), ("run_flare_kills", 1),
+        ("run_points", 3), ("run_area_points", 3), ("wax", 4), ("run_oils", 3), ("run_spent", 1), ("run_fifth", 1), ("run_streak", 1), ("run_prize", 1),
+        ("run_time", 2), ("run_area_time", 2), ("run_state", MOST_NODES), ("run_saved_end", 0),
+        // Worked out again after loading. First, answers about the current node.
+        ("run_kind", 1), ("run_room", 1), ("run_flip", 1), ("run_enter", 1), ("run_leave", 1), ("run_side", 1),
+        ("run_exits", 4), ("run_locks", 4), ("run_signs", 4), ("run_reward", 1), ("run_offer", 4), ("run_prices", 10),
+        ("run_hard", 0), ("run_hits", 1), ("run_pain", 1), ("run_level", 1), ("run_heal", 1),
+        ("run_smoke_here", 1), ("run_gates", 1), ("run_options", 4), ("masks_max", 1), ("run_glow_max", 1), ("run_oil_mask", 2),
+        ("run_flare_full", 1), ("run_flare_due", 1), ("run_novice", 1), ("run_forge_open", 1), ("run_cards", 3),
+        ("run_points_wax", 2), ("run_new_outfit", 1), ("run_hurt_here", 1), ("run_warded", 1), ("run_ticks", 1), ("run_dust", 2), ("run_rng", 4),
+        // The builder's desk.
+        ("run_a", 0), ("run_end", 1), ("run_treasure", 1), ("run_trial", 1), ("run_lock_t", 1), ("run_lock_r", 1), ("run_fork", 1),
+        ("run_rows", 2), ("run_slots", 2), ("run_ranges", 2), ("run_plain", 2), ("run_dash", 2),
+        ("run_setup", 2), ("run_plan", 3), ("run_pays", 3), ("run_mask_t", 1), ("run_mask_r", 1), ("run_loose", 1),
+        ("run_slot", 1), ("run_first", 1), ("run_many", 1), ("run_want", 1), ("run_deny", 1), ("run_ask", 1), ("run_match", 1),
+        ("run_left", 1), ("run_row", 1), ("run_cursor", 1), ("run_keep", 1), ("run_canned", 1), ("run_came", 1), ("run_index", 1), ("run_swap", 1),
+        ("run_digits", 4), ("run_list_fresh", 1), ("run_list_all", 1), ("run_list", 16), ("run_used", MOST_ROOMS),
+        ("run_order", MOST_ROWS), ("run_nodes", MOST_NODES * 8), ("run_memory_end", 0),
+    ] {
+        p.place(item.0, next)
+        next += item.1
+    }
+    assert next <= at + MEMORY
+}
+
+// ---- working out each area when the cartridge is built ----
+
+@derive(Copy)
+struct Slot { kind: u8, want: u8 = NO_SIDE, gains: u8 = 0, col: u8 = 0xFF, row: u8 = 1, base: u8 = 0 }
+
+/// A room one way round.
+@derive(Copy)
+struct Row { room: u8, flip: u8, enter: u8, leave: u8, side: u8, twin: u8, needs: u8, side_needs: u8, kind: u8 }
+
+/// Which doors: `shop` is 0 for no chandler at the fork, or 1 or 2 for the door he is behind. Then the nodes with side doors.
+@derive(Copy)
+struct Plan { shop: u64, treasure: u64, trial: u64 }
+
+struct Layout {
+    end: u64, fork: u64, slots: Vec<Slot>, rows: Vec<Row>,
+    /// Nodes of the side rooms, or NOWHERE.
+    treasure: u64, trial: u64, lock_t: u8, lock_r: u8,
+    /// ACROSS, NOT_BACK or ANY.
+    facing: u8,
+}
+const NOWHERE: u64 = 0xFF
+
+priv fn other(side: u8, flip: bool) -> u8 { if flip && side <= RIGHT { side ^ 1 } else { side } }
+
+priv fn slots_of(area: u64, places: [Place]) -> Layout {
+    let l = Layout { end: 0, fork: NOWHERE, slots: [], rows: [], treasure: NOWHERE, trial: NOWHERE, lock_t: 0, lock_r: 0, facing: ACROSS }
+    if area == 0 || area == OPENING_AREA.to_u64() {
+        let kind = if area == 0 { CROSSING } else { OPENING }
+        for r in places { if r.kind == kind { l.slots.push(Slot { kind: kind, col: l.slots.len().to_u8() }) } }
+        l.end = l.slots.len()
+        return l
+    }
+    let g = graphs()[area - 1]
+    let gains: u8 = 0
+    let col: u8 = 0
+    for word in g.path.split(" ") {
+        let kind = match word {
+            "entrance" => ENTRANCE, "fight" | "climb" | "drop" => FIGHT, "fork" => FORK, "ambush" => AMBUSH, "shrine" => SHRINE,
+            "lamp" => LAMP, "boss" => BOSS, "rest" => REST, _ => CHASE,
+        }
+        let want = match word { "climb" => UP, "drop" => DOWN, _ => NO_SIDE }
+        l.slots.push(Slot { kind: kind, want: want, gains: gains, col: col })
+        col += 1
+        if kind == FORK {
+            l.fork = l.slots.len() - 1
+            for row in [0u8, 2] { l.slots.push(Slot { kind: FIGHT, gains: gains, col: col, row: row }) }
+            col += 1
+        }
+        if kind == SHRINE && area == 1 { gains = DASH }
+    }
+    l.end = l.slots.len()
+    if g.treasure != NOTHING {
+        l.treasure = l.slots.len()
+        l.lock_t = g.treasure
+        l.slots.push(Slot { kind: TREASURE, row: 2 })
+    }
+    if g.trial != NOTHING {
+        l.trial = l.slots.len()
+        l.lock_r = g.trial
+        l.slots.push(Slot { kind: TRIAL, row: 0 })
+    }
+    // Where each prize starts in the area's shuffled list of weapons, so no two rooms offer the same one.
+    let base: u8 = 0
+    for turn in [(AMBUSH, 2u8), (TREASURE, 1), (FIGHT, 3), (SHRINE, 2)] {
+        for i in 0..l.slots.len() {
+            if l.slots[i].kind == turn.0 && (turn.0 != FIGHT || (l.fork != NOWHERE && (i == l.fork + 1 || i == l.fork + 2))) {
+                l.slots.items.set(i, Slot { base: base, ..l.slots[i] })
+                base += turn.1
+            }
+        }
+    }
+    l
+}
+
+/// Every room of `kind` this area can use, each way round.
+priv fn add_rows(mut l: Layout, area: u64, places: [Place], kind: u8, mut twin: u8) {
+    let shared = kind == REST || kind == CHANDLER
+    let fixed = kind == CROSSING || kind == OPENING
+    let lock: u8 = if kind == TREASURE { l.lock_t } else if kind == TRIAL { l.lock_r } else { 0 }
+    for i in 0..places.len() {
+        let r = places[i]
+        if r.kind != kind || (!shared && !fixed && r.area.to_u64() != area) { continue }
+        if kind == FORK && r.side == NO_SIDE { continue }
+        // Side rooms may ask for what their door asks for, and the dash once Rootwell is behind you.
+        let reach = if area > 1 { lock | DASH } else { lock }
+        if (kind == TREASURE || kind == TRIAL) && r.needs & (reach ^ 0xFF) != 0 { continue }
+        if r.leave == NO_SIDE && !fixed && (kind == FIGHT || kind == AMBUSH || kind == FORK || kind == LAMP || kind == ENTRANCE || kind == SHRINE || kind == CHASE || kind == CHANDLER) { continue }
+        for flip in [false, true] {
+            if flip && (!r.mirror || fixed) { continue }
+            l.rows.push(Row {
+                room: i.to_u8(), flip: if flip { 1 } else { 0 }, enter: other(r.enter, flip), leave: other(r.leave, flip),
+                side: other(r.side, flip), twin: twin, needs: r.needs, side_needs: r.side_needs, kind: kind,
+            })
+        }
+        twin += 1
+    }
+}
+
+priv fn Layout.kind_at(l: Layout, plan: Plan, s: u64) -> u8 {
+    if l.fork != NOWHERE && plan.shop > 0 && s == l.fork + plan.shop { CHANDLER } else { l.slots[s].kind }
+}
+
+/// Bits of the sides a room may be entered by after leaving another by `side`. The machine's is `rx_facing`.
+priv fn Layout.beyond(l: Layout, side: u8) -> u8 {
+    match l.facing { ACROSS => bit(side ^ 1), NOT_BACK => bit(side) ^ 0x0F, _ => 0x0F }
+}
+
+/// Whether some room for a side door can be entered from the far side of it.
+priv fn Layout.meets(l: Layout, kind: u8, side: u8) -> bool {
+    if side == NO_SIDE { return false }
+    for r in l.rows { if r.kind == kind && l.beyond(side) & bit(r.enter) != 0 { return true } }
+    false
+}
+
+/// The same rules as `rx_try`, without its looking ahead.
+priv fn Layout.fits(l: Layout, plan: Plan, owned: u8, picked: [u64], n: u64) -> bool {
+    let s = picked.len()
+    let r = l.rows[n]
+    if r.kind != l.kind_at(plan, s) { return false }
+    for old in picked { if l.rows[old].twin == r.twin { return false } }
+    if l.slots[s].want != NO_SIDE && r.leave != l.slots[s].want { return false }
+    if r.needs & ((owned | l.slots[s].gains) ^ 0xFF) != 0 { return false }
+    if s > 0 {
+        let from = if l.fork != NOWHERE && s == l.fork + 2 { l.beyond(l.rows[picked[l.fork]].side) }
+            else if l.fork != NOWHERE && s == l.fork + 3 { l.beyond(l.rows[picked[l.fork + 1]].leave) & l.beyond(l.rows[picked[s - 1]].leave) }
+            else { l.beyond(l.rows[picked[s - 1]].leave) }
+        if from & bit(r.enter) == 0 { return false }
+    }
+    // Side doors are few, so they are kept for a slot further on that has to have one.
+    if r.side != NO_SIDE && s != plan.treasure && s != plan.trial {
+        for host in [plan.treasure, plan.trial] { if host != NOWHERE && host > s && l.kind_at(plan, host) == r.kind { return false } }
+    }
+    if s == plan.treasure && (r.side_needs & (l.lock_t ^ 0xFF) != 0 || !l.meets(TREASURE, r.side)) { return false }
+    if s == plan.trial && (r.side_needs & (l.lock_r ^ 0xFF) != 0 || !l.meets(TRIAL, r.side)) { return false }
+    true
+}
+
+priv fn Layout.fill(l: Layout, plan: Plan, owned: u8, mut picked: Vec<u64>, mut left: u64) -> bool {
+    if picked.len() == l.end { return true }
+    for n in 0..l.rows.len() {
+        if left == 0 { return false }
+        left -= 1
+        if l.fits(plan, owned, picked, n) {
+            picked.push(n)
+            if l.fill(plan, owned, mut picked, mut left) { return true }
+            picked.truncate(picked.len() - 1)
+        }
+    }
+    false
+}
+
+/// For each node, the sides it can be entered from with a way on to the end, not counting rooms already used.
+priv fn Layout.ways_in(l: Layout, owned: u8) -> Vec<u8> {
+    let ways: Vec<u8> = Vec.filled(l.end, 0u8)
+    for back in 0..l.end {
+        let s = l.end - 1 - back
+        for r in l.rows {
+            let branch = l.fork != NOWHERE && (s == l.fork + 1 || s == l.fork + 2)
+            if r.kind != l.slots[s].kind && !(branch && r.kind == CHANDLER) { continue }
+            if l.slots[s].want != NO_SIDE && r.leave != l.slots[s].want { continue }
+            if r.needs & ((owned | l.slots[s].gains) ^ 0xFF) != 0 { continue }
+            let next = if l.fork != NOWHERE && s == l.fork + 1 { s + 2 } else { s + 1 }
+            if next < l.end && ways[next] & l.beyond(r.leave) == 0 { continue }
+            if s == l.fork && ways[s + 2] & l.beyond(r.side) == 0 { continue }
+            ways.items.set(s, ways[s] | bit(r.enter))
+        }
+    }
+    ways
+}
+priv fn bit(side: u8) -> u8 { if side > 3 { 0 } else { 1u8 << side } }
+
+/// Sides a side room can be entered from.
+priv fn Layout.doors(l: Layout, kind: u8) -> u8 {
+    let out: u8 = 0
+    for r in l.rows { if r.kind == kind { out |= bit(r.enter) } }
+    out
+}
+
+/// Every plan with an answer, and one answer for the first of them.
+priv fn Layout.plans(l: Layout, owned: u8, mut answer: Vec<u64>) -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    let hosts_t: Vec<u64> = if l.treasure == NOWHERE { [NOWHERE] } else { [] }
+    let hosts_r: Vec<u64> = if l.trial == NOWHERE { [NOWHERE] } else { [] }
+    for s in 0..l.end {
+        let kind = l.slots[s].kind
+        if kind == FORK || kind == REST || kind == BOSS || (l.fork != NOWHERE && (s == l.fork + 1 || s == l.fork + 2)) { continue }
+        let holds_t = false
+        let holds_r = false
+        for r in l.rows {
+            if r.kind == kind && r.side_needs & (l.lock_t ^ 0xFF) == 0 && l.meets(TREASURE, r.side) { holds_t = true }
+            if r.kind == kind && r.side_needs & (l.lock_r ^ 0xFF) == 0 && l.meets(TRIAL, r.side) { holds_r = true }
+        }
+        if l.treasure != NOWHERE && holds_t { hosts_t.push(s) }
+        if l.trial != NOWHERE && holds_r { hosts_r.push(s) }
+    }
+    for shop in 0..if l.fork == NOWHERE { 1u64 } else { 3 } {
+        for t in hosts_t {
+            for r in hosts_r {
+                if t == r && t != NOWHERE { continue }
+                let plan = Plan { shop: shop, treasure: t, trial: r }
+                let picked: Vec<u64> = []
+                let left: u64 = 200000
+                if l.fill(plan, owned, mut picked, mut left) {
+                    if out.is_empty() { answer = picked.clone() }
+                    out.push(plan)
+                }
+            }
+        }
+    }
+    out
+}
+
+/// How many orders of rooms these plans can give, not counting mirrors, up to ENOUGH.
+priv fn Layout.orders(l: Layout, plans: [Plan], owned: u8) -> u64 {
+    let seen: Set<str> = Set.new()
+    for plan in plans {
+        let picked: Vec<u64> = []
+        let left: u64 = 20000
+        l.count(plan, owned, mut picked, mut left, mut seen)
+        if seen.len() >= ENOUGH { break }
+    }
+    seen.len()
+}
+priv fn Layout.count(l: Layout, plan: Plan, owned: u8, mut picked: Vec<u64>, mut left: u64, mut seen: Set<str>) {
+    if picked.len() == l.end {
+        let order = ""
+        for n in picked { order.push("${l.rows[n].room} ") }
+        seen.insert(order)
+        return
+    }
+    for n in 0..l.rows.len() {
+        if left == 0 || seen.len() >= ENOUGH { return }
+        left -= 1
+        if l.fits(plan, owned, picked, n) {
+            picked.push(n)
+            l.count(plan, owned, mut picked, mut left, mut seen)
+            picked.truncate(picked.len() - 1)
+        }
+    }
+}
+
+/// An area's rooms and plans, with rules dropped only when nothing satisfies them.
+struct Charted { layout: Layout, plans: Vec<Plan>, answer: Vec<u64> }
+
+priv fn chart(area: u64, places: [Place], owned: u8) -> Charted {
+    let l = slots_of(area, places)
+    let twin: u8 = 0
+    let kinds: Vec<u8> = []
+    for s in l.slots { if !kinds.contains(s.kind) { kinds.push(s.kind) } }
+    if l.fork != NOWHERE { kinds.push(CHANDLER) }
+    for kind in kinds { add_rows(mut l, area, places, kind, mut twin) }
+    assert l.rows.len() <= MOST_ROWS && twin.to_u64() <= MOST_ROOMS && l.slots.len() <= SHOP_SLOT
+    let answer: Vec<u64> = []
+    if area == 0 || area == OPENING_AREA.to_u64() {
+        for i in 0..l.end { answer.push(i) }
+        return Charted { layout: l, plans: [], answer: answer }
+    }
+    // Give up as little as possible: how doors face first, then one side door, then both.
+    let treasure = l.treasure
+    let trial = l.trial
+    let plans: Vec<Plan> = []
+    for keep in [(true, true), (true, false), (false, true), (false, false)] {
+        for facing in [ACROSS, NOT_BACK, ANY] {
+            if !plans.is_empty() && (facing != NOT_BACK || l.orders(plans, owned) >= ENOUGH) { continue }
+            l.treasure = if keep.0 { treasure } else { NOWHERE }
+            l.trial = if keep.1 { trial } else { NOWHERE }
+            l.facing = facing
+            plans = l.plans(owned, mut answer)
+        }
+        if !plans.is_empty() { break }
+    }
+    Charted { layout: l, plans: plans, answer: answer }
+}
+
+priv fn owns(area: u64, late: bool) -> u8 { if area > 1 || late { DASH } else { 0 } }
+
+/// What the pool can't do yet, in words for whoever draws the rooms. Only a line about too few rooms or nowhere to put a
+/// side door is something a player could notice.
+pub fn problems(places: [Place]) -> Vec<str> {
+    let out: Vec<str> = []
+    let names = ["the Crossing", "Rootwell", "the Belfry", "the Cistern", "Mothwood", "Snuffer's Hall"]
+    if chart(0, places, 0).answer.len() != 3 { out.push("the Crossing needs its three rooms: Rootwell and the Belfry, the sealed door, the Cistern and Mothwood") }
+    for r in places { if r.kind == REST && (r.side == NO_SIDE || r.leave == NO_SIDE) { out.push("a rest room needs two ways on: leave and side") } }
+    for area in 1..6u64 {
+        for late in [false, true] {
+            if late && area > 1 { continue }
+            let c = chart(area, places, owns(area, late))
+            let name = names[area]
+            let who = if area == 1 && !late { " before the dash" } else { "" }
+            if c.plans.is_empty() { out.push("$name$who has too few rooms to fill its path") }
+            else if c.plans[0].shop > 0 { out.push("$name$who has no path without a chandler") }
+            else if c.layout.facing == NOT_BACK { out.push("$name$who has under $ENOUGH orders of rooms whose doors all face each other, so any door may join another that doesn't send you straight back") }
+            else if c.layout.facing == ANY { out.push("$name$who has no path that never sends you straight back") }
+            let g = graphs()[area - 1]
+            if (g.treasure != NOTHING && c.layout.treasure == NOWHERE) || (g.trial != NOTHING && c.layout.trial == NOWHERE) {
+                out.push("$name$who has nowhere to put its side doors")
+            }
+        }
+    }
+    out
+}
+
+// ---- writing machine code as text ----
+
+const REGISTERS: [str; 8] = ["b", "c", "d", "e", "h", "l", "[hl]", "a"]
+const PAIRS: [str; 4] = ["bc", "de", "hl", "af"]
+const CONDITIONS: [str; 4] = ["nz", "z", "nc", "c"]
+const SUMS: [str; 8] = ["add", "adc", "sub", "sbc", "and", "xor", "or", "cp"]
+const SHIFTS: [str; 8] = ["rlc", "rrc", "rl", "rr", "sla", "sra", "swap", "srl"]
+/// Instructions with one spelling: memory through a pair of registers, and those without operands.
+const SINGLES: [(str, u8); 15] = [
+    ("ld a,[hl+]", 0x2A), ("ld a,[hl-]", 0x3A), ("ld a,[de]", 0x1A), ("ld a,[bc]", 0x0A),
+    ("ld [hl+],a", 0x22), ("ld [hl-],a", 0x32), ("ld [de],a", 0x12), ("ld [bc],a", 0x02),
+    ("ret", 0xC9), ("jp hl", 0xE9), ("rlca", 0x07), ("daa", 0x27), ("cpl", 0x2F), ("scf", 0x37), ("ccf", 0x3F),
+]
+
+priv fn index_in(names: [str], name: str) -> u64 {
+    for i in 0..names.len() { if names[i] == name { return i } }
+    99
+}
+
+priv fn number(text: str) -> Option<u64> {
+    if text.is_empty() || text.byte(0) < '0' || text.byte(0) > '9' { return .None }
+    let n: u64 = 0
+    if text.starts_with("0x") {
+        for i in 2..text.len() {
+            let c = text.byte(i)
+            n = n * 16 + (if c >= 'a' { c - 'a' + 10 } else if c >= 'A' { c - 'A' + 10 } else { c - '0' }).to_u64()
+        }
+    } else { for i in 0..text.len() { n = n * 10 + (text.byte(i) - '0').to_u64() } }
+    .Some(n)
+}
+
+/// `opcode`, then an address: a number, a label, a label+number, or a `.label` local to `scope`.
+priv fn address(mut p: pepper.sm83.Asm, opcode: u8, text: str, scope: str) {
+    if number(text) is .Some(n) {
+        p.op([opcode, (n & 0xFF).to_u8(), (n >> 8).to_u8()])
+        return
+    }
+    let parts = text.split("+")
+    let offset = if parts.len() > 1 { number(parts[1]) ?? 0 } else { 0 }
+    let name = if parts[0].starts_with(".") { "$scope${parts[0]}" } else { parts[0].clone() }
+    p.addr(opcode, name, offset)
+}
+
+/// Assembles lines of ordinary SM83 assembly. `;` starts a comment, `name:` is a label and `.name:` one local to the
+/// routine. Three shorthands: `at list` points HL at entry A of a list of bytes, `get list` then loads it, both
+/// overwriting only A, H and L. `clr name` stores zero.
+priv fn code(mut p: pepper.sm83.Asm, text: str) {
+    let scope = ""
+    for whole in text.lines() {
+        let line = whole.split(";")[0].trim()
+        if line.is_empty() { continue }
+        if line.ends_with(":") {
+            let name: str = line[0..line.len() - 1].clone()
+            if name.starts_with(".") { p.label("$scope$name") } else {
+                assert !p.labels.contains(name)
+                p.label(name)
+                scope = name
+            }
+            continue
+        }
+        instruction(mut p, line, scope)
+    }
+}
+
+priv fn instruction(mut p: pepper.sm83.Asm, line: str, scope: str) {
+    // The divider, a clock that never stops.
+    if line == "ld a,[div]" { p.op([0xF0, 0x04]); return }
+    for one in SINGLES { if one.0 == line { p.op([one.1]); return } }
+    let words = line.split(" ")
+    assert words.len() == 2
+    let verb: str = words[0].clone()
+    let args = words[1].split(",")
+    let first: str = args[0].clone()
+    let last: str = args[args.len() - 1].clone()
+    let to = index_in(REGISTERS, first)
+    let from = index_in(REGISTERS, last)
+    let pair = index_in(PAIRS, first)
+    let sum = index_in(SUMS, verb)
+    let shift = index_in(SHIFTS, verb)
+    if verb == "at" || verb == "get" {
+        p.addr(0x21, first, 0)
+        p.op([0x85, 0x6F, 0x8C, 0x95, 0x67])
+        if verb == "get" { p.op([0x7E]) }
+    } else if verb == "clr" {
+        p.op([0xAF])
+        p.store(first)
+    } else if verb == "ld" && to < 8 && from < 8 {
+        p.op([0x40 + (to * 8 + from).to_u8()])
+    } else if verb == "ld" && pair < 3 {
+        address(mut p, 0x01 + (pair * 16).to_u8(), last, scope)
+    } else if verb == "ld" && to < 8 && !last.starts_with("[") {
+        let n = number(last) ?? 0x100
+        assert n < 0x100
+        p.op([0x06 + (to * 8).to_u8(), n.to_u8()])
+    } else if verb == "ld" && first == "a" {
+        address(mut p, 0xFA, last[1..last.len() - 1].clone(), scope)
+    } else if verb == "ld" {
+        assert last == "a" && first.starts_with("[")
+        address(mut p, 0xEA, first[1..first.len() - 1].clone(), scope)
+    } else if verb == "add" && first == "hl" {
+        p.op([0x09 + (index_in(PAIRS, last) * 16).to_u8()])
+    } else if sum < 8 && to < 8 {
+        p.op([0x80 + (sum * 8 + to).to_u8()])
+    } else if sum < 8 {
+        let n = number(first) ?? 0x100
+        assert n < 0x100
+        p.op([0xC6 + (sum * 8).to_u8(), n.to_u8()])
+    } else if verb == "inc" || verb == "dec" {
+        let down: u64 = if verb == "dec" { 1 } else { 0 }
+        assert to < 8 || pair < 3
+        p.op([if to < 8 { 0x04 + (to * 8 + down).to_u8() } else { 0x03 + (pair * 16 + down * 8).to_u8() }])
+    } else if verb == "push" || verb == "pop" {
+        assert pair < 4
+        p.op([(if verb == "push" { 0xC5u8 } else { 0xC1 }) + (pair * 16).to_u8()])
+    } else if verb == "ret" {
+        p.op([0xC0 + (index_in(CONDITIONS, first) * 8).to_u8()])
+    } else if verb == "jp" || verb == "call" {
+        let extra: u8 = if verb == "call" { 2 } else { 0 }
+        let when = index_in(CONDITIONS, first)
+        if args.len() == 2 { address(mut p, 0xC2 + extra + (when * 8).to_u8(), last, scope) }
+        else { address(mut p, if extra == 0 { 0xC3 } else { 0xCD }, first, scope) }
+    } else if verb == "bit" {
+        p.op([0xCB, 0x40 + ((number(first) ?? 0) * 8 + from).to_u8()])
+    } else {
+        assert shift < 8 && to < 8
+        p.op([0xCB, (shift * 8 + to).to_u8()])
+    }
+}
+
+// ---- bank 0 ----
+
+/// What the engine may call. `run_x` is the stub in bank 0 and `rx_x` the routine it leads to.
+const ENTRIES: [str; 29] = [
+    "load", "new_game", "save", "go", "depart", "claim", "take", "buy", "upgrade", "quote", "open_prize", "mark", "clear", "kill", "hurt",
+    "earn", "drop", "boss", "light", "smoke", "die", "win", "map", "dress", "take_flare", "drop_flare", "forge", "temper", "score",
+]
+/// The rest are sums the menus and the armourer ask for.
+const SUMS_ENTRIES: [str; 4] = ["set_night", "percent", "health", "power"]
+
+/// Call `memory` first. `home` is the bank selected again on the way out, which is always home in the engine.
+/// Entry points take A, B, C, D and E, overwrite HL, and answer in the same registers and the carry.
+pub fn player(mut p: pepper.sm83.Asm, home: u8) {
+    code(mut p, "
+        run_far:
+            push af")
+    p.select_bank("run_far_data")
+    code(mut p, "
+            pop af
+            call .there
+            push af
+            ld a,$home
+            ld [0x2000],a
+            pop af
+            ret
+        .there:
+            jp hl
+
+        ; One frame of play. Skip it while paused, resting or shopping, and the clock and
+        ; the flare stand still.
+        run_tick:
+            ld hl,run_ticks
+            inc [hl]
+            ld a,[hl]
+            and 3
+            jp nz,.clock
+            ld hl,run_flare_time
+            ld a,[hl]
+            or a
+            jp z,.clock
+            dec [hl]
+            jp nz,.clock
+            ld a,$NOTHING
+            ld [run_flare],a
+        .clock:
+            ld hl,run_ticks
+            ld a,[hl]
+            cp 60
+            ret c
+            ld [hl],0
+            ld hl,run_time
+            call .second
+            ld hl,run_area_time
+        .second:
+            inc [hl]
+            ret nz
+            inc hl
+            inc [hl]
+            ret nz
+            dec [hl]
+            dec hl
+            dec [hl]
+            ret
+    ")
+    for name in ENTRIES { stub(mut p, name) }
+    for name in SUMS_ENTRIES { stub(mut p, name) }
+}
+priv fn stub(mut p: pepper.sm83.Asm, name: str) {
+    code(mut p, "
+        run_$name:
+            ld hl,rx_$name
+            jp run_far")
+}
+
+// ---- the switchable bank ----
+
+/// Code and tables, about 8 KiB with the full pool, in whichever bank is being written. Call `memory` and `player` first.
+/// `ready` has a bit for each weapon the engine can play: others are never offered. `kept` names more variables to save
+/// and load with the run, such as the hero's health, each with its size.
+pub fn data(mut p: pepper.sm83.Asm, places: [Place], ready: u64, kept: [(str, u64)]) {
+    let bank = p.rom.len() / pepper.sm83.BANK_SIZE
+    assert bank > 0
+    // Two in hand, and three more for the chandler's shelf.
+    let choices: u64 = 0
+    for i in 0..16u64 { choices += (FIRST_POOL & ready) >> i & 1 }
+    assert choices >= 5
+    p.label("run_far_data")
+    emit_dice(mut p)
+    emit_builder(mut p)
+    emit_answers(mut p, places)
+    emit_doors(mut p)
+    emit_prizes(mut p)
+    emit_events(mut p)
+    emit_ends(mut p)
+    emit_save(mut p, kept)
+    emit_tables(mut p, places, ready)
+    p.label("run_data_end")
+    assert p.rom.len() <= (bank + 1) * pepper.sm83.BANK_SIZE
+}
+
+priv fn emit_dice(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; A = the next random byte. Keeps the rest. Four bytes of shift register, with shifts of 3, 2 and 5 because those
+        ; go through all 2^32-1 states before repeating. Most others don't.
+        rx_random:
+            push hl
+            push bc
+            ld hl,run_rng
+            ld a,[hl+]
+            ld b,a
+            add a
+            add a
+            add a
+            xor b
+            ld b,a
+            ld a,[hl-]
+            ld [hl+],a
+            inc hl
+            ld a,[hl-]
+            ld [hl+],a
+            inc hl
+            ld a,[hl-]
+            ld [hl+],a
+            ld c,a
+            srl a
+            srl a
+            xor c
+            xor b
+            ld c,a
+            ld a,b
+            swap a
+            srl a
+            and 7
+            xor c
+            ld [hl],a
+            pop bc
+            pop hl
+            ret
+
+        ; A = 0 to B-1. Overwrites C.
+        rx_below:
+            call rx_random
+            push hl
+            push de
+            ld e,a
+            ld d,0
+            ld hl,0
+            ld c,8
+        .bit:
+            add hl,hl
+            rlc b
+            jp nc,.next
+            add hl,de
+        .next:
+            dec c
+            jp nz,.bit
+            ld a,h
+            pop de
+            pop hl
+            ret
+
+        ; Starts the dice again from the run's seed. A picks one of 256 separate rolls of it. Overwrites BC and HL.
+        rx_stream:
+            ld c,a
+            ld hl,run_rng
+            ld a,[run_seed]
+            ld [hl+],a
+            ld a,[run_seed+1]
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            ld [hl],0x6D
+            ld b,12
+        .warm:
+            call rx_random
+            dec b
+            jp nz,.warm
+            ret
+
+        ; Shuffles E bytes at HL.
+        rx_shuffle:
+            ld a,e
+            cp 2
+            ret c
+            ld b,e
+            call rx_below
+            push hl
+            ld c,a
+            ld b,0
+            add hl,bc
+            ld b,h
+            ld c,l
+            pop hl
+            push hl
+            dec e
+            ld d,0
+            add hl,de
+            ld a,[bc]
+            ld d,a
+            ld a,[hl]
+            ld [bc],a
+            ld [hl],d
+            pop hl
+            jp rx_shuffle
+
+        ; B bytes from HL to DE.
+        rx_copy:
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            dec b
+            jp nz,rx_copy
+            ret
+
+        ; Fills B bytes at HL with A.
+        rx_fill_bytes:
+            ld [hl+],a
+            dec b
+            jp nz,rx_fill_bytes
+            ret
+
+        ; A = 1 shifted left by the low three bits of A. Overwrites HL.
+        rx_bit:
+            and 7
+            get run_bits
+            ret
+    ")
+    p.data("run_bits", [1, 2, 4, 8, 16, 32, 64, 128])
+}
+
+/// Fills `run_nodes` from the seed, the area and what was held at its door. Eight bytes a node: kind, room, flip, then the
+/// sides to enter, leave and turn off by, the room's number within the area, and how far the search got.
+priv fn emit_builder(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; HL = node A.
+        rx_node:
+            add a
+            add a
+            add a
+            at run_nodes
+            ret
+
+        ; HL = entry A of the table of eight-byte rows whose address is in BC.
+        rx_row_at:
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,bc
+            ret
+
+        rx_build:
+            clr run_canned
+            ld a,[run_area]
+            ld bc,run_areas
+            add a
+            call rx_row_at
+            ld de,run_a
+            ld b,16
+            call rx_copy
+            ld a,[run_had]
+            and $DASH
+            ld hl,run_plain
+            jp z,.setup
+            ld hl,run_dash
+        .setup:
+            ld a,[hl+]
+            ld [run_setup],a
+            ld a,[hl]
+            ld [run_setup+1],a
+            ld a,[run_area]
+            call rx_stream
+
+            ; Nodes start as the graph's kinds, with no room.
+            ld hl,run_slots
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+            ld de,run_nodes
+            ld c,$MOST_NODES
+        .node:
+            ld a,[hl]
+            ld [de],a
+            inc de
+            ld b,7
+            ld a,0xFF
+        .blank:
+            ld [de],a
+            inc de
+            dec b
+            jp nz,.blank
+            push bc
+            ld bc,8
+            add hl,bc
+            pop bc
+            dec c
+            jp nz,.node
+
+            ld hl,run_used
+            ld b,$MOST_ROOMS
+            ld a,0
+            call rx_fill_bytes
+            ; Shuffle the rooms of each kind among themselves.
+            ld hl,run_order
+        .count:
+            ld [hl+],a
+            inc a
+            cp $MOST_ROWS
+            jp nz,.count
+            ld hl,run_ranges
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+        .range:
+            ld a,[hl+]
+            ld c,a
+            ld a,[hl+]
+            or a
+            jp z,.shuffled
+            push hl
+            ld e,a
+            ld a,c
+            at run_order
+            call rx_shuffle
+            pop hl
+            jp .range
+
+        .shuffled:
+            ; The start of the setup: how strictly doors face, sides of the side rooms, how many plans.
+            call rx_setup
+            ld a,[hl+]
+            ld [run_loose],a
+            ld a,[hl+]
+            ld [run_mask_t],a
+            ld a,[hl+]
+            ld [run_mask_r],a
+            ld a,[hl+]
+            ld d,a
+            ld e,[hl]
+            add e
+            jp z,rx_canned
+            ; D plans without a chandler come first, then E with one. He is one of two doors out of four, so half the forks.
+            ld b,2
+            call rx_below
+            or a
+            jp z,.no_shop
+            ld a,[run_knew]
+            and $MET_CHANDLER
+            jp z,.no_shop
+            ld a,e
+            or a
+            jp nz,.shop
+        .no_shop:
+            ld a,d
+            or a
+            jp z,.shop
+            ld b,a
+            ld d,0
+            jp .pick
+        .shop:
+            ld b,e
+        .pick:
+            call rx_below
+            add d
+            ; Plans are three bytes each and follow the ways in and the finished answer.
+            ld c,a
+            ld b,0
+            inc hl
+            add hl,bc
+            add hl,bc
+            add hl,bc
+            ld a,[run_end]
+            ld c,a
+            add hl,bc
+            add hl,bc
+            call rx_plan
+            clr run_slot
+            ld a,$PATIENCE
+            ld [run_left],a
+
+        ; A new slot: try the shuffled rooms from the first.
+        rx_fill:
+            ld a,[run_slot]
+            ld hl,run_end
+            cp [hl]
+            jp z,rx_side_rooms
+            clr run_cursor
+
+        ; What this slot asks of a room.
+        rx_ask:
+            ld a,[run_slot]
+            call rx_node
+            ld a,[hl]
+            cp $CHANDLER
+            ld a,$SHOP_SLOT
+            jp z,.row
+            ld a,[run_slot]
+        .row:
+            call rx_slot
+            inc hl
+            ld a,[hl+]
+            ld [run_first],a
+            ld a,[hl+]
+            ld [run_many],a
+            ld a,[hl+]
+            ld [run_want],a
+            ld a,[run_had]
+            and $DASH
+            or [hl]
+            cpl
+            ld [run_deny],a
+            ; Side doors are few, so keep them for a slot further on that has to have one.
+            clr run_keep
+            ld a,[run_plan+1]
+            call .spare
+            ld a,[run_plan+2]
+            call .spare
+            ; The sides to come in by, as bits: those that suit the way out of the room before.
+            ld a,0x0F
+            ld [run_ask],a
+            ld [run_match],a
+            ld a,[run_slot]
+            or a
+            jp z,rx_try
+            ld b,a
+            ld a,[run_fork]
+            ld c,a
+            ld a,b
+            sub c
+            cp 2
+            jp z,.second
+            cp 3
+            jp z,.rejoin
+            ld a,b
+            dec a
+            call rx_beyond
+        .asked:
+            ld [run_ask],a
+            jp rx_try
+        .rejoin:
+            ; Both doors of the fork lead here.
+            ld a,c
+            inc a
+            call rx_beyond
+            ld d,a
+            ld a,[run_slot]
+            dec a
+            call rx_beyond
+            and d
+            jp .asked
+        .second:
+            ; The fork's other door. Where this room lets out must suit the same next room as the first.
+            ld a,c
+            inc a
+            call rx_beyond
+            ld [run_match],a
+            ld a,[run_fork]
+            call rx_node
+            ld bc,5
+            add hl,bc
+            ld a,[hl]
+            call rx_facing
+            jp .asked
+
+        ; Sets `run_keep` if slot A is a host still to come, and of the same kind as this slot.
+        .spare:
+            ld hl,run_slot
+            ld b,[hl]
+            cp 0xFF
+            ret z
+            cp b
+            ret c
+            ret z
+            call rx_node
+            ld d,[hl]
+            ld a,b
+            call rx_node
+            ld a,[hl]
+            cp d
+            ret nz
+            ld a,1
+            ld [run_keep],a
+            ret
+
+        ; A = the sides that suit the way out of node A.
+        rx_beyond:
+            call rx_node
+            ld bc,4
+            add hl,bc
+            ld a,[hl]
+
+        ; A = bits of the sides a room may be entered by after leaving another by side A. Overwrites HL.
+        rx_facing:
+            ld h,a
+            ld a,[run_loose]
+            cp $NOT_BACK
+            ld a,h
+            jp z,.not_back
+            jp nc,.any
+            xor 1
+            jp rx_bit
+        .not_back:
+            call rx_bit
+            xor 0x0F
+            ret
+        .any:
+            ld a,0x0F
+            ret
+
+        ; The next room in the shuffled list for this slot, or back a slot when there are none.
+        rx_try:
+            ld hl,run_cursor
+            ld a,[run_many]
+            cp [hl]
+            jp z,rx_back
+            ld a,[hl]
+            inc [hl]
+            ld hl,run_first
+            add [hl]
+            get run_order
+            ld e,a
+            call rx_row
+            inc hl
+            inc hl
+            ; HL runs along enter, leave, side, number, needs, side needs. Most rooms fail on the first.
+            ld a,[hl]
+            push hl
+            call rx_bit
+            ld hl,run_ask
+            and [hl]
+            pop hl
+            jp z,rx_try
+            ld a,e
+            ld [run_row],a
+            push hl
+            ld hl,run_left
+            dec [hl]
+            pop hl
+            jp z,rx_canned
+            inc hl
+            ld a,[hl+]
+            ld b,a
+            ld a,[run_want]
+            cp 0xFF
+            jp z,.wanted
+            cp b
+            jp nz,rx_try
+        .wanted:
+            ld a,[hl+]
+            ld c,a
+            ld a,[hl+]
+            ld e,a
+            ld a,[run_deny]
+            and [hl]
+            jp nz,rx_try
+            inc hl
+            ld d,[hl]
+            ld a,e
+            get run_used
+            or a
+            jp nz,rx_try
+            ld a,c
+            cp 0xFF
+            jp z,.common
+            ld a,[run_keep]
+            or a
+            jp z,.common
+            ld a,[run_slot]
+            ld hl,run_plan+1
+            cp [hl]
+            jp z,.common
+            inc hl
+            cp [hl]
+            jp nz,rx_try
+        .common:
+
+            ; Look ahead: can what follows be entered from here?
+            ld a,[run_slot]
+            ld e,a
+            ld hl,run_fork
+            sub [hl]
+            jp nz,.straight
+            inc e
+            inc e
+            ld a,c
+            call rx_leads_on
+            jp z,rx_try
+            dec e
+            dec e
+            xor a
+        .straight:
+            inc e
+            cp 1
+            jp nz,.one
+            inc e
+        .one:
+            ld a,b
+            call rx_leads_on
+            jp z,rx_try
+
+            ; Does a side door have to be here?
+            ld a,[run_slot]
+            ld b,a
+            ld a,[run_plan+1]
+            cp b
+            jp nz,.trial
+            ld a,[run_lock_t]
+            ld e,a
+            ld a,[run_mask_t]
+            call rx_holds
+            jp z,rx_try
+        .trial:
+            ld a,[run_plan+2]
+            cp b
+            jp nz,.take
+            ld a,[run_lock_r]
+            ld e,a
+            ld a,[run_mask_r]
+            call rx_holds
+            jp z,rx_try
+        .take:
+            ld a,[run_slot]
+            ld e,a
+            ld a,[run_row]
+            call rx_place
+            get run_used
+            ld [hl],1
+            ; Remember how far the list was read, in case of coming back.
+            inc de
+            ld a,[run_cursor]
+            ld [de],a
+            ld hl,run_slot
+            inc [hl]
+            jp rx_fill
+
+        rx_back:
+            ld hl,run_slot
+            ld a,[hl]
+            or a
+            jp z,rx_canned
+            dec [hl]
+            dec a
+            call rx_node
+            ld bc,6
+            add hl,bc
+            ld a,[hl]
+            inc hl
+            ld b,[hl]
+            get run_used
+            ld [hl],0
+            ld a,b
+            ld [run_cursor],a
+            jp rx_ask
+
+        ; The answer worked out beforehand, one byte a slot.
+        rx_canned:
+            ld a,1
+            ld [run_canned],a
+            call rx_setup
+            ld bc,5
+            add hl,bc
+            ld a,[run_end]
+            ld c,a
+            add hl,bc
+            push hl
+            add hl,bc
+            call rx_plan
+            pop hl
+            ld e,0
+        .slot:
+            ld a,[hl+]
+            push hl
+            push de
+            call rx_place
+            pop de
+            pop hl
+            inc e
+            ld a,[run_end]
+            cp e
+            jp nz,.slot
+
+        ; The rooms behind the side doors, now their hosts are known.
+        rx_side_rooms:
+            ld a,[run_plan+1]
+            ld b,a
+            ld a,[run_treasure]
+            call .side
+            ld a,[run_plan+2]
+            ld b,a
+            ld a,[run_trial]
+            call .side
+            jp rx_weapons
+        .side:
+            ld e,a
+            ld a,b
+            cp 0xFF
+            ret z
+            call rx_node
+            ld bc,5
+            add hl,bc
+            ld a,[hl]
+            call rx_facing
+            ld d,a
+            ld a,e
+            call rx_slot
+            inc hl
+            ld a,[hl+]
+            ld c,a
+            ld b,[hl]
+        .look:
+            push bc
+            ld a,c
+            get run_order
+            ld [run_row],a
+            call rx_row
+            inc hl
+            inc hl
+            ld a,[hl]
+            call rx_bit
+            and d
+            jp nz,.found
+            pop bc
+            inc c
+            dec b
+            jp nz,.look
+            ret
+        .found:
+            pop bc
+            ld a,[run_row]
+
+        ; Puts room row A in node E. Returns the room's number within the area.
+        rx_place:
+            call rx_row
+            push hl
+            ld a,e
+            call rx_node
+            inc hl
+            ld d,h
+            ld e,l
+            pop hl
+            ld b,6
+            call rx_copy
+            dec de
+            ld a,[de]
+            ret
+
+        rx_row:
+            ld hl,run_rows
+            ld c,[hl]
+            inc hl
+            ld b,[hl]
+            jp rx_row_at
+        rx_slot:
+            ld hl,run_slots
+            ld c,[hl]
+            inc hl
+            ld b,[hl]
+            jp rx_row_at
+        rx_setup:
+            ld hl,run_setup
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+            ret
+
+        ; NZ when slot E can be entered after leaving by side A, or there is no slot E. Keeps BC and DE.
+        rx_leads_on:
+            push af
+            ld hl,run_end
+            ld a,e
+            cp [hl]
+            jp nc,.end
+            pop af
+            push de
+            call rx_facing
+            ld hl,run_match
+            and [hl]
+            ld d,a
+            call rx_setup
+            ld a,e
+            add 5
+            add l
+            ld l,a
+            ld a,h
+            adc 0
+            ld h,a
+            ld a,[hl]
+            and d
+            pop de
+            ret
+        .end:
+            pop af
+            or 1
+            ret
+
+        ; NZ when a room with side door C, asking for D, can hold one that E opens and that leads to a side in A.
+        rx_holds:
+            ld h,a
+            ld a,e
+            cpl
+            and d
+            jp nz,.no
+            ld a,c
+            cp 0xFF
+            ret z
+            ld d,h
+            call rx_facing
+            and d
+            ret
+        .no:
+            xor a
+            ret
+
+        ; Takes the three bytes at HL as the plan, and decides what the fork's doors pay.
+        rx_plan:
+            ld de,run_plan
+            ld b,3
+            call rx_copy
+            ld a,[run_fork]
+            cp $NO_FORK
+            ret z
+            inc a
+            call rx_node
+            ld d,h
+            ld e,l
+            ; D and E lead to the two rooms, which are fights unless the chandler has one.
+            ld bc,8
+            add hl,bc
+            ld a,$FIGHT
+            ld [hl],a
+            ld [de],a
+            ; B and C = two different ones of what has been met: weapon, oil and forge, or at first a weapon and wax.
+            push de
+            push hl
+            ld b,2
+            ld de,run_first_pays
+            ld a,[run_knew]
+            and $MET_OILS
+            jp z,.deal
+            ld de,run_fork_pays
+            ld a,[run_knew]
+            and $MET_FORGE
+            jp z,.deal
+            inc b
+        .deal:
+            call rx_below
+            ld l,a
+            ld h,b
+            dec b
+            call rx_below
+            inc a
+            add l
+            cp h
+            jp c,.second
+            sub h
+        .second:
+            call .pay
+            push af
+            ld a,l
+            call .pay
+            ld b,a
+            pop af
+            ld c,a
+            pop hl
+            pop de
+            ld a,[run_plan]
+            or a
+            jp z,.done
+            cp 1
+            ld a,$CHANDLER
+            jp z,.first
+            ld [hl],a
+            ld c,$PAYS_SHOP
+            jp .done
+        .first:
+            ld [de],a
+            ld b,$PAYS_SHOP
+        .done:
+            ld a,b
+            ld [run_pays],a
+            ld a,c
+            ld [run_pays+1],a
+            ret
+        ; A = entry A of the table at DE.
+        .pay:
+            push hl
+            ld l,a
+            ld h,0
+            add hl,de
+            ld a,[hl]
+            pop hl
+            ret
+
+        ; The area's weapons in a shuffled order: those not in hand at its door, then the two that were.
+        rx_weapons:
+            ld a,[run_area]
+            add 8
+            call rx_stream
+            call rx_random
+            and 7
+            get run_treasures
+            ld b,$MET_OILS
+            cp $PAYS_OIL
+            jp z,.new
+            ld b,$MET_TRIALS
+            cp $PAYS_SHARD
+            jp nz,.old
+        .new:
+            ld c,a
+            ld a,[run_knew]
+            and b
+            ld a,c
+            jp nz,.old
+            ld a,$PAYS_WAX
+        .old:
+            ld [run_pays+2],a
+            ld hl,run_list
+            xor a
+        .each:
+            ld [hl+],a
+            inc a
+            cp 16
+            jp nz,.each
+            ld hl,run_list
+            ld e,16
+            call rx_shuffle
+            ld de,run_list
+            ld bc,run_list
+            ld a,16
+            ld [run_index],a
+        .keep:
+            ld a,[de]
+            ld hl,run_held
+            cp [hl]
+            jp z,.skip
+            inc hl
+            cp [hl]
+            jp z,.skip
+            ld hl,run_pool
+            call rx_in_set
+            jp z,.skip
+            ld a,[de]
+            ld [bc],a
+            inc bc
+        .skip:
+            inc de
+            ld hl,run_index
+            dec [hl]
+            jp nz,.keep
+            ld a,[run_held]
+            ld [bc],a
+            inc bc
+            ld a,[run_held+1]
+            ld [bc],a
+            ld hl,run_list
+            ld a,c
+            sub l
+            inc a
+            ld [run_list_all],a
+            dec a
+            dec a
+            ld [run_list_fresh],a
+            ret
+
+        ; NZ when number A is in the two bytes of bits at HL. Overwrites A and HL.
+        rx_in_set:
+            cp 8
+            jp c,.low
+            inc hl
+        .low:
+            push de
+            ld d,[hl]
+            call rx_bit
+            and d
+            pop de
+            ret
+        ; Puts number A in the set at HL.
+        rx_add_to_set:
+            cp 8
+            jp c,.low
+            inc hl
+        .low:
+            push hl
+            call rx_bit
+            pop hl
+            or [hl]
+            ld [hl],a
+            ret
+    ")
+}
+
+/// Everything the engine reads about the current node, worked out from `run_nodes` and the state of the run.
+priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
+    code(mut p, "
+        rx_look:
+            ld a,[run_node]
+            call rx_node
+            ld de,run_kind
+            ld b,6
+            call rx_copy
+            ; How hard it is here tonight.
+            ld a,[run_area]
+            cp $OPENING_AREA
+            jp nz,.hard
+            xor a
+        .hard:
+            add a
+            add a
+            ld hl,run_night
+            add [hl]
+            add a
+            add a
+            at run_hardships
+            ld de,run_hard
+            ld b,4
+            call rx_copy
+            call rx_choices
+            call rx_open_gates
+
+            ld hl,run_exits
+            ld a,$SHUT
+            ld b,4
+            call rx_fill_bytes
+            xor a
+            ld b,8
+            call rx_fill_bytes
+            ld a,[run_area]
+            or a
+            jp z,.crossing
+            ; The way back. A side room's two doors both lead to its host.
+            ld a,[run_node]
+            call rx_before
+            ld d,a
+            ld e,0
+            ld a,[run_enter]
+            call rx_door
+            ld a,[run_node]
+            ld hl,run_treasure
+            cp [hl]
+            jp z,.side_room
+            inc hl
+            cp [hl]
+            jp z,.side_room
+            call rx_after
+            ld a,[run_leave]
+            call rx_door
+            call rx_beside
+            ld a,[run_side]
+            call rx_door
+            jp .paid
+        .side_room:
+            ld a,[run_leave]
+            ld hl,run_enter
+            cp [hl]
+            call nz,rx_door
+            jp .paid
+        .crossing:
+            ld a,[run_node]
+            ld b,a
+            add a
+            add b
+            at run_crossing
+            ld a,[run_enter]
+            call .way
+            ld a,[run_leave]
+            call .way
+            ld a,[run_side]
+            call .way
+        .paid:
+            ld a,[run_node]
+            call rx_reward
+            ld [run_reward],a
+            call rx_offers
+
+            ; The forge is lit where it is the prize, and once in every rest room.
+            ld b,1
+            ld a,[run_reward]
+            cp $PAYS_FORGE
+            jp z,.forge
+            ld a,[run_kind]
+            cp $REST
+            jp nz,.cold
+            ld a,[run_met]
+            and $MET_FORGE
+            jp z,.cold
+            ld a,[run_prize]
+            and $FORGE_USED
+            jp z,.forge
+        .cold:
+            ld b,0
+        .forge:
+            ld a,b
+            ld [run_forge_open],a
+
+            ; Your smoke waits in the lamp room of the area where you fell.
+            ld b,0
+            ld a,[run_kind]
+            cp $LAMP
+            jp nz,.smoke
+            ld a,[run_area]
+            ld hl,run_smoke_area
+            cp [hl]
+            jp nz,.smoke
+            inc b
+        .smoke:
+            ld a,b
+            ld [run_smoke_here],a
+            ret
+        ; The next way in the table, on side A. Gates of areas whose lamps are dark are locked.
+        .way:
+            ld c,a
+            ld a,[hl+]
+            ld d,a
+            ld e,0
+            push hl
+            bit 7,a
+            jp z,.open
+            call rx_bit
+            ld hl,run_gates
+            and [hl]
+            jp nz,.open
+            ld e,$DARK_LAMP
+        .open:
+            ld a,c
+            call rx_door
+            pop hl
+            ret
+
+        ; Puts exit D with lock E on side A. The sign over it is what the room beyond pays, if you haven't been.
+        rx_door:
+            cp 4
+            ret nc
+            ld c,a
+            at run_exits
+            ld [hl],d
+            ld a,c
+            at run_locks
+            ld [hl],e
+            ld a,d
+            bit 7,a
+            ret nz
+            push de
+            push bc
+            call rx_reward
+            pop bc
+            pop de
+            ld b,a
+            ld a,c
+            at run_signs
+            ld [hl],b
+            ret
+
+        ; A = the node before node A, or SHUT.
+        rx_before:
+            ld c,a
+            ld hl,run_treasure
+            cp [hl]
+            ld a,[run_plan+1]
+            ret z
+            ld a,c
+            inc hl
+            cp [hl]
+            ld a,[run_plan+2]
+            ret z
+            ld a,[run_kind]
+            cp $REST
+            jp z,.none
+            ld a,c
+            or a
+            jp z,.none
+            ld hl,run_fork
+            sub [hl]
+            cp 2
+            jp z,.fork
+            cp 3
+            jp z,.rejoin
+            ld a,c
+            dec a
+            ret
+        .rejoin:
+            ld a,[run_branch]
+            cp 2
+            ld a,[hl]
+            jp nz,.first
+            inc a
+        .first:
+            inc a
+            ret
+        .fork:
+            ld a,[hl]
+            ret
+        .none:
+            ld a,$SHUT
+            ret
+
+        ; D = where the way on leads, E = what locks it.
+        rx_after:
+            ld e,0
+            ld a,[run_kind]
+            cp $REST
+            jp z,.rest
+            cp $BOSS
+            jp nz,.lit
+            ; Nobody leaves an arena while its Great Lamp is dark.
+            ld a,[run_area]
+            call rx_bit
+            ld hl,lit
+            and [hl]
+            jp nz,.lit
+            ld e,$DARK_LAMP
+        .lit:
+            ld a,[run_node]
+            ld c,a
+            call rx_reward
+            cp $PAYS_ABILITY
+            jp nz,.free
+            ; Nor a shrine without its gift, because the way on may need it.
+            call rx_area_ability
+            ld e,a
+        .free:
+            ld a,c
+            inc a
+            ld d,a
+            ld hl,run_end
+            cp [hl]
+            jp z,.last
+            ld hl,run_fork
+            ld a,c
+            sub [hl]
+            jp z,.fork
+            dec a
+            ret nz
+            inc d
+            ret
+        .fork:
+            ld a,[run_branch]
+            cp 2
+            ret nz
+        .shut:
+            ld d,$SHUT
+            ret
+        .last:
+            ld a,[run_area]
+            cp $OPENING_AREA
+            jp nz,.shut
+            ld d,$TO_AREA
+            ret
+        .rest:
+            ld a,[run_options]
+            jp rx_to_area
+
+        ; The same for the second way out.
+        rx_beside:
+            ld e,0
+            ld d,$SHUT
+            ld a,[run_kind]
+            cp $REST
+            ld a,[run_options+1]
+            jp z,rx_to_area
+            ld a,[run_node]
+            ld b,a
+            ld hl,run_fork
+            cp [hl]
+            jp z,.fork
+            ld hl,run_plan+1
+            cp [hl]
+            jp z,.treasure
+            inc hl
+            cp [hl]
+            ret nz
+            ld a,[run_knew]
+            and $MET_TRIALS
+            ret z
+            ld a,[run_trial]
+            ld d,a
+            ld a,[run_lock_r]
+            jp .lock
+        .treasure:
+            ld a,[run_treasure]
+            ld d,a
+            ld a,[run_lock_t]
+        .lock:
+            ld hl,abilities
+            ld e,a
+            ld a,[hl]
+            cpl
+            and e
+            ld e,a
+            ret
+        .fork:
+            ld a,[run_branch]
+            cp 1
+            ret z
+            inc b
+            inc b
+            ld d,b
+            ret
+
+        rx_to_area:
+            ld d,a
+            cp $SHUT
+            ret z
+            or $TO_AREA
+            ld d,a
+            ret
+
+        ; A = the bit of the ability this area's shrine holds.
+        rx_area_ability:
+            ld a,[run_area]
+            dec a
+            jp rx_bit
+
+        ; A = what node A pays. Overwrites B and HL.
+        rx_reward:
+            ld b,a
+            get run_state
+            and $TAKEN
+            ld a,$PAYS_NOTHING
+            ret nz
+            ld a,b
+            ld hl,run_fork
+            sub [hl]
+            dec a
+            cp 2
+            jp nc,.plain
+            get run_pays
+            ret
+        .plain:
+            ld a,b
+            call rx_node
+            ld a,[hl]
+            cp $SHRINE
+            jp z,.shrine
+            cp $CROSSING
+            jp z,.crossing
+            cp $TREASURE
+            jp z,.treasure
+            get run_kind_pays
+            ret
+        .shrine:
+            call rx_area_ability
+            ld hl,abilities
+            and [hl]
+            ld a,$PAYS_WEAPON
+            ret nz
+            ld a,$PAYS_ABILITY
+            ret
+        .treasure:
+            ld a,[run_pays+2]
+            ret
+        .crossing:
+            ; Its first room offers two oils, and once you hold one, two old friends, to those who paid for them.
+            ld a,b
+            or a
+            ld a,$PAYS_NOTHING
+            ret nz
+            ld a,[run_up+$FIRST_OIL]
+            or a
+            jp z,.friends
+            ld a,[run_oils]
+            cp $NOTHING
+            ld a,$PAYS_OILS
+            ret z
+        .friends:
+            ld a,[run_up+$START_CHOICE]
+            or a
+            ret z
+            ld a,[run_list_fresh]
+            or a
+            ret z
+            ld a,$PAYS_START
+            ret
+
+        ; At a rest room, the areas its two doors lead to. Campaign rules 2 to 4.
+        rx_choices:
+            ld a,$NOTHING
+            ld [run_options],a
+            ld [run_options+1],a
+            ld a,[run_kind]
+            cp $REST
+            ret nz
+            ld de,run_options
+            ld a,[run_visited]
+            ld b,a
+            bit 4,b
+            jp nz,.after_mothwood
+            ld a,[run_area]
+            cp 1
+            ld c,4
+            jp nz,.add
+            ld c,2
+            bit 2,b
+            call z,.add
+            ld c,3
+            bit 3,b
+            call z,.add
+            ld a,[run_options]
+            inc a
+            ret nz
+            ld c,4
+        .add:
+            ld a,c
+            ld [de],a
+            inc de
+            ret
+        .after_mothwood:
+            ; Whatever is still dark and not yet tried, else the seal.
+            ld a,[lit]
+            or b
+            ld b,a
+            ld c,1
+        .dark:
+            ld a,c
+            call rx_bit
+            and b
+            call z,.add
+            inc c
+            ld a,c
+            cp 5
+            jp nz,.dark
+            ld a,[run_options]
+            inc a
+            ret nz
+            jp .add
+
+        ; Bits of the areas open from the Crossing: Rootwell, those whose lamp is lit, and Snuffer's Hall behind all four.
+        rx_open_gates:
+            ld a,[lit]
+            and 0x1E
+            cp 0x1E
+            jp nz,.sealed
+            or 0x20
+        .sealed:
+            or 2
+            ld [run_gates],a
+            ret
+
+        ; What is on offer here. Never what is in hand, and never two the same.
+        rx_offers:
+            ld hl,run_offer
+            ld a,$NOTHING
+            ld b,4
+            call rx_fill_bytes
+            ld a,[run_reward]
+            cp $PAYS_WEAPON
+            jp z,.weapon
+            cp $PAYS_CHOICE
+            jp z,.choice
+            cp $PAYS_SHOP
+            jp z,.shop
+            cp $PAYS_OIL
+            jp z,.oil
+            cp $PAYS_OILS
+            jp z,.oils
+            cp $PAYS_START
+            ret nz
+            ; Two found weapons, or one if that is all there is.
+            ld a,[run_list]
+            ld [run_offer],a
+            ld a,[run_list_fresh]
+            cp 2
+            ret c
+            ld a,[run_list+1]
+            ld [run_offer+1],a
+            ret
+
+        .weapon:
+            ; Treasure rooms are where the Long needle and Wax mines are first found.
+            ld a,[run_kind]
+            cp $SHRINE
+            jp z,.better
+            cp $TREASURE
+            jp nz,.plain
+            ld b,$LONG_NEEDLE
+            call .unfound
+            jp nz,.hidden
+            ld b,$WAX_MINES
+            call .unfound
+            jp nz,.hidden
+        .plain:
+            ld b,1
+            jp rx_offer_weapons
+        .hidden:
+            ld a,b
+            ld [run_offer],a
+            ret
+        .unfound:
+            ld a,b
+            ld hl,run_ready
+            call rx_in_set
+            ret z
+            ld a,b
+            ld hl,run_found
+            call rx_in_set
+            jp z,.yes
+            xor a
+            ret
+        .yes:
+            or 1
+            ret
+
+        .choice:
+            ld b,2
+            jp rx_offer_weapons
+        .better:
+            ; A shrine has one stand. Of two weapons it gives the one for the hand that holds the lower level.
+            ld b,2
+            call rx_offer_weapons
+            ld a,[run_offer+1]
+            call .level
+            ld b,a
+            ld a,[run_offer]
+            call .level
+            cp b
+            jp c,.one
+            jp z,.one
+            ld a,[run_offer+1]
+            ld [run_offer],a
+        .one:
+            ld a,$NOTHING
+            ld [run_offer+1],a
+            ret
+        .level:
+            ld hl,run_blades
+            call rx_in_set
+            ld a,[run_blade_level]
+            ret nz
+            ld a,[run_ember_level]
+            ret
+
+        .shop:
+            ; The oil first, while no weapon's number can be taken for an oil's.
+            ld de,run_offer+3
+            ld b,1
+            call rx_offer_oils
+            ld a,[run_up+$THIRD_ITEM]
+            add 2
+            ld b,a
+            call rx_offer_weapons
+            ; The price goes up by a third with every area of the run.
+            ld a,[run_step]
+            or a
+            jp z,.first
+            dec a
+        .first:
+            cp $SHOP_AREAS
+            jp c,.priced
+            ld a,$SHOP_AREAS
+            dec a
+        .priced:
+            ld b,a
+            add a
+            add a
+            add b
+            add a
+            at run_shop_prices
+            ld de,run_prices
+            ld b,10
+            jp rx_copy
+        .oil:
+            ld b,1
+            jp .bottles
+        .oils:
+            ld b,3
+            ld a,[run_area]
+            or a
+            jp nz,.bottles
+            dec b
+        .bottles:
+            ld de,run_offer
+            jp rx_offer_oils
+
+        ; B weapons into `run_offer`, starting at this slot's place in the list.
+        rx_offer_weapons:
+            push bc
+            ld a,[run_node]
+            call rx_slot
+            ld bc,7
+            add hl,bc
+            ld a,[hl]
+            pop bc
+            ld c,a
+            ld de,run_offer
+        .next:
+            push bc
+            ld a,c
+            call rx_weapon
+            ld [de],a
+            pop bc
+            inc de
+            inc c
+            dec b
+            jp nz,.next
+            ret
+
+        ; A = the weapon at place A in the list. If that has come to be in hand since, one that was in hand at the area's
+        ; door instead, because those end the list. Keeps DE.
+        rx_weapon:
+            push de
+            ld hl,run_list_fresh
+            call rx_modulo
+            get run_list
+            ld b,a
+            call rx_free
+            jp nz,.done
+            ld a,[run_list_all]
+            ld e,a
+        .scan:
+            ld a,e
+            dec a
+            ld e,a
+            get run_list
+            ld b,a
+            call rx_free
+            jp nz,.done
+            ld a,e
+            or a
+            jp nz,.scan
+            ld b,$NOTHING
+        .done:
+            ld a,b
+            pop de
+            ret
+
+        ; NZ when nobody holds weapon B and it isn't already on offer.
+        rx_free:
+            ld a,[blade]
+            cp b
+            ret z
+            ld a,[ember]
+            cp b
+            ret z
+            ld hl,run_offer
+            ld c,3
+        .each:
+            ld a,[hl+]
+            cp b
+            ret z
+            dec c
+            jp nz,.each
+            or 1
+            ret
+
+        ; A = A modulo the byte at HL.
+        rx_modulo:
+            cp [hl]
+            ret c
+            sub [hl]
+            jp rx_modulo
+
+        ; B oils nobody holds, into DE on. The same ones each time you come back.
+        rx_offer_oils:
+            push bc
+            push de
+            ld a,[run_area]
+            swap a
+            ld hl,run_node
+            or [hl]
+            call rx_stream
+            pop de
+            pop bc
+        .next:
+            push bc
+            ld b,$OILS
+            call rx_below
+            ld b,a
+        .test:
+            ld hl,run_oils
+            ld c,3
+            call .among
+            jp z,.other
+            ld hl,run_offer
+            ld c,4
+            call .among
+            jp nz,.keep
+        .other:
+            inc b
+            ld a,b
+            cp $OILS
+            jp nz,.test
+            ld b,0
+            jp .test
+        .keep:
+            ld a,b
+            ld [de],a
+            inc de
+            pop bc
+            dec b
+            jp nz,.next
+            ret
+        .among:
+            ld a,[hl+]
+            cp b
+            ret z
+            dec c
+            jp nz,.among
+            or 1
+            ret
+    ")
+}
+
+/// Walking: through a door, into an area, and what happens on the far side.
+priv fn emit_doors(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Through side A. Carry: moved, and every answer is about the new node. No carry: A is the lock, or 0 for shut.
+        rx_go:
+            cp 4
+            jp nc,rx_no
+            ld c,a
+            get run_exits
+            ld b,a
+            cp $SHUT
+            jp z,rx_no
+            ld a,c
+            get run_locks
+            or a
+            ret nz
+            ld a,b
+            bit 7,a
+            jp z,.walk
+            and 0x7F
+            jp rx_depart
+        .walk:
+            ; Going through one of a fork's doors shuts the other for good.
+            ld a,[run_node]
+            ld [run_came],a
+            ld hl,run_fork
+            cp [hl]
+            jp nz,.chosen
+            ld a,b
+            sub [hl]
+            jp c,.chosen
+            ld [run_branch],a
+        .chosen:
+            ld a,b
+            ld [run_node],a
+            call rx_enter
+            scf
+            ret
+        rx_no:
+            xor a
+            ret
+
+        ; Into area A, from the Crossing, a rest room or the end of the opening. Carry: there. Otherwise that door is shut.
+        rx_depart:
+            ld b,a
+            cp 7
+            jp nc,rx_no
+            ld a,[run_area]
+            or a
+            jp z,.crossing
+            cp $OPENING_AREA
+            jp z,.opening
+            ld a,[run_kind]
+            cp $REST
+            jp nz,rx_no
+            ld hl,run_options
+            ld a,b
+            cp [hl]
+            jp z,.go
+            inc hl
+            cp [hl]
+            jp z,.go
+            jp rx_no
+        .opening:
+            ld a,b
+            or a
+            jp nz,rx_no
+            jp .go
+        .crossing:
+            ld a,b
+            call rx_bit
+            ld hl,run_gates
+            and [hl]
+            ret z
+        .go:
+            ld a,b
+            ld [run_area],a
+            or a
+            jp z,.counted
+            ld hl,run_step
+            inc [hl]
+            call rx_bit
+            ld hl,run_visited
+            or [hl]
+            ld [hl],a
+            call rx_meet
+            jp .arrive
+        .counted:
+            ld a,1
+            ld [run_opened],a
+        .arrive:
+            call rx_arrive
+            scf
+            ret
+
+        ; The second and third areas ever entered bring something new.
+        rx_meet:
+            ld a,[run_area]
+            call rx_bit
+            ld hl,run_been
+            or [hl]
+            ld [hl],a
+            ld b,a
+            ld c,0
+        .area:
+            ; Takes away the lowest bit each time.
+            ld a,b
+            dec a
+            and b
+            ld b,a
+            inc c
+            or a
+            jp nz,.area
+            ld hl,run_met
+            ld a,c
+            cp 2
+            ret c
+            ld a,[hl]
+            or $SECOND_AREA
+            ld [hl],a
+            ld a,c
+            cp 3
+            ret c
+            ld a,[hl]
+            or $THIRD_AREA
+            ld [hl],a
+            ret
+
+        ; Builds `run_area` afresh and stands in its first room.
+        rx_arrive:
+            xor a
+            ld hl,run_state
+            ld b,$MOST_NODES
+            call rx_fill_bytes
+            ld [run_sold],a
+            ld [run_branch],a
+            ld [run_prize],a
+            ld [run_node],a
+            ld [run_area_time],a
+            ld [run_area_time+1],a
+            ld a,$SHUT
+            ld [run_came],a
+            ; What the shuffle may depend on is written down here, so loading a save builds the same rooms.
+            ld a,[abilities]
+            ld [run_had],a
+            ld a,[run_met]
+            ld [run_knew],a
+            ld a,[blade]
+            ld [run_held],a
+            ld a,[ember]
+            ld [run_held+1],a
+            ld de,run_first_pool
+            ld a,[run_area]
+            or a
+            jp nz,.pool
+            ld de,run_no_pool
+        .pool:
+            ld hl,run_found
+            ld a,[de]
+            or [hl]
+            ld b,a
+            inc de
+            inc hl
+            ld a,[de]
+            or [hl]
+            ld c,a
+            ld hl,run_ready
+            ld a,[hl+]
+            and b
+            ld [run_pool],a
+            ld a,[hl]
+            and c
+            ld [run_pool+1],a
+            call rx_build
+
+        ; Everything that comes with setting foot in `run_node`, having come from `run_came`.
+        rx_enter:
+            clr run_hurt_here
+            ld [run_warded],a
+            ld [run_new_outfit],a
+            ld [run_points_wax],a
+            ld [run_points_wax+1],a
+            call rx_flare_due
+            ld a,[run_node]
+            at run_state
+            ld a,[hl]
+            ld c,a
+            or $SEEN
+            ld [hl],a
+            bit 0,c
+            jp nz,.looked
+            ld a,[run_node]
+            call rx_node
+            ld a,[hl]
+            cp $REST
+            call z,rx_rest
+            ld a,[run_node]
+            call rx_node
+            ld a,[hl]
+            cp $BOSS
+            jp nz,.looked
+            ld a,[run_area]
+            cp 5
+            ld a,5
+            call z,rx_outfit
+        .looked:
+            call rx_look
+            ; Stand in the doorway that leads back to where you were.
+            ld a,[run_came]
+            ld b,a
+            ld a,[run_enter]
+            ld [run_arrive],a
+            cp 4
+            ret nc
+            get run_exits
+            cp b
+            ret z
+            ld a,b
+            cp $SHUT
+            ret z
+            ld hl,run_exits
+            ld c,0
+        .side:
+            ld a,[hl+]
+            cp b
+            jp z,.here
+            inc c
+            ld a,c
+            cp 4
+            jp nz,.side
+            ret
+        .here:
+            ld a,c
+            ld [run_arrive],a
+            ret
+
+        ; Every hundred points of this area become one wax in the purse. `run_points_wax` says how many, two digits a byte.
+        rx_exchange:
+            ld hl,run_digits
+            ld a,[run_area_points]
+            ld [run_points_wax],a
+            call rx_pay.split
+            ld a,[run_area_points+1]
+            ld [run_points_wax+1],a
+            call rx_pay.split
+            ld hl,run_area_points
+            xor a
+            ld b,3
+            call rx_fill_bytes
+            ld hl,wax
+            ld de,run_digits
+            jp rx_add
+
+        ; A rest room pays for your points, banks what you carry, and sees whether you were quick.
+        rx_rest:
+            ld hl,run_met
+            ld a,[hl]
+            or $MET_OILS
+            ld [hl],a
+            call rx_exchange
+            ld hl,wax
+            call rx_bank
+            xor a
+            ld hl,wax
+            ld b,4
+            call rx_fill_bytes
+            ld a,[run_area]
+            dec a
+            add a
+            at run_targets
+            ld a,[run_area_time]
+            sub [hl]
+            inc hl
+            ld a,[run_area_time+1]
+            sbc [hl]
+            ret nc
+            ld hl,run_prize
+            ld a,[hl]
+            or 2
+            ld [hl],a
+            ret
+
+        ; Puts the four digits at HL in the bank, and in the total ever banked. 500 of those earn an outfit.
+        rx_bank:
+            ld d,h
+            ld e,l
+            push de
+            ld hl,run_bank
+            call rx_add
+            pop de
+            ld hl,run_banked
+            call rx_add
+            ld a,[run_banked]
+            or a
+            jp nz,.rich
+            ld a,[run_banked+1]
+            cp 5
+            ret c
+        .rich:
+            ld a,2
+
+        ; Unlocks outfit A. `run_new_outfit` names it until the next door.
+        rx_outfit:
+            ld b,a
+            call rx_bit
+            ld c,a
+            ld hl,run_outfits
+            and [hl]
+            ret nz
+            ld a,[hl]
+            or c
+            ld [hl],a
+            ld a,b
+            ld [run_new_outfit],a
+            ret
+    ")
+}
+
+/// Money is four decimal digits, highest first, as the status bar shows them.
+priv fn emit_prizes(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Adds the digits at DE to those at HL, stopping at 9999.
+        rx_add:
+            ld bc,3
+            add hl,bc
+            ld a,e
+            add 3
+            ld e,a
+            ld a,d
+            adc 0
+            ld d,a
+            ld bc,0x0400
+        .digit:
+            ld a,[de]
+            add [hl]
+            add c
+            ld c,0
+            cp 10
+            jp c,.small
+            sub 10
+            inc c
+        .small:
+            ld [hl-],a
+            dec de
+            dec b
+            jp nz,.digit
+            ld a,c
+            or a
+            ret z
+            inc hl
+            ld a,9
+            ld b,4
+            jp rx_fill_bytes
+
+        ; DE = `run_digits`, holding A as digits.
+        rx_digits:
+            ld hl,run_digits
+            ld [hl],0
+            inc hl
+            ld bc,0xFFFF
+        .hundreds:
+            inc b
+            sub 100
+            jp nc,.hundreds
+            add 100
+        .tens:
+            inc c
+            sub 10
+            jp nc,.tens
+            add 10
+            ld [hl],b
+            inc hl
+            ld [hl],c
+            inc hl
+            ld [hl],a
+            ld de,run_digits
+            ret
+
+        ; Takes the price BC, two digits a byte, from the purse at HL. Carry: paid.
+        rx_pay:
+            push hl
+            ld hl,run_digits
+            ld a,b
+            call .split
+            ld a,c
+            call .split
+            pop hl
+            ld de,run_digits
+            ld c,4
+        .compare:
+            ld a,[de]
+            cp [hl]
+            jp c,.enough
+            jp nz,.dear
+            inc de
+            inc hl
+            dec c
+            jp nz,.compare
+            jp .last
+        .enough:
+            inc de
+            inc hl
+            dec c
+            jp nz,.enough
+        .last:
+            ; Both now point just past the last digit. B is what is borrowed.
+            ld bc,0x0004
+        .digit:
+            dec hl
+            dec de
+            ld a,[de]
+            add b
+            ld b,a
+            ld a,[hl]
+            sub b
+            ld b,0
+            jp nc,.whole
+            add 10
+            inc b
+        .whole:
+            ld [hl],a
+            dec c
+            jp nz,.digit
+            scf
+            ret
+        .dear:
+            ld a,$TOO_DEAR
+            or a
+            ret
+        .split:
+            ld d,a
+            swap a
+            and 15
+            ld [hl+],a
+            ld a,d
+            and 15
+            ld [hl+],a
+            ret
+
+        ; Sets bits A in the current node's state.
+        rx_mark:
+            ld b,a
+            ld a,[run_node]
+            at run_state
+            ld a,[hl]
+            or b
+            ld [hl],a
+            ret
+
+        ; Takes what this node pays. A = which of `run_offer`, B = the oil to give up, 0 to 2, if you carry three.
+        ; Carry: yours. For a weapon A, B and C are then the one to drop, its level and its tempers. A forge or shop has its own calls.
+        rx_claim:
+            ld [run_index],a
+            ld a,b
+            ld [run_swap],a
+            ld a,[run_reward]
+            cp $PAYS_SHOP
+            jp z,.gone
+            cp $PAYS_FORGE
+            jp z,.gone
+            cp $PAYS_WAX
+            jp z,.wax
+            cp $PAYS_ABILITY
+            jp z,.ability
+            cp $PAYS_SHARD
+            jp z,.shard
+            or a
+            jp z,.gone
+            ld a,[run_index]
+            cp 3
+            jp nc,.gone
+            get run_offer
+            ld c,a
+            cp $NOTHING
+            jp z,.gone
+            ld a,[run_reward]
+            cp $PAYS_OIL
+            jp z,.oil
+            cp $PAYS_OILS
+            jp z,.oil
+            ; Weapons from the box in the Crossing are plain ones.
+            cp $PAYS_START
+            ld a,[run_level]
+            jp nz,.weapon
+            ld a,1
+        .weapon:
+            ld b,a
+            ld a,c
+            ld c,0
+            call rx_take
+            push af
+            push bc
+            call .settle
+            pop bc
+            pop af
+            scf
+            ret
+        .oil:
+            ld a,[run_swap]
+            ld b,a
+            ld a,c
+            call rx_oil
+            ret nc
+            jp .settle
+        .ability:
+            call rx_area_ability
+            ld hl,abilities
+            or [hl]
+            ld [hl],a
+            jp .settle
+        .wax:
+            ld a,$WAX_TREASURE
+            call rx_gain
+            jp .settle
+        .shard:
+            call rx_shard
+        .settle:
+            ; In the Crossing the free oil gives way to the choice of weapon, on the same stands.
+            ld a,[run_area]
+            ld b,a
+            ld a,[run_reward]
+            sub $PAYS_OILS
+            or b
+            ld a,$TAKEN
+            call nz,rx_mark
+            call rx_look
+            scf
+            ret
+        .gone:
+            ld a,$GONE
+            or a
+            ret
+
+        ; Four shards make a step of taller candle, or wax once there are no more.
+        rx_shard:
+            ld hl,run_shards
+            inc [hl]
+            ld a,[hl]
+            cp $SHARDS_A_STEP
+            ret nz
+            ld [hl],0
+            ld hl,run_up+$TALLER_CANDLE
+            ld a,[hl]
+            cp 4
+            jp z,.wax
+            inc [hl]
+            jp rx_vessels
+        .wax:
+            ld a,$SHARD_WAX
+            call rx_digits
+            ld hl,run_digits
+            jp rx_bank
+
+        ; Health and glow the candle holds, how long flares burn, and the oils as bits, all from what is saved.
+        rx_vessels:
+            ld b,0
+            ld hl,run_runs
+            ld a,[hl+]
+            or [hl]
+            jp nz,.known
+            inc b
+        .known:
+            ld a,b
+            ld [run_novice],a
+            ld a,[run_up+$TALLER_CANDLE]
+            add $HEALTH_FIRST
+            add b
+            ld [masks_max],a
+            ld a,[run_up+$DEEPER_GLOW]
+            ld b,a
+            ld c,$GLOW_FIRST
+        .step:
+            ld a,b
+            or a
+            jp z,.glow
+            dec b
+            ld a,c
+            add $GLOW_STEP
+            ld c,a
+            jp .step
+        .glow:
+            ld a,c
+            ld [run_glow_max],a
+            ld a,[run_up+$LONGER_FLARES]
+            or a
+            ld a,$FLARE_STEPS
+            jp z,.flare
+            add $LONGER_STEPS
+        .flare:
+            ld [run_flare_full],a
+            ld hl,run_oil_mask
+            xor a
+            ld [hl+],a
+            ld [hl],a
+            ld de,run_oils
+            ld b,3
+        .oil:
+            ld a,[de]
+            inc de
+            cp $NOTHING
+            ld hl,run_oil_mask
+            call nz,rx_add_to_set
+            dec b
+            jp nz,.oil
+            ret
+
+        ; Picks up weapon A of level B with tempers C. A, B and C = the one it replaces.
+        rx_take:
+            ld d,a
+            ld e,b
+            ld hl,run_found
+            call rx_add_to_set
+            ld a,d
+            ld hl,run_blades
+            call rx_in_set
+            ld hl,blade
+            jp nz,.hand
+            ld hl,ember
+        .hand:
+            ld a,[hl]
+            push af
+            ld [hl],d
+            inc hl
+            ld b,[hl]
+            ld [hl],e
+            inc hl
+            ld a,[hl]
+            ld [hl],c
+            ld c,a
+            inc hl
+            ld [hl],0
+            pop af
+            ret
+
+        ; HL = the blade in hand, or the ember when `run_index` is 1: four bytes, its number, level, tempers and kills.
+        rx_hand:
+            ld hl,blade
+            ld a,[run_index]
+            or a
+            ret z
+            ld hl,ember
+            ret
+
+        ; Lays out the forge's cards for hand A, 0 the blade or 1 the ember: `run_cards`, the same each time you ask.
+        ; Carry: choose one. Otherwise A = GONE when there is no forge here, or HANDS_FULL when the weapon has its two.
+        rx_forge:
+            ld [run_index],a
+            cp 2
+            jp nc,rx_claim.gone
+            ld a,[run_forge_open]
+            or a
+            jp z,rx_claim.gone
+            ld hl,run_cards
+            ld a,$NOTHING
+            ld b,3
+            call rx_fill_bytes
+            call rx_hand
+            inc hl
+            inc hl
+            ; Two bits are set when taking one away leaves something behind.
+            ld d,[hl]
+            ld a,d
+            dec a
+            and d
+            jp nz,rx_oil.full
+            ld a,[run_index]
+            rrc a
+            ld b,a
+            ld a,[run_area]
+            swap a
+            or b
+            ld hl,run_node
+            or [hl]
+            call rx_stream
+            ; Past the numbers a rest room's oils came from.
+            ld b,4
+        .past:
+            call rx_random
+            dec b
+            jp nz,.past
+            ld a,[run_up+$THIRD_CARD]
+            add 2
+            ld e,a
+            ld hl,run_cards
+        .card:
+            ld b,8
+            call rx_below
+            ld b,a
+        .test:
+            push hl
+            call rx_bit
+            pop hl
+            ld c,a
+            and d
+            jp z,.deal
+            ld a,b
+            inc a
+            and 7
+            ld b,a
+            jp .test
+        .deal:
+            ; Not on the weapon and not dealt yet.
+            ld a,c
+            or d
+            ld d,a
+            ld a,b
+            ld [hl+],a
+            dec e
+            jp nz,.card
+            scf
+            ret
+
+        ; Tempers hand A with card B, 0 to 2, and raises its level. Carry: done. Otherwise as for `run_forge`.
+        rx_temper:
+            push bc
+            call rx_forge
+            pop bc
+            ret nc
+            ld a,b
+            cp 3
+            jp nc,rx_claim.gone
+            get run_cards
+            cp $NOTHING
+            jp z,rx_claim.gone
+            call rx_bit
+            ld c,a
+            call rx_hand
+            inc hl
+            ld a,[hl]
+            cp 5
+            jp nc,.top
+            inc [hl]
+        .top:
+            inc hl
+            ld a,[hl]
+            or c
+            ld [hl],a
+            ld a,[run_kind]
+            cp $REST
+            jp nz,rx_claim.settle
+            ld hl,run_prize
+            ld a,[hl]
+            or $FORGE_USED
+            ld [hl],a
+            call rx_look
+            scf
+            ret
+
+        ; Takes oil A, in place of number B of the three if there is no room. Carry: done.
+        rx_oil:
+            ld d,a
+            ld e,b
+            ld hl,run_oils
+            ld b,3
+        .same:
+            ld a,[hl+]
+            cp d
+            jp z,.no
+            dec b
+            jp nz,.same
+            ld hl,run_oils
+            ld b,3
+        .room:
+            ld a,[hl]
+            cp $NOTHING
+            jp z,.pour
+            inc hl
+            dec b
+            jp nz,.room
+            ld a,e
+            cp 3
+            jp nc,.full
+            at run_oils
+        .pour:
+            ld [hl],d
+            call rx_vessels
+            scf
+            ret
+        .no:
+            ld a,$GONE
+            or a
+            ret
+        .full:
+            ld a,$HANDS_FULL
+            or a
+            ret
+
+        ; Buys item A from the chandler: 0 and 1 weapons, 2 the third weapon, 3 one health, 4 an oil, with B as in `run_claim`.
+        ; Carry: sold, and for a weapon A, B and C are the one to drop. The engine gives the health.
+        rx_buy:
+            ld [run_index],a
+            ld a,b
+            ld [run_swap],a
+            ld a,[run_reward]
+            cp $PAYS_SHOP
+            jp nz,rx_claim.gone
+            ld a,[run_index]
+            cp 5
+            jp nc,rx_claim.gone
+            call rx_bit
+            ld hl,run_sold
+            and [hl]
+            jp nz,rx_claim.gone
+            ld a,[run_index]
+            cp 3
+            jp nc,.stocked
+            get run_offer
+            cp $NOTHING
+            jp z,rx_claim.gone
+        .stocked:
+            ld a,[run_index]
+            cp 4
+            jp nz,.pay
+            ; Room for the oil before any wax changes hands.
+            ld a,[run_oils+2]
+            cp $NOTHING
+            jp z,.pay
+            ld a,[run_swap]
+            cp 3
+            jp nc,rx_oil.full
+        .pay:
+            ld a,[run_index]
+            add a
+            at run_prices
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            ld hl,wax
+            call rx_pay
+            ret nc
+            ld a,[run_index]
+            call rx_bit
+            ld hl,run_sold
+            or [hl]
+            ld [hl],a
+            ld a,[run_index]
+            cp 3
+            jp z,.done
+            jp nc,.oil
+            get run_offer
+            ld c,a
+            ld a,[run_level]
+            ld b,a
+            ld a,c
+            ld c,0
+            call rx_take
+            scf
+            ret
+        .oil:
+            ld a,[run_swap]
+            ld b,a
+            ld a,[run_offer+3]
+            jp rx_oil
+        .done:
+            scf
+            ret
+
+        ; BC = the price of the next step of upgrade A, two digits a byte. No carry: there is none.
+        rx_quote:
+            cp $UPGRADES
+            ret nc
+            ld c,a
+            get run_upgrade_needs
+            ld b,a
+            ld a,[run_met]
+            and b
+            cp b
+            jp nz,rx_no
+            ld a,c
+            get run_up
+            ld b,a
+            ld a,c
+            add a
+            add a
+            add b
+            add a
+            at run_upgrade_prices
+            ld a,b
+            cp 4
+            ret nc
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            or c
+            ret z
+            scf
+            ret
+
+        ; Buys it from the bank. Carry: bought.
+        rx_upgrade:
+            ld [run_index],a
+            call rx_quote
+            jp nc,rx_claim.gone
+            ld hl,run_bank
+            call rx_pay
+            ret nc
+            ld a,[run_index]
+            at run_up
+            inc [hl]
+            call rx_vessels
+            call rx_save
+            scf
+            ret
+
+        ; Opens prize door A: 0 for beating the area's time, 1 for fifteen kills unhurt. Carry: A = a weapon and B its level,
+        ; or A = NOTHING and the wax is already in the purse.
+        rx_open_prize:
+            ld b,a
+            cp 2
+            jp nc,rx_claim.gone
+            ld a,[run_met]
+            and $MET_PRIZES
+            jp z,rx_claim.gone
+            ld a,[run_kind]
+            cp $REST
+            jp nz,rx_claim.gone
+            ; Bits of `run_prize`: 1 unhurt, 2 quick, then 4 and 8 once the doors 1 and 0 have been opened.
+            ld a,b
+            xor 1
+            inc a
+            ld c,a
+            ld hl,run_prize
+            ld a,[hl]
+            and c
+            jp z,rx_claim.gone
+            ld a,c
+            add a
+            add a
+            and [hl]
+            jp nz,rx_claim.gone
+            ld a,c
+            add a
+            add a
+            or [hl]
+            ld [hl],a
+            ; One door has a weapon and the other wax.
+            ld a,[run_seed]
+            ld hl,run_area
+            xor [hl]
+            xor b
+            and 1
+            jp z,.wax
+            ld hl,run_offer
+            ld a,$NOTHING
+            ld b,4
+            call rx_fill_bytes
+            ld a,13
+            call rx_weapon
+            push af
+            ld hl,run_found
+            call rx_add_to_set
+            call rx_look
+            pop af
+            ld hl,run_level
+            ld b,[hl]
+            scf
+            ret
+        .wax:
+            ld a,$WAX_PRIZE
+            call rx_gain
+            ld a,$NOTHING
+            scf
+            ret
+    ")
+}
+
+/// Things that happen in a fight.
+priv fn emit_events(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; The room's fight is over. A = the wax an unhurt ambush paid, or 0.
+        rx_clear:
+            ld a,[run_node]
+            get run_state
+            and $CLEARED
+            jp nz,rx_no
+            ld a,$CLEARED
+            call rx_mark
+            ld a,[run_kind]
+            cp $AMBUSH
+            jp nz,rx_no
+            ld a,[run_hurt_here]
+            or a
+            jp nz,rx_no
+            ld a,1
+            call rx_outfit
+            ld a,$WAX_UNHURT
+            call rx_gain
+            ld a,$WAX_UNHURT
+            ret
+
+        ; A kill. A = KILL_TOUGH and KILL_BY_EMBER as they apply. A = bits for the engine: KILL_FILLS_GLOW, KILL_HEALS,
+        ; KILL_DROPS_WAX. B = the flare it drops, or NOTHING.
+        rx_kill:
+            ld [run_index],a
+            ld hl,run_kills
+            inc [hl]
+            jp nz,.counted
+            inc hl
+            inc [hl]
+            jp nz,.counted
+            inc hl
+            inc [hl]
+        .counted:
+            ld hl,run_streak
+            inc [hl]
+            jp nz,.streak
+            dec [hl]
+        .streak:
+            ld a,[hl]
+            cp $UNHURT_KILLS
+            jp c,.oil
+            ld hl,run_prize
+            ld a,[hl]
+            or 1
+            ld [hl],a
+        .oil:
+            ld b,0
+            ld hl,run_fifth
+            inc [hl]
+            ld a,[hl]
+            cp 5
+            jp c,.weapon
+            ld [hl],0
+            ld a,[run_oil_mask]
+            bit $FIFTH_KILL,a
+            jp z,.weapon
+            ld b,$KILL_FILLS_GLOW
+        .weapon:
+            ld hl,run_blade_temper
+            ld a,[run_index]
+            and $KILL_BY_EMBER
+            jp z,.hand
+            ld hl,run_ember_temper
+        .hand:
+            ld a,[hl+]
+            ld c,a
+            bit $GREEDY,c
+            jp z,.hungry
+            ld a,b
+            or $KILL_DROPS_WAX
+            ld b,a
+        .hungry:
+            bit $HUNGRY,c
+            jp z,.flare
+            inc [hl]
+            ld a,[hl]
+            cp $HUNGRY_KILLS
+            jp c,.flare
+            ld [hl],0
+            ld a,b
+            or $KILL_HEALS
+            ld b,a
+        .flare:
+            ld a,[run_met]
+            and $MET_FLARES
+            ld a,$NOTHING
+            jp z,.told
+            ; Until one has been taken, the first kill of a room always drops one, and always the same.
+            ld hl,run_flare_due
+            ld a,[hl]
+            ld [hl],0
+            or a
+            ld a,$WHITE_HEAT
+            jp nz,.told
+            ; Every twelfth kill unhurt, or one tough one in four.
+            push bc
+            call rx_kill_dice
+            ld c,0
+            ld hl,run_flare_kills
+            inc [hl]
+            ld a,[hl]
+            cp $FLARE_KILLS
+            jp c,.tough
+            ld [hl],0
+            inc c
+        .tough:
+            call rx_random
+            and 3
+            jp nz,.due
+            ld a,[run_index]
+            and $KILL_TOUGH
+            or c
+            ld c,a
+        .due:
+            ld a,c
+            or a
+            ld a,$NOTHING
+            call nz,rx_which_flare
+            pop bc
+        .told:
+            ld c,b
+            ld b,a
+            ld a,c
+            ret
+
+        ; Dice that depend only on the seed and the number of kills. Overwrites BC and HL.
+        rx_kill_dice:
+            ld a,[run_kills]
+            or 0x80
+            jp rx_stream
+
+        ; A = any flare but the one burning. Overwrites BC and E.
+        rx_which_flare:
+            ld b,$FLARES
+            ld a,[run_flare]
+            ld e,a
+            cp $NOTHING
+            jp z,.any
+            dec b
+        .any:
+            call rx_below
+            cp e
+            ret c
+            inc a
+            ret
+
+        ; Says whether this room's first kill has to drop a flare.
+        rx_flare_due:
+            ld a,[run_met]
+            and $FLARE_BITS
+            cp $MET_FLARES
+            ld a,0
+            jp nz,.none
+            inc a
+        .none:
+            ld [run_flare_due],a
+            ret
+
+        ; A = the flare to drop as an ambush starts its last wave, or NOTHING before the first ones.
+        rx_drop_flare:
+            ld a,[run_met]
+            and $MET_FLARES
+            ld a,$NOTHING
+            ret z
+            call rx_kill_dice
+            call rx_random
+            jp rx_which_flare
+
+        ; Walks through flare A. It replaces the one burning. Carry: lit.
+        rx_take_flare:
+            cp $FLARES
+            ret nc
+            ld [run_flare],a
+            ld a,[run_flare_full]
+            ld [run_flare_time],a
+            clr run_flare_hits
+            ld [run_flare_due],a
+            ld hl,run_met
+            ld a,[hl]
+            or $TOOK_FLARE
+            ld [hl],a
+            scf
+            ret
+
+        ; A = health left after damage A to a candle with health B. Z when that kills it.
+        rx_hurt:
+            ld c,a
+            ; Hard wax takes three hits, and none of them count as being hurt.
+            ld a,[run_flare]
+            cp $HARD_WAX
+            jp nz,.oils
+            ld hl,run_flare_hits
+            inc [hl]
+            ld a,[hl]
+            cp $HARD_WAX_HITS
+            jp c,.safe
+            clr run_flare_time
+            ld a,$NOTHING
+            ld [run_flare],a
+        .safe:
+            ld a,b
+            or a
+            ret
+        .oils:
+            ld a,[run_oil_mask]
+            ld d,a
+            bit $FIRST_HIT,d
+            jp z,.felt
+            ld hl,run_warded
+            ld a,[hl]
+            or a
+            jp nz,.felt
+            inc [hl]
+            ld a,b
+            or a
+            ret
+        .felt:
+            bit $GREED,d
+            jp z,.count
+            sla c
+        .count:
+            xor a
+            ld [run_streak],a
+            ld [run_flare_kills],a
+            inc a
+            ld [run_hurt_here],a
+            ld a,b
+            sub c
+            jp c,.fatal
+            ret nz
+        .fatal:
+            ld a,[run_oil_mask+1]
+            and 1
+            ret z
+            ld hl,run_spent
+            ld a,[hl]
+            xor 1
+            ret z
+            ld [hl],a
+            ret
+
+        ; DE points, two digits a byte, times B, the chain, doubled for style. C, D and E = the points that made, for the number
+        ; that pops: six digits, highest first. They stop at 999999.
+        rx_score:
+            ld c,0
+            ld h,c
+            ld l,c
+        .times:
+            ld a,l
+            add e
+            daa
+            ld l,a
+            ld a,h
+            adc d
+            daa
+            ld h,a
+            ld a,c
+            adc 0
+            daa
+            ld c,a
+            dec b
+            jp nz,.times
+            ld d,h
+            ld e,l
+            ld hl,run_points+2
+            call .add
+            ld hl,run_area_points+2
+        .add:
+            ld a,[hl]
+            add e
+            daa
+            ld [hl-],a
+            ld a,[hl]
+            adc d
+            daa
+            ld [hl-],a
+            ld a,[hl]
+            adc c
+            daa
+            ld [hl],a
+            ret nc
+            ld a,0x99
+            ld b,3
+            jp rx_fill_bytes
+
+        ; A more wax in the purse, twice that with the Greed oil, and twice again under a Magnet.
+        rx_earn:
+            ld b,a
+            ld a,[run_flare]
+            cp $MAGNET
+            call z,.poured
+        .poured:
+            ld a,[run_oil_mask]
+            bit $GREED,a
+            ld a,b
+            call nz,rx_gain
+            ld a,b
+        ; A more wax, just as it is. Keeps BC.
+        rx_gain:
+            push bc
+            call rx_digits
+            ld hl,wax
+            call rx_add
+            pop bc
+            ret
+
+        ; A creature that carries weapon A is dead. Carry: it drops, A = the weapon and B its level. Always the first time.
+        ; Never in the opening: the first one falls in Rootwell.
+        rx_drop:
+            ld d,a
+            ld a,[run_area]
+            cp $OPENING_AREA
+            jp z,rx_no
+            ld a,d
+            cp 16
+            jp nc,rx_no
+            ld hl,run_ready
+            call rx_in_set
+            jp z,rx_no
+            ld hl,blade
+            ld a,d
+            cp [hl]
+            jp z,rx_no
+            ld hl,ember
+            cp [hl]
+            jp z,rx_no
+            ld hl,run_found
+            call rx_in_set
+            jp z,.drops
+            ; After that, one time in four.
+            call rx_kill_dice
+            call rx_random
+            call rx_random
+            call rx_random
+            and 3
+            jp nz,rx_no
+        .drops:
+            ld a,d
+            ld hl,run_found
+            call rx_add_to_set
+            ld a,[run_level]
+            ld b,a
+            ld a,d
+            scf
+            ret
+
+        ; The area's boss is dead. Pays its wax and answers like `run_drop`.
+        rx_boss:
+            ld a,$CLEARED
+            call rx_mark
+            ld a,$WAX_BOSS
+            call rx_earn
+            ld a,[run_area]
+            ld b,3
+            cp 2
+            jp z,.outfit
+            inc b
+            cp 4
+            jp nz,.drop
+        .outfit:
+            ld a,b
+            call rx_outfit
+        .drop:
+            ld a,[run_area]
+            dec a
+            get run_boss_weapons
+            jp rx_drop
+
+        ; The Great Lamp catches. Its arena opens, and so does its door in the Crossing.
+        rx_light:
+            ld a,[run_area]
+            cp $OPENING_AREA
+            jp nz,.known
+            xor a
+        .known:
+            call rx_bit
+            ld hl,lit
+            or [hl]
+            ld [hl],a
+            jp rx_look
+
+        ; Your smoke is beaten: the wax comes back. What it held can still be read from `smoke_blade` on: number, level, tempers
+        ; and kills of the blade, then the same for `run_smoke_ember`.
+        rx_smoke:
+            ld hl,wax
+            ld de,smoke_wax
+            call rx_add
+            ld hl,smoke_wax
+            xor a
+            ld b,4
+            call rx_fill_bytes
+            ld [run_smoke_area],a
+            ld [run_smoke_here],a
+            ret
+
+        ; A = a creature's hits, in quarters, for the area and night. At most 255.
+        rx_health:
+            ld b,a
+            ld a,[run_hits]
+            ld c,a
+            xor a
+        .add:
+            add b
+            jp c,.most
+            dec c
+            jp nz,.add
+            ret
+        .most:
+            ld a,255
+            ret
+
+        ; A = what damage A does with a weapon of level B, in the same quarters.
+        rx_power:
+            ld c,a
+            ld a,b
+            add 3
+            ld b,a
+            xor a
+        .add:
+            add c
+            dec b
+            jp nz,.add
+            ret
+
+        ; B = column and C = row on the map for node A, D = its kind, E = its state. No carry: there is no such node.
+        rx_map:
+            cp $MOST_NODES
+            ret nc
+            ld e,a
+            ld hl,run_trial
+            cp [hl]
+            jp nz,.known
+            ld a,[run_knew]
+            and $MET_TRIALS
+            ret z
+        .known:
+            ld a,e
+            call rx_node
+            ld a,[hl+]
+            ld d,a
+            ld a,[hl]
+            cp $NOTHING
+            jp z,rx_no
+            ld a,e
+            push de
+            call rx_slot
+            ld bc,5
+            add hl,bc
+            ld a,[hl+]
+            ld c,[hl]
+            ld b,a
+            pop de
+            cp $NOTHING
+            jp nz,.state
+            ; A side room is drawn above or below its host.
+            push bc
+            push de
+            ld a,[run_treasure]
+            cp e
+            ld a,[run_plan+1]
+            jp z,.host
+            ld a,[run_plan+2]
+        .host:
+            call rx_slot
+            ld bc,5
+            add hl,bc
+            ld a,[hl]
+            pop de
+            pop bc
+            ld b,a
+        .state:
+            ld a,e
+            get run_state
+            ld e,a
+            scf
+            ret
+
+        ; Changes outfit to the next one unlocked, or the one before when A is 0xFF.
+        rx_dress:
+            ld c,a
+            ld a,[outfit]
+            ld b,a
+        .next:
+            ld a,b
+            add c
+            and 7
+            ld b,a
+            call rx_bit
+            ld hl,run_outfits
+            and [hl]
+            jp z,.next
+            ld a,b
+            ld [outfit],a
+            ret
+
+        ; Sets the next run's night to A. No carry if it isn't open yet, or you have left the Crossing.
+        rx_set_night:
+            ld b,a
+            ld a,[run_area]
+            or a
+            jp nz,rx_no
+            ld a,[run_nights]
+            cp b
+            jp c,rx_no
+            ld a,b
+            ld [run_night],a
+            call rx_look
+            scf
+            ret
+    ")
+}
+
+/// How a run ends, how the next one starts, and how much of the game is done.
+priv fn emit_ends(mut p: pepper.sm83.Asm) {
+    let fresh = where_is(p, "run_saved_end") - where_is(p, "run_fresh")
+    code(mut p, "
+        ; Dead, by creature A. Leaves the smoke, puts the candle on the shelf, wakes the next one in the Crossing and saves.
+        rx_die:
+            call rx_shelve
+            ; The first death ever pays for a first look at the cabinet.
+            ld hl,run_met
+            ld a,[hl]
+            ld b,a
+            or $MET_CABINET
+            ld [hl],a
+            ld a,b
+            and $MET_CABINET
+            ld [run_index],a
+            jp z,.halve
+            ld a,[run_up+$KEEP_HALF]
+            or a
+            jp z,.lost
+        .halve:
+            ; Half, rounded down, goes to the bank.
+            ld hl,wax
+            ld de,run_digits
+            ld bc,0x0400
+        .half:
+            ld a,[hl+]
+            add c
+            ld c,0
+            srl a
+            jp nc,.even
+            ld c,10
+        .even:
+            ld [de],a
+            inc de
+            dec b
+            jp nz,.half
+            ; What is left is the purse less that half.
+            ld hl,run_digits
+            ld a,[hl+]
+            swap a
+            or [hl]
+            ld b,a
+            inc hl
+            ld a,[hl+]
+            swap a
+            or [hl]
+            ld c,a
+            push bc
+            ld a,[run_index]
+            or a
+            jp nz,.fair
+            ld hl,run_digits
+            ld a,[hl+]
+            or [hl]
+            jp nz,.fair
+            inc hl
+            ld a,[hl]
+            cp $FIRST_GIFT_TENS
+            jp nc,.fair
+            ld a,$FIRST_GIFT_TENS
+            ld [hl+],a
+            ld [hl],0
+        .fair:
+            ld hl,run_digits
+            call rx_bank
+            pop bc
+            ld hl,wax
+            call rx_pay
+        .lost:
+            ; Dying in the Crossing or its opening rooms leaves the smoke where Rootwell will find it.
+            ld a,[run_area]
+            or a
+            jp z,.rootwell
+            cp $OPENING_AREA
+            jp nz,.place
+        .rootwell:
+            ld a,1
+        .place:
+            ld [run_smoke_area],a
+            ld hl,wax
+            ld de,smoke_wax
+            ld b,4
+            call rx_copy
+            ld hl,blade
+            ld de,smoke_blade
+            ld b,8
+            call rx_copy
+            jp rx_finish
+
+        ; The Snuffer is out. Opens the next Colder night, banks the purse, and from now on everything has been met.
+        rx_win:
+            ld a,$WON
+            call rx_shelve
+            ld a,0xFF
+            ld [run_met],a
+            ld hl,run_wins
+            inc [hl]
+            jp nz,.won
+            dec [hl]
+        .won:
+            ld a,[run_night]
+            ld hl,run_nights
+            cp [hl]
+            jp nz,.opened
+            cp 3
+            jp z,.opened
+            inc [hl]
+        .opened:
+            ; The Hall has no rest room, so its points are paid for here.
+            call rx_exchange
+            ld hl,wax
+            call rx_bank
+            ; The best time, where 0 means none yet.
+            ld hl,run_best
+            ld a,[hl+]
+            ld b,[hl]
+            ld c,a
+            or b
+            jp z,.faster
+            ld a,[run_time]
+            sub c
+            ld a,[run_time+1]
+            sbc b
+            jp nc,rx_finish
+        .faster:
+            ld a,[run_time]
+            ld [run_best],a
+            ld a,[run_time+1]
+            ld [run_best+1],a
+
+        rx_finish:
+            ld hl,run_runs
+            inc [hl]
+            jp nz,.time
+            inc hl
+            inc [hl]
+        .time:
+            ld a,[run_time]
+            ld [run_last_time],a
+            ld b,a
+            ld a,[run_time+1]
+            ld [run_last_time+1],a
+            ld c,a
+            ld hl,run_total
+            ld a,[hl]
+            add b
+            ld [hl+],a
+            ld a,[hl]
+            adc c
+            ld [hl+],a
+            jp nc,.seed
+            inc [hl]
+        .seed:
+            call rx_new_seed
+            call rx_wake
+            jp rx_save
+
+        ; The next candle, in the Crossing or, the first time ever, in the opening rooms.
+        rx_wake:
+            ld hl,run_fresh
+            ld b,$fresh
+            xor a
+            call rx_fill_bytes
+            ld a,$FIRST_BLADE
+            ld [blade],a
+            ld a,$FIRST_EMBER
+            ld [ember],a
+            ld a,1
+            ld [run_blade_level],a
+            ld [run_ember_level],a
+            ld hl,run_oils
+            ld a,$NOTHING
+            ld [run_flare],a
+            ld b,3
+            call rx_fill_bytes
+            call rx_vessels
+            ld a,[run_has_opening]
+            or a
+            jp z,rx_arrive
+            ld hl,run_runs
+            ld a,[hl+]
+            or [hl]
+            ld hl,run_opened
+            or [hl]
+            jp nz,rx_arrive
+            ld a,$OPENING_AREA
+            ld [run_area],a
+            jp rx_arrive
+
+        ; Stirs the old seed with whatever has no pattern: `run_dust` from the engine, and the hardware's clock.
+        rx_new_seed:
+            ld a,0x7F
+            call rx_stream
+            ld hl,run_dust
+            call rx_random
+            xor [hl]
+            ld [run_seed],a
+            inc hl
+            call rx_random
+            xor [hl]
+            ld hl,run_ticks
+            add [hl]
+            ld b,a
+            ld a,[div]
+            xor b
+            ld [run_seed+1],a
+            ret
+
+        ; Puts the candle that is burning on the shelf, first of eight: area times 16 plus node, then what beat it, and its
+        ; points. `run_shelf_best` is where the best one ever stands, or NOTHING once it has gone off the end.
+        rx_shelve:
+            push af
+            ld hl,run_shelf+$SHELF_LAST
+            ld de,run_shelf+$SHELF_END
+            ld b,$SHELF_LAST
+            inc b
+            call .along
+            ld hl,run_shelf_points+$POINTS_LAST
+            ld de,run_shelf_points+$POINTS_END
+            ld b,$POINTS_LAST
+            inc b
+            call .along
+            ld a,[run_area]
+            swap a
+            ld hl,run_node
+            or [hl]
+            ld hl,run_shelf
+            ld [hl+],a
+            pop af
+            ld [hl],a
+            ld de,run_shelf_points
+            call .points
+            ld hl,run_points
+            ld de,run_best_points
+            ld b,3
+        .compare:
+            ld a,[de]
+            cp [hl]
+            jp c,.best
+            jp nz,.older
+            inc de
+            inc hl
+            dec b
+            jp nz,.compare
+        .older:
+            ld hl,run_shelf_best
+            ld a,[hl]
+            cp $NOTHING
+            ret z
+            inc a
+            ld [hl],a
+            cp 8
+            ret c
+            ld [hl],$NOTHING
+            ret
+        .best:
+            clr run_shelf_best
+            ld de,run_best_points
+        .points:
+            ld hl,run_points
+            ld b,3
+            jp rx_copy
+        .along:
+            ld a,[hl-]
+            ld [de],a
+            dec de
+            dec b
+            jp nz,.along
+            ret
+
+        ; A = how much of the game is done, out of 100.
+        rx_percent:
+            ld b,0
+            ld a,[lit]
+            and 0x1E
+            ld c,5
+            call .bits
+            ld a,[abilities]
+            and 0x0F
+            ld c,5
+            call .bits
+            ld a,[run_found]
+            ld c,2
+            call .bits
+            ld a,[run_found+1]
+            ld c,2
+            call .bits
+            ld a,[run_outfits]
+            and 0x3E
+            ld c,1
+            call .bits
+            ld hl,run_up
+            ld c,$UPGRADES
+        .steps:
+            ld a,[hl+]
+            add b
+            ld b,a
+            dec c
+            jp nz,.steps
+            ld a,[run_wins]
+            or a
+            jp z,.nights
+            inc b
+        .nights:
+            ; Three for each Colder night opened.
+            ld a,[run_nights]
+            ld c,a
+            add a
+            add c
+            add b
+            ret
+        .bits:
+            srl a
+            jp nc,.zero
+            push af
+            ld a,b
+            add c
+            ld b,a
+            pop af
+        .zero:
+            or a
+            jp nz,.bits
+            ret
+    ")
+}
+
+/// Two copies take turns. A copy's first byte is wiped before anything else is written and restored after everything
+/// else, so a copy cut short by a dead battery never passes for a good one and the other copy still stands.
+/// A copy is: the mark, the version, the count, the rest of `run_saved`, the engine's own bytes, and a checksum.
+priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
+    let spans: Vec<(u64, u64)> = [(where_is(p, "run_saved"), where_is(p, "run_saved_end") - where_is(p, "run_saved"))]
+    for k in kept { spans.push((where_is(p, k.0), k.1)) }
+    let total: u64 = 0
+    p.label("run_spans")
+    for s in spans {
+        assert s.1 > 0 && s.1 < 256
+        p.op([(s.0 & 0xFF).to_u8(), (s.0 >> 8).to_u8(), s.1.to_u8()])
+        total += s.1
+    }
+    p.op([0, 0, 0])
+    assert total + 3 <= SAVE_ROOM
+    p.place("run_save_bytes", total + 3)
+    let saved = spans[0].1
+    let first_low = FIRST_FOUND & 0xFF
+    let first_high = FIRST_FOUND >> 8
+    code(mut p, "
+        rx_save:
+            ld hl,run_count
+            inc [hl]
+            ld a,[hl]
+            and 1
+            add a
+            or 0xA0
+            ld d,a
+            ld e,0
+            ld a,0x0A
+            ld [0x0000],a
+            xor a
+            ld [0x4000],a
+            push de
+            call rx_poke
+            ld hl,run_spans
+        .span:
+            ld a,[hl+]
+            ld c,a
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            or a
+            jp z,.sum
+            push hl
+            ld h,b
+            ld l,c
+            ld b,a
+        .byte:
+            ld a,[hl+]
+            call rx_poke
+            dec b
+            jp nz,.byte
+            pop hl
+            jp .span
+        .sum:
+            pop hl
+            push hl
+            call rx_sum
+            ld a,d
+            ld b,e
+            ld d,h
+            ld e,l
+            call rx_poke
+            ld a,b
+            call rx_poke
+            pop de
+            ld a,$SAVE_MARK
+            call rx_poke
+            jp rx_battery_off
+
+        ; Every write to the battery's memory goes through here.
+        rx_poke:
+            ld [de],a
+            inc de
+            ret
+
+        rx_battery_off:
+            xor a
+            ld [0x0000],a
+            ret
+
+        ; D and E = sums over the copy at HL, not counting its mark. HL ends at the stored ones.
+        rx_sum:
+            inc hl
+            ld de,0xA55A
+            ld bc,$total
+        .byte:
+            ld a,[hl]
+            add d
+            ld d,a
+            ld a,e
+            rlca
+            xor [hl]
+            ld e,a
+            inc hl
+            dec bc
+            ld a,b
+            or c
+            jp nz,.byte
+            ret
+
+        ; Z when the copy in page H is whole.
+        rx_check:
+            ld l,0
+            ld a,[hl+]
+            cp $SAVE_MARK
+            ret nz
+            ld a,[hl-]
+            cp $SAVE_VERSION
+            ret nz
+            call rx_sum
+            ld a,[hl+]
+            cp d
+            ret nz
+            ld a,[hl]
+            cp e
+            ret
+
+        ; Carry: the newest whole copy is loaded, and you stand where it was saved. No carry: there was none, and a new game
+        ; is ready, though not saved. DE = anything that varies, such as the frame count.
+        rx_load:
+            ld a,e
+            ld [run_dust],a
+            ld a,d
+            ld [run_dust+1],a
+            ld a,0x0A
+            ld [0x0000],a
+            xor a
+            ld [0x4000],a
+            ld h,0xA0
+            call rx_check
+            ld a,0
+            jp nz,.other
+            inc a
+        .other:
+            push af
+            ld h,0xA2
+            call rx_check
+            pop bc
+            jp nz,.first_only
+            ld a,b
+            or a
+            jp z,.second
+            ; Both are whole. The count wraps, so compare the difference.
+            ld a,[0xA202]
+            ld b,a
+            ld a,[0xA002]
+            sub b
+            bit 7,a
+            jp nz,.second
+            jp .first
+        .first_only:
+            ld a,b
+            or a
+            jp z,.none
+        .first:
+            ld de,0xA001
+            jp .read
+        .second:
+            ld de,0xA201
+        .read:
+            ld hl,run_spans
+        .span:
+            ld a,[hl+]
+            ld c,a
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            or a
+            jp z,.loaded
+            push hl
+            ld h,b
+            ld l,c
+            ld b,a
+        .byte:
+            ld a,[de]
+            inc de
+            ld [hl+],a
+            dec b
+            jp nz,.byte
+            pop hl
+            jp .span
+        .loaded:
+            call rx_battery_off
+            call rx_vessels
+            clr run_hurt_here
+            ld [run_warded],a
+            ld [run_new_outfit],a
+            ld [run_points_wax],a
+            ld [run_points_wax+1],a
+            ld [run_ticks],a
+            call rx_flare_due
+            call rx_build
+            call rx_look
+            scf
+            ret
+        .none:
+            call rx_battery_off
+            call rx_blank
+            xor a
+            ret
+
+        ; Forgets everything, both copies too, and saves a new game. DE as in `run_load`.
+        rx_new_game:
+            ld a,e
+            ld [run_dust],a
+            ld a,d
+            ld [run_dust+1],a
+            ld a,0x0A
+            ld [0x0000],a
+            xor a
+            ld [0x4000],a
+            ld de,0xA000
+            call rx_poke
+            ld de,0xA200
+            call rx_poke
+            call rx_battery_off
+            call rx_blank
+            jp rx_save
+
+        rx_blank:
+            ld hl,run_saved
+            ld b,$saved
+            xor a
+            call rx_fill_bytes
+            ld [run_ticks],a
+            ld a,$SAVE_VERSION
+            ld [run_version],a
+            ld a,$first_low
+            ld [run_found],a
+            ld a,$first_high
+            ld [run_found+1],a
+            ld a,1
+            ld [run_outfits],a
+            ld hl,run_shelf
+            ld a,$NOTHING
+            ld b,$SHELF_BYTES
+            call rx_fill_bytes
+            ld [run_shelf_best],a
+            call rx_new_seed
+            jp rx_wake
+    ")
+}
+
+/// The address behind a label that has already been placed.
+priv fn where_is(p: pepper.sm83.Asm, name: str) -> u64 {
+    let .Some(at) = p.labels.get_cloned(name) else {
+        assert false
+        return 0
+    }
+    at
+}
+
+priv fn word(mut p: pepper.sm83.Asm, n: u64) { p.op([(n & 0xFF).to_u8(), (n >> 8).to_u8()]) }
+/// Two decimal digits a byte, highest first.
+priv fn price(mut p: pepper.sm83.Asm, n: u64) { p.op([(n / 1000 * 16 + n / 100 % 10).to_u8(), (n / 10 % 10 * 16 + n % 10).to_u8()]) }
+
+priv fn emit_tables(mut p: pepper.sm83.Asm, places: [Place], ready: u64) {
+    p.label("run_ready")
+    word(mut p, ready)
+    p.label("run_blades")
+    word(mut p, BLADE_BITS)
+    p.label("run_first_pool")
+    word(mut p, FIRST_POOL)
+    p.label("run_no_pool")
+    word(mut p, 0)
+    let opening: u8 = 0
+    for r in places { if r.kind == OPENING { opening = 1 } }
+    p.data("run_has_opening", [opening])
+    p.data("run_kind_pays", [
+        PAYS_NOTHING, PAYS_CHOICE, PAYS_NOTHING, PAYS_WEAPON, PAYS_SHARD, PAYS_NOTHING, PAYS_NOTHING, PAYS_ABILITY, PAYS_NOTHING, PAYS_OILS,
+        PAYS_SHOP, PAYS_NOTHING, PAYS_NOTHING, PAYS_NOTHING,
+    ])
+    p.data("run_fork_pays", [PAYS_WEAPON, PAYS_OIL, PAYS_FORGE])
+    p.data("run_first_pays", [PAYS_WEAPON, PAYS_WAX])
+    p.data("run_treasures", TREASURES)
+    p.data("run_upgrade_needs", UPGRADE_NEEDS)
+    // Where each room of the Crossing leads by its enter, leave and side: the shelf, with Rootwell's well and the way up to
+    // the Belfry; the sealed door; and the far end, with Mothwood's roots and the Cistern's water.
+    p.data("run_crossing", [1, TO_AREA + 1, TO_AREA + 2, 0, 2, TO_AREA + 5, 1, TO_AREA + 4, TO_AREA + 3])
+    p.label("run_hardships")
+    for area in 0..6u64 { for night in 0..4u64 {
+        let h = hardship(area, night)
+        p.op([h.health, h.pain, h.level, h.heal])
+    } }
+    p.label("run_boss_weapons")
+    for g in graphs() { p.op([g.boss_weapon]) }
+    p.label("run_targets")
+    for g in graphs() { word(mut p, g.target) }
+    p.label("run_shop_prices")
+    let up: u64 = 1
+    let down: u64 = 1
+    for _ in 0..SHOP_AREAS {
+        for n in SHOP_PRICES { price(mut p, (n * up * 2 + down) / (down * 2)) }
+        up *= 4
+        down *= 3
+    }
+    p.label("run_upgrade_prices")
+    for row in UPGRADE_PRICES { for n in row { price(mut p, n) } }
+
+    // Each area: its header, whose addresses are known only once what it points at is written.
+    let headers: Vec<u8> = []
+    for area in 0..7u64 {
+        let late = chart(area, places, DASH)
+        let early = if area == 1 { chart(area, places, 0) } else { chart(area, places, DASH) }
+        let l = late.layout.clone()
+        assert l.end > 0 || area == OPENING_AREA.to_u64()
+        assert area == 0 || area == OPENING_AREA.to_u64() || (!late.plans.is_empty() && !early.plans.is_empty())
+        let at: Vec<u64> = []
+        at.push(here(p))
+        for r in l.rows { p.op([r.room, r.flip, r.enter, r.leave, r.side, r.twin, r.needs, r.side_needs]) }
+        at.push(here(p))
+        for s in 0..MOST_NODES {
+            let slot = if s < l.slots.len() { l.slots[s] } else { Slot { kind: if s == SHOP_SLOT { CHANDLER } else { NOTHING } } }
+            let range = l.range(slot.kind)
+            p.op([slot.kind, range.0, range.1, slot.want, slot.gains, slot.col, slot.row, slot.base])
+        }
+        at.push(here(p))
+        let done: Vec<u8> = []
+        for r in l.rows {
+            if !done.contains(r.kind) && r.kind != CROSSING && r.kind != OPENING {
+                done.push(r.kind)
+                let range = l.range(r.kind)
+                p.op([range.0, range.1])
+            }
+        }
+        p.op([0, 0])
+        at.push(here(p))
+        emit_setup(mut p, early, if area > 1 { DASH } else { 0 })
+        if area == 1 {
+            at.push(here(p))
+            emit_setup(mut p, late, DASH)
+        } else { at.push(at[3]) }
+        // A side room dropped for want of a door still has its slot. Its plans just give it no host.
+        let whole = slots_of(area, places)
+        for n in [l.end, whole.treasure, whole.trial] { headers.push(n.to_u8()) }
+        headers.push(whole.lock_t)
+        headers.push(whole.lock_r)
+        headers.push(if l.fork == NOWHERE { NO_FORK } else { l.fork.to_u8() })
+        for n in at { headers.push((n & 0xFF).to_u8()); headers.push((n >> 8).to_u8()) }
+    }
+    p.data("run_areas", headers)
+}
+
+/// Where the next byte will be seen once its bank is selected.
+priv fn here(p: pepper.sm83.Asm) -> u64 { pepper.sm83.BANK_SIZE + p.rom.len() % pepper.sm83.BANK_SIZE }
+
+/// The first row of a kind and how many there are.
+priv fn Layout.range(l: Layout, kind: u8) -> (u8, u8) {
+    let first: u8 = 0
+    let count: u8 = 0
+    for i in 0..l.rows.len() {
+        if l.rows[i].kind == kind {
+            if count == 0 { first = i.to_u8() }
+            count += 1
+        }
+    }
+    (first, count)
+}
+
+/// How strictly doors face, sides of the side rooms, how many plans without a chandler and with one, ways into each node, the finished answer, plans.
+priv fn emit_setup(mut p: pepper.sm83.Asm, c: Charted, owned: u8) {
+    assert c.plans.len() < 256
+    let shopless: u8 = 0
+    for plan in c.plans { if plan.shop == 0 { shopless += 1 } }
+    p.op([c.layout.facing, c.layout.doors(TREASURE), c.layout.doors(TRIAL), shopless, c.plans.len().to_u8() - shopless])
+    p.op(c.layout.ways_in(owned))
+    for n in c.answer { p.op([n.to_u8()]) }
+    for plan in c.plans { p.op([plan.shop.to_u8(), plan.treasure.to_u8(), plan.trial.to_u8()]) }
+    if c.plans.is_empty() { p.op([0, NOTHING, NOTHING]) }
+}
+
+// ---- a pool to test with ----
+
+/// As many rooms as FULL.md asks for, and no more, with doors that can all face each other.
+pub fn stand_in() -> Vec<Place> {
+    let out: Vec<Place> = []
+    out.push(Place { area: 0, kind: CROSSING, enter: RIGHT, leave: DOWN, side: UP, mirror: false })
+    out.push(Place { area: 0, kind: CROSSING, side: UP, mirror: false })
+    out.push(Place { area: 0, kind: CROSSING, side: DOWN, mirror: false })
+    for _ in 0..5u64 { out.push(Place { area: 0, kind: OPENING, mirror: false }) }
+    out.push(Place { area: 0, kind: REST, side: UP })
+    out.push(Place { area: 0, kind: CHANDLER })
+    for area in 1..6u8 {
+        out.push(Place { area: area, kind: ENTRANCE, mirror: area != 2 })
+        out.push(Place { area: area, kind: LAMP, side: DOWN })
+        out.push(Place { area: area, kind: BOSS, needs: if area == 1 { DASH } else { 0 }, leave: if area == 5 { NO_SIDE } else { RIGHT } })
+        out.push(Place { area: area, kind: AMBUSH, side: UP })
+        out.push(Place { area: area, kind: AMBUSH, needs: if area == 5 { DASH } else { 0 } })
+        out.push(Place { area: area, kind: TREASURE, enter: DOWN, leave: NO_SIDE })
+        out.push(Place { area: area, kind: FIGHT, side: UP })
+        out.push(Place { area: area, kind: FIGHT, side: DOWN })
+        if area == 5 {
+            out.push(Place { area: area, kind: FIGHT, mirror: false })
+            for _ in 0..3u64 { out.push(Place { area: area, kind: CHASE }) }
+            continue
+        }
+        out.push(Place { area: area, kind: SHRINE })
+        out.push(Place { area: area, kind: FIGHT, leave: UP })
+        out.push(Place { area: area, kind: FIGHT, leave: DOWN })
+        out.push(Place { area: area, kind: FIGHT, enter: DOWN })
+        out.push(Place { area: area, kind: FIGHT, enter: UP, needs: if area == 3 { 0 } else { DASH } })
+        let fork = match area { 2 => (DOWN, UP), 3 => (UP, DOWN), _ => (LEFT, UP) }
+        out.push(Place { area: area, kind: FORK, enter: fork.0, side: fork.1 })
+        out.push(Place { area: area, kind: TRIAL, enter: UP, leave: NO_SIDE, needs: if area == 3 { CLING } else { WINGS } })
+    }
+    out
+}
+
+test "text turns into the right machine code" {
+    let p = pepper.sm83.Asm.new()
+    p.place("there", 0xC123)
+    let at = p.rom.len()
+    code(mut p, "
+        here: ; a comment
+        ld a,[hl+]
+        ld b,[hl]
+        ld [hl],0x1F
+        ld bc,0xFFFF
+        ld a,[there+2]
+        ld [there],a
+        .loop:
+        add hl,de
+        sub 10
+        cp [hl]
+        dec de
+        daa
+        push af
+        bit 7,a
+        swap a
+        ret nc
+        jp nz,.loop
+        call here")
+    let rom = p.finish("T")?
+    let want: [u8; 35] = [
+        0x2A, 0x46, 0x36, 0x1F, 0x01, 0xFF, 0xFF, 0xFA, 0x25, 0xC1, 0xEA, 0x23, 0xC1, 0x19, 0xD6, 10, 0xBE, 0x1B, 0x27, 0xF5,
+        0xCB, 0x7F, 0xCB, 0x37, 0xD0, 0xC2, 0x5D, 0x01, 0xCD, 0x50, 0x01, 0, 0, 0, 0,
+    ]
+    for i in 0..want.len() { assert rom[at + i] == want[i] }
+}
+
+/// The whole module in a cartridge of its own.
+priv fn alone(places: [Place]) -> pepper.sm83.Asm {
+    let p = pepper.sm83.Asm.new()
+    memory(mut p, 0xC800)
+    player(mut p, 1)
+    p.place("run_bank_0_end", p.rom.len())
+    p.bank(1)
+    data(mut p, places, FIRST_POOL, [])
+    p
+}
+
+test "it links, and stays inside its share of the cartridge" {
+    let p = alone(stand_in())
+    assert where_is(p, "run_bank_0_end") - 0x150 < 500
+    assert where_is(p, "run_data_end") - pepper.sm83.BANK_SIZE < 12000
+    assert where_is(p, "run_memory_end") - where_is(p, "run_saved") < 512
+    assert p.finish("RUN")?.len() == pepper.sm83.ROM_SIZE
+}
+
+test "a full pool fills every area with real choice, and missing rooms or side doors are reported" {
+    let places = stand_in()
+    for line in problems(places) { assert line.contains("orders of rooms") }
+    for area in 1..6u64 {
+        for late in [false, true] {
+            let c = chart(area, places, owns(area, late))
+            assert c.layout.facing != ANY
+            assert area == 5 || c.layout.orders(c.plans, owns(area, late)) >= ENOUGH
+        }
+    }
+    let shut: Vec<Place> = []
+    for r in places { shut.push(Place { side: if r.kind == FORK || r.kind == REST { r.side } else { NO_SIDE }, ..r }) }
+    let nowhere: u64 = 0
+    for line in problems(shut) { if line.contains("nowhere to put its side doors") { nowhere += 1 } }
+    assert nowhere == 6
+}
+
+/// Every finished answer, checked by rules written out again rather than by the search that found it.
+test "each area's finished answer keeps the rules" {
+    let places = stand_in()
+    for area in 1..6u64 {
+        for late in [false, true] {
+            let c = chart(area, places, owns(area, late))
+            assert !c.plans.is_empty() && c.answer.len() == c.layout.end
+            let rooms: Vec<u8> = []
+            let last_kind = NOTHING
+            for n in c.answer {
+                let r = c.layout.rows[n]
+                assert !rooms.contains(r.room)
+                assert !(r.kind == AMBUSH && last_kind == AMBUSH)
+                assert r.kind != BOSS || last_kind == LAMP
+                assert r.kind == REST || r.kind == CHANDLER || places[r.room.to_u64()].area.to_u64() == area
+                last_kind = r.kind
+                rooms.push(r.room)
+            }
+        }
+    }
+}
+
+test "prices and hardship rise the way FULL.md says" {
+    let p = alone(stand_in())
+    let rom = p.finish("RUN")?
+    let shop = where_is(p, "run_shop_prices")
+    // 25, 40, 55, 15, 50 in the first area, and a third more in the second.
+    let want: [u8; 20] = [0, 0x25, 0, 0x40, 0, 0x55, 0, 0x15, 0, 0x50, 0, 0x33, 0, 0x53, 0, 0x73, 0, 0x20, 0, 0x67]
+    for i in 0..want.len() { assert rom[shop + i] == want[i] }
+    let upgrades = where_is(p, "run_upgrade_prices")
+    assert rom[upgrades] == 0 && rom[upgrades + 1] == 0x60 && FIRST_GIFT_TENS == 6
+    assert rom[upgrades + 6] == 0x06 && rom[upgrades + 7] == 0x50
+    // Longer flares, a third card and the first oil, one step each.
+    let powers: [u8; 6] = [0x01, 0x80, 0x02, 0x20, 0x03, 0x50]
+    for i in 0..3u64 { for half in 0..2u64 { assert rom[upgrades + 40 + i * 8 + half] == powers[i * 2 + half] } }
+    for area in 0..6u64 { for night in 1..4u64 {
+        let now = hardship(area, night)
+        let before = hardship(area, night - 1)
+        assert now.health > before.health && now.pain >= before.pain && now.level >= before.level && now.level <= 5
+    } }
+}

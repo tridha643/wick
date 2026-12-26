@@ -1,0 +1,428 @@
+"""Wick, the lean fighter: every pose, animation and slash of the look test, built on rig.py."""
+from rig import Rig, Fig, V, blade, tailored, dil, np, D, W, H, CX, GY
+from hero_round import FIRE, STEEL, FL, MOODS, flame, paint, columns
+from weapons import arc, SPARK, MUZZLE, HIT, PUFF, CLASH, burst
+from kit import Pic, Image, to8
+WICK = Rig(style=tailored, drop=1.0, reach=1.9, back=1.9, neck=3.9)
+
+
+def slim(mood, i):
+    """A flame no more than 8 wide, so that it costs one sprite a line."""
+    c, st, fat, tip = MOODS[mood][0][i]
+    while True:
+        p = flame(3, c, st, fat, mood in ('flare', 'spit') and i == 0, tip); x = np.nonzero(p.a.any(0))[0]
+        if x[-1] - x[0] < 8 or fat < .5: return p
+        fat -= .04
+FLAMES = {(f'{m}_{i + 1}', 3): slim(m, i) if m in ('swing', 'flare', 'calm', 'rise', 'fall') else FL[f'{m}_{i + 1}', 3] for m in MOODS for i in range(len(MOODS[m][0]))}
+
+
+def rows(t): return np.array([[0 if c == '.' else int(c) for c in l] for l in t.split()], np.uint8)
+# The head: a melted stub, 8x8 with its outline. Colour 3 is flame light soaking into the wax.
+HEAD = {
+    'up': rows("..1111.. .133331. 13322331 13222221 .1221211 .1221211 .1222221 ..11111."),
+    'fwd': rows("...1111. ..133331 .1332233 .1322221 .1221211 .1221211 .122221. ..1111.."),
+    'back': rows(".1111... 133331.. 23322331 13222221 .1212121 .1212121 ..122221 ...1111."),
+    'shut': rows("...1111. ..133331 .1332233 .1322221 .1222221 .1211211 .122221. ..1111.."),
+    'out': rows("........ ........ ........ ..1111.. .133221. 13222211 12222221 11111111"),
+    'mean': rows("...1111. ..133331 .1332233 .1312221 .1221211 .1221211 .122221. ..1111.."),
+}
+def head_of(f):
+    (x, y), tilt, _ = f.head
+    return HEAD[f.look if f.look in ('shut', 'mean', 'out') else 'fwd' if tilt > 9 else 'back' if tilt < -9 else 'up'], x - 4, y - 4
+
+
+F = {}
+def f(n, **k): F[n] = WICK.pose(**k)
+R, SL, DG, ST, DN = 0, 27, 45, 63, 90        # the blade's angles: level, slanting, diagonal, steep, straight down
+# Idle: upright and unhurried. A breath lifts the chest and the tails drift after it.
+for i, (b, t) in enumerate(((0, 0), (1, 6), (2, 14), (1, 10))):
+    f(f'idle_{i + 1}', torso=8 + b * .5, near=(-20 - b, -24 - b * 2), far=(26 + b * 2, -4 - b), arm=(-27, -14 - b), off=(6 + b, 36 + b * 2), tail=((-14 - t * .6, 4), (-8 - t, 4), (-2 - t * 1.6, 3)), aim=180 - ST)
+# After three quiet seconds he straightens his tie, then shoots a cuff.
+STAND = dict(torso=8, near=(-20, -24), far=(26, -4), tail=((-14, 4), (-10, 4), (-4, 3)))
+f('tie_1', **STAND, arm=(-27, -14), off=(40, 150), aim=180 - ST, cross=True)
+f('tie_2', **STAND, arm=(-27, -14), off=(34, 196), aim=180 - ST, look='shut', cross=True)
+f('tie_3', **{**STAND, 'torso': 5}, arm=(-29, -16), off=(40, 206), aim=180 - ST, look='shut', cross=True)
+f('cuff_1', **STAND, arm=(-27, -14), off=(46, 112), aim=180 - ST, cross=True)
+f('cuff_2', **STAND, arm=(-27, -14), off=(74, 98), aim=180 - ST, cross=True)
+RUN = [((55, 22), (-34, -78), 0), ((38, -4), (-18, -105), 0), ((8, -22), (24, -100), 0), ((-24, -44), (60, -35), 2)]
+def stride(i):
+    a, b, l = RUN[i % 4]; n, r = (a, b) if i < 4 else (b, a)
+    return dict(near=n, far=r, lift=l, foot=(30 if n[1] < -60 else 0, 30 if r[1] < -60 else 0),
+                tail=((-84, 4), (-88 + 14 * np.cos(i * np.pi / 2), 4), (-92 + 22 * np.sin(i * np.pi / 2), 4)))
+for i in range(8):
+    sw = np.cos(i / 8 * 2 * np.pi)
+    f(f'run_{i + 1}', torso=(36, 42, 38, 34)[i % 4], **stride(i), arm=(-10 - 55 * sw, 62 - 40 * sw), off=(-2 + 52 * sw, 78 + 42 * sw))
+    f(f'run_fire_{i + 1}', torso=(16, 20, 18, 14)[i % 4], **stride(i), arm=(82, 88), off=(34, 126), look='mean')
+f('turn', torso=-16, near=(46, 26), far=(16, -8), arm=(20, 60), off=(-50, -20), x=-3, tail=((50, 4), (70, 4), (84, 4)), foot=(-25, 0))
+# Jump.
+f('take_off', torso=18, near=(-26, -34), far=(-4, -14), arm=(-30, -20), off=(150, 165), lift=1, tail=((-24, 5), (-10, 5), (-4, 5)), foot=(60, 60))
+f('rise', torso=20, near=(-30, -50), far=(76, -12), arm=(-50, -28), off=(120, 150), y=11, tail=((-30, 5), (-16, 5), (-6, 5)), foot=(50, 20))
+f('top', torso=26, near=(30, -62), far=(84, -20), arm=(-70, -50), off=(70, 100), y=11, tail=((-72, 5), (-78, 5), (-60, 4)), foot=(35, 15))
+f('fall_1', torso=16, near=(-35, -62), far=(50, -8), arm=(-100, -124), off=(95, 118), y=11, tail=((-96, 4), (-112, 4), (-124, 4)), foot=(40, 10))
+f('fall_2', torso=12, near=(-30, -52), far=(42, 4), arm=(-106, -130), off=(100, 124), y=11, tail=((-104, 4), (-122, 4), (-128, 4)), foot=(40, 10))
+f('land_1', torso=62, near=(30, -72), far=(98, -14), arm=(-88, -100), off=(20, 5), tail=((-112, 4), (-124, 4), (-128, 4)), look='shut')
+f('land_2', torso=50, near=(22, -62), far=(92, -16), arm=(-70, -64), off=(25, 20), tail=((-96, 4), (-88, 4), (-66, 4)), look='mean')
+f('land_3', torso=28, near=(-8, -47), far=(66, -14), arm=(-44, -20), off=(26, 60), tail=((-60, 4), (-40, 4), (-20, 4)))
+# Roll: 24 frames, never taller than 14 pixels: a dive, a tucked body that turns once, and a low uncurl into the next move.
+# In the turning frames the face is down against his knees, so only the flame shows where the head is.
+# Tucked, drawn by hand: square shoulder top right, knees below it, a cuff where the hands lock, the face hidden in the gap between.
+TUCK = """
+...11111111...
+..1333333331..
+.133333333331.
+.1333333133331
+13333333133331
+1333333331331.
+133333333311..
+1333331111221.
+13333133333331
+13333133333331
+.133331333331.
+.13333313331..
+..13333113331.
+...1111..111..
+"""
+def tuck(q):
+    """The tucked body after q quarter turns, with the jacket tails dragging behind it."""
+    f = Fig(); body = np.rot90(rows(TUCK), -q)
+    hip = V(*((-4.5, -4), (-4, -11), (-1, -11), (-1, -3))[q])
+    for dy in (-1.8, 1.4): f.put(f.limb([hip, hip + V(-4, dy * .5), hip + V(-6.4, dy * 1.2)], 1.7, .6), 3, dy < 0)
+    y, x = GY - 14, CX - 7
+    f.a[y:y + 14, x:x + 14] = np.where(body > 0, body, f.a[y:y + 14, x:x + 14])
+    f.a[:GY - 14] = 0; f.a[GY:] = 0
+    f.clean()
+    f.head = (((5, -8), (1, -3), (-5, -7), (0, -11))[q], q * 90, None)
+    return f
+f('roll_1', torso=80, near=(-64, -84), far=(-48, -110), arm=(70, 84), off=(92, 96), y=6.5, tail=((-88, 4), (-84, 4), (-80, 4)), foot=(-20, -20), look='shut')
+for i in range(4): F[f'roll_{i + 2}'] = tuck(i)
+f('roll_6', torso=70, near=(48, -80), far=(104, -22), arm=(-60, -60), off=(52, 60), tail=((-92, 4), (-84, 4), (-76, 4)), look='mean')
+def stream(i, size=3):
+    """The flame blown flat along the back, for the dive and the uncurl: 16x8, its root at the right."""
+    p = Pic(16, 8, 0)
+    k, fat = {1: (.36, .6), 2: (.62, .8), 3: (1, 1), 4: (1, 1.12)}[size]; t = np.clip((15.5 - p.X) / 15.5 / k, 0, 1.01); mid = 2.2 + np.sin(t * 5 + i * 2) * .7 * t
+    d = np.abs(p.Y - mid); w = 2.7 * fat * np.clip(1 - t, 0, 1) ** .6
+    p.a[d < w] = 1; p.a[d < w - .8] = 2; p.a[(d < w * .55) & (t < (.55 if size < 4 else .85))] = 3
+    if size == 1: p.a[p.a == 3] = 2; p.a[2, 13] = 3
+    return p
+STREAM = [stream(0), stream(1)]
+def comet(i, size=3):
+    """The smear of the roll, 32x16 with the body's middle at (24, 9): the flame's root rides the head round, and its tail drags behind in streaks."""
+    p = Pic(32, 16, 0)
+    hx, hy = F[f'roll_{i + 2}'].head[0]; hx, hy = hx + 24, hy + 16
+    x, y = p.X - 24, p.Y - 9
+    k, fat = {1: (.34, .55), 2: (.62, .8), 3: (1, 1), 4: (1, 1.2)}[size]; t = np.clip((hx - p.X) / (hx - (8., 5., 5., 5.)[i]) / k, 0, 1)
+    mid = hy + (9 - hy) * np.minimum(1, t * 1.6) + np.sin(p.X * .55 + i * 2.1) * 1.6 * t
+    w = 4.6 * fat * (1 - t) ** .55 * np.clip((hx + 3.4 - p.X) / 3, 0, 1) ** .5
+    d = np.abs(p.Y - mid)
+    p.a[(d < w + .6 * (t < 1)) & (p.X < hx + 3.4)] = 1; p.a[(d < w - .3) & (p.X < hx + 2.6)] = 2; p.a[(d < w * .62) & (t < (.72 if size < 4 else .92)) & (p.X < hx + 2)] = 3
+    for k, (yy, x0, x1) in enumerate(((4, 0, 9), (8, 0, 13), (12, 1, 10))):            # loose streaks above and below
+        q = (np.abs(p.Y - yy - .5) < .5) & (p.X > x0 + (i * 3 + k) % 4) & (p.X < x1 + (i * 3 + k) % 4)
+        if size > 2 or (size == 2 and k == 1): p.a[q & (p.a == 0)] = 1 + (k == 1 or size == 4)
+    if size == 1: p.a[p.a == 3] = 2; p.a[int(np.clip(hy, 3, 14)), int(np.clip(hx, 0, 31))] = 3
+    p.a[:2] = 0; p.a[:, :(8, 5, 5, 5)[i]] = 0
+    return p
+SHELL = {f'roll_{i + 2}': comet(i) for i in range(4)}
+MOODS['roll'] = ([0] * 6, 4)                                               # his flame in the roll: a step for each frame, at every size of flame
+for _i in range(6):
+    for _s in (1, 2, 3): FL[f'roll_{_i + 1}', _s] = Pic(16, 16, 0)
+def roll_flame(i, size):
+    """(picture, x, y from the feet) for frame roll_(i + 1)."""
+    if 0 < i < 5: return comet(i - 1, size).a, -24, -16
+    _, hx, hy = head_of(F[f'roll_{i + 1}']); return stream(i == 5, size).a, hx + (3 if size > 1 else 1) - 16, -14
+# Slash one: from high behind to low in front, on a deep lunge.
+f('slash_a1', torso=50, near=(-46, -58), far=(80, 2), arm=(80, 76), off=(-55, -70), x=2, tail=((-96, 4), (-108, 4), (-118, 4)), look='mean')
+f('slash_a2', torso=54, near=(-50, -62), far=(86, -2), arm=(62, 52), off=(-64, -80), x=3, tail=((-86, 4), (-78, 4), (-72, 4)), aim=SL, look='mean')
+f('slash_a3', torso=46, near=(-44, -56), far=(78, -4), arm=(44, 32), off=(-46, -50), x=2, tail=((-66, 4), (-50, 4), (-38, 4)), aim=SL, look='mean')
+# Slash two: up out of the crouch, chest open.
+f('slash_b1', torso=-4, near=(-38, -48), far=(42, 14), arm=(112, 122), off=(-55, -30), x=2, tail=((-46, 4), (-64, 4), (-80, 4)), look='mean', foot=(35, 0))
+f('slash_b2', torso=-12, near=(-34, -46), far=(38, 14), arm=(112, 128), off=(-62, -40), x=2, tail=((-30, 4), (-44, 4), (-60, 4)), aim=-DG, look='mean', foot=(35, 0))
+f('slash_b3', torso=0, near=(-30, -42), far=(38, 8), arm=(104, 128), off=(-34, -10), x=1, tail=((-32, 4), (-22, 4), (-12, 4)), aim=-ST)
+# Slash three: hold the wind-up, then bring everything down.
+f('slash_c1', torso=-26, near=(-18, -34), far=(88, -8), arm=(-92, -140), off=(-150, -125), x=-2, tail=((-10, 4), (4, 4), (14, 4)), aim=180 + ST, look='mean', head=10, foot=(0, -15))
+f('slash_c2', torso=62, near=(-54, -60), far=(88, -8), arm=(76, 66), off=(84, 72), x=4, tail=((-112, 3.5), (-124, 3.5), (-128, 3)), look='shut')
+f('slash_c3', torso=68, near=(-56, -62), far=(92, -12), arm=(62, 50), off=(70, 58), x=5, tail=((-118, 4), (-126, 4), (-128, 4)), aim=SL, look='shut')
+f('slash_c4', torso=62, near=(-52, -60), far=(90, -12), arm=(58, 44), off=(66, 52), x=5, tail=((-90, 4), (-70, 4), (-50, 4)), aim=SL, look='mean')
+f('slash_c5', torso=34, near=(-34, -52), far=(66, -10), arm=(0, 20), off=(30, 50), x=2, tail=((-60, 4), (-40, 4), (-22, 4)), aim=SL)
+# The same cuts in the air, legs trailing.
+AIR = dict(near=(-34, -66), far=(62, -26), y=11, foot=(45, 20))
+f('air_a1', torso=40, **AIR, arm=(80, 76), off=(-55, -70), tail=((-96, 4), (-108, 4), (-118, 4)), look='mean')
+f('air_a2', torso=44, **AIR, arm=(60, 48), off=(-62, -78), tail=((-86, 4), (-90, 4), (-94, 4)), aim=SL, look='mean')
+f('air_b1', torso=-2, **AIR, arm=(112, 122), off=(-55, -30), tail=((-60, 4), (-76, 4), (-90, 4)), look='mean')
+f('air_b2', torso=-8, **AIR, arm=(112, 128), off=(-62, -40), tail=((-44, 4), (-56, 4), (-68, 4)), aim=-DG, look='mean')
+# Up and down.
+f('up_1', torso=-4, near=(-28, -34), far=(30, 2), arm=(126, 152), off=(-40, -20), lift=0, tail=((-24, 4), (-14, 4), (-6, 4)), look='mean', head=-6, foot=(45, 0))
+f('up_2', torso=-14, near=(-30, -40), far=(34, 6), arm=(-104, -140), off=(-30, 10), tail=((-16, 4), (-6, 4), (2, 4)), aim=180 + ST, look='mean', head=-6, foot=(45, 0))
+f('up_3', torso=2, near=(-24, -32), far=(32, 0), arm=(-86, -100), off=(10, 40), tail=((-18, 4), (-10, 4), (-4, 4)), aim=180 + DG, foot=(20, 0))
+f('down_1', torso=34, near=(56, -60), far=(84, -44), arm=(28, 6), off=(-70, -100), y=13, tail=((-108, 4), (-122, 4), (-128, 4)), look='shut', foot=(30, 20))
+f('down_2', torso=30, near=(48, -66), far=(80, -48), arm=(22, 2), off=(-84, -112), y=13, tail=((-104, 4), (-118, 4), (-126, 4)), aim=DN, look='shut', foot=(30, 20))
+f('bounce', torso=8, near=(74, -40), far=(92, -20), arm=(-120, -140), off=(110, 140), y=13, tail=((-40, 4), (-20, 4), (-6, 4)), foot=(30, 20))
+# The finisher: gather, cross through them in one step, one shot back over the shoulder without looking, and the blade comes down.
+f('coil', torso=52, near=(-6, -84), far=(84, -18), arm=(-58, -88), off=(64, 96), x=-3, tail=((-70, 4), (-54, 4), (-40, 4)), aim=180, look='mean')
+f('through', torso=34, near=(-56, -70), far=(74, -4), arm=(122, 134), off=(-70, -88), x=5, tail=((-86, 5), (-96, 5), (-100, 4)), aim=-DG, look='shut')
+f('no_look', torso=-2, near=(-16, -22), far=(24, 6), arm=(-104, -96), off=(8, 22), tail=((-20, 4), (-12, 4), (-6, 4)), look='shut', aim2=ST)
+f('no_look_2', torso=5, near=(-16, -22), far=(24, 6), arm=(-116, -124), off=(12, 26), tail=((-34, 4), (-44, 4), (-50, 4)), look='shut', aim2=ST)
+f('settle', torso=6, near=(-26, -30), far=(28, 4), arm=(46, 34), off=(-14, 8), tail=((-40, 4), (-26, 4), (-14, 4)), aim=SL, look='shut')
+# Quick set: straight stabs, one hand and then the other, off a short step.
+f('quick_1', torso=26, near=(-34, -42), far=(56, 0), arm=(86, 90), off=(-50, 40), x=1, tail=((-70, 4), (-76, 4), (-80, 4)), aim=R, aim2=ST, look='mean')
+f('quick_2', torso=20, near=(-30, -38), far=(50, 0), arm=(20, 100), off=(-40, 50), x=1, tail=((-56, 4), (-50, 4), (-44, 4)), aim=R, aim2=ST, look='mean')
+f('quick_3', torso=30, near=(-36, -46), far=(60, 0), arm=(-60, 30), off=(90, 90), x=2, tail=((-74, 4), (-82, 4), (-86, 4)), aim=DN, aim2=R, look='mean')
+f('quick_4', torso=22, near=(-32, -40), far=(54, 0), arm=(-44, 44), off=(36, 104), x=2, tail=((-56, 4), (-48, 4), (-42, 4)), aim=ST, aim2=R, look='mean')
+# Thrust set: coil, then the whole body behind the point.
+f('thrust_1', torso=-12, near=(-22, -36), far=(56, -10), arm=(-74, 60), off=(84, 96), x=-2, tail=((-14, 4), (0, 4), (10, 4)), aim=R, look='mean')
+f('thrust_2', torso=40, near=(-56, -62), far=(86, -6), arm=(66, 88), off=(-40, -60), x=5, tail=((-90, 3.5), (-92, 3.5), (-94, 3)), aim=R, look='mean')
+f('thrust_3', torso=36, near=(-50, -58), far=(80, -4), arm=(60, 86), off=(-56, -60), x=4, tail=((-74, 4), (-60, 4), (-46, 4)), aim=R, look='mean')
+# Firing: feet planted wide, both arms locked straight on the target. The shot kicks his arms up, his shoulders take it, and he is level again.
+GUN = dict(near=(-34, -44), far=(44, 2))
+f('fire_1', torso=-6, **GUN, arm=(94, 104), off=(46, 146), x=-1, tail=((-26, 4), (-40, 4), (-52, 4)), look='mean')
+f('fire_2', torso=10, **GUN, arm=(84, 88), off=(34, 126), tail=((-34, 4), (-28, 4), (-22, 4)), look='mean')
+f('fire_up_1', torso=-10, **GUN, arm=(114, 152), off=(118, 196), tail=((-10, 4), (0, 4), (6, 4)), look='mean', head=-8)
+f('fire_up_2', torso=-4, **GUN, arm=(110, 150), off=(114, 194), tail=((-18, 4), (-10, 4), (-4, 4)), look='mean', head=-8)
+f('fire_air_1', torso=-4, **AIR, arm=(94, 104), off=(46, 146), tail=((-70, 4), (-90, 4), (-104, 4)), look='mean')
+f('fire_air_2', torso=12, **AIR, arm=(84, 88), off=(34, 126), tail=((-80, 4), (-96, 4), (-108, 4)), look='mean')
+f('fire_down_1', torso=24, near=(62, -54), far=(86, -40), arm=(28, 14), off=(10, -18), y=14, tail=((-108, 4), (-122, 4), (-128, 4)), look='mean', foot=(30, 20))
+f('fire_down_2', torso=30, near=(54, -62), far=(82, -46), arm=(22, 8), off=(4, -24), y=13, tail=((-100, 4), (-114, 4), (-124, 4)), look='mean', foot=(30, 20))
+# Air dash: flat out, one arm ahead of him.
+f('dash_1', torso=44, near=(-20, -70), far=(56, -60), arm=(-60, -30), off=(80, 96), y=11, tail=((-88, 5), (-90, 5), (-92, 4)), look='mean', foot=(20, 20))
+f('dash_2', torso=78, near=(-72, -86), far=(-56, -80), arm=(-80, -84), off=(94, 96), y=11, tail=((-96, 5), (-92, 5), (-90, 4)), look='mean', foot=(-30, -30))
+f('dash_3', torso=48, near=(-40, -74), far=(48, -30), arm=(-50, -20), off=(70, 84), y=11, tail=((-90, 4), (-84, 4), (-78, 4)), foot=(20, 10))
+# On a wall, which is in front of him.
+f('cling_1', torso=-8, near=(58, -30), far=(86, 0), arm=(-20, 20), off=(120, 150), y=12, x=-1, tail=((-20, 4), (-34, 4), (-44, 4)), head=-6, foot=(-60, -70))
+f('cling_2', torso=-6, near=(56, -26), far=(84, 4), arm=(-24, 14), off=(122, 148), y=12, x=-1, tail=((-26, 4), (-46, 4), (-62, 4)), head=-6, foot=(-60, -70))
+# Second jump: the tails snap open and beat once.
+f('wings_1', torso=24, near=(50, -70), far=(76, -50), arm=(-120, -130), off=(118, 128), y=12, tail=((-120, 6), (-128, 5), (-128, 4)), look='shut', foot=(30, 20))
+f('wings_2', torso=6, near=(6, -40), far=(40, -20), arm=(-90, -86), off=(90, 86), y=12, tail=((-80, 6), (-76, 6), (-70, 5)), look='mean', foot=(50, 40))
+f('wings_3', torso=2, near=(-14, -24), far=(12, -8), arm=(-34, -20), off=(34, 24), y=12, tail=((-26, 6), (-12, 6), (-4, 5)), foot=(60, 60))
+# Rekindling: down on one knee, both hands round the flame's light.
+KNEE = dict(near=(14, -86), far=(88, 0), foot=(70, 0))
+f('heal_1', torso=20, near=(-6, -60), far=(70, -10), arm=(20, 110), off=(30, 120), tail=((-30, 4), (-20, 4), (-10, 4)), look='shut', foot=(40, 0))
+f('heal_2', torso=22, **KNEE, arm=(92, 158), off=(100, 166), tail=((-34, 4), (-50, 4), (-70, 4)), look='shut')
+f('heal_3', torso=18, **KNEE, arm=(96, 164), off=(106, 172), tail=((-38, 4), (-60, 4), (-84, 4)), look='shut')
+f('heal_4', torso=4, near=(-12, -40), far=(50, -6), arm=(-60, -50), off=(60, 70), tail=((-40, 4), (-60, 4), (-76, 4)), foot=(20, 0))
+# Hit.
+f('hurt_1', torso=-34, near=(30, -14), far=(62, 20), arm=(60, 90), off=(78, 104), y=11, x=-2, tail=((40, 4), (64, 4), (80, 4)), look='shut', head=-10, foot=(-20, -30))
+f('hurt_2', torso=-20, near=(8, -24), far=(44, 4), arm=(30, 64), off=(50, 84), y=11, x=-1, tail=((16, 4), (30, 4), (44, 4)), look='shut', head=-6, foot=(0, -10))
+# Resting at a lamp: sat on the floor, one knee up, an arm over it.
+SIT = dict(near=(130, 16), far=(88, 88), y=2.8, off=(48, 80), foot=(0, -60))
+f('sit_1', torso=-10, **SIT, arm=(-38, -12), tail=((-78, 3), (-86, 3), (-88, 3)), look='shut')
+f('sit_2', torso=-7, **SIT, arm=(-36, -12), tail=((-78, 3), (-86, 3), (-88, 3)), look='shut', head=6)
+# The end: he staggers, goes to his knees, folds, and burns down to the suit.
+f('melt_1', torso=-18, near=(10, -30), far=(36, 0), arm=(20, 70), off=(30, 84), x=-1, tail=((10, 4), (16, 4), (20, 4)), look='shut', head=-6)
+f('melt_2', torso=12, near=(8, -88), far=(18, -84), arm=(6, 10), off=(14, 16), tail=((-20, 4), (-30, 4), (-60, 4)), look='shut', foot=(70, 70))
+f('melt_3', torso=56, near=(14, -88), far=(24, -86), arm=(20, 0), off=(30, 4), tail=((-60, 4), (-50, 4), (-40, 4)), look='shut', foot=(70, 70))
+f('melt_4', torso=86, near=(-82, -90), far=(-78, -88), arm=(80, 92), off=(94, 96), y=2.8, tail=((-84, 4), (-88, 4), (-90, 4)), look='shut', foot=(-30, -30))
+
+def lying(text, head):
+    """A frame drawn by hand on the floor line."""
+    g = Fig(); q = rows(text); g.a[GY - q.shape[0]:GY, CX - q.shape[1] // 2:CX - q.shape[1] // 2 + q.shape[1]] = q
+    g.head = (head, 0, 0); g.look = 'out'; return g
+F['melt_5'] = lying("""
+..........111...........
+...1111111333111111.....
+.11333333333333333311...
+133333333333323333333111
+133333333333333333333331
+""", (12, -5))
+F['melt_6'] = lying("""
+.....11111..111111......
+..111333331133333311....
+.13333333333323333331111
+133333333333333333333331
+""", (13, -4))
+# name: flame mood, loops, [(frame, screen frames held)]
+def held_for(pre, *q): return [(f'{pre}_{q[i]}', q[i + 1]) for i in range(0, len(q), 2)]
+A = dict(
+    idle=('calm', 1, held_for('idle', 1, 14, 2, 12, 3, 14, 4, 12)),
+    tie=('calm', 0, held_for('tie', 1, 6, 2, 12, 3, 5, 2, 5, 3, 16, 1, 6)), cuff=('calm', 0, held_for('cuff', 1, 6, 2, 8, 1, 4, 2, 14, 1, 6)),
+    run=('run', 1, [(f'run_{i}', 3) for i in range(1, 9)]), run_fire=('spit', 1, [(f'run_fire_{i}', 3) for i in range(1, 9)]),
+    turn=('run', 0, [('turn', 4)]), take_off=('rise', 0, [('take_off', 4)]), rise=('rise', 1, [('rise', 8)]), top=('calm', 0, [('top', 7)]), fall=('fall', 1, held_for('fall', 1, 4, 2, 4)),
+    land=('land', 0, held_for('land', 1, 4, 2, 5, 3, 5)), roll=('roll', 0, held_for('roll', 1, 4, 2, 4, 3, 4, 4, 4, 5, 4, 6, 4)),
+    slash_a=('swing', 0, held_for('slash', 'a1', 3, 'a2', 9, 'a3', 5)), slash_b=('swing', 0, held_for('slash', 'b1', 3, 'b2', 9, 'b3', 5)),
+    slash_c=('flare', 0, held_for('slash', 'c1', 7, 'c2', 3, 'c3', 6, 'c4', 14, 'c5', 6)),
+    air_a=('swing', 0, held_for('air', 'a1', 3, 'a2', 12)), air_b=('swing', 0, held_for('air', 'b1', 3, 'b2', 12)),
+    up=('rise', 0, held_for('up', 1, 3, 2, 8, 3, 6)), down=('fall', 0, held_for('down', 1, 3, 2, 12)), bounce=('land', 0, [('bounce', 8)]),
+    quick_a=('swing', 0, held_for('quick', 1, 5, 2, 6)), quick_b=('swing', 0, held_for('quick', 3, 5, 4, 6)), thrust=('swing', 0, held_for('thrust', 1, 5, 2, 9, 3, 6)),
+    execute=('flare', 0, held_for('thrust', 1, 4, 2, 6) + held_for('fire', 1, 4, 2, 12)),
+    fire=('spit', 1, held_for('fire', 1, 3, 2, 5)), fire_up=('spit_up', 1, held_for('fire_up', 1, 3, 2, 5)), fire_air=('spit', 1, held_for('fire_air', 1, 3, 2, 5)), fire_down=('spit_up', 1, held_for('fire_down', 1, 3, 2, 5)),
+    dash=('dash', 0, held_for('dash', 1, 2, 2, 8, 3, 3)), cling=('fall', 1, held_for('cling', 1, 8, 2, 8)), wings=('rise', 0, held_for('wings', 1, 3, 2, 5, 3, 7)),
+    heal=('duck', 0, held_for('heal', 1, 6, 2, 10, 3, 10, 2, 9, 3, 9)), healed=('flare', 0, [('heal_4', 10)]), hurt=('duck', 0, held_for('hurt', 1, 8, 2, 8)),
+    coil=('duck', 0, [('coil', 5)]), through=('dash', 0, [('through', 9)]), no_look=('swing', 0, [('no_look_2', 3), ('no_look', 7)]), settle=('calm', 0, [('settle', 8)]),
+    sit=('calm', 1, held_for('sit', 1, 34, 2, 34)), melt=('duck', 0, held_for('melt', 1, 12, 2, 12, 3, 10, 4, 12, 5, 10)), melted=('out', 1, [('melt_6', 24)]))
+
+# Frames redrawn by hand where the rig's lines tangled: (left edge, picture standing on the floor line).
+REDRAWN = {
+    'run_2': (-9, """
+...........11...........
+..........1331..........
+.........1333112........
+........13331322........
+.....111333133321.......
+...113333313322331..11..
+..1333333313333333113221
+.1333333133313133333331.
+.133333313332111333311..
+..1113331333211.1111....
+....133313331...........
+.1111133331331..........
+13333333331331..........
+.1333333311331..........
+..111133311331..........
+......111.1331..........
+..........1331..........
+..........13331.........
+..........13331.........
+...........111..........
+"""),
+    'sit_1': (-9, """
+.........11.............
+.....1122231............
+....133123231...111.....
+...13331232331113331....
+..1333132323333322331...
+..1333133323333312331...
+.13331333331111133331...
+.1333133333333331331....
+.13313333333333313311111
+.13313333333333133333331
+122113333333331333333331
+.11..1111111111333311111
+"""),
+    'sit_2': (-9, """
+.........11.............
+.....1122231............
+....133123231...111.....
+...13331232331113331....
+..1333132323333322331...
+..1333133323333312331...
+.13331333331111133331...
+.1333133333333331331....
+.13313333333333313311111
+.13313333333333133333331
+122113333333331333333331
+.11..1111111111333311111
+"""),
+}
+for _k, (_x, _t) in REDRAWN.items():
+    _q = rows(_t); F[_k].a[:] = 0; F[_k].a[GY - _q.shape[0]:GY, CX + _x:CX + _x + _q.shape[1]] = _q
+def mend(name, y, x, line):
+    """Replaces part of one row: `line` starts at x, rows count from the feet."""
+    F[name].a[GY + y, CX + x:CX + x + len(line)] = rows(line)[0]
+mend('run_6', -12, -8, '13333133331331'); mend('run_6', -11, -7, '11131333331331')
+# On the ground nothing sinks below the floor line: soles are flat.
+AIRBORNE = ('rise', 'top', 'fall', 'air', 'down', 'bounce', 'fire_air', 'fire_down', 'dash', 'cling', 'wings', 'hurt', 'take_off')
+for _k, _g in F.items():
+    if not _k.startswith(AIRBORNE): _g.a[GY:] = 0
+
+# --- the slashes: (picture, x, y) from the feet; the first shows on the strike frame ---
+def up_side_down(p): q = Pic(p.w, p.h, 0); q.a[:] = p.a[::-1]; return q
+def sweep(w, h, cx, cy, rx, ry, thick, a0, a1, broken=0):
+    """An arc with speed lines cut into its tail, so that even a still frame shows which way it went."""
+    p = arc(w, h, cx, cy, rx, ry, thick, a0, a1, broken)
+    ang = np.degrees(np.arctan2((p.Y - cy) / ry, (p.X - cx) / rx)); d = np.sqrt(((p.X - cx) / rx) ** 2 + ((p.Y - cy) / ry) ** 2)
+    t = (ang - a0) / (a1 - a0)
+    if not broken:
+        for back, end in ((.10, .5), (.26, .68)): p.a[(np.abs(d - (1 - back)) < .55 / rx) & (t < end)] = 0
+    return p
+from cuts import swing
+ARCS = {'slash_a': swing('slash_a', 12), 'slash_b': swing('slash_b', 12), 'slash_c': swing('slash_c', 15, keep=(.21, .48, .74))}
+STRIKE = {'slash_a': 0, 'slash_b': 0, 'slash_c': 7}      # the frame of the animation the arc starts on; each picture shows for 3
+
+# --- outfits: body, head, flame, and what the head's palette adds at the neck ---
+WAXH = [(3, 1, 3), (31, 28, 20), (31, 20, 8)]
+LOOKS = {'plain': ([(3, 1, 3), (30, 25, 17), (17, 7, 6)], WAXH, FIRE, None),
+         'suit': ([(11, 14, 20), (30, 31, 31), (2, 2, 4)], [(2, 2, 4), (31, 30, 24), (31, 21, 9)], FIRE, None)}
+
+
+# --- the ember gun: a stub of a pistol both hands close on. (picture, where the hands go) for level, up and down ---
+_g = rows("..333333. .12222221 .11111111 .121..... .11......")
+GUNS = {'right': (_g, (1, 3)), 'up': (np.rot90(_g), (3, 7)), 'down': (np.rot90(_g, -1), (1, 1))}
+def gun_of(name): return None if 'fire' not in name else 'up' if 'up' in name else 'down' if 'down' in name else 'right'
+
+
+def parts(name, fl, look='plain', arc_=None):
+    """Every sprite layer of a frame, front to back: (what, pixels, x, y from the feet, palette)."""
+    g = F[name]; body, hp, fire, _ = LOOKS[look]
+    b = ('body', g.a, -CX, -GY, body)
+    if name in SHELL: return [b, ('fire', SHELL[name].a, -24, -16, fire)]
+    ha, hx, hy = head_of(g)
+    out = []
+    if arc_: out.append(('arc', arc_[0].a, arc_[1], arc_[2], fire))
+    out.append(('head', ha, hx, hy, hp))
+    if g.aim is not None and not arc_:      # like a drawn sword: only out to fight, and hidden while the arc stands in for it
+        a = np.zeros((37, 37), np.uint8)
+        for (x, y), c in blade(g.aim).items():
+            if g.hand[1] + y < 0 or name.startswith(('air', 'down')): a[y + 18, x + 18] = c      # the tip never sinks into the floor
+        out.insert(0, ('blade', a, g.hand[0] - 18, g.hand[1] - 18, STEEL))
+    if g.aim2 is not None and not arc_:
+        a = np.zeros((37, 37), np.uint8)
+        for (x, y), c in blade(g.aim2).items():
+            if g.palm[1] + y < 0: a[y + 18, x + 18] = c
+        out.insert(1, ('blade', a, g.palm[0] - 18, g.palm[1] - 18, STEEL))
+    if gun_of(name):
+        q, (gx, gy) = GUNS[gun_of(name)]
+        out.insert(0, ('gun', q, g.hand[0] - gx, g.hand[1] - gy, STEEL))
+    if name.startswith('no_look'): q = GUNS['right'][0][:, ::-1]; out.insert(0, ('iron', q, g.hand[0] - q.shape[1] + 2, g.hand[1] - 3, STEEL))
+    out.append(b)
+    if name.startswith('roll'): out.insert(len(out) - 1, ('flame', STREAM[name[-1] == '6'].a, hx + 3 - 16, max(hy - 1, -14), fire))
+    elif fl is not None: out.append(('flame', fl.a, hx + (5 if g.head[1] > 9 else 4) - 8, hy - (12 if g.look == 'out' else 15), fire))
+    return out
+
+
+def draw(im, name, fl, x, y, flip=False, look='plain', arc_=None, ghost=None):
+    """Draws the pose with its feet at (x, y)."""
+    for _, a, ox, oy, pal in reversed(parts(name, fl, look, arc_)): paint(im, a, x - ox - a.shape[1] if flip else x + ox, y + oy, ghost or pal, flip)
+
+
+def packs(a):
+    """Ways to cover art with 8x16 sprites at any x and y: in bands from the top, or in columns that each start where their pixels do."""
+    ys = np.nonzero(a.any(1))[0]; ways = []
+    for shift in range(16):
+        out = []; r = ys[0] - shift
+        while r <= ys[-1]:
+            x = -99
+            for c in np.nonzero(a[max(r, 0):r + 16].any(0))[0]:
+                if c >= x + 8: x = c; out.append((int(c), int(r)))
+            r += 16
+        ways.append(out)
+    for ox in range(8):
+        for late in (0, 1):                                            # each column hugs its top, or its bottom
+            out = []
+            for x in range(ox - 8, a.shape[1], 8):
+                rs = np.nonzero(a[:, max(x, 0):x + 8].any(1))[0]
+                if late:
+                    y = 999
+                    for r in rs[::-1]:
+                        if r < y: y = r - 15; out.append((x, int(y)))
+                else:
+                    y = -1
+                    for r in rs:
+                        if r > y: out.append((x, int(r))); y = r + 15
+            ways.append(out)
+    return ways
+
+
+def load(name, fl, look='plain', arc_=None):
+    """The most sprites this frame puts on one screen line with its layers packed together, the total, and each layer's sprites."""
+    layers = []
+    for k, a, x, y, p in parts(name, fl, look, arc_):
+        if k == 'tie': continue
+        ways = []
+        for w in packs(a):
+            l = np.zeros(200, int)
+            for _, r in w: l[r + y + 100:r + y + 116] += 1
+            ways.append((l, w))
+        layers.append((k, ways))
+    rng = np.random.default_rng(1); best = None
+    for _ in range(12):
+        pick = [int(rng.integers(len(w))) for _, w in layers]
+        for _ in range(4):
+            for i, (_, ways) in enumerate(layers):
+                rest = sum(layers[j][1][q][0] for j, q in enumerate(pick) if j != i)
+                pick[i] = min(range(len(ways)), key=lambda q: (int((rest + ways[q][0]).max()), len(ways[q][1])))
+        tot = sum(layers[j][1][q][0] for j, q in enumerate(pick)); n = sum(len(layers[j][1][q][1]) for j, q in enumerate(pick))
+        if best is None or (int(tot.max()), n) < best[:2]: best = (int(tot.max()), n, {k: len(ways[q][1]) for (k, ways), q in zip(layers, pick)}, int(tot.argmax()) - 100)
+    return best
+
+
+for _n in F:
+    if _n.startswith('roll'):
+        for _k, _a, _, _y, _ in parts(_n, None): assert _y + np.nonzero(_a.any(1))[0][0] >= -14, (_n, _k, _y + np.nonzero(_a.any(1))[0][0])

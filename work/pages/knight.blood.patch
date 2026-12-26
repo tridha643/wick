@@ -1,0 +1,278 @@
+--- a/knight.blood
++++ b/knight.blood
+@@ -2293,7 +2293,7 @@
+ /// nobody yet. Values go in C and B, a creature in DE, since `far` keeps those and loses A and HL.
+ const HOOKS: [(str, str); 13] = [
+     ("power_reset", ""), ("power_tick", ""), ("power_hit", ""), ("power_kill", ""), ("power_move", ""),
+-    ("power_hurt", ""), ("power_wax", ""), ("power_draw", ""), ("page_open", "pause_menu"),
++    ("power_hurt", ""), ("power_wax", ""), ("power_draw", ""), ("page_open", "pg_enter"),
+     ("arm_look", ""), ("arm_start", ""), ("arm_active", ""), ("arm_shot", ""),
+ ]
+ 
+@@ -2332,7 +2332,8 @@
+ }
+ 
+ priv fn emit_shared(mut p: pepper.sm83.Asm) {
+-    emit_run(mut p)
++    pepper.knight_run.player(mut p, 1)
++    pepper.knight_pages.player(mut p)
+     emit_hooks(mut p)
+ 
+     // A = the cell under (qx, qy), and L = its number. Cells are one page: row in the high half.
+@@ -8317,147 +8318,13 @@
+     for i in 0..20u64 {
+         let c: u8 = if i < text.len() { text.byte(i) } else { ' ' }
+         p.op([if c == ' ' { pepper.knight_art.HUD_BLANK } else { pepper.knight_art.glyph_index(c) + 1 }])
+-    }
+-}
+-
+-priv fn emit_pause(mut p: pepper.sm83.Asm) {
+-    p.label("pause_menu")
+-    p.assign("digit", "layout")
+-    zero(mut p, "split")
+-    p.call("status")
+-    p.call("show_page")
+-    p.label("pause_menu_loop")
+-    zero(mut p, "press")
+-    p.call("wait_frame")
+-    p.load("press")
+-    p.and(KEY_LEFT | KEY_RIGHT)
+-    p.when(.NZ) { p =>
+-        p.load("layout")
+-        p.xor(1)
+-        p.store("layout")
+-        p.call("say_ready")
+-        p.call("show_page")
+     }
+-    p.load("press")
+-    p.and(KEY_START)
+-    p.jump_if(.Z, "pause_menu_loop")
+-    p.load("boss_phase")
+-    p.cp(FIGHTING)
+-    p.when(.NC) { p => p.set("split", 1) }
+-    zero(mut p, "page_up press cut_wait jump_wait b_hold b_use gun_ok")
+-    p.load("digit")
+-    p.cp_var("layout")
+-    p.ret_if(.Z)
+-    p.jump("run_save")
+-
+-    // The window covers the screen, with this layout's page in it.
+-    p.label("show_page")
+-    p.hl("pause_text")
+-    p.load("layout")
+-    p.test_a()
+-    p.when(.NZ) { p => p.addr(0x21, "pause_text", PAUSE_ROWS * 20) }
+-    p.de("page")
+-    p.set("rows", PAUSE_ROWS.to_u8())
+-    p.set("wide", 20)
+-    p.op([0x0E, 32])
+-    p.call("copy_rows")
+-    p.set("send_page", 1)
+-    p.set("page_up", 1)
+-    p.ret()
+-
+-    p.label("pause_text")
+-    for layout in 0..2u64 { for line in pause_page(layout) { push_text(mut p, line) } }
+ }
+ 
+ // ---- the battery ----
+ 
+ /// Where a save is written, and where the one before it stays.
+ const SAVE_PAGES: [u8; 2] = [0xA0, 0xA1]
+-
+-priv fn emit_save(mut p: pepper.sm83.Asm) {
+-    // Adds up B bytes at HL into D and E. A single wrong bit changes both.
+-    p.label("sum_save")
+-    p.op([0x11, 0x5A, 0xA5, 0x06, SAVED_BYTES.to_u8()])
+-    p.label("sum_save_loop")
+-    p.op([0x7E, 0x82, 0x57, 0x7B, 0x07, 0xAE, 0x5F, 0x23, 0x05])
+-    p.jump_if(.NZ, "sum_save_loop")
+-    p.ret()
+-
+-    // Two copies take turns, so losing power mid-write costs one save, not all of them.
+-    p.label("run_save")
+-    p.inc("save_count")
+-    p.hl("save_mark")
+-    p.call("sum_save")
+-    p.op([0x7A])
+-    p.store("save_sum")
+-    p.op([0x7B])
+-    p.store("save_mix")
+-    p.op([0x3E, 0x0A, 0xEA, 0x00, 0x00])
+-    p.load("save_count")
+-    p.and(1)
+-    p.or(0xA0)
+-    p.op([0x57, 0x1E, 0])
+-    p.hl("save_mark")
+-    copy(mut p, SAVED_BYTES + 2)
+-    p.op([0xAF, 0xEA, 0x00, 0x00])
+-    p.ret()
+-
+-    // Z when the copy in page H checks out.
+-    p.label("check_save")
+-    p.op([0x2E, 0, 0x7E, 0xFE, 'W'])
+-    p.ret_if(.NZ)
+-    p.op([0x2C, 0x7E, 0xFE, 'K'])
+-    p.ret_if(.NZ)
+-    p.op([0x2C, 0x7E, 0xFE, SAVE_VERSION])
+-    p.ret_if(.NZ)
+-    p.op([0x2E, 0])
+-    p.call("sum_save")
+-    p.op([0x2A, 0xBA])
+-    p.ret_if(.NZ)
+-    p.op([0x7E, 0xBB])
+-    p.ret()
+-
+-    // Loads the newest good copy. With none, starts a new game.
+-    p.label("run_load")
+-    p.op([0x3E, 0x0A, 0xEA, 0x00, 0x00])
+-    p.op([0xAF, 0xEA, 0x00, 0x40])
+-    p.op([0x26, SAVE_PAGES[0]])
+-    p.call("check_save")
+-    p.when_else(.Z, { p =>
+-        p.op([0x26, SAVE_PAGES[1]])
+-        p.call("check_save")
+-        p.op([0x26, SAVE_PAGES[0]])
+-        p.when(.Z) { p =>
+-            // Both are good: keep the later one. The count wraps, so compare the difference.
+-            p.op([0xFA, 3, SAVE_PAGES[1], 0x47, 0xFA, 3, SAVE_PAGES[0], 0x90, 0xCB, 0x7F])
+-            p.when(.NZ) { p => p.op([0x26, SAVE_PAGES[1]]) }
+-        }
+-    }, { p =>
+-        p.op([0x26, SAVE_PAGES[1]])
+-        p.call("check_save")
+-        p.jump_if(.NZ, "new_save")
+-        p.op([0x26, SAVE_PAGES[1]])
+-    })
+-    p.op([0x2E, 0])
+-    p.de("save_mark")
+-    copy(mut p, SAVED_BYTES)
+-    p.op([0xAF, 0xEA, 0x00, 0x00])
+-    p.ret()
+-
+-    p.label("new_save")
+-    p.op([0xAF, 0xEA, 0x00, 0x00])
+-    p.hl("save_mark")
+-    p.op([0x01, SAVED_BYTES.to_u8(), 0])
+-    p.call("memzero")
+-    p.set("save_mark", 'W')
+-    p.set("save_mark_2", 'K')
+-    p.set("save_version", SAVE_VERSION)
+-    p.set("masks_max", FIRST_MASKS)
+-    p.set("abilities", FIRST_ABILITIES)
+-    p.set("ember", weapon_of("Spark"))
+-    p.set("smoke_room", pepper.knight_rooms.NO_ROOM)
+-    p.ret()
+-}
+ 
+ // ---- moments that stop the world ----
+ 
+@@ -8741,9 +8608,17 @@
+     p.io(0xFF, 1)
+     p.io(0x40, 0xC7)
+     p.op([0xFB])
++    p.op([0x11,0x67,0x45])
+     p.call("run_load")
++    p.op([0x3E,0,0xCE,0])
++    p.store("test_loaded")
++    p.set("lamp_room",0)
++    p.assign("test_saved","ember")
++    p.set("ember",3)
++    p.set("smoke_room",255)
+     p.call("wake")
+ 
++    p.assign("ember","test_saved")
+     p.label("main_loop")
+     p.call("wait_frame")
+     p.tick_down("shake")
+@@ -8775,13 +8650,43 @@
+         p.jump_if(.NZ, "main_loop")
+     }
+     p.load("press")
+-    p.and(KEY_START)
++    p.and(KEY_START|KEY_UP)
+     p.when(.NZ) { p =>
+-        p.op([0x0E, PAGE_START])
+-        p.load("near_weapon")
+-        p.test_a()
+-        p.when(.NZ) { p => p.op([0x0E, PAGE_WEAPON]) }
++        p.load("test_page")
++        p.cp(PAGE_DEATH)
++        p.when(.Z) { p => p.a(1); p.call("run_die") }
++        p.load("test_page")
++        p.cp(PAGE_ENDING)
++        p.when(.Z) { p => p.call("run_win") }
++        p.load("test_area")
++        p.test_a()
++        p.when(.NZ) { p =>
++            p.call("run_depart")
++            p.set("test_area",0)
++        }
++        p.assign("near_weapon","test_ground")
++        p.load("test_loaded")
++        p.op([0x47,0x16,3,0x1E,5])
++        p.load("test_page")
++        p.op([0x4F])
+         p.call("page_open")
++        p.store("test_back")
++        p.label("testReturn")
++        p.load("test_page")
++        p.cp(PAGE_TITLE)
++        p.when(.Z) { p =>
++            p.load("test_back")
++            p.cp(2)
++            p.when(.NC) { p =>
++                p.op([0x11,0x31,0x52])
++                p.call("run_new_game")
++                p.assign("masks","masks_max")
++                p.call("run_save")
++            }
++        }
++        p.load("test_start")
++        p.test_a()
++        p.when(.NZ) { p => p.call("run_save") }
+         p.jump("main_loop")
+     }
+     for name in ["player", "shots_update", "actors_update"] { call_far(mut p, name) }
+@@ -8970,6 +8875,16 @@
+ 
+     let p = pepper.sm83.Asm.new()
+     declare_memory(mut p)
++    pepper.knight_run.memory(mut p, 0xC800)
++    p.place("power_book",0xCA10)
++    p.place("power_best",0xCA13)
++    p.place("test_saved",0xC3E9)
++    p.place("test_ground",0xC3EA)
++    p.place("test_area",0xC3EB)
++    p.place("test_start",0xC3EC)
++    p.place("test_page",0xC3ED)
++    p.place("test_loaded",0xC3EE)
++    p.place("test_back",0xC3EF)
+     emit_main(mut p)
+     emit_shared(mut p)
+     emit_video(mut p)
+@@ -8993,8 +8908,8 @@
+     emit_rooms(mut p)
+     emit_waves(mut p)
+     emit_status(mut p)
+-    emit_pause(mut p)
+-    emit_save(mut p)
++
++
+     emit_tables(mut p)
+     emit_room_data(mut p, rooms, baked, room_bank)
+     // For each area: where its tiles are, the wall that shows when a cell is emptied, and a shut door.
+@@ -9123,6 +9038,13 @@
+     p.bank(music_bank)
+     pepper.knight_music.data(mut p)
+ 
++    p.bank(next_bank(mut p))
++    let places = [pepper.knight_run.Place { area: r.room.area, kind: r.kind, enter: r.enter, leave: r.leave, side: r.side, needs: r.needs, side_needs: r.side_needs, mirror: r.mirror } for r in pepper.knight_pool.pool()]
++    pepper.knight_run.data(mut p, places, 0xFFFF, [("masks",1),("glow",1),("power_book",3),("power_best",1)])
++    let ui = next_bank(mut p)
++    pepper.knight_ui.art(mut p, ui)
++    pepper.knight_pages.data(mut p, next_bank(mut p), [pepper.knight_arms.bars(i.to_u8()) for i in 0..16u64])
++
+     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
+     let split = p.labels.get_cloned("split_screen") ?? 0
+     let vectors: [u8; 11] = [0xF5, 0x3E, 1, 0xE0, 0x8B, 0xF1, 0xD9, 0, 0xC3, (split & 255).to_u8(), (split >> 8).to_u8()]

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Any Python 3.13 with pyboy and pillow. Set PY to point at it.
+exec "${PY:-python3}" "$@"

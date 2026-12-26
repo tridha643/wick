@@ -1,0 +1,147 @@
+
+// ---- a pool to test with ----
+
+/// As many rooms as FULL.md asks for, and no more, with doors that can all face each other.
+pub fn stand_in() -> Vec<Place> {
+    let out: Vec<Place> = []
+    out.push(Place { area: 0, kind: CROSSING, enter: RIGHT, leave: DOWN, side: UP, mirror: false })
+    out.push(Place { area: 0, kind: CROSSING, side: UP, mirror: false })
+    out.push(Place { area: 0, kind: CROSSING, side: DOWN, mirror: false })
+    for _ in 0..5u64 { out.push(Place { area: 0, kind: OPENING, mirror: false }) }
+    out.push(Place { area: 0, kind: REST, side: UP })
+    out.push(Place { area: 0, kind: CHANDLER })
+    for area in 1..6u8 {
+        out.push(Place { area: area, kind: ENTRANCE, mirror: area != 2 })
+        out.push(Place { area: area, kind: LAMP, side: DOWN })
+        out.push(Place { area: area, kind: BOSS, needs: if area == 1 { DASH } else { 0 }, leave: if area == 5 { NO_SIDE } else { RIGHT } })
+        out.push(Place { area: area, kind: AMBUSH, side: UP })
+        out.push(Place { area: area, kind: AMBUSH, needs: if area == 5 { DASH } else { 0 } })
+        out.push(Place { area: area, kind: TREASURE, enter: DOWN, leave: NO_SIDE })
+        out.push(Place { area: area, kind: FIGHT, side: UP })
+        out.push(Place { area: area, kind: FIGHT, side: DOWN })
+        if area == 5 {
+            out.push(Place { area: area, kind: FIGHT, mirror: false })
+            for _ in 0..3u64 { out.push(Place { area: area, kind: CHASE }) }
+            continue
+        }
+        out.push(Place { area: area, kind: SHRINE })
+        out.push(Place { area: area, kind: FIGHT, leave: UP })
+        out.push(Place { area: area, kind: FIGHT, leave: DOWN })
+        out.push(Place { area: area, kind: FIGHT, enter: DOWN })
+        out.push(Place { area: area, kind: FIGHT, enter: UP, needs: if area == 3 { 0 } else { DASH } })
+        let fork = match area { 2 => (DOWN, UP), 3 => (UP, DOWN), _ => (LEFT, UP) }
+        out.push(Place { area: area, kind: FORK, enter: fork.0, side: fork.1 })
+        out.push(Place { area: area, kind: TRIAL, enter: UP, leave: NO_SIDE, needs: if area == 3 { CLING } else { WINGS } })
+    }
+    out
+}
+
+test "text turns into the right machine code" {
+    let p = pepper.sm83.Asm.new()
+    p.place("there", 0xC123)
+    let at = p.rom.len()
+    code(mut p, "
+        here: ; a comment
+        ld a,[hl+]
+        ld b,[hl]
+        ld [hl],0x1F
+        ld bc,0xFFFF
+        ld a,[there+2]
+        ld [there],a
+        .loop:
+        add hl,de
+        sub 10
+        cp [hl]
+        dec de
+        daa
+        push af
+        bit 7,a
+        swap a
+        ret nc
+        jp nz,.loop
+        call here")
+    let rom = p.finish("T")?
+    let want: [u8; 35] = [
+        0x2A, 0x46, 0x36, 0x1F, 0x01, 0xFF, 0xFF, 0xFA, 0x25, 0xC1, 0xEA, 0x23, 0xC1, 0x19, 0xD6, 10, 0xBE, 0x1B, 0x27, 0xF5,
+        0xCB, 0x7F, 0xCB, 0x37, 0xD0, 0xC2, 0x5D, 0x01, 0xCD, 0x50, 0x01, 0, 0, 0, 0,
+    ]
+    for i in 0..want.len() { assert rom[at + i] == want[i] }
+}
+
+/// The whole module in a cartridge of its own.
+priv fn alone(places: [Place]) -> pepper.sm83.Asm {
+    let p = pepper.sm83.Asm.new()
+    memory(mut p, 0xC800)
+    player(mut p, 1)
+    p.place("run_bank_0_end", p.rom.len())
+    p.bank(1)
+    data(mut p, places, FIRST_POOL, [])
+    p
+}
+
+test "it links, and stays inside its share of the cartridge" {
+    let p = alone(stand_in())
+    assert where_is(p, "run_bank_0_end") - 0x150 < 500
+    assert where_is(p, "run_data_end") - pepper.sm83.BANK_SIZE < 12000
+    assert where_is(p, "run_memory_end") - where_is(p, "run_saved") < 512
+    assert p.finish("RUN")?.len() == pepper.sm83.ROM_SIZE
+}
+
+test "a full pool fills every area with real choice, and missing rooms or side doors are reported" {
+    let places = stand_in()
+    for line in problems(places) { assert line.contains("orders of rooms") }
+    for area in 1..6u64 {
+        for late in [false, true] {
+            let c = chart(area, places, owns(area, late))
+            assert c.layout.facing != ANY
+            assert area == 5 || c.layout.orders(c.plans, owns(area, late)) >= ENOUGH
+        }
+    }
+    let shut: Vec<Place> = []
+    for r in places { shut.push(Place { side: if r.kind == FORK || r.kind == REST { r.side } else { NO_SIDE }, ..r }) }
+    let nowhere: u64 = 0
+    for line in problems(shut) { if line.contains("nowhere to put its side doors") { nowhere += 1 } }
+    assert nowhere == 6
+}
+
+/// Every finished answer, checked by rules written out again rather than by the search that found it.
+test "each area's finished answer keeps the rules" {
+    let places = stand_in()
+    for area in 1..6u64 {
+        for late in [false, true] {
+            let c = chart(area, places, owns(area, late))
+            assert !c.plans.is_empty() && c.answer.len() == c.layout.end
+            let rooms: Vec<u8> = []
+            let last_kind = NOTHING
+            for n in c.answer {
+                let r = c.layout.rows[n]
+                assert !rooms.contains(r.room)
+                assert !(r.kind == AMBUSH && last_kind == AMBUSH)
+                assert r.kind != BOSS || last_kind == LAMP
+                assert r.kind == REST || r.kind == CHANDLER || places[r.room.to_u64()].area.to_u64() == area
+                last_kind = r.kind
+                rooms.push(r.room)
+            }
+        }
+    }
+}
+
+test "prices and hardship rise the way FULL.md says" {
+    let p = alone(stand_in())
+    let rom = p.finish("RUN")?
+    let shop = where_is(p, "run_shop_prices")
+    // 25, 40, 55, 15, 50 in the first area, and a third more in the second.
+    let want: [u8; 20] = [0, 0x25, 0, 0x40, 0, 0x55, 0, 0x15, 0, 0x50, 0, 0x33, 0, 0x53, 0, 0x73, 0, 0x20, 0, 0x67]
+    for i in 0..want.len() { assert rom[shop + i] == want[i] }
+    let upgrades = where_is(p, "run_upgrade_prices")
+    assert rom[upgrades] == 0 && rom[upgrades + 1] == 0x60 && FIRST_GIFT_TENS == 6
+    assert rom[upgrades + 6] == 0x06 && rom[upgrades + 7] == 0x50
+    // Longer flares, a third card and the first oil, one step each.
+    let powers: [u8; 6] = [0x01, 0x80, 0x02, 0x20, 0x03, 0x50]
+    for i in 0..3u64 { for half in 0..2u64 { assert rom[upgrades + 40 + i * 8 + half] == powers[i * 2 + half] } }
+    for area in 0..6u64 { for night in 1..4u64 {
+        let now = hardship(area, night)
+        let before = hardship(area, night - 1)
+        assert now.health > before.health && now.pain >= before.pain && now.level >= before.level && now.level <= 5
+    } }
+}

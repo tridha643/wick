@@ -1,0 +1,85 @@
+acolyte 960 (2, 'the board', 94, 160) mean 343 n 1413
+charger 894 (2, 'chimney', 128, 128) mean 336 n 555
+crawler 874 (2, 'round the trunk', 192, 112) mean 287 n 1649
+diver 622 (2, 'two holes', 220, 144) mean 270 n 1415
+dropper 1170 (7, 'the loom', 104, 89) mean 472 n 2027
+gunner 1250 (0, 'the plank', 170, 48) mean 363 n 1691
+hopper 938 (2, 'round the trunk', 167, 80) mean 296 n 3112
+lunger 929 (0, 'spilling trays', 181, 64) mean 347 n 1721
+needle_fly 485 (0, 'two holes', 215, 101) mean 142 n 843
+shield_bearer 829 (2, 'clock teeth', 224, 64) mean 316 n 2584
+spitter 761 (0, 'the loom', 145, 48) mean 248 n 2794
+tough_acolyte 929 (2, 'falling steps', 157, 80) mean 310 n 851
+tough_charger 833 (2, 'cracked gallery', 157, 32) mean 343 n 274
+tough_dropper 908 (7, 'the loom', 143, 88) mean 399 n 1137
+tough_shield_bearer 723 (2, 'spilling trays', 192, 192) mean 336 n 858
+wisp 712 (2, 'hollow tree', 168, 59) mean 178 n 1144
+acolyte 795 (2, 'gallery of plinths', 224, 112) mean 324 n 1663
+charger 1039 (2, 'rotten floor', 102, 96) mean 295 n 573
+crawler 1039 (2, 'rotten floor', 102, 96) mean 287 n 2593
+diver 622 (2, 'heart of the tower', 170, 144) mean 277 n 1698
+dropper 1062 (7, 'down the roots', 208, 168) mean 467 n 2576
+gunner 1482 (0, 'the board', 187, 96) mean 216 n 1657
+hopper 937 (2, 'the sump', 145, 128) mean 311 n 2220
+lunger 960 (2, 'the sump', 29, 192) mean 352 n 1743
+needle_fly 473 (0, 'clock teeth', 159, 56) mean 193 n 555
+ringer 692 (0, 'the counterweight', 129, 64) mean 207 n 549
+shield_bearer 832 (2, 'the galleries', 140, 96) mean 336 n 2212
+spitter 749 (0, 'the overflow', 97, 96) mean 282 n 3409
+tough_acolyte 733 (2, 'the board', 224, 128) mean 338 n 572
+tough_charger 729 (2, 'hollow husk', 224, 160) mean 287 n 286
+tough_dropper 941 (7, 'down the roots', 208, 168) mean 429 n 1145
+tough_hopper 557 (0, 'middle of the nest', 97, 144) mean 368 n 286
+tough_shield_bearer 774 (1, 'spilling trays', 188, 192) mean 299 n 857
+wisp 601 (2, 'fallen log', 166, 82) mean 184 n 287
+acolyte 748 (2, 'the audience', 191, 80) mean 321 n 1668
+charger 837 (2, 'rotten floor', 64, 160) mean 339 n 286
+crawler 1269 (2, 'the woodpile', 176, 134) mean 318 n 2861
+diver 614 (2, 'hanging stair', 172, 208) mean 266 n 2002
+dropper 1912 (2, 'garden gate', 199, 128) mean 438 n 2529
+gunner 1468 (0, 'the audience', 164, 48) mean 282 n 1662
+hopper 1033 (2, 'under the stair', 153, 32) mean 323 n 2145
+lunger 877 (0, 'the sump', 160, 192) mean 380 n 1718
+ringer 680 (0, 'the counterweight', 129, 64) mean 206 n 549
+shield_bearer 933 (2, 'the galleries', 152, 128) mean 330 n 1950
+spitter 1242 (2, 'gnawed trunk', 115, 41) mean 254 n 3660
+tough_acolyte 805 (2, 'the audience', 196, 80) mean 311 n 566
+tough_charger 928 (2, 'hollow husk', 201, 96) mean 318 n 844
+tough_dropper 1097 (7, 'fallen log', 203, 56) mean 466 n 1143
+tough_hopper 681 (0, 'middle of the nest', 208, 144) mean 201 n 286
+tough_shield_bearer 834 (2, 'flooded cellar', 83, 144) mean 396 n 521
+wisp 954 (2, 'fallen log', 238, 97) mean 176 n 601
+acolyte 722 (0, 'the audience', 184, 128) mean 332 n 1179
+charger 809 (2, 'low burrow', 192, 160) mean 270 n 286
+crawler 1336 (2, 'under the stair', 112, 128) mean 293 n 2259
+diver 638 (2, 'hanging stair', 140, 160) mean 260 n 2020
+dropper 1065 (7, 'thread bridge', 160, 104) mean 462 n 1413
+gunner 1468 (0, 'the audience', 164, 48) mean 271 n 1710
+hopper 923 (2, 'the woodpile', 137, 144) mean 306 n 2437
+lunger 930 (2, 'stepping stones', 154, 64) mean 355 n 2573
+needle_fly 473 (0, 'open stairwell', 176, 208) mean 95 n 276
+ringer 570 (0, 'valley of shields', 156, 144) mean 206 n 572
+shield_bearer 830 (2, 'scaffold', 188, 224) mean 325 n 2767
+spitter 778 (0, 'one lever', 209, 80) mean 227 n 3598
+tough_acolyte 720 (0, 'the audience', 96, 128) mean 284 n 558
+tough_charger 779 (2, 'the woodpile', 192, 176) mean 328 n 848
+tough_dropper 966 (7, 'stump and ditch', 220, 104) mean 420 n 841
+tough_shield_bearer 944 (2, 'flooded cellar', 117, 208) mean 297 n 834
+wisp 954 (2, 'garden gate', 238, 113) mean 161 n 584
+acolyte 739 (2, 'the plank', 224, 128) mean 328 n 895
+charger 732 (0, 'round the trunk', 192, 160) mean 271 n 565
+crawler 1664 (2, 'sinkhole', 144, 96) mean 311 n 1945
+diver 592 (0, 'between the shields', 164, 88) mean 293 n 1429
+dropper 1007 (7, 'stump and ditch', 215, 86) mean 488 n 2223
+gunner 1400 (0, 'the gun line', 148, 96) mean 317 n 1710
+hopper 857 (2, 'round the trunk', 147, 112) mean 301 n 2819
+lunger 944 (2, 'dry fountain', 222, 128) mean 371 n 2058
+needle_fly 473 (0, 'between the shields', 137, 82) mean 198 n 571
+ringer 570 (0, 'valley of shields', 156, 144) mean 213 n 571
+shield_bearer 857 (2, 'the plank', 121, 80) mean 329 n 3311
+spitter 871 (2, 'dry fountain', 128, 128) mean 269 n 3299
+tough_acolyte 827 (2, 'the plank', 224, 128) mean 311 n 839
+tough_charger 810 (2, 'cracked gallery', 224, 112) mean 257 n 557
+tough_dropper 1082 (7, 'stump and ditch', 142, 95) mean 427 n 1408
+tough_shield_bearer 770 (0, 'the spillway', 208, 64) mean 231 n 832
+wisp 865 (2, 'stump and ditch', 166, 85) mean 177 n 1416

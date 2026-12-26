@@ -1,0 +1,83 @@
+/// Writes every area's bytes, so the mockups can be drawn from exactly what the engine gets.
+namespace pepper.dump
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("build")?
+    for n in 0..6u64 {
+        let s = pepper.knight_scenery.area(n)
+        std.sys.Fs.write("build/area$n.tiles", s.tiles)?
+        let pal = s.dark.clone()
+        for b in s.lit { pal.push(b) }
+        std.sys.Fs.write("build/area$n.pal", pal)?
+        let text = ""
+        for p in s.pieces {
+            text.push("${p.name} ${p.w}")
+            for i in 0..p.tiles.len() { text.push(" ${p.tiles[i]}:${p.attrs[i]}") }
+            text.push("\n")
+        }
+        std.sys.write_text("build/area$n.txt", text)?
+    }
+    let parts: Vec<u8> = []
+    for edges in 0..16u64 { for quarter in 0..4u64 { parts.push(pepper.knight_scenery.rock_part(edges, quarter).to_u8()) } }
+    std.sys.Fs.write("build/rock_parts", parts)?
+    let p = pepper.sm83.Asm.new()
+    let used = pepper.knight_hero.art(mut p, 1)
+    p.bank(1 + used)
+    let begin = p.rom.len()
+    pepper.knight_hero.tables(mut p)
+    std.sys.Fs.write("build/hero.rom", p.rom)?
+    std.sys.Fs.write("build/hero.pal", pepper.knight_hero.palettes(0))?
+    let text = "banks $used tables ${p.rom.len() - begin}\n"
+    for name in ["hero_frames", "hero_flames", "hero_blades", "hero_guns", "hero_arcs", "hero_moods", "hero_animations"] {
+        text.push("$name ${p.labels.get_cloned(name) ?? 0} ${p.banks.get_cloned(name) ?? 0}\n")
+    }
+    text.push("ids ${pepper.knight_hero.frame_id("melt_6")} ${pepper.knight_hero.animation_id("melted")} ${pepper.knight_hero.mood_id("dash")}\n")
+    std.sys.write_text("build/hero.txt", text)?
+    let c = pepper.sm83.Asm.new()
+    let banks = pepper.knight_creatures.art(mut c, 1)
+    c.bank(1 + banks)
+    let start = c.rom.len()
+    pepper.knight_creatures.tables(mut c)
+    std.sys.Fs.write("build/bugs.rom", c.rom)?
+    let note = "banks $banks tables ${c.rom.len() - start}\n"
+    for name in ["creature_frames", "creature_moves", "creature_shots"] { note.push("$name ${c.labels.get_cloned(name) ?? 0} ${c.banks.get_cloned(name) ?? 0}\n") }
+    note.push("one ${pepper.knight_creatures.kind('R')} ${pepper.knight_creatures.tiles(3, 2).len()}\n")
+    std.sys.write_text("build/bugs.txt", note)?
+    for area in 0..pepper.knight_creatures.AREAS { std.sys.Fs.write("build/bugs$area.pal", pepper.knight_creatures.palettes(area))? }
+    let a = pepper.sm83.Asm.new()
+    let full = pepper.knight_weapons.art(mut a, 1)
+    a.bank(1 + full)
+    let from_ = a.rom.len()
+    pepper.knight_weapons.tables(mut a)
+    std.sys.Fs.write("build/arms.rom", a.rom)?
+    let list = "banks $full tables ${a.rom.len() - from_}\n"
+    for name in ["weapon_icons", "weapon_held", "weapon_guns", "weapon_arcs", "weapon_effects", "weapon_moves"] { list.push("$name ${a.labels.get_cloned(name) ?? 0} ${a.banks.get_cloned(name) ?? 0}\n") }
+    std.sys.write_text("build/arms.txt", list)?
+    let tints: Vec<u8> = []
+    for blade in 0..pepper.knight_weapons.BLADES { for b in pepper.knight_weapons.tint(blade.to_u8()) { tints.push(b) } }
+    std.sys.Fs.write("build/arms.pal", tints)?
+    let b = pepper.sm83.Asm.new()
+    let whole = pepper.knight_boss_art.art(mut b, 1)
+    std.sys.Fs.write("build/boss.rom", b.rom)?
+    let where = "banks $whole 0\n"
+    for i in 0..pepper.knight_boss_art.BOSSES { where.push("boss_$i ${b.labels.get_cloned("boss_$i") ?? 0} ${b.banks.get_cloned("boss_$i") ?? 0}\n") }
+    std.sys.write_text("build/boss.txt", where)?
+    let t = pepper.sm83.Asm.new()
+    let some = pepper.knight_toys.art(mut t, 1)
+    std.sys.Fs.write("build/toys.rom", t.rom)?
+    let toys = "banks $some 0\n"
+    for name in ["toy_pictures", "toy_moves"] { toys.push("$name ${t.labels.get_cloned(name) ?? 0} ${t.banks.get_cloned(name) ?? 0}\n") }
+    std.sys.write_text("build/toys.txt", toys)?
+    let u = pepper.sm83.Asm.new()
+    let taken = pepper.knight_ui.art(mut u, 1)
+    std.sys.Fs.write("build/ui.rom", u.rom)?
+    let ui = "banks $taken 0\n"
+    for name in pepper.knight_ui.labels() { ui.push("$name ${u.labels.get_cloned(name) ?? 0} ${u.banks.get_cloned(name) ?? 0}\n") }
+    std.sys.write_text("build/ui.txt", ui)?
+    let e = pepper.sm83.Asm.new()
+    let spent = pepper.knight_fx.art(mut e, 1)
+    std.sys.Fs.write("build/fx.rom", e.rom)?
+    let moments = "banks $spent 0\n"
+    for name in ["fx_moves", "fx_pictures", "fx_floors"] { moments.push("$name ${e.labels.get_cloned(name) ?? 0} ${e.banks.get_cloned(name) ?? 0}\n") }
+    std.sys.write_text("build/fx.txt", moments)?
+}

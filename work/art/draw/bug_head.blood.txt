@@ -1,0 +1,74 @@
+/// The thirteen creatures of the whole game and the tough version of each: every pose, their timings and their shots.
+///
+/// Everybody is 16 pixels across, so never more than two sprites on a screen line. The plain ones are one row of 8x16
+/// sprites high; the tough ones, the acolyte and the gunner are two. They face right.
+///
+/// `art(mut p, bank)` fills whole banks with tiles and returns how many it used, then `tables(mut p)` goes in any one
+/// switchable bank after it. The pictures are too many to keep in video memory at once. Give each fighting creature
+/// its own 4 tiles (8 for a tall one) and copy its picture in when its row changes: 64 or 128 bytes, 16-byte aligned,
+/// ready for DMA. Tiles run left to right, then down: sprite n uses tiles n * 2 and n * 2 + 1.
+/// `tiles(kind, pose)` gives the same bytes, for anyone who would rather build a sheet that stays loaded.
+///
+/// `kind(letter)` is a creature's number: a small letter for the plain one, a capital for the tough one. The ringer
+/// is only ever 'R'. Rows of `creature_frames` are kind * POSES + pose, 8 bytes each:
+///   0 bank of its tiles   1-2 address   3 rows of sprites, 1 or 2
+///   4 how far it sits from the usual place, x: signed, and the other way round when facing left
+///   5-7 the drawing without its outline, in pixels: how far it reaches ahead of the middle, behind it, and up from the floor
+/// Its left sprites go at middle - 8 + that x, its bottom row on the floor.
+///
+/// `creature_moves` has two bytes for each state of each kind, kind * STATES + state: the address of a list. A list
+/// starts with its step count, plus 128 if it loops, then has a pose and how many frames to hold it for each step. One that
+/// doesn't loop keeps its last pose. The states are numbered as in the engine, then BURST and SPECIAL.
+/// SPECIAL is the acolyte's roll, the lunger under water and the dropper on its thread; the rest just stand.
+///
+/// Colours: PLAIN is tinted for each area. Use DANGER in the RUSH state and for shots, and for nothing else.
+///
+/// `creature_shots` has 4 bytes a row, one for each picture: bank, address, sprites across. All are one row high.
+namespace pepper.knight_creatures
+
+pub const PLAIN: u8 = 0
+pub const TOUGH: u8 = 1
+pub const DANGER: u8 = 2
+/// The wisp.
+pub const COLD: u8 = 3
+
+pub const POSES: u64 = 13
+pub const STATES: u64 = 8
+pub const CALM: u8 = 0
+pub const REAR: u8 = 1
+pub const RUSH: u8 = 2
+pub const TIRED: u8 = 3
+pub const BROKEN: u8 = 4
+pub const FLUNG: u8 = 5
+pub const BURST: u8 = 6
+pub const SPECIAL: u8 = 7
+
+/// Rows of `creature_shots`.
+pub const GLOB: u8 = 0
+pub const SPLAT: u8 = 2
+pub const BOLT: u8 = 3
+pub const WAVE: u8 = 5
+pub const THREAD: u8 = 7
+
+struct Pose { rows: u64, x: i64, px: Vec<u8> }
+struct Moves { loops: bool, steps: Vec<(u8, u8)> }
+
+fn rgb(r: u16, g: u16, b: u16) -> u16 { r | g << 5 | b << 10 }
+
+fn pixels(text: str) -> Vec<u8> {
+    let px: Vec<u8> = []
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '.' || c >= '1' && c <= '3' { px.push(if c == '.' { 0 } else { c - '0' }) }
+    }
+    px
+}
+
+fn pose(x: i64, text: str) -> Pose {
+    let px = pixels(text)
+    Pose { rows: px.len() / 256, x: x, px: move px }
+}
+
+fn once(steps: Vec<(u8, u8)>) -> Moves { Moves { loops: false, steps: steps.clone() } }
+fn round(steps: Vec<(u8, u8)>) -> Moves { Moves { loops: true, steps: steps.clone() } }
+

@@ -1,0 +1,87 @@
+fn find(list: str, name: str) -> u8 {
+    let at: u8 = 0
+    for word in list.split(" ") {
+        if word == name { return at }
+        at += 1
+    }
+    assert false
+    0
+}
+
+/// A row of `toy_moves`.
+pub fn toy(name: str) -> u8 { find(MOVES, name) }
+/// A row of `toy_pictures`.
+pub fn picture(name: str) -> u8 { find(PICTURES, name) }
+
+// ---- into the cartridge ----
+
+/// Fills banks from `bank` on and returns how many it used.
+pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
+    let n = bank
+    p.bank(n)
+    let all = pictures()
+    let i: u64 = 0
+    for q in all {
+        let cut = pepper.knight_boss_art.paper(q.px, q.w, q.h, 99)
+        if p.rom.len() + cut.tiles.len() + cut.map.len() + 16 > (n + 1) * pepper.sm83.BANK_SIZE {
+            n += 1
+            p.bank(n)
+        }
+        p.data("toy_tiles_$i", cut.tiles)
+        let map: Vec<u8> = []
+        for c in 0..cut.map.len() {
+            let v = cut.map[c]
+            if c % 2 == 1 && cut.map[c - 1] != 255 { v = v | q.palette | (if q.front { 128 } else { 0 }) }
+            map.push(v)
+        }
+        p.data("toy_map_$i", map)
+        while p.rom.len() % 16 != 0 { p.op([0]) }
+        i += 1
+    }
+    n += 1
+    p.bank(n)
+    i = 0
+    for m in moves() {
+        p.label("toy_move_$i")
+        p.op([m.1.len().to_u8() | (if m.0 { 128 } else { 0 })])
+        for f in m.1 { p.op([f.0, f.1, f.2]) }
+        i += 1
+    }
+    p.label("toy_moves")
+    for k in 0..i { word(mut p, "toy_move_$k") }
+    p.label("toy_pictures")
+    i = 0
+    for q in all {
+        p.op([(p.banks.get_cloned("toy_tiles_$i") ?? 0).to_u8()])
+        word(mut p, "toy_tiles_$i")
+        p.op([(((p.labels.get_cloned("toy_map_$i") ?? 0) - (p.labels.get_cloned("toy_tiles_$i") ?? 0)) / 16).to_u8()])
+        word(mut p, "toy_map_$i")
+        p.op([q.w.to_u8(), q.h.to_u8()])
+        i += 1
+    }
+    n + 1 - bank
+}
+
+fn word(mut p: pepper.sm83.Asm, target: str) {
+    let place = p.labels.get_cloned(target) ?? 0
+    assert place != 0
+    p.op([(place & 255).to_u8(), (place >> 8).to_u8()])
+}
+
+test "every toy's frames exist, and none is over 25 tiles" {
+    let all = pictures()
+    assert all.len() == PICTURES.split(" ").len() && moves().len() == MOVES.split(" ").len()
+    for m in moves() { for f in m.1 { assert f.0.to_u64() < all.len() && f.1 > 0 && f.2 < 2 } }
+    for q in all {
+        assert q.px.len() == q.w * q.h * 64 && q.palette < 7
+        assert pepper.knight_boss_art.paper(q.px, q.w, q.h, 99).tiles.len() <= 25 * 16
+    }
+}
+
+test "toys land where the engine looks" {
+    let p = pepper.sm83.Asm.new()
+    let used = art(mut p, 1)
+    assert (p.banks.get_cloned("toy_moves") ?? 0) == used && (p.banks.get_cloned("toy_pictures") ?? 0) == used
+    for i in 0..pictures().len() { assert (p.labels.get_cloned("toy_tiles_$i") ?? 1) % 16 == 0 }
+    assert toy("bell") == 0 && picture("bell_1") == 0
+}

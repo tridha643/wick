@@ -1,0 +1,373 @@
+
+/// Two copies take turns. A copy's first byte is wiped before anything else is written and restored after everything
+/// else, so a copy cut short by a dead battery never passes for a good one and the other copy still stands.
+/// A copy is: the mark, the version, the count, the rest of `run_saved`, the engine's own bytes, and a checksum.
+priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
+    let spans: Vec<(u64, u64)> = [(where_is(p, "run_saved"), where_is(p, "run_saved_end") - where_is(p, "run_saved"))]
+    for k in kept { spans.push((where_is(p, k.0), k.1)) }
+    let total: u64 = 0
+    p.label("run_spans")
+    for s in spans {
+        assert s.1 > 0 && s.1 < 256
+        p.op([(s.0 & 0xFF).to_u8(), (s.0 >> 8).to_u8(), s.1.to_u8()])
+        total += s.1
+    }
+    p.op([0, 0, 0])
+    assert total + 3 <= SAVE_ROOM
+    p.place("run_save_bytes", total + 3)
+    let saved = spans[0].1
+    let first_low = FIRST_FOUND & 0xFF
+    let first_high = FIRST_FOUND >> 8
+    code(mut p, "
+        rx_save:
+            ld hl,run_count
+            inc [hl]
+            ld a,[hl]
+            and 1
+            add a
+            or 0xA0
+            ld d,a
+            ld e,0
+            ld a,0x0A
+            ld [0x0000],a
+            xor a
+            ld [0x4000],a
+            push de
+            call rx_poke
+            ld hl,run_spans
+        .span:
+            ld a,[hl+]
+            ld c,a
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            or a
+            jp z,.sum
+            push hl
+            ld h,b
+            ld l,c
+            ld b,a
+        .byte:
+            ld a,[hl+]
+            call rx_poke
+            dec b
+            jp nz,.byte
+            pop hl
+            jp .span
+        .sum:
+            pop hl
+            push hl
+            call rx_sum
+            ld a,d
+            ld b,e
+            ld d,h
+            ld e,l
+            call rx_poke
+            ld a,b
+            call rx_poke
+            pop de
+            ld a,$SAVE_MARK
+            call rx_poke
+            jp rx_battery_off
+
+        ; Every write to the battery's memory goes through here.
+        rx_poke:
+            ld [de],a
+            inc de
+            ret
+
+        rx_battery_off:
+            xor a
+            ld [0x0000],a
+            ret
+
+        ; D and E = sums over the copy at HL, not counting its mark. HL ends at the stored ones.
+        rx_sum:
+            inc hl
+            ld de,0xA55A
+            ld bc,$total
+        .byte:
+            ld a,[hl]
+            add d
+            ld d,a
+            ld a,e
+            rlca
+            xor [hl]
+            ld e,a
+            inc hl
+            dec bc
+            ld a,b
+            or c
+            jp nz,.byte
+            ret
+
+        ; Z when the copy in page H is whole.
+        rx_check:
+            ld l,0
+            ld a,[hl+]
+            cp $SAVE_MARK
+            ret nz
+            ld a,[hl-]
+            cp $SAVE_VERSION
+            ret nz
+            call rx_sum
+            ld a,[hl+]
+            cp d
+            ret nz
+            ld a,[hl]
+            cp e
+            ret
+
+        ; Carry: the newest whole copy is loaded, and you stand where it was saved. No carry: there was none, and a new game
+        ; is ready, though not saved. DE = anything that varies, such as the frame count.
+        rx_load:
+            ld a,e
+            ld [run_dust],a
+            ld a,d
+            ld [run_dust+1],a
+            ld a,0x0A
+            ld [0x0000],a
+            xor a
+            ld [0x4000],a
+            ld h,0xA0
+            call rx_check
+            ld a,0
+            jp nz,.other
+            inc a
+        .other:
+            push af
+            ld h,0xA2
+            call rx_check
+            pop bc
+            jp nz,.first_only
+            ld a,b
+            or a
+            jp z,.second
+            ; Both are whole. The count wraps, so compare the difference.
+            ld a,[0xA202]
+            ld b,a
+            ld a,[0xA002]
+            sub b
+            bit 7,a
+            jp nz,.second
+            jp .first
+        .first_only:
+            ld a,b
+            or a
+            jp z,.none
+        .first:
+            ld de,0xA001
+            jp .read
+        .second:
+            ld de,0xA201
+        .read:
+            ld hl,run_spans
+        .span:
+            ld a,[hl+]
+            ld c,a
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            or a
+            jp z,.loaded
+            push hl
+            ld h,b
+            ld l,c
+            ld b,a
+        .byte:
+            ld a,[de]
+            inc de
+            ld [hl+],a
+            dec b
+            jp nz,.byte
+            pop hl
+            jp .span
+        .loaded:
+            call rx_battery_off
+            call rx_vessels
+            clr run_hurt_here
+            ld [run_warded],a
+            ld [run_new_outfit],a
+            ld [run_points_wax],a
+            ld [run_points_wax+1],a
+            ld [run_ticks],a
+            call rx_flare_due
+            call rx_build
+            call rx_look
+            scf
+            ret
+        .none:
+            call rx_battery_off
+            call rx_blank
+            xor a
+            ret
+
+        ; Forgets everything, both copies too, and saves a new game. DE as in `run_load`.
+        rx_new_game:
+            ld a,e
+            ld [run_dust],a
+            ld a,d
+            ld [run_dust+1],a
+            ld a,0x0A
+            ld [0x0000],a
+            xor a
+            ld [0x4000],a
+            ld de,0xA000
+            call rx_poke
+            ld de,0xA200
+            call rx_poke
+            call rx_battery_off
+            call rx_blank
+            jp rx_save
+
+        rx_blank:
+            ld hl,run_saved
+            ld b,$saved
+            xor a
+            call rx_fill_bytes
+            ld [run_ticks],a
+            ld a,$SAVE_VERSION
+            ld [run_version],a
+            ld a,$first_low
+            ld [run_found],a
+            ld a,$first_high
+            ld [run_found+1],a
+            ld a,1
+            ld [run_outfits],a
+            ld hl,run_shelf
+            ld a,$NOTHING
+            ld b,$SHELF_BYTES
+            call rx_fill_bytes
+            ld [run_shelf_best],a
+            call rx_new_seed
+            jp rx_wake
+    ")
+}
+
+/// The address behind a label that has already been placed.
+priv fn where_is(p: pepper.sm83.Asm, name: str) -> u64 {
+    let .Some(at) = p.labels.get_cloned(name) else {
+        assert false
+        return 0
+    }
+    at
+}
+
+priv fn word(mut p: pepper.sm83.Asm, n: u64) { p.op([(n & 0xFF).to_u8(), (n >> 8).to_u8()]) }
+/// Two decimal digits a byte, highest first.
+priv fn price(mut p: pepper.sm83.Asm, n: u64) { p.op([(n / 1000 * 16 + n / 100 % 10).to_u8(), (n / 10 % 10 * 16 + n % 10).to_u8()]) }
+
+priv fn emit_tables(mut p: pepper.sm83.Asm, places: [Place], ready: u64) {
+    p.label("run_ready")
+    word(mut p, ready)
+    p.label("run_blades")
+    word(mut p, BLADE_BITS)
+    p.label("run_first_pool")
+    word(mut p, FIRST_POOL)
+    p.label("run_no_pool")
+    word(mut p, 0)
+    let opening: u8 = 0
+    for r in places { if r.kind == OPENING { opening = 1 } }
+    p.data("run_has_opening", [opening])
+    p.data("run_kind_pays", [
+        PAYS_NOTHING, PAYS_CHOICE, PAYS_NOTHING, PAYS_WEAPON, PAYS_SHARD, PAYS_NOTHING, PAYS_NOTHING, PAYS_ABILITY, PAYS_NOTHING, PAYS_OILS,
+        PAYS_SHOP, PAYS_NOTHING, PAYS_NOTHING, PAYS_NOTHING,
+    ])
+    p.data("run_fork_pays", [PAYS_WEAPON, PAYS_OIL, PAYS_FORGE])
+    p.data("run_first_pays", [PAYS_WEAPON, PAYS_WAX])
+    p.data("run_treasures", TREASURES)
+    p.data("run_upgrade_needs", UPGRADE_NEEDS)
+    // Where each room of the Crossing leads by its enter, leave and side: the shelf, with Rootwell's well and the way up to
+    // the Belfry; the sealed door; and the far end, with Mothwood's roots and the Cistern's water.
+    p.data("run_crossing", [1, TO_AREA + 1, TO_AREA + 2, 0, 2, TO_AREA + 5, 1, TO_AREA + 4, TO_AREA + 3])
+    p.label("run_hardships")
+    for area in 0..6u64 { for night in 0..4u64 {
+        let h = hardship(area, night)
+        p.op([h.health, h.pain, h.level, h.heal])
+    } }
+    p.label("run_boss_weapons")
+    for g in graphs() { p.op([g.boss_weapon]) }
+    p.label("run_targets")
+    for g in graphs() { word(mut p, g.target) }
+    p.label("run_shop_prices")
+    let up: u64 = 1
+    let down: u64 = 1
+    for _ in 0..SHOP_AREAS {
+        for n in SHOP_PRICES { price(mut p, (n * up * 2 + down) / (down * 2)) }
+        up *= 4
+        down *= 3
+    }
+    p.label("run_upgrade_prices")
+    for row in UPGRADE_PRICES { for n in row { price(mut p, n) } }
+
+    // Each area: its header, whose addresses are known only once what it points at is written.
+    let headers: Vec<u8> = []
+    for area in 0..7u64 {
+        let late = chart(area, places, DASH)
+        let early = if area == 1 { chart(area, places, 0) } else { chart(area, places, DASH) }
+        let l = late.layout.clone()
+        assert l.end > 0 || area == OPENING_AREA.to_u64()
+        assert area == 0 || area == OPENING_AREA.to_u64() || (!late.plans.is_empty() && !early.plans.is_empty())
+        let at: Vec<u64> = []
+        at.push(here(p))
+        for r in l.rows { p.op([r.room, r.flip, r.enter, r.leave, r.side, r.twin, r.needs, r.side_needs]) }
+        at.push(here(p))
+        for s in 0..MOST_NODES {
+            let slot = if s < l.slots.len() { l.slots[s] } else { Slot { kind: if s == SHOP_SLOT { CHANDLER } else { NOTHING } } }
+            let range = l.range(slot.kind)
+            p.op([slot.kind, range.0, range.1, slot.want, slot.gains, slot.col, slot.row, slot.base])
+        }
+        at.push(here(p))
+        let done: Vec<u8> = []
+        for r in l.rows {
+            if !done.contains(r.kind) && r.kind != CROSSING && r.kind != OPENING {
+                done.push(r.kind)
+                let range = l.range(r.kind)
+                p.op([range.0, range.1])
+            }
+        }
+        p.op([0, 0])
+        at.push(here(p))
+        emit_setup(mut p, early, if area > 1 { DASH } else { 0 })
+        if area == 1 {
+            at.push(here(p))
+            emit_setup(mut p, late, DASH)
+        } else { at.push(at[3]) }
+        // A side room dropped for want of a door still has its slot. Its plans just give it no host.
+        let whole = slots_of(area, places)
+        for n in [l.end, whole.treasure, whole.trial] { headers.push(n.to_u8()) }
+        headers.push(whole.lock_t)
+        headers.push(whole.lock_r)
+        headers.push(if l.fork == NOWHERE { NO_FORK } else { l.fork.to_u8() })
+        for n in at { headers.push((n & 0xFF).to_u8()); headers.push((n >> 8).to_u8()) }
+    }
+    p.data("run_areas", headers)
+}
+
+/// Where the next byte will be seen once its bank is selected.
+priv fn here(p: pepper.sm83.Asm) -> u64 { pepper.sm83.BANK_SIZE + p.rom.len() % pepper.sm83.BANK_SIZE }
+
+/// The first row of a kind and how many there are.
+priv fn Layout.range(l: Layout, kind: u8) -> (u8, u8) {
+    let first: u8 = 0
+    let count: u8 = 0
+    for i in 0..l.rows.len() {
+        if l.rows[i].kind == kind {
+            if count == 0 { first = i.to_u8() }
+            count += 1
+        }
+    }
+    (first, count)
+}
+
+/// How strictly doors face, sides of the side rooms, how many plans without a chandler and with one, ways into each node, the finished answer, plans.
+priv fn emit_setup(mut p: pepper.sm83.Asm, c: Charted, owned: u8) {
+    assert c.plans.len() < 256
+    let shopless: u8 = 0
+    for plan in c.plans { if plan.shop == 0 { shopless += 1 } }
+    p.op([c.layout.facing, c.layout.doors(TREASURE), c.layout.doors(TRIAL), shopless, c.plans.len().to_u8() - shopless])
+    p.op(c.layout.ways_in(owned))
+    for n in c.answer { p.op([n.to_u8()]) }
+    for plan in c.plans { p.op([plan.shop.to_u8(), plan.treasure.to_u8(), plan.trial.to_u8()]) }
+    if c.plans.is_empty() { p.op([0, NOTHING, NOTHING]) }
+}

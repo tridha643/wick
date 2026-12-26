@@ -1,0 +1,196 @@
+// ---- into the cartridge ----
+
+/// A creature's number, by its letter in a room.
+pub fn kind(letter: u8) -> u8 {
+    for i in 0..LETTERS.len() { if LETTERS.byte(i) == letter { return i.to_u8() } }
+    assert false
+    0
+}
+
+fn cut(px: Vec<u8>, w: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for row in 0..px.len() / w / 16 {
+        for col in 0..w / 8 {
+            for y in 0..16u64 {
+                let low: u8 = 0
+                let high: u8 = 0
+                for x in 0..8u64 {
+                    let c = px[(row * 16 + y) * w + col * 8 + x]
+                    low = low << 1 | c & 1
+                    high = high << 1 | c >> 1
+                }
+                out.push(low)
+                out.push(high)
+            }
+        }
+    }
+    out
+}
+
+/// One picture's tiles: 64 bytes, or 128 for a tall one.
+pub fn tiles(kind: u8, pose: u64) -> Vec<u8> {
+    let all = poses(kind.to_u64())
+    cut(all[pose].px, 16)
+}
+
+fn signed(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
+
+fn put(mut p: pepper.sm83.Asm, mut n: u64, name: str, bytes: Vec<u8>) {
+    if p.rom.len() + bytes.len() > (n + 1) * pepper.sm83.BANK_SIZE {
+        n += 1
+        p.bank(n)
+    }
+    p.data(name, bytes)
+}
+
+/// Fills banks from `bank` on with tiles and returns how many it used. A picture never crosses a bank.
+pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
+    let n = bank
+    p.bank(n)
+    for k in 0..LETTERS.len() {
+        let i: u64 = 0
+        for q in poses(k) {
+            put(mut p, mut n, "creature_tiles_${k}_$i", cut(q.px, 16))
+            i += 1
+        }
+    }
+    let i: u64 = 0
+    for s in shots() {
+        put(mut p, mut n, "creature_shot_$i", cut(s, s.len() / 16))
+        i += 1
+    }
+    n + 1 - bank
+}
+
+/// The bank and address of something already emitted.
+fn far(mut p: pepper.sm83.Asm, name: str) {
+    p.op([(p.banks.get_cloned(name) ?? 0).to_u8()])
+    word(mut p, name)
+}
+
+fn word(mut p: pepper.sm83.Asm, name: str) {
+    let at = p.labels.get_cloned(name) ?? 0
+    assert at != 0
+    p.op([(at & 255).to_u8(), (at >> 8).to_u8()])
+}
+
+/// How far the drawing reaches ahead of the middle, behind it and up from the floor, outline aside.
+fn reach(q: Pose) -> [u8; 3] {
+    let ahead: i64 = 0
+    let behind: i64 = 0
+    let up: i64 = 0
+    let high = q.rows.to_i64() * 16
+    for i in 0..q.px.len() {
+        if q.px[i] > 1 {
+            let x = (i % 16).to_i64() - 8 + q.x
+            let y = high - (i / 16).to_i64()
+            if x + 1 > ahead { ahead = x + 1 }
+            if 0 - x > behind { behind = 0 - x }
+            if y > up { up = y }
+        }
+    }
+    [ahead.to_u8(), behind.to_u8(), up.to_u8()]
+}
+
+/// Emits every table in the current bank. Call it after `art`.
+pub fn tables(mut p: pepper.sm83.Asm) {
+    p.label("creature_frames")
+    for k in 0..LETTERS.len() {
+        let i: u64 = 0
+        for q in poses(k) {
+            far(mut p, "creature_tiles_${k}_$i")
+            p.op([q.rows.to_u8(), signed(q.x)])
+            let r = reach(q)
+            p.op([r[0], r[1], r[2]])
+            i += 1
+        }
+    }
+    for k in 0..LETTERS.len() {
+        let i: u64 = 0
+        for m in moves(k) {
+            p.label("creature_steps_${k}_$i")
+            p.op([m.steps.len().to_u8() | (if m.loops { 128 } else { 0 })])
+            for s in m.steps { p.op([s.0, s.1]) }
+            i += 1
+        }
+    }
+    p.label("creature_moves")
+    for k in 0..LETTERS.len() { for i in 0..STATES { word(mut p, "creature_steps_${k}_$i") } }
+    p.label("creature_shots")
+    let i: u64 = 0
+    for s in shots() {
+        far(mut p, "creature_shot_$i")
+        p.op([(s.len() / 128).to_u8()])
+        i += 1
+    }
+}
+
+test "every creature has every pose, 16 across, and none is blank" {
+    for k in 0..LETTERS.len() {
+        let all = poses(k)
+        assert all.len() == POSES
+        for q in all {
+            assert q.px.len() == q.rows * 256 && (q.rows == 1 || q.rows == 2)
+            let drawn: u64 = 0
+            for c in q.px { if c > 1 { drawn += 1 } }
+            assert drawn >= 8
+        }
+        // Thrown bodies tumble by flipping, so they are one row high.
+        assert all[8].rows == 1
+        assert moves(k).len() == STATES
+    }
+}
+
+/// Share of the pixels that differ between two poses, out of 100.
+fn change(a: Pose, b: Pose) -> u64 {
+    let either: u64 = 0
+    let differ: u64 = 0
+    for y in 0..32i64 {
+        for x in 0..32i64 {
+            let one = solid(a, x - 16, y)
+            let two = solid(b, x - 16, y)
+            if one || two { either += 1 }
+            if one != two { differ += 1 }
+        }
+    }
+    differ * 100 / either
+}
+
+/// Whether a pose covers the pixel x from the middle and y up from the floor.
+fn solid(q: Pose, x: i64, y: i64) -> bool {
+    let col = x + 8 - q.x
+    let row = q.rows.to_i64() * 16 - 1 - y
+    if col < 0 || col > 15 || row < 0 { return false }
+    q.px[row.to_u64() * 16 + col.to_u64()] != 0
+}
+
+test "an attack is announced by shape, and for long enough" {
+    for k in 0..LETTERS.len() {
+        let all = poses(k)
+        for walk in 0..2u64 { assert change(all[walk], all[3]) >= 20 }
+        assert change(all[3], all[4]) >= 20
+        let wait: u64 = 0
+        let m = moves(k)
+        for s in m[REAR.to_u64()].steps { wait += s.1.to_u64() }
+        assert wait >= (if LETTERS.byte(k) < 'a' { 24 } else { 18 })
+    }
+}
+
+test "a tough creature has its own shape" {
+    for k in 0..12u64 { assert change(poses(k)[0], poses(k + 12)[0]) >= 25 }
+}
+
+test "the tables and tiles land where the engine looks" {
+    let p = pepper.sm83.Asm.new()
+    let used = art(mut p, 1)
+    p.bank(1 + used)
+    let begin = p.rom.len()
+    tables(mut p)
+    assert p.rom.len() - begin <= pepper.sm83.BANK_SIZE
+    for k in 0..LETTERS.len() { for i in 0..POSES { assert (p.labels.get_cloned("creature_tiles_${k}_$i") ?? 1) % 16 == 0 } }
+    let row = begin + (kind('R').to_u64() * POSES + 3) * 8
+    let name = "creature_tiles_${kind('R')}_3"
+    assert p.rom[row].to_u64() == (p.banks.get_cloned(name) ?? 0)
+    assert p.rom[row + 1].to_u64() + p.rom[row + 2].to_u64() * 256 == (p.labels.get_cloned(name) ?? 0)
+    for area in 0..AREAS { assert palettes(area).len() == 32 }
+}

@@ -1,0 +1,60 @@
+/// Scenery for Wick: the background tiles, props and palettes of all six areas.
+///
+/// How the engine picks tiles. Every piece is a grid of tile numbers and attribute bytes (palette, plus flip bits
+/// 5 and 6), row by row. Tile 0 in any piece but `back` means "leave what is there". Draw a room in this order:
+///   1. `back` everywhere: piece index (y % 4) * 4 + x % 4, where x and y count 8 px tiles.
+///   2. `glow` (8x8) for each lamp cell, its left edge 3 tiles left of the cell. Its top edge is 5 tiles above an `L`
+///      cell and 8 above a `G` cell; that is the top edge of `lamp` (8x7) and `great` (8x10) too.
+///   3. props, anywhere, then `lamp` and `great`.
+///   4. cells the player touches. `#` is `rock` or, for variety, `rock2`; `~` is `slick`. Use `rock_part(edges, quarter)`
+///      as the piece index; a side is open when the next cell is not `#`, `~` or `=`. Every other cell is a 2x2 piece:
+///      `-` ledge, `^` spikes, `=` breakable, `%` web, `|` gate, `!` lever, `:` levergate, `o` lantern. `v` is `wax`:
+///      its top 2 rows for the surface, its bottom 2 for a cell with more wax above it. A pulled lever is the lever
+///      with flip bit 5 toggled and its columns swapped.
+/// To clear a cell (broken, burnt or opened), draw `back` there again.
+///
+/// What a tile number means: 0-115 passable, 116-119 ledge, 120-123 spikes, 124-127 hot wax, 128-159 solid.
+/// So bit 7 of the tile number is the wall test.
+///
+/// Lighting an area: load `lit` over `dark`. Nothing else changes, because flames, glow and leaves are drawn in
+/// colours the dark set hides. To light one small lamp in a dark area, change its tiles and its glow's from palette
+/// `LAMP` to `GLOW`, which looks lit in both sets. A lantern that has been hit goes from `GLOW` to `LAMP`.
+/// Palette 7 is a suggestion for the HUD; no tile here uses it.
+namespace pepper.knight_scenery
+
+pub const LEDGE: u64 = 116
+pub const SPIKES: u64 = 120
+pub const WAX: u64 = 124
+pub const SOLID: u64 = 128
+pub const TILE_LIMIT: u64 = 160
+
+pub const BACK: u8 = 0
+pub const PROP: u8 = 1
+pub const ROCK: u8 = 2
+pub const SLICK: u8 = 3
+pub const DANGER: u8 = 4
+pub const LAMP: u8 = 5
+pub const GLOW: u8 = 6
+
+/// `tiles` and `attrs` are `w` wide, row by row.
+pub struct Piece { pub name: str, pub w: u64, pub tiles: Vec<u8>, pub attrs: Vec<u8> }
+
+pub struct Scenery {
+    /// `TILE_LIMIT` tiles of 16 bytes, ready to copy to 0x8000 or 0x9000. Unused numbers are blank.
+    pub tiles: Vec<u8>,
+    /// The palette of each tile number, for code that doesn't want per-cell attributes. It can't express flips.
+    pub attrs: Vec<u8>,
+    /// Which tile numbers hold art.
+    pub used: Vec<bool>,
+    /// 8 palettes of 4 colours, 64 bytes, in the order the palette port takes them.
+    pub dark: Vec<u8>,
+    pub lit: Vec<u8>,
+    pub pieces: Vec<Piece>,
+    /// The range being filled, and the next free number in it.
+    first: u64,
+    next: u64,
+}
+
+/// How much of a picture is written out; the rest is its mirror image.
+@derive(Copy)
+enum Fold { Whole, Half, Quarter }

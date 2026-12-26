@@ -1,0 +1,1668 @@
+/// Wick's landed moves, chain, rewards and the one little notice above the action.
+/// memory before run.data (save power_book, 3 bytes, and power_best, 1), player in
+/// bank zero, data and pictures each at the start of a fresh switchable bank.
+/// In play call power_tick after movement, power_draw just before hide_rest,
+/// power_vblank alongside the hero transfers. The last uses OBJ bank 1 tiles 0..17.
+/// Rebuild with power_change after equipment changes. run_tick owns flare time.
+namespace pepper.knight_power
+
+// B for power_hit and power_kill. Same numbers as the book for the first four.
+pub const SLASH: u8 = 0
+pub const UP: u8 = 1
+pub const DOWN: u8 = 2
+pub const SHOT: u8 = 3
+pub const BODY: u8 = 4
+pub const BELL: u8 = 5
+pub const WALL: u8 = 6
+pub const FINISH: u8 = 7
+pub const BACK: u8 = 9
+// Internal book codes, translated from MOVE_ at pw_move. Roll and throw take m_i as the creature or thrown body.
+pub const ROLL: u8 = 5
+pub const BOUNCE: u8 = 6
+pub const THROW: u8 = 7
+pub const TURN: u8 = 8
+pub const JUMP: u8 = 9
+pub const FLOOR: u8 = 12
+const END: u8 = 11
+const IMPACT: u8 = 13
+
+pub fn memory(mut p: pepper.sm83.Asm) {
+    // Combat reads these results, never the loadout. Temper bits stay in run order.
+    let at: u64 = 0xCA00
+    for name in "power_blade power_ember power_cut_scale power_gun_scale power_free power_fast power_rest power_rush power_always power_magnet power_pierce power_roll power_smoulder power_finish power_active power_wax_scale".split(" ") {
+        p.place(name, at)
+        at += 1
+    }
+    assert at == 0xCA10
+    for names in [
+        "power_book pw_book1 pw_book2 power_best pw_bright pw_third",
+        "pw_room pw_room1 pw_room2 power_chain pw_half pw_hold pw_peak pw_rank pw_graded pw_repeat pw_last pw_clock pw_gap pw_head pw_len pw_air pw_running pw_rain pw_bounces pw_juggle pw_jug_id pw_throw pw_bowl pw_landed pw_swing pw_volley",
+        "pw_damage pw_kind pw_target pw_bits pw_match pw_bonus pw_new pw_draw_at pw_gift pw_crit pw_hand pw_injured pw_seen_hp pw_paid pw_coins pw_settle pw_incoming pw_lost pw_delay pw_flare_id pw_drop_x pw_drop_y pw_drop_left pw_drop_part pw_thorn pw_thorn_x pw_thorn_y",
+        "power_pop pw_life pw_x pw_y pw_follow pw_wide pw_ink pw_dirty pw_src pw_src_hi pw_sum pw_sum1 pw_sum2 pw_merge pw_crack pw_floor pw_badge pw_roll_grace pw_pending pw_swat pw_old pw_rush_grace pw_shop pw_scan pw_mode pw_left pw_spark",
+    ] {
+        for n in names.split(" ") { p.place(n, at); at += 1 }
+    }
+    assert at <= 0xCA70
+    p.place("pw_tiles", 0xCA70) // up to eight pairs of digits or marks
+    p.place("pw_moves", 0xCA80) // mirrored ring, newest first
+    p.place("pw_frames", 0xCA90)
+    p.place("pw_ids", 0xCAA0)
+    p.place("pw_echo", 0xCAB0) // actor slot arrays, each indexed by m_i / 16
+    p.place("pw_delay_hit", 0xCAC0)
+    p.place("pw_lift", 0xCAD0)
+    p.place("pw_echo2", 0xCAE0)
+    p.place("pw_delay2", 0xCAF0)
+}
+
+pub fn player(mut p: pepper.sm83.Asm) {
+    // The engine's eight hooks go to pw_reset, pw_tick, pw_hit, pw_kill,
+    // pw_move, pw_hurt, pw_wax and pw_draw. These are extra entry points.
+    for name in ["change","shot","weapon","drop","beads","actor","flare","grade","flush","heal"] {
+        p.label("power_$name")
+        p.hl("pw_$name")
+        p.bank_of("pw_$name")
+        p.jump("far")
+    }
+    // run_far returns with the engine's home bank selected, even for a banked caller.
+    for name in ["score","earn","kill","hurt","drop_flare","take_flare"] {
+        p.label("pw_run_$name")
+        p.call("run_$name")
+        p.op([0xF5])
+        pepper.knight.own_bank(mut p)
+        p.op([0xF1])
+        p.ret()
+    }
+    // Ordinary shots only. HL at life, byte 6 starts at zero. The first
+    // contact remembers its actor, the second distinct contact spends it.
+    // Preserves BCDE and HL. Carry skips a duplicate on the first actor.
+    p.label("power_touch")
+    p.load("power_pierce")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0xE5,0x7D,0xC6,6,0x6F,0x7E,0xB7])
+        p.when(.Z) { p =>
+            p.load("m_i")
+            p.op([0x3C,0x77,0xE1,0xB7,0xC9])
+        }
+        p.load("m_i")
+        p.op([0x3C,0xBE,0xE1])
+        p.when(.Z) { p => p.op([0x37,0xC9]) }
+    }
+    p.op([0x36,0,0xAF,0xC9])
+    transfer(mut p)
+}
+
+priv fn clear(mut p: pepper.sm83.Asm, names: str) {
+    p.op([0xAF])
+    for name in names.split(" ") { p.store(name) }
+}
+
+priv fn sound(mut p: pepper.sm83.Asm, what: str) {
+    p.hl("bank_now")
+    p.op([0x4E])
+    p.call("sfx_$what")
+}
+
+priv fn reward(mut p: pepper.sm83.Asm, n: u8) {
+    p.a(n)
+    sound(mut p, "reward")
+}
+
+priv fn double(mut p: pepper.sm83.Asm) {
+    p.op([0x87])
+    p.when(.C) { p => p.a(255) }
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    let start = p.rom.len()
+    modifiers(mut p)
+    matches(mut p)
+    payment(mut p)
+    fight(mut p)
+    keen(mut p)
+    wax(mut p)
+    notices(mut p)
+    assert p.rom.len() - start <= 0x4000
+    p.label("power_end")
+}
+
+priv fn modifiers(mut p: pepper.sm83.Asm) {
+    p.label("pw_reset")
+    p.op([0x79,0xB7])
+    p.when(.NZ) { p =>
+        p.set("power_best",1)
+        clear(mut p,"pw_bright pw_third")
+    }
+    p.hl("pw_room")
+    p.op([0xAF])
+    p.label("pw_clean")
+    p.op([0x22]) // clear through CAFF; check L, not the stored zero
+    p.op([0x7D,0xB7,0x3E,0])
+    p.jump_if(.NZ,"pw_clean")
+    p.set("power_chain",1)
+    p.set("pw_peak",1)
+    p.set("pw_last",255)
+    p.set("pw_shop",255)
+    p.assign("pw_seen_hp","masks")
+    p.set("pw_match",255)
+    p.label("pw_change")
+    p.assign("power_blade","run_blade_temper")
+    p.assign("power_ember","run_ember_temper")
+    p.assign("power_active","run_flare")
+    p.hl("power_cut_scale")
+    for v in [1u8,1,0,0,22,45,0,0,0,0,120,0] { p.op([0x36,v,0x2C]) }
+    p.set("power_wax_scale",1)
+    for effect in [("power_blade","power_cut_scale"),("power_ember","power_gun_scale")] {
+        p.load(effect.0)
+        p.and(128)
+        p.when(.NZ) { p => p.set(effect.1,2) }
+    }
+    // First hit, fifth kill, last spark and Greed damage are decisions in run_hurt/kill.
+    for oil in [(1u8,"power_rush",90u8),(8,"power_finish",1),(16,"power_pierce",1),(32,"power_roll",4),(64,"power_smoulder",240),(128,"power_wax_scale",2)] {
+        p.load("run_oil_mask")
+        p.and(oil.0)
+        p.when(.NZ) { p => p.set(oil.1,oil.2) }
+    }
+    // Hard wax is consumed in run_hurt. Magnet/Greed credit is applied once by run_earn.
+    p.load("power_active")
+    for row in [(0u8,"power_free",1u8),(0,"power_fast",1),(3,"power_rest",0),(3,"power_always",1),(4,"power_magnet",1)] {
+        p.cp(row.0)
+        p.when(.Z) { p => p.set(row.1,row.2); p.load("power_active") }
+    }
+    p.cp(1)
+    p.when(.Z) { p => p.hl("power_cut_scale"); p.op([0xCB,0x26]) }
+    p.cp(4)
+    p.when(.Z) { p => p.hl("power_wax_scale"); p.op([0xCB,0x26]) }
+    p.set("palette_dirty",1)
+    p.ret()
+
+    // Call on a successful trigger with A = normal cooldown. Returns A = wait,
+    // B = glow cost (0/1), D = extra pierces. Bright counts shots, not pellets.
+    p.label("pw_shot")
+    p.op([0x06,1])
+    p.load("power_ember")
+    p.and(16)
+    p.when(.NZ) { p =>
+        p.inc("pw_third")
+        p.op([0x7E])
+        p.cp(3)
+        p.when(.NC) { p => p.op([0x36,0,0x06,0]) }
+    }
+    p.load("power_pierce")
+    p.op([0x57])
+    p.load("power_free")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0x06,0]) }
+    p.load("power_fast")
+    p.test_a()
+    p.op([0x79])
+    p.ret_if(.Z)
+    p.op([0xCB,0x3F,0xCE,0])
+    p.ret()
+}
+
+// The book fixes row order. S = slash, U/D vertical, G gun, R roll, B bounce,
+// T turn, I body impact, F finisher, L floor slam, ? any landed blow.
+// Generate the suffix tests by last move and descending length at build time.
+// A signature wins a tie. Air strings take priority over plain triples.
+const BOOK: [(str,str,u8);23] = [
+    ("TRIPLE","SSS",10), ("BEHIND YOU","RS",20), ("UPPERCUT","SSU",20),
+    ("JUGGLE","??",30), ("HANGTIME","SSS",30), ("PINBALL","BBB",40),
+    ("DRIVE-BY","GGG",20), ("SKEET","UG",30), ("NO LOOK","STG",40),
+    ("RAIN","GGG",30), ("ONE TWO BANG","SSG",20), ("DOUBLE TAP","GGS",20),
+    ("DANCE","RSGR",50), ("BOWLING","II",40), ("CURTAIN CALL","????F",100),
+    ("PIN","RSSS",50), ("TWIN NEEDLES","SSSSSU",50), ("MATCH SPEAR","SSRS",50),
+    ("SCISSORS","RSS",50), ("FISHHOOK","SUG",50), ("THORN WHIP","SUD",50),
+    ("BELL HAMMER","LS",50), ("SNUFFER'S CAP","SSD",50),
+]
+const MOVES: str = "SUDG-RB-T--FLI"
+
+priv fn ring(mut p: pepper.sm83.Asm, offset: u8) {
+    p.load("pw_head")
+    p.op([0xC6,offset,0x6F,0x26,0xCA])
+}
+
+priv fn matches(mut p: pepper.sm83.Asm) {
+    p.label("pw_move")
+    p.assign("pw_target","m_i")
+    p.op([0x79])
+    p.cp(pepper.knight.MOVE_RETURN)
+    p.when(.Z) { p => p.set("pw_swat",240); p.op([0x79]) }
+    p.cp(pepper.knight.MOVE_THROUGH)
+    p.when(.Z) { p =>
+        p.load("power_roll")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("m_i")
+            p.cp(192)
+            p.when(.C) { p => p.load("power_roll"); p.call("pw_extra") }
+        }
+        p.a(0)
+    }
+    p.add(ROLL)
+    p.cp(THROW)
+    p.when(.Z) { p =>
+        p.assign("pw_throw","pw_target")
+        clear(mut p,"pw_bowl")
+        p.a(THROW)
+    }
+    p.label("pw_record")
+    p.store("pw_kind")
+    p.set("pw_match",255)
+    p.set("pw_gap",46)
+    p.hl("pw_len")
+    p.op([0x7E,0xFE,6])
+    p.when(.C) { p => p.op([0x34]) }
+    p.load("pw_head")
+    p.test_a()
+    p.when(.Z) { p => p.a(6) }
+    p.op([0x3D])
+    p.store("pw_head")
+    p.op([0xC6,0x80,0x6F,0x26,0xCA,0x11,6,0,0x01,10,0])
+    for field in ["pw_kind","pw_clock","pw_target"] {
+        p.load(field)
+        p.op([0x77,0x19,0x77,0x09])
+    }
+    p.load("pw_kind")
+    p.cp(BOUNCE)
+    p.when(.Z) { p => p.inc("pw_bounces") }
+    p.cp(SLASH)
+    p.when(.Z) { p =>
+        p.load("ground")
+        p.test_a()
+        p.when(.Z) { p => p.inc("pw_air") }
+    }
+    p.load("pw_kind")
+    p.cp(SHOT)
+    p.when(.Z) { p =>
+        p.load("speed")
+        p.cp(21)
+        p.when_else(.NC,{ p => p.inc("pw_running") },{ p => clear(mut p,"pw_running") })
+        p.load("ground")
+        p.test_a()
+        p.load("gun_aim")
+        p.when(.NZ) { p => p.a(0) }
+        p.cp(2)
+        p.when_else(.Z,{ p => p.inc("pw_rain") },{ p => clear(mut p,"pw_rain") })
+    }
+    p.load("pw_len")
+    p.cp(2)
+    p.ret_if(.C)
+    p.load("pw_kind")
+    for i in 0..MOVES.len() {
+        if MOVES.byte(i) != '-' && MOVES.byte(i) != 'T' { p.cp(i.to_u8()); p.jump_if(.Z,"pw_end$i") }
+    }
+    p.ret()
+    for i in 0..MOVES.len() {
+        let c = MOVES.byte(i)
+        if c == '-' || c == 'T' { continue }
+        p.label("pw_end$i")
+        for size in [6u64,5,4,3,2] {
+            for id in [15u64,16,17,18,19,20,21,22,14,12,4,5,9,6,8,10,11,0,1,2,7,13,3] {
+                let pattern = BOOK[id].1
+                if pattern.len() != size || (pattern.byte(size-1) != c && !(id == 3 && i <= 3)) { continue }
+                let next = p.fresh()
+                if size > 2 { p.load("pw_len"); p.cp(size.to_u8()); p.jump_if(.C,next) }
+                if id >= 15 { p.load("blade"); p.cp((id-15).to_u8()); p.jump_if(.NZ,next) }
+                if pattern.byte(0) != '?' {
+                    ring(mut p,0x81)
+                    for k in 1..size {
+                        p.op([0x2A])
+                        for j in 0..MOVES.len() {
+                            if MOVES.byte(j) == pattern.byte(size-1-k) { p.cp(j.to_u8()) }
+                        }
+                        p.jump_if(.NZ,next)
+                    }
+                }
+                if id == 1 || id == 7 || id == 8 || id == 13 {
+                    ring(mut p,if id == 8 { 0xA2 } else { 0xA1 })
+                    p.load("pw_target")
+                    p.op([0xBE])
+                    p.jump_if(if id == 8 || id == 13 { pepper.sm83.Cond.Z } else { pepper.sm83.Cond.NZ },next)
+                }
+                if id == 1 {
+                    p.load("face")
+                    p.cp_var("m_dir")
+                    p.jump_if(.NZ,next)
+                }
+                if id == 7 { p.call("pw_airborne"); p.jump_if(.Z,next) }
+                if id == 8 {
+                    ring(mut p,0x92)
+                    p.load("pw_clock")
+                    p.op([0x96])
+                    p.cp(21)
+                    p.jump_if(.NC,next)
+                }
+                if id == 13 { p.load("pw_bowl"); p.cp(2); p.jump_if(.NZ,next) }
+                if id == 14 {
+                    // Four distinct moves immediately before the finisher.
+                    for a in 1..4u64 {
+                        ring(mut p,0x80+a.to_u8())
+                        p.op([0x2A])
+                        for _ in a..4u64 { p.op([0xBE]); p.jump_if(.Z,next); p.op([0x2C]) }
+                    }
+                }
+                for check in [(3u64,"pw_juggle",2u8),(4,"pw_air",3),(5,"pw_bounces",3),(6,"pw_running",3),(9,"pw_rain",3)] {
+                    if id == check.0 { p.load(check.1); p.cp(check.2); p.jump_if(.C,next) }
+                }
+                p.a(id.to_u8())
+                p.jump("pw_win")
+                p.label(next)
+            }
+        }
+        p.ret()
+    }
+    p.label("pw_airborne")
+    p.load("pw_target")
+    p.cp(192)
+    p.when(.NC) { p => p.op([0xAF]); p.ret() }
+    p.op([0xCB,0x37,0xF6,0xD0,0x6F,0x26,0xCA,0x7E])
+    p.hl("m_vy")
+    p.op([0xB6])
+    p.ret_if(.NZ)
+    p.load("m_state")
+    p.cp(pepper.knight.FLUNG)
+    p.when(.Z) { p => p.a(1); p.test_a(); p.ret() }
+    p.load("k_traits")
+    p.and(pepper.knight.FALLS)
+    p.op([0x3E,0])
+    p.when(.Z) { p => p.a(1) }
+    p.test_a()
+    p.ret()
+}
+
+priv fn lookup(mut p: pepper.sm83.Asm, table: str) {
+    p.hl(table)
+    p.op([0x85,0x6F,0x8C,0x95,0x67,0x7E])
+}
+
+priv fn mark(mut p: pepper.sm83.Asm, table: str) {
+    p.load("pw_match")
+    p.op([0x47,0xE6,7])
+    lookup(mut p,"pw_masks")
+    p.op([0x4F,0x78,0x0F,0x0F,0x0F,0xE6,3])
+    p.hl(table)
+    p.op([0x85,0x6F,0x7E,0xA1,0xF5,0x7E,0xB1,0x77,0xF1])
+}
+
+priv fn payment(mut p: pepper.sm83.Asm) {
+    p.data("pw_masks",[1,2,4,8,16,32,64,128])
+    p.label("pw_prices")
+    for row in BOOK { p.op([row.2]) }
+    p.label("pw_coins_for")
+    for row in BOOK { p.op([row.2 / 20]) }
+    p.label("pw_decimals")
+    for n in 0..101u64 { p.op([((n / 10 % 10) * 16 + n % 10).to_u8()]) }
+
+    p.label("pw_win")
+    p.store("pw_match")
+    p.cp(15)
+    p.when(.NC) { p => p.set("pw_crit",1); p.call("pw_signature") }
+    p.load("pw_match")
+    p.cp(14)
+    p.when(.Z) { p => p.call("pw_run_drop_flare"); p.call("pw_leave_flare") }
+    p.load("pw_match")
+    lookup(mut p,"pw_prices")
+    p.store("pw_bonus")
+    clear(mut p,"pw_new pw_gift")
+    mark(mut p,"pw_room")
+    p.when(.Z) { p =>
+        p.load("pw_match")
+        lookup(mut p,"pw_coins_for")
+        p.store("pw_gift")
+    }
+    mark(mut p,"power_book")
+    p.when(.Z) { p =>
+        p.load("pw_gift")
+        p.add(10)
+        p.store("pw_gift")
+        p.set("pw_new",1)
+    }
+    p.load("pw_match")
+    p.cp_var("pw_last")
+    p.when_else(.Z,{ p =>
+        p.cp(3)
+        p.when_else(.Z,{ p => p.set("pw_bonus",10) },{ p =>
+            p.load("pw_repeat")
+            p.test_a()
+            p.when(.NZ) { p => clear(mut p,"pw_bonus"); p.ret() }
+            p.inc("pw_repeat")
+            p.hl("pw_bonus")
+            p.op([0xCB,0x3E])
+        })
+    },{ p => p.store("pw_last"); clear(mut p,"pw_repeat") })
+    p.call("pw_step")
+    p.load("pw_bonus")
+    p.op([0x16,0])
+    p.cp(100)
+    p.when(.Z) { p => p.op([0x14]) }
+    lookup(mut p,"pw_decimals")
+    p.op([0x5F])
+    p.load("power_chain")
+    p.op([0x47])
+    p.call("pw_score")
+    p.load("pw_new")
+    p.test_a()
+    p.when_else(.NZ,{ p =>
+        p.load("pw_match")
+        p.call("pw_word")
+        reward(mut p,11)
+    },{ p =>
+        p.load("pw_match")
+        p.cp(15)
+        p.when_else(.NC,{ p => p.sub(12) },{ p =>
+            p.load("pw_bonus")
+            p.op([0x06,0])
+            p.cp(21)
+            p.when(.NC) { p => p.op([0x04]) }
+            p.cp(41)
+            p.when(.NC) { p => p.op([0x04]) }
+            p.op([0x78])
+        })
+        sound(mut p,"reward")
+    })
+    p.load("pw_gift")
+    p.test_a()
+    p.ret_if(.Z)
+    p.jump("pw_run_earn")
+
+    p.label("pw_step")
+    p.set("pw_hold",120)
+    p.load("power_chain")
+    p.cp(9)
+    p.ret_if(.NC)
+    p.op([0x3C])
+    p.store("power_chain")
+    for name in ["pw_peak","power_best"] {
+        p.cp_var(name)
+        p.when(.NC) { p => p.store(name) }
+    }
+    p.cp(9)
+    p.when(.NZ) { p => p.and(1); p.when(.NZ) { p => sound(mut p,"chain_up"); p.ret() }; p.load("power_chain") }
+    lookup(mut p,"pw_ranks")
+    p.test_a()
+    p.when(.Z) { p => sound(mut p,"chain_up"); p.ret() }
+    // NEW has its own chord. WICKED must still turn the drums on.
+    p.cp(5)
+    p.when(.NZ) { p => p.hl("pw_new"); p.op([0xCB,0x46]); p.ret_if(.NZ) }
+    p.store("pw_badge")
+    p.add(11)
+    sound(mut p,"reward")
+    p.load("pw_badge")
+    p.add(22)
+    p.jump("pw_word")
+    p.data("pw_ranks",[0,0,1,1,2,2,3,3,4,5])
+    p.data("pw_grades",[0,0,3,6,10,15])
+
+    p.label("pw_grade")
+    p.load("pw_graded")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("run_kind")
+    p.cp(2)
+    p.ret_if(.NC)
+    p.set("pw_graded",1)
+    p.load("pw_peak")
+    lookup(mut p,"pw_ranks")
+    p.test_a()
+    p.ret_if(.Z)
+    p.store("pw_rank")
+    p.set("pw_delay",43)
+    p.load("pw_rank")
+    lookup(mut p,"pw_grades")
+    p.op([0x47])
+    p.load("pw_injured")
+    p.test_a()
+    p.op([0x78])
+    p.when(.Z) { p => p.op([0x87]) }
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x4F])
+    p.jump("pw_drop")
+
+    p.label("pw_score")
+    p.call("pw_run_score")
+    p.load("pw_merge")
+    p.test_a()
+    p.when(.Z) { p => clear(mut p,"pw_sum pw_sum1 pw_sum2") }
+    p.set("pw_merge",12)
+    p.hl("pw_sum2")
+    p.op([0x7E,0x83,0x27,0x32,0x7E,0x8A,0x27,0x32,0x7E,0x89,0x27,0x77])
+    p.when(.C) { p => p.a(0x99); p.op([0x22,0x22,0x77]) }
+    p.load("pw_new")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("power_pop")
+    p.cp(3)
+    p.when(.Z) { p => p.load("pw_life"); p.cp(45); p.ret_if(.NC) }
+    p.assign("pw_x","fx_x")
+    p.assign("pw_y","fx_y")
+    p.jump("pw_number")
+}
+
+priv fn slot(mut p: pepper.sm83.Asm, id: str, base: u8) {
+    p.load(id)
+    p.op([0xCB,0x37,0xF6,base,0x6F,0x26,0xCA])
+}
+
+priv fn fight(mut p: pepper.sm83.Asm) {
+    p.label("pw_tick")
+    p.inc("pw_clock")
+    p.load("run_flare")
+    p.cp_var("power_active")
+    p.when(.NZ) { p => p.call("pw_change") }
+    p.load("power_always")
+    p.test_a()
+    p.when(.NZ) { p => p.set("haste",2); clear(mut p,"roll_wait") }
+    p.load("ground")
+    p.test_a()
+    p.when(.NZ) { p => clear(mut p,"pw_air pw_bounces pw_rain") }
+    p.load("pw_gap")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("pw_gap")
+        p.when(.Z) { p => p.call("pw_forget") }
+    }
+    p.load("pw_hold")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("pw_hold")
+        p.when(.Z) { p => p.call("pw_break") }
+        p.load("pw_hold")
+        p.cp(15)
+        p.when(.Z) { p => p.load("power_chain"); p.cp(2); p.when(.NC) { p => sound(mut p,"chain_low") } }
+    }
+    p.tick_down("pw_merge")
+    p.tick_down("pw_thorn")
+    p.tick_down("pw_pending")
+    p.load("power_blade")
+    p.hl("power_ember")
+    p.op([0xB6,0xE6,32])
+    p.when(.NZ) { p =>
+        p.tick_down("pw_swat")
+        for event in [("after_roll","pw_roll_grace"),("haste","pw_rush_grace")] {
+            p.load(event.0)
+            p.test_a()
+            p.when_else(.NZ,{ p => p.set(event.1,16) },{ p => p.tick_down(event.1) })
+        }
+    }
+    p.load("blade")
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p =>
+        p.load("cut_aim")
+        p.cp(DOWN)
+        p.when(.Z) { p =>
+            p.load("landed")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.load("cut_id")
+                p.cp_var("pw_floor")
+                p.when(.NZ) { p => p.store("pw_floor"); p.a(FLOOR); p.call("pw_record") }
+            }
+        }
+    }
+    p.load("pw_seen_hp")
+    p.cp_var("masks")
+    p.when(.NZ) { p => p.call("pw_heal") }
+    p.load("near_weapon")
+    p.test_a()
+    p.when(.Z) { p => p.set("pw_shop",255) }
+    p.load("pw_settle")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("pw_settle")
+        p.when(.Z) { p => p.call("pw_purse") }
+    }
+    p.call("pw_walk_flare")
+    p.jump("pw_beads")
+
+    p.label("pw_forget")
+    clear(mut p,"pw_gap pw_len pw_landed pw_air pw_running pw_bounces pw_rain pw_juggle pw_bowl")
+    p.ret()
+    p.label("pw_break")
+    clear(mut p,"pw_half pw_hold")
+    p.load("power_chain")
+    p.cp(2)
+    p.ret_if(.C)
+    p.cp(4)
+    p.when(.NC) { p => p.store("pw_crack"); p.call("pw_broken") }
+    p.set("power_chain",1)
+    sound(mut p,"chain_lost")
+    p.ret()
+
+    p.label("pw_hurt")
+    clear(mut p,"pw_lost")
+    p.assign("pw_spark","run_spent")
+    p.load("masks")
+    p.op([0x47,0x79])
+    p.cp(128)
+    p.when(.NC) { p => p.a(127) }
+    p.call("pw_run_hurt")
+    p.cp_var("masks")
+    p.when(.Z) { p =>
+        p.load("run_spent")
+        p.cp_var("pw_spark")
+        p.when(.NZ) { p => p.load("masks"); p.jump("pw_felt") }
+        p.load("run_flare")
+        p.cp_var("power_active")
+        p.when(.NZ) { p => p.call("pw_change") }
+        p.load("masks")
+        p.test_a()
+        p.ret()
+    }
+    p.label("pw_felt")
+    p.store("masks")
+    p.set("pw_injured",1)
+    p.store("pw_lost")
+    p.call("pw_forget")
+    p.call("say_hurt")
+    p.call("pw_break")
+    p.load("power_ember")
+    p.hl("power_blade")
+    p.op([0xB6,0xE6,128])
+    p.load("power_smoulder")
+    p.when(.NZ) { p => p.a(0) }
+    p.store("smoulder")
+    p.call("pw_heal")
+    p.load("masks")
+    p.test_a()
+    p.op([0x37])
+    p.ret()
+
+    p.label("pw_mend")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.CAP)
+    p.ret_if(.Z)
+    p.load("masks")
+    p.cp_var("masks_max")
+    p.ret_if(.NC)
+    p.inc("masks")
+    p.call("say_heal")
+    p.jump("pw_heal")
+
+    p.label("pw_hit")
+    p.op([0x7B])
+    p.store("pw_target")
+    p.op([0x78,0x07,0xE6,1])
+    p.store("pw_crit")
+    p.op([0xCB,0xB8])
+    p.op([0x79])
+    p.store("pw_damage")
+    p.op([0x78])
+    p.store("pw_old")
+    p.load("pw_hold")
+    p.cp(30)
+    p.when(.C) { p => p.set("pw_hold",30) }
+    p.op([0x78])
+    p.cp(BODY)
+    p.when(.Z) { p =>
+        p.inc("pw_bowl")
+        p.a(IMPACT)
+        p.call("pw_record")
+        p.jump("pw_answer")
+    }
+    p.cp(FINISH)
+    p.when(.Z) { p =>
+        p.a(END)
+        p.call("pw_record")
+        p.load("power_finish")
+        p.test_a()
+        p.when(.NZ) { p => p.call("pw_mend") }
+        p.jump("pw_answer")
+    }
+    p.cp(BODY)
+    p.jump_if(.NC,"pw_answer")
+    // A swing sweeping a crowd or simultaneous pellets still land one move.
+    // Every target receives its own damage and on-hit effects.
+    p.cp(SHOT)
+    p.when_else(.Z,{ p =>
+        p.load("pw_landed")
+        p.and(2)
+        p.when(.NZ) { p => p.load("frame"); p.cp_var("pw_volley"); p.jump_if(.Z,"pw_modify") }
+        p.assign("pw_volley","frame")
+        p.hl("pw_landed")
+        p.op([0xCB,0xCE])
+    },{ p =>
+        p.load("pw_landed")
+        p.and(1)
+        p.when(.NZ) { p => p.load("cut_id"); p.cp_var("pw_swing"); p.jump_if(.Z,"pw_modify") }
+        p.assign("pw_swing","cut_id")
+        p.hl("pw_landed")
+        p.op([0xCB,0xC6])
+    })
+    p.call("pw_airborne")
+    p.when_else(.NZ,{ p =>
+        p.load("pw_target")
+        p.cp_var("pw_jug_id")
+        p.when(.NZ) { p => p.store("pw_jug_id"); clear(mut p,"pw_juggle") }
+        p.inc("pw_juggle")
+    },{ p => clear(mut p,"pw_juggle") })
+    p.load("pw_old")
+    p.call("pw_record")
+    p.load("pw_old")
+    p.cp(UP)
+    p.when(.Z) { p => p.call("pw_launch") }
+    p.label("pw_modify")
+    p.load("power_blade")
+    p.hl("power_ember")
+    p.op([0xB6])
+    p.when(.Z) { p =>
+        p.load("power_cut_scale")
+        p.cp(1)
+        p.jump_if(.Z,"pw_answer")
+    }
+    p.load("pw_old")
+    p.cp(SHOT)
+    p.when_else(.Z,{ p =>
+        p.assign("pw_hand","power_ember")
+        p.load("power_gun_scale")
+    },{ p =>
+        p.load("power_ember")
+        p.and(32)
+        p.when(.NZ) { p =>
+            p.load("pw_target")
+            p.cp(192)
+            p.when(.C) { p => p.op([0xF6,15,0x6F,0x26,0xDC,0x36,90]) }
+        }
+        p.assign("pw_hand","power_blade")
+        p.and(16)
+        p.when(.NZ) { p =>
+            p.load("pw_bright")
+            p.xor(1)
+            p.store("pw_bright")
+            p.when(.Z) { p => p.call("gain_glow") }
+        }
+        p.load("power_cut_scale")
+    })
+    p.op([0x47])
+    p.load("pw_hand")
+    p.and(32)
+    p.when(.NZ) { p => p.op([0xC5]); p.call("pw_keen"); p.op([0xC1]) }
+    p.load("pw_damage")
+    p.label("pw_scale")
+    p.op([0xCB,0x38])
+    p.when(.NC) { p => double(mut p); p.jump("pw_scale") }
+    p.store("pw_damage")
+    p.load("pw_target")
+    p.cp(192)
+    p.jump_if(.NC,"pw_answer")
+    p.load("pw_hand")
+    p.and(8)
+    p.when(.NZ) { p => p.load("m_knock"); double(mut p); p.store("m_knock") }
+    p.load("pw_crit")
+    p.test_a()
+    p.jump_if(.Z,"pw_answer")
+    p.load("pw_hand")
+    p.and(1)
+    p.when(.NZ) { p =>
+        p.load("pw_target")
+        p.op([0xC6,14,0x6F,0x26,0xDC,0x36,3])
+    }
+    p.load("pw_hand")
+    p.and(64)
+    p.when(.NZ) { p =>
+        p.set("pw_pending",120)
+        slot(mut p,"pw_target",0xC0)
+        p.op([0x7E,0xB7])
+        p.when(.NZ) { p => p.op([0x7D,0xC6,0x30,0x6F]) }
+        p.op([0x36,12,0x7D,0xD6,16,0x6F])
+        p.load("pw_damage")
+        p.cp(129)
+        p.when(.NC) { p => p.a(128) }
+        p.op([0x77])
+    }
+    p.label("pw_answer")
+    p.load("pw_crit")
+    p.op([0xB7])
+    p.load("pw_damage")
+    p.ret_if(.Z)
+    p.op([0x37])
+    p.ret()
+
+    p.label("pw_launch")
+    p.load("pw_target")
+    p.cp(192)
+    p.ret_if(.NC)
+    p.set("pw_pending",120)
+    slot(mut p,"pw_target",0xD0)
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.when_else(.NZ,{ p => p.op([0x36,3]); p.set("m_open",6) },{ p =>
+        p.op([0x36,28])
+        p.set("m_open",42)
+    })
+    clear(mut p,"m_vy m_knock m_state")
+    p.jump("unleap")
+
+    // Run before gravity on an ALIVE actor. Pick up zero HP through the engine's
+    // usual kill path. Carry suspends gravity; the stunned actor can still be hit.
+    p.label("pw_actor")
+    for pair in [0xC0u8,0xF0] {
+        slot(mut p,"m_i",pair)
+        p.op([0x7E,0xB7])
+        p.when(.NZ) { p =>
+            p.op([0x35])
+            p.when(.Z) { p =>
+                p.op([0x7D,0xD6,16,0x6F,0x7E])
+                p.call("pw_extra")
+            }
+        }
+    }
+    p.load("pw_thorn")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.and(15)
+        p.when(.Z) { p =>
+            p.load("m_x")
+            p.sub_var("pw_thorn_x")
+            p.add(24)
+            p.cp(49)
+            p.when(.C) { p =>
+                p.load("m_y")
+                p.sub_var("pw_thorn_y")
+                p.add(8)
+                p.cp(17)
+                p.when(.C) { p => p.a(4); p.call("pw_extra") }
+            }
+        }
+    }
+    slot(mut p,"m_i",0xD0)
+    p.op([0x7E,0xB7])
+    p.ret_if(.Z)
+    p.op([0x35])
+    p.cp(25)
+    p.when(.NC) { p => p.call("pw_raise") }
+    p.load("k_traits")
+    p.and(pepper.knight.HEAVY)
+    p.when(.NZ) { p => p.call("pw_raise") }
+    p.op([0x37])
+    p.ret()
+    p.label("pw_raise")
+    p.load("m_y")
+    p.cp(4)
+    p.ret_if(.C)
+    p.sub(4)
+    p.store("m_y")
+    p.ret()
+    p.label("pw_extra")
+    p.op([0x47])
+    p.load("m_hits")
+    p.op([0x90])
+    p.when(.C) { p => p.a(0) }
+    p.store("m_hits")
+    p.set("m_flash",4)
+    p.ret()
+
+    p.label("pw_kill")
+    clear(mut p,"pw_new")
+    p.op([0x7B])
+    p.store("pw_target")
+    p.op([0x79])
+    p.store("pw_bits")
+    p.op([0x78])
+    p.store("pw_kind")
+    p.load("pw_target")
+    p.cp(192)
+    p.when(.C) { p =>
+        p.set("pw_pending",120)
+        slot(mut p,"pw_target",0xC0)
+        p.op([0x36,0,0x7D,0xC6,16,0x6F,0x36,0,0xC6,32,0x6F,0x36,0])
+    }
+    p.load("pw_half")
+    p.xor(1)
+    p.store("pw_half")
+    p.when(.Z) { p => p.call("pw_step") }
+    p.set("pw_hold",120)
+    p.load("pw_kind")
+    p.cp(pepper.knight.BLOW_BURN)
+    p.when(.Z) { p => p.a(0) }
+    p.cp(BODY)
+    p.load("power_chain")
+    p.when(.NC) { p => p.op([0x87]) }
+    p.op([0x47,0x11,0x10,0])
+    for base in [(1u8,0x50u8,0u8),(8,0,0x10),(16,0,1)] {
+        p.load("pw_bits")
+        p.and(base.0)
+        p.when(.NZ) { p => p.op([0x11,base.1,base.2]) }
+    }
+    p.call("pw_score")
+    p.load("pw_kind")
+    p.cp(pepper.knight.BLOW_BURN)
+    p.when(.Z) { p => p.a(0) }
+    p.cp(BACK)
+    p.when(.Z) { p => p.a(8) }
+    p.cp(BODY)
+    p.when(.NC) { p =>
+        p.sub(BODY)
+        p.add(28)
+        p.call("pw_word")
+        sound(mut p,"style")
+    }
+    p.load("pw_bits")
+    p.and(3)
+    p.call("pw_run_kill")
+    p.store("pw_paid")
+    p.op([0x78])
+    p.call("pw_leave_flare")
+    p.assign("haste","power_rush")
+    p.load("power_magnet")
+    p.test_a()
+    p.when(.NZ) { p => p.call("gain_glow") }
+    p.load("pw_paid")
+    p.and(1)
+    p.when(.NZ) { p => p.assign("glow","glow_most"); p.call("say_full") }
+    p.load("pw_paid")
+    p.and(2)
+    p.when(.NZ) { p => p.call("pw_mend") }
+    // The boss has its own rain. Smoke pays back its previous purse.
+    p.load("pw_bits")
+    p.and(24)
+    p.when(.Z) { p =>
+        p.load("pw_bits")
+        p.and(1)
+        p.op([0x0E,1])
+        p.when(.NZ) { p => p.op([0x0E,8]) }
+        p.load("pw_paid")
+        p.and(4)
+        p.when(.NZ) { p => p.op([0x0C]) }
+        p.call("pw_drop")
+    }
+    p.load("waves")
+    p.cp(2)
+    p.ret_if(.NC)
+    p.load("pw_bits")
+    p.and(4)
+    p.ret_if(.Z)
+    p.jump("pw_grade")
+    signatures(mut p)
+}
+
+// Secondary blows never feed back into the book. Their victims go through
+// the ordinary zero-HP check when next visited, including drops and doors.
+priv fn signatures(mut p: pepper.sm83.Asm) {
+    p.label("pw_signature")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.SCISSORS)
+    p.when(.Z) { p =>
+        p.load("pw_target")
+        p.cp(192)
+        p.ret_if(.NC)
+        p.load("k_traits")
+        p.and(pepper.knight.HEAVY)
+        p.ret_if(.NZ)
+        p.set("pw_damage",255)
+        p.ret()
+    }
+    p.cp(pepper.knight_weapons.WHIP)
+    p.when(.Z) { p =>
+        p.set("pw_pending",120)
+        p.set("pw_thorn",120)
+        p.assign("pw_thorn_x","m_x")
+        p.assign("pw_thorn_y","m_y")
+        p.ret()
+    }
+    p.op([0x21,0,0xC4])
+    p.label("pw_spread")
+    p.op([0x7E,0x3D])
+    p.cp(pepper.knight.kind_of("smoke")-1)
+    p.jump_if(.NC,"pw_next")
+    p.load("pw_target")
+    p.op([0xBD])
+    p.jump_if(.Z,"pw_next")
+    p.op([0x2C,0x46,0x2C,0x4E,0x7D,0xC6,4,0x6F,0x7E])
+    p.cp(pepper.knight.FLUNG)
+    p.jump_if(.NC,"pw_next")
+    p.op([0x2D,0x2D])
+    p.load("blade")
+    p.op([0x57])
+    p.cp(pepper.knight_weapons.HOOK)
+    p.when_else(.Z,{ p => p.load("m_x") },{ p => p.load("px") })
+    p.op([0x90])
+    p.when(.C) { p => p.op([0x2F,0x3C]) }
+    p.op([0x47,0x7A])
+    lookup_range(mut p,"pw_width")
+    p.op([0xB8])
+    p.jump_if(.C,"pw_next")
+    p.op([0x7A])
+    p.cp(pepper.knight_weapons.HOOK)
+    p.when_else(.Z,{ p => p.load("m_y") },{ p => p.load("py") })
+    p.op([0x91])
+    p.when(.C) { p => p.op([0x2F,0x3C]) }
+    p.op([0x47,0x7A])
+    lookup_range(mut p,"pw_height")
+    p.op([0xB8])
+    p.jump_if(.C,"pw_next")
+    p.op([0x7A])
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p =>
+        p.op([0x7D,0xF6,15,0x6F,0x36,60])
+        p.jump("pw_next")
+    }
+    p.cp(pepper.knight_weapons.CAP)
+    p.when(.Z) { p =>
+        p.load("py")
+        p.op([0xB9])
+        p.jump_if(.NC,"pw_next")
+        p.op([0x7D,0xE6,0xF0,0x6F,0x7E])
+        lookup_range(mut p,"pw_heavies")
+        p.test_a()
+        p.jump_if(.NZ,"pw_next")
+        p.op([0x7D,0xC6,4,0x6F,0x36,0])
+        p.jump("pw_next")
+    }
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p => p.op([0x26,0xDC,0x7D,0xF6,14,0x6F,0x36,3,0xE6,0xF0,0xC6,4,0x6F,0x26,0xC4]) }
+    p.load("pw_damage")
+    p.op([0x47,0x7E,0x90])
+    p.when(.C) { p => p.a(0) }
+    p.op([0x77])
+    p.label("pw_next")
+    p.op([0x7D,0xE6,0xF0,0xC6,16,0x6F])
+    p.cp(192)
+    p.jump_if(.C,"pw_spread")
+    p.ret()
+    p.data("pw_width",[36,32,72,0,32,0,48,30])
+    p.data("pw_height",[16,32,10,0,32,0,48,80])
+    p.label("pw_heavies")
+    for k in pepper.knight.creatures() { p.op([k.traits & pepper.knight.HEAVY]) }
+}
+
+priv fn lookup_range(mut p: pepper.sm83.Asm, name: str) {
+    p.op([0xE5])
+    lookup(mut p,name)
+    p.op([0xE1])
+}
+
+// Same eight 8-byte bead records the engine already draws. Byte 5 is
+// additional value beyond one. A shower never spends more than four slots.
+priv fn wax(mut p: pepper.sm83.Asm) {
+    p.label("pw_drop")
+    p.op([0x79,0xB7])
+    p.ret_if(.Z)
+    p.hl("beads")
+    p.op([0x06,8,0x16,4])
+    p.label("pw_space")
+    p.op([0x7E,0xB7])
+    p.when(.Z) { p =>
+        p.load("power_magnet")
+        p.test_a()
+        p.a(1)
+        p.when(.NZ) { p => p.a(15) }
+        p.op([0x22])
+        p.load("m_x")
+        p.add(4)
+        p.op([0x22])
+        p.load("m_y")
+        p.op([0x22,0x7A,0xD6,2,0x22,0x3E,0xFE,0x22,0x15,0x3E,0])
+        p.when(.Z) { p => p.op([0x79,0x3D,0x0E,1]) }
+        p.op([0x77,0x0D])
+        p.ret_if(.Z)
+    }
+    p.op([0x7D,0xE6,0xF8,0xC6,8,0x6F,0x05])
+    p.jump_if(.NZ,"pw_space")
+    p.jump("pw_wax")
+
+    p.label("pw_flush")
+    p.op([0x16,255])
+    p.jump("pw_collect")
+    p.label("pw_beads")
+    p.op([0x16,0])
+    p.label("pw_collect")
+    p.hl("beads")
+    p.op([0x0E,0])
+    p.label("pw_bead_loop")
+    p.op([0x7E,0xB7])
+    p.jump_if(.Z,"pw_bead_next")
+    p.op([0xBA])
+    p.jump_if(.C,"pw_arrive")
+    p.op([0x34])
+    p.cp(15)
+    p.when(.C) { p =>
+        p.op([0x47,0x2C,0x2C,0x2C,0x7E,0x2D,0x2D,0x86,0x77])
+        p.op([0x2C,0x2C,0x2C,0x7E,0x2D,0x2D,0x86,0x77,0x78,0xE6,3])
+        p.when(.Z) { p => p.op([0x2C,0x2C,0x34]) }
+        p.jump("pw_bead_next")
+    }
+    p.cp(40)
+    p.jump_if(.NC,"pw_arrive")
+    p.op([0xD6,5,0xCB,0x3F,0x47,0x1E,0])
+    for axis in ["px","py"] {
+        p.op([0x2C])
+        p.load(axis)
+        if axis == "px" { p.add(4) }
+        p.op([0x96])
+        p.when_else(.C,{ p =>
+            p.op([0x2F,0x3C,0xB8])
+            p.when_else(.C,{ p => p.op([0x1C]) },{ p => p.op([0x78]) })
+            p.op([0x2F,0x3C])
+        },{ p =>
+            p.op([0xB8])
+            p.when_else(.C,{ p => p.op([0x1C]) },{ p => p.op([0x78]) })
+        })
+        p.op([0x86,0x77])
+    }
+    p.op([0x7B])
+    p.cp(2)
+    p.jump_if(.NZ,"pw_bead_next")
+    p.op([0x2D,0x2D])
+    p.label("pw_arrive")
+    p.op([0x36,0,0x7D,0xC6,5,0x6F,0x7E,0x36,0,0x3C,0x81,0x4F])
+    p.when(.C) { p =>
+        // An exceptional shower above 255. Keep the scan outside the stack.
+        p.op([0x7D]); p.store("pw_scan")
+        p.op([0x7A]); p.store("pw_mode")
+        p.op([0x79]); p.store("pw_left")
+        p.op([0x0E,255]); p.call("pw_wax")
+        p.load("pw_scan"); p.op([0x6F,0x26,0xC6])
+        p.load("pw_mode"); p.op([0x57])
+        p.load("pw_left"); p.op([0x4F,0x0C])
+    }
+    p.label("pw_bead_next")
+    p.op([0x7D,0xE6,0xF8,0xC6,8,0x6F])
+    p.cp(0x80)
+    p.jump_if(.NZ,"pw_bead_loop")
+    p.label("pw_wax")
+    p.op([0x79,0xB7])
+    p.ret_if(.Z)
+    p.store("pw_incoming")
+    p.call("pw_run_earn")
+    p.load("power_wax_scale")
+    p.op([0x47])
+    p.load("pw_incoming")
+    p.label("pw_pile")
+    p.op([0xCB,0x38])
+    p.when(.NC) { p => double(mut p); p.jump("pw_pile") }
+    p.add_var("pw_coins")
+    p.when(.C) { p => p.a(255) }
+    p.store("pw_coins")
+    p.set("pw_settle",5)
+    p.jump("say_wax")
+
+    p.label("pw_flare")
+    p.op([0x79])
+    p.label("pw_leave_flare")
+    p.cp(5)
+    p.ret_if(.NC)
+    p.store("pw_flare_id")
+    // A first flare cannot be stranded over spikes or a pit. The engine
+    // keeps the most recent stretch of safe floor for exactly this purpose.
+    p.assign("pw_drop_x","m_x")
+    p.assign("pw_drop_y","m_y")
+    p.load("m_x")
+    p.add(8)
+    p.op([0xCB,0x37,0xE6,15,0x47])
+    p.load("m_y")
+    p.add(16)
+    p.op([0xE6,0xF0,0xB0,0x6F,0x26,0xC7,0x7E])
+    p.cp(128)
+    p.when(.C) { p =>
+        p.cp(1)
+        p.when(.NZ) { p => p.assign("pw_drop_x","safe_x"); p.assign("pw_drop_y","safe_y") }
+    }
+    p.set("pw_drop_left",120)
+    clear(mut p,"pw_drop_part")
+    p.ret()
+    p.label("pw_walk_flare")
+    p.load("pw_drop_left")
+    p.test_a()
+    p.ret_if(.Z)
+    p.inc("pw_drop_part")
+    p.op([0x7E,0xE6,3])
+    p.when(.Z) { p => p.dec("pw_drop_left") }
+    for axis in [("px","pw_drop_x"),("py","pw_drop_y")] {
+        p.load(axis.0)
+        p.sub_var(axis.1)
+        p.add(12)
+        p.cp(25)
+        p.ret_if(.NC)
+    }
+    p.load("pw_flare_id")
+    p.call("pw_run_take_flare")
+    clear(mut p,"pw_drop_left")
+    p.call("say_ability")
+    p.jump("pw_change")
+}
+
+// Five 3-bit rows per glyph. Two to an 8x16 sprite, with dark edging.
+const ALPHABET: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ +-^v'x*"
+const SHAPES: [u64;44] = [
+    0x7B6F,0x2C97,0x73E7,0x73CF,0x5BC9,0x79CF,0x79EF,0x7249,
+    0x7BEF,0x7BCF,0x2BED,0x6BAE,0x3923,0x6B6E,0x79A7,0x79A4,
+    0x396B,0x5BED,0x7497,0x126A,0x5BAD,0x4927,0x5F6D,0x5F7D,
+    0x2B6A,0x6BA4,0x2B7B,0x6BAD,0x39CE,0x7492,0x5B6F,0x5B6A,
+    0x5B7D,0x5AAD,0x5A92,0x72A7,0x0000,0x05D0,0x01C0,0x2F52,
+    0x257A,0x2400,0x0155,0x22FF,
+]
+
+priv fn shape(c: u8) -> u64 {
+    for i in 0..ALPHABET.len() { if ALPHABET.byte(i) == c { return SHAPES[i] } }
+    assert false
+    0
+}
+
+priv fn pair(mut p: pepper.sm83.Asm, a: u8, b: u8) {
+    let left = shape(a)
+    let right = shape(b)
+    let rows: Vec<u8> = Vec.filled(18,0)
+    for i in 0..5u64 {
+        let shift = (4-i)*3
+        rows.items.set(6+i,(((left >> shift & 7) << 5) | ((right >> shift & 7) << 1)).to_u8())
+    }
+    for i in 1..17u64 {
+        let ink = rows[i]
+        p.op([ink | (ink >> 1) | (ink << 1) | rows[i-1] | rows[i+1],ink])
+    }
+}
+
+priv fn words() -> Vec<str> {
+    let rows: Vec<str> = []
+    for row in BOOK { rows.push("NEW ${row.0}") }
+    for word in ["WARM","LIT","BURNING","BLAZING","WICKED","BODY","BELL","WALL","CLASH","BACK"] { rows.push(word.clone()) }
+    for mark in ["^","v","NEW"] {
+        for i in 15..23u64 { rows.push("$mark ${BOOK[i].0}") }
+        for word in ["SPARK","SCATTER","GOB","LONG NEEDLE","WAX MINES","HALO","DRAIN JET","MOTH SWARM"] { rows.push("$mark $word") }
+    }
+    rows
+}
+
+pub fn pictures(mut p: pepper.sm83.Asm) {
+    let start = p.rom.len()
+    let names = words()
+    for i in 0..names.len() {
+        p.label("pw_text$i")
+        let word = names[i]
+        assert word.len() <= 18
+        for j in 0..(word.len()+1)/2 {
+            pair(mut p,word.byte(j*2),if j*2+1 < word.len() { word.byte(j*2+1) } else { ' ' })
+        }
+    }
+    assert p.rom.len()-start <= 0x4000
+    p.label("power_pictures_end")
+}
+
+priv fn transfer(mut p: pepper.sm83.Asm) {
+    p.label("power_vblank")
+    p.load("pw_dirty")
+    p.test_a()
+    p.ret_if(.Z)
+    p.io(0x4F,1)
+    p.io(0x53,0)
+    p.io(0x54,0)
+    p.load("pw_dirty")
+    p.cp(2)
+    p.when_else(.Z,{ p =>
+        p.select_bank("pw_text0")
+        p.load("pw_src")
+        p.op([0xE0,0x52])
+        p.load("pw_src_hi")
+        p.op([0xE0,0x51])
+        p.load("pw_wide")
+        p.op([0x87,0x3D,0xE0,0x55])
+    },{ p =>
+        p.select_bank("pw_pairs")
+        p.load("pw_wide")
+        p.op([0x47,0x0E,0])
+        p.de("pw_tiles")
+        p.label("pw_send_pair")
+        p.hl("pw_pairs")
+        p.op([0x1A,0x13,0x6F,0xE6,7,0xCB,0x37,0x87,0xE0,0x52])
+        p.op([0x7D,0x0F,0x0F,0x0F,0xE6,31,0x84,0xE0,0x51,0x79,0xE0,0x54,0xC6,32,0x4F])
+        p.io(0x55,1)
+        p.op([0x05])
+        p.jump_if(.NZ,"pw_send_pair")
+    })
+    p.io(0x4F,0)
+    clear(mut p,"pw_dirty")
+    pepper.knight.own_bank(mut p)
+    p.ret()
+
+    // After the ordinary palette upload. Use FIRE, never the danger palette.
+    p.label("power_colour")
+    p.load("power_active")
+    p.cp(5)
+    p.ret_if(.NC)
+    p.op([0x87,0x87,0x87])
+    p.hl("pw_colours")
+    p.op([0x85,0x6F,0x8C,0x95,0x67])
+    p.load("run_flare_time")
+    p.cp(31)
+    p.when(.C) { p =>
+        p.and(2)
+        p.when(.NZ) { p => p.hl("pw_white") }
+    }
+    p.io(0x6A,0x98)
+    for _ in 0..8u64 { p.op([0x2A,0xE0,0x6B]) }
+    p.ret()
+    p.label("pw_colours")
+    for tint in [(0x009Fu64,0x025Fu64),(0x6F7B,0x7FFF),(0x01DF,0x02FF),(0x7CA8,0x7F52),(0x3683,0x33F5)] {
+        if tint.0 == 0x6F7B { p.label("pw_white") }
+        p.op([0,0,(tint.0 & 255).to_u8(),(tint.0 >> 8).to_u8(),(tint.1 & 255).to_u8(),(tint.1 >> 8).to_u8(),255,127])
+    }
+}
+
+priv fn notices(mut p: pepper.sm83.Asm) {
+    p.label("pw_word")
+    p.store("pw_badge")
+    p.op([0x6F,0x26,0,0x29,0x29])
+    p.de("pw_words")
+    p.op([0x19,0x2A])
+    p.store("pw_wide")
+    p.op([0x2A])
+    p.store("pw_src")
+    p.op([0x7E])
+    p.store("pw_src_hi")
+    p.set("pw_follow",1)
+    p.assign("pw_draw_at","frame")
+    p.set("pw_life",60)
+    p.set("power_pop",3)
+    p.set("pw_ink",15)
+    p.set("pw_dirty",2)
+    p.ret()
+    p.label("pw_words")
+    let names = words()
+    for i in 0..names.len() {
+        p.addr(((names[i].len()+1)/2).to_u8(),"pw_text$i",0)
+        p.op([0])
+    }
+
+    // C = ground weapon, B = 0 better, 1 worse, 2 never held.
+    p.label("pw_weapon")
+    p.op([0x78,0xCB,0x37,0x81])
+    p.cp(48)
+    p.ret_if(.NC)
+    p.cp_var("pw_shop")
+    p.ret_if(.Z)
+    p.store("pw_shop")
+    p.add(33)
+    p.call("pw_word")
+    p.assign("pw_x","m_x")
+    p.assign("pw_y","m_y")
+    clear(mut p,"pw_follow")
+    p.set("power_pop",4)
+    p.ret()
+
+    p.label("pw_heal")
+    p.load("masks")
+    p.cp_var("pw_seen_hp")
+    p.store("pw_seen_hp")
+    p.op([0x06,15])
+    p.when(.C) { p => p.op([0x06,14]) }
+    p.op([0x78])
+    p.store("pw_ink")
+    p.load("masks")
+    p.cp(16)
+    p.when(.NC) { p => p.a(16) }
+    p.test_a()
+    p.when(.Z) { p => p.a(1) }
+    p.op([0x47,0x3C,0xCB,0x3F])
+    p.store("pw_wide")
+    p.hl("pw_tiles")
+    p.label("pw_flames")
+    p.op([0x3E,186,0x22,0x05])
+    p.when(.Z) { p => p.op([0x2D,0x36,187]); p.jump("pw_flames_done") }
+    p.op([0x05])
+    p.jump_if(.NZ,"pw_flames")
+    p.label("pw_flames_done")
+    p.set("power_pop",2)
+    p.assign("pw_draw_at","frame")
+    p.set("pw_life",60)
+    p.set("pw_follow",1)
+    p.store("pw_dirty")
+    p.ret()
+
+    p.label("pw_broken")
+    p.load("pw_crack")
+    p.add(184)
+    p.store("pw_tiles")
+    p.set("pw_wide",1)
+    p.store("pw_follow")
+    p.store("pw_dirty")
+    p.set("power_pop",5)
+    p.set("pw_ink",12)
+    p.assign("pw_draw_at","frame")
+    p.set("pw_life",20)
+    p.ret()
+
+    p.label("pw_purse")
+    p.load("power_pop")
+    p.cp(2)
+    p.when(.NC) { p => p.assign("pw_settle","pw_life"); p.ret() }
+    p.load("pw_coins")
+    p.op([0x06,0,0x0E,0])
+    p.label("pw_hundreds")
+    p.cp(100)
+    p.when(.NC) { p => p.sub(100); p.op([0x04]); p.jump("pw_hundreds") }
+    lookup(mut p,"pw_decimals")
+    p.op([0x5F,0x50])
+    clear(mut p,"pw_coins")
+    p.set("pw_follow",1)
+    p.jump("pw_decimal")
+
+    p.label("pw_number")
+    clear(mut p,"pw_follow")
+    p.load("pw_sum")
+    p.op([0x4F])
+    p.load("pw_sum1")
+    p.op([0x57])
+    p.load("pw_sum2")
+    p.op([0x5F])
+    // CDE packed decimal. Omit zero pairs at the front.
+    p.label("pw_decimal")
+    p.hl("pw_tiles")
+    p.op([0x79,0xB7])
+    p.when(.NZ) { p => p.call("pw_lead"); p.op([0x7A,0x22,0x7B,0x22]); p.jump("pw_times") }
+    p.op([0x7A,0xB7])
+    p.when(.NZ) { p => p.call("pw_lead"); p.op([0x7B,0x22]); p.jump("pw_times") }
+    p.op([0x7B])
+    p.call("pw_lead")
+    p.label("pw_times")
+    p.load("pw_follow")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("power_chain")
+        p.cp(2)
+        p.when(.NC) { p => p.add(176); p.op([0x22]) }
+    }
+    p.op([0x7D,0xD6,0x70])
+    p.store("pw_wide")
+    p.set("pw_ink",15)
+    p.assign("pw_draw_at","frame")
+    p.set("pw_life",30)
+    p.set("power_pop",1)
+    p.store("pw_dirty")
+    p.ret()
+    p.label("pw_lead")
+    p.cp(10)
+    p.when_else(.C,{ p => p.add(160); p.op([0x22]) },{ p => p.op([0x36,170,0x2C,0x22]) })
+    p.ret()
+
+    p.label("pw_draw")
+    p.load("pw_delay")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("pw_delay")
+        p.when(.Z) { p =>
+            p.load("pw_rank")
+            p.add(22)
+            p.call("pw_word")
+            reward(mut p,17)
+        }
+    }
+    p.load("pw_drop_left")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("pw_drop_x")
+        p.sub_var("cam_x")
+        p.add(4)
+        p.store("s_x")
+        p.load("pw_drop_y")
+        p.sub_var("cam_y")
+        p.store("s_y")
+        p.set("s_tile",pepper.knight_art.sprite("glint"))
+        p.set("s_attr",3)
+        p.call("sprite")
+    }
+    p.load("pw_life")
+    p.test_a()
+    p.when(.Z) { p => clear(mut p,"power_pop"); p.ret() }
+    p.load("frame")
+    p.sub_var("pw_draw_at")
+    p.when(.Z) { p => p.a(1) }
+    p.op([0x47])
+    p.assign("pw_draw_at","frame")
+    p.load("pw_life")
+    p.op([0x90])
+    p.when(.C) { p => clear(mut p,"pw_life power_pop"); p.ret() }
+    p.store("pw_life")
+    p.load("pw_follow")
+    p.test_a()
+    p.when(.NZ) { p => p.assign("pw_x","px"); p.assign("pw_y","py") }
+    p.load("pw_x")
+    p.sub_var("cam_x")
+    p.add(8)
+    p.op([0x47])
+    p.load("pw_wide")
+    p.op([0x87,0x87,0x4F,0x78,0x91])
+    p.when(.C) { p => p.a(0) }
+    p.op([0x47,0x79,0x87,0x4F,0x3E,160,0x91,0xB8])
+    p.when(.NC) { p => p.op([0x78]) }
+    p.op([0xC6,8,0x47])
+    p.load("pw_y")
+    p.sub_var("cam_y")
+    p.op([0x4F])
+    p.load("pw_follow")
+    p.test_a()
+    p.op([0x3E,16])
+    p.when(.NZ) { p => p.a(34) }
+    p.op([0x57])
+    p.load("power_pop")
+    p.cp(1)
+    p.when(.Z) { p =>
+        p.a(30)
+        p.sub_var("pw_life")
+        p.op([0xCB,0x3F])
+        p.cp(13)
+        p.when(.NC) { p => p.a(12) }
+        p.op([0x82,0x57])
+    }
+    p.cp(5)
+    p.when(.Z) { p => p.load("pw_life"); p.op([0xC6,12,0x57]) }
+    p.op([0x79,0x92])
+    p.when(.C) { p => p.a(0) }
+    p.op([0xC6,16,0x4F])
+    // OAM order is the console's line priority. A full table drops the notice.
+    p.load("pw_ink")
+    p.op([0x5F])
+    p.load("pw_wide")
+    p.op([0x87,0x57,0x87,0x6F])
+    p.load("oam_i")
+    p.op([0x85])
+    p.cp(161)
+    p.ret_if(.NC)
+    p.store("oam_i")
+    p.op([0x95,0x6F,0x26,0xC0,0xAF])
+    p.label("pw_oam")
+    p.op([0x71,0x2C,0x70,0x2C,0x22,0x73,0x2C,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x3C,0x3C,0xBA])
+    p.jump_if(.C,"pw_oam")
+    p.ret()
+    p.align_page()
+    p.label("pw_pairs")
+    for n in 0..186u64 {
+        let a = if n >= 176 { 'x' } else if n >= 160 { '+' } else { '0'+(n/16).to_u8() }
+        let b = if n == 170 { ' ' } else { '0'+(n%16%10).to_u8() }
+        pair(mut p,a,b)
+    }
+    pair(mut p,'*','*')
+    pair(mut p,'*',' ')
+    // Broken multipliers have a diagonal gap through the digit.
+    for n in 4..10u64 {
+        let start = p.rom.len()
+        pair(mut p,'x','0'+n.to_u8())
+        for i in 0..2u64 {
+            p.rom.items.set(start+14+i,p.rom[start+14+i] & 0xF8)
+            p.rom.items.set(start+16+i,p.rom[start+16+i] & 0xF6)
+        }
+    }
+}
+// A Keen weapon keeps its own rule. Time windows are extended, aim and
+// spacing tests get a wider margin. Weapon order is knight_weapons order.
+priv fn keen(mut p: pepper.sm83.Asm) {
+    p.label("pw_keen")
+    p.load("pw_crit")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("pw_old")
+    p.cp(SHOT)
+    p.when_else(.Z,{ p => p.load("ember") },{ p => p.load("blade") })
+    for row in [
+        (pepper.knight_weapons.PIN,"pw_roll_grace",1u8),
+        (pepper.knight_weapons.NEEDLES,"streak",6),
+        (pepper.knight_weapons.MATCH,"cut_step",1),
+        (pepper.knight_weapons.HOOK,"m_knock",1),
+        (pepper.knight_weapons.HAMMER,"m_rest",1),
+        (pepper.knight_weapons.HALO_EMBER,"pw_swat",1),
+        (pepper.knight_weapons.MOTHS,"pw_rush_grace",1),
+    ] {
+        p.cp(row.0)
+        p.when(.Z) { p =>
+            p.load(row.1)
+            p.cp(row.2)
+            p.ret_if(.C)
+            p.jump("pw_yes")
+        }
+    }
+    p.cp(pepper.knight_weapons.CAP)
+    p.when(.Z) { p =>
+        p.load("pw_target")
+        p.cp(192)
+        p.ret_if(.NC)
+        p.load("m_hits")
+        p.op([0x47,0xCB,0x3F,0x80])
+        p.ret_if(.C)
+        p.cp_var("k_hits")
+        p.ret_if(.NC)
+        p.set("pw_damage",255)
+        p.jump("pw_yes")
+    }
+    p.cp(pepper.knight_weapons.SPARK_EMBER)
+    p.ret_if(.Z) // the slash already left a longer mark
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.when(.Z) { p =>
+        p.load("py")
+        p.cp_var("m_y")
+        p.ret_if(.NC)
+        p.jump("pw_yes")
+    }
+    p.cp(pepper.knight_weapons.MINES)
+    p.when(.Z) { p =>
+        p.load("m_state")
+        p.cp(pepper.knight.REAR)
+        p.ret_if(.NZ)
+        p.jump("pw_yes")
+    }
+    p.cp(pepper.knight_weapons.JET_EMBER)
+    p.when(.Z) { p =>
+        p.load("m_x")
+        p.cp(9)
+        p.jump_if(.C,"pw_yes")
+        p.add(8)
+        p.cp_var("room_right")
+        p.ret_if(.C)
+        p.jump("pw_yes")
+    }
+    p.op([0x47])
+    p.call("gap")
+    p.op([0x4F,0x78])
+    p.cp(pepper.knight_weapons.WHIP)
+    p.when(.Z) { p => p.op([0x79]); p.cp(32); p.ret_if(.C); p.jump("pw_yes") }
+    p.cp(pepper.knight_weapons.SCISSORS)
+    p.when(.Z) { p => p.op([0x79]); p.cp(9); p.ret_if(.NC); p.jump("pw_yes") }
+    p.cp(pepper.knight_weapons.NEEDLE_EMBER)
+    p.when(.Z) { p => p.op([0x79]); p.cp(64); p.ret_if(.C); p.jump("pw_yes") }
+    p.op([0x79])
+    p.cp(25)
+    p.ret_if(.NC)
+    p.label("pw_yes")
+    p.set("pw_crit",1)
+    p.ret()
+}

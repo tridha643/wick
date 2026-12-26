@@ -1,0 +1,84 @@
+/// The sixteen weapons: pick-up icons, what the hand holds, every slash and shot, and the look of a critical hit.
+///
+/// Weapons are numbered 0 to 7 for blades and 8 to 15 for embers, in the order of `PIN` to `MOTHS`. Positions work as in
+/// `knight_hero`: x to the right, y down, he faces right. Blades wear his STEEL palette, so call `tint(blade)` when he
+/// changes blade. Embers, their shots and every hit star wear FIRE.
+///
+/// `art(mut p, bank)` fills whole banks with tiles and returns how many it used, then `tables(mut p)` goes in any one
+/// switchable bank after it.
+///
+/// `weapon_icons` is 128 bytes a weapon, all in the first bank: 64 for the icon, then 64 for the same icon white, to swap
+/// in and out while its critical is ready. Two 8x16 sprites, left then right; as background that is the tiles 0 2 over 1 3.
+///
+/// All these have 8 bytes a row, and the first six are laid out like `hero_blades`: bank and address of the tiles, sprite
+/// count, address of the sprite list. A sprite list has y, x, tile and palette for each sprite.
+///   `weapon_held`    blade * BLADE_ROWS + a `hero_blades` row, from the hand. Swap it in for `hero_blades`.
+///   `weapon_guns`    (weapon - 8) * 3 + a `hero_guns` row, from the hand. Swap it in for `hero_guns`.
+///   `weapon_arcs`    (blade * MOVES + move) * 3 + picture, from the feet. Three pictures of three frames, as `hero_arcs`.
+///   `weapon_effects` from `SPARK` to `MUZZLE`. Things that fly count from their middle; the mine, its blast and the
+///                    splash from the floor under them; the scatter from the muzzle. The "up" ones flip for down.
+///
+/// `weapon_moves` has 8 bytes a row, blade * MOVES + move:
+///   0 the `hero_animations` row to play   1 frame the arc starts on   2-3 left and top of what it cuts, from the feet
+///   4-5 width and height   6 x where its last third starts, for the whip   7 spare
+///
+/// In the air, the first and second slashes go with `air_a` and `air_b` instead, from their first frame.
+/// With the hero and his flame, nothing here puts more than 7 sprites on a screen line. A line holds 10, and a creature takes 2.
+/// A held blade needs up to 4 sprites, one more than the hero's own `MOST_HELD`: reserve 8 tiles a hand.
+namespace pepper.knight_weapons
+
+pub const PIN: u8 = 0
+pub const NEEDLES: u8 = 1
+pub const MATCH: u8 = 2
+pub const SCISSORS: u8 = 3
+pub const HOOK: u8 = 4
+pub const WHIP: u8 = 5
+pub const HAMMER: u8 = 6
+pub const CAP: u8 = 7
+pub const SPARK_EMBER: u8 = 8
+pub const SCATTER_EMBER: u8 = 9
+pub const GOB_EMBER: u8 = 10
+pub const NEEDLE_EMBER: u8 = 11
+pub const MINES: u8 = 12
+pub const HALO_EMBER: u8 = 13
+pub const JET_EMBER: u8 = 14
+pub const MOTHS: u8 = 15
+
+pub const BLADES: u64 = 8
+pub const WEAPONS: u64 = 16
+pub const MOVES: u64 = 5
+pub const FIRST: u8 = 0
+pub const SECOND: u8 = 1
+pub const HEAVY: u8 = 2
+pub const UP: u8 = 3
+pub const DOWN: u8 = 4
+
+const FIRE: u8 = 2
+const STEEL: u8 = 3
+
+/// One picture in one palette, and the 8x16 sprites that cover it.
+struct Part { palette: u8, w: u64, px: Vec<u8>, x: i64, y: i64, spots: Vec<(i64, i64)> }
+struct Move { animation: str, start: u8, left: i64, top: i64, w: u8, h: u8 }
+
+fn rgb(r: u16, g: u16, b: u16) -> u16 { r | g << 5 | b << 10 }
+
+fn part(palette: u8, text: str, x: i64, y: i64, move spots: Vec<(i64, i64)>) -> Part {
+    let px: Vec<u8> = []
+    let rows: u64 = 0
+    let blank = true
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '\n' { blank = true }
+        if c == '.' || c >= '1' && c <= '3' {
+            if blank { rows += 1 }
+            blank = false
+            px.push(if c == '.' { 0 } else { c - '0' })
+        }
+    }
+    Part { palette: palette, w: px.len() / rows, px: move px, x: x, y: y, spots: move spots }
+}
+
+fn cut(animation: str, start: u8, left: i64, top: i64, w: u8, h: u8) -> Move {
+    Move { animation: animation.clone(), start: start, left: left, top: top, w: w, h: h }
+}
+

@@ -1,0 +1,648 @@
+// ---- the Snuffer ----
+//
+// He stands in one of three places, attacks three times, sinks into the floor and comes up somewhere else. His cloak only
+// rings. The cap slams down where the candle stood and lies there: hit it, or climb and hit his bare head for double. His hands
+// clap shut on the candle and stick. The third is an echo of the blade in the candle's own hand: a slash sends it back.
+//
+// Half health: he pinches out the room's two lamps, one at a time. Hitting the hand that reaches saves the lamp. A half of the
+// room without its lamp is dark and drains glow, and a finisher there lights it again. His attacks come in twos.
+//
+// Last tenth: nothing hurts any more. See `finale`.
+
+const SNUFFER_HITS: u64 = 260
+/// He never has less than this until the lights have answered.
+const TENTH: u8 = 26
+
+// `boss_state`.
+const SINKS: u8 = 2
+const AWAY: u8 = 3
+
+const SLAM: u8 = 0
+const CLAP: u8 = 1
+const ECHO: u8 = 2
+/// How many attacks from one place.
+const TURNS: u8 = 3
+
+// `snuf_end`: how far along the last part is.
+const ASKED: u8 = 1
+const COMES: u8 = 2
+const BLIND: u8 = 3
+
+const MIDDLE: u8 = 128
+const SPARK_TILE: u8 = 50
+/// Where the cloak's part goes: after the rig's own.
+const CLOAK: u64 = 6
+const CLOAK_RINGS: u8 = 0x10
+
+// Cues of our own, after the art's: the second of two.
+const SLAMS_AGAIN: u8 = 20
+const CLAPS_AGAIN: u8 = 21
+const ECHOES_AGAIN: u8 = 22
+
+/// The lamp's hand goes to `rig_spot`; the spread hands stay inside the room from every place he stands.
+const POSES_OF_ART: u64 = 43
+priv fn snuffer_poses() -> Vec<Vec<i64>> {
+    [
+        [0, -2, 9, 0, 0, -2, 0, 0, 0, 0, 1, 0, -22, 6, 17, 1, 22, 6, 17, 0, 0, 0, 255, 0],     // wide
+        [0, -2, 9, 0, 0, -2, 0, 0, 0, 0, 1, 0, -26, 26, 17, 1, 26, 26, 17, 0, 0, 0, 255, 0],   // wide_2
+        [0, 0, 8, 0, -1, -1, 2, 0, 0, 0, 3, 0, 0, -4, 16, 3, 0, 10, 14, 0, 0, 0, 255, 0],      // reach
+        [0, 0, 8, 0, -1, -1, 2, 0, 0, 0, 3, 0, 0, 8, 18, 3, 0, 10, 14, 0, 0, 0, 255, 0],       // pinch
+        [0, 0, 8, 0, -1, 1, 2, 0, 0, 0, 3, 0, 0, 12, 18, 3, 0, 10, 14, 0, 0, 0, 255, 0],       // pinched
+    ]
+}
+const WIDE: u64 = 43
+const WIDE_2: u64 = 44
+const REACHES: u64 = 45
+const PINCHES: u64 = 46
+const PINCHED: u64 = 47
+
+priv fn snuffer_rig() -> rig.Rig {
+    rig.Rig {
+        boss: SNUFFER, name: "snuffer", floor: FLOOR.to_u8(), acts: 31, crowd: 0, walls: 5, more: snuffer_poses(),
+        at: [56, 0, 12, 66, 78, 48], spare: [24, 36],
+        stay: [("spark_1", SPARK_TILE), ("spark_2", SPARK_TILE + 2), ("spark_3", SPARK_TILE + 4)],
+    }
+}
+
+priv fn snuffer_memory(mut p: pepper.sm83.Asm) {
+    let at: u64 = 0xDE00
+    for name in "first beat kind last again goal lamps shown ready row under side dim great wait drain echo end reach scan spark at lit placed".split(" ") {
+        p.place("snuf_$name", at)
+        at += 1
+    }
+    // The palette each of the room's tiles belongs in.
+    p.place("snuf_table", 0xDE20)
+}
+
+priv fn some(steps: [rig.Step], from: u64, to: u64) -> Vec<rig.Step> {
+    let out: Vec<rig.Step> = []
+    for i in from..to { out.push(steps[i].clone()) }
+    out
+}
+
+priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
+    let r = snuffer_rig()
+    let same = ["enter", "leave", "come", "snuff_you", "blind", "death"]
+    for name in same { rig.move_table(mut p, r, name, fair_move(SNUFFER, name, 0)) }
+
+    // The cap: 52 frames over his head, then down. It lies there for 72.
+    let slam = fair_move(SNUFFER, "slam", 0)
+    for i in 7..13u64 {
+        let s = slam[i].clone()
+        s.frames = 12
+        slam.items.set(i, s)
+    }
+    rig.move_table(mut p, r, "slam", slam)
+    rig.move_table(mut p, r, "downed", some(slam, 7, slam.len()))
+    let slams = some(slam, 0, 7)
+    slams.push(rig.Step { pose: slam[1].pose, frames: 10, flags: rig.AIM, cue: SLAMS_AGAIN, wall: slam[1].wall })
+    slams.push(rig.Step { pose: slam[2].pose, frames: 9, flags: rig.AIM, wall: slam[1].wall })
+    slams.push(rig.Step { pose: slam[1].pose, frames: 9, wall: slam[1].wall })
+    for i in 6..slam.len() { slams.push(slam[i].clone()) }
+    rig.move_table(mut p, r, "slams", slams)
+
+    // The hands.
+    let clap = fair_move(SNUFFER, "clap", 0)
+    for i in 0..2u64 {
+        let s = clap[i].clone()
+        s.pose = WIDE + i
+        clap.items.set(i, s)
+    }
+    rig.move_table(mut p, r, "clap", clap)
+    rig.move_table(mut p, r, "stuck", some(clap, 4, clap.len()))
+    let claps = some(clap, 0, 3)
+    claps.push(rig.Step { pose: clap[3].pose, frames: 6, flags: rig.SHAKE, cue: clap[3].cue, wall: clap[3].wall })
+    claps.push(rig.Step { pose: WIDE_2, frames: 14, cue: CLAPS_AGAIN, wall: clap[0].wall })
+    claps.push(rig.Step { pose: WIDE_2, frames: 14, flags: rig.AIM, wall: clap[0].wall })
+    for i in 2..clap.len() { claps.push(clap[i].clone()) }
+    rig.move_table(mut p, r, "claps", claps)
+
+    // The echo.
+    let echo = fair_move(SNUFFER, "echo", 0)
+    rig.move_table(mut p, r, "echo", echo)
+    let echoes = some(echo, 0, 3)
+    echoes.push(rig.Step { pose: echo[1].pose, frames: 26, cue: ECHOES_AGAIN, wall: echo[1].wall })
+    for i in 2..4u64 { echoes.push(echo[i].clone()) }
+    rig.move_table(mut p, r, "echoes", echoes)
+
+    // A lamp. The hand can be struck until it has the flame.
+    let pinch = fair_move(SNUFFER, "snuff_lamp", 0)
+    let frames: [u8; 4] = [30, 14, 18, 10]
+    for i in 0..4u64 {
+        let s = pinch[i].clone()
+        s.frames = frames[i]
+        if i < 3 { s.pose = REACHES + i }
+        if i < 2 { s.soft = 8 }
+        pinch.items.set(i, s)
+    }
+    rig.move_table(mut p, r, "pinch", pinch)
+    rig.move_table(mut p, r, "flinch", [
+        rig.Step { pose: clap[5].pose, frames: 8, wall: 2 }, rig.Step { pose: 5, frames: 24, wall: 2 },
+    ])
+    // Between two attacks.
+    rig.move_table(mut p, r, "waits", [rig.Step { pose: 5, frames: 16, wall: 2, low: 10 }, rig.Step { pose: 6, frames: 16, wall: 2, low: 8 }])
+}
+
+priv fn snuffer(mut p: pepper.sm83.Asm) {
+    snuffer_memory(mut p)
+    let r = snuffer_rig()
+    rig.next_bank(mut p)
+    rig.rig_tables(mut p, r)
+    snuffer_moves(mut p)
+    rig.rig_code(mut p, r)
+
+    p.label("snuf_start")
+    p.op([0x06, MIDDLE, 0x0E, FLOOR.to_u8()])
+    p.call("snuffer_begin")
+    p.set("rig_min", 8)
+    p.set("rig_max", 248)
+    p.set("snuf_first", 1)
+    p.set("snuf_goal", MIDDLE)
+    p.set("snuf_lamps", 3)
+    p.set("snuf_row", 0xFF)
+    p.set("snuf_last", 0xFF)
+    p.load("room_flip")
+    p.test_a()
+    p.a(11)
+    p.when(.NZ) { p => p.a(13) }
+    p.store("snuf_great")
+    // The echo's cold blue. Nothing plain lives in this room.
+    p.op([0x3E, 3, 0x0E, 8 | pepper.knight.PALE])
+    p.call("wear")
+    p.set("boss_state", AWAY)
+    p.ret()
+
+    p.label("snuf_think")
+    p.load("boss_phase")
+    p.cp(2)
+    p.ret_if(.NZ)
+    p.call("snuf_dusk")
+    p.call("snuf_drains")
+    p.tick_down("snuf_echo")
+    p.load("snuf_end")
+    p.cp(ASKED)
+    p.when(.Z) { p => p.call("snuf_last_part") }
+    p.op([0xAF])
+    p.store("rig_cue")
+    p.load("boss_state")
+    p.cp(AWAY)
+    p.when_else(.Z, { p => p.call("snuf_arrives") }, { p =>
+        p.call("snuffer_rig")
+        p.load("rig_done")
+        p.test_a()
+        p.when(.NZ) { p => p.call("snuf_next") }
+    })
+    p.call("snuf_cues")
+    p.load("rig_x_2")
+    p.sub(8)
+    p.store("boss_x")
+    p.set("boss_y", (FLOOR - 40).to_u8())
+    p.call("snuffer_parts")
+    // The cloak.
+    p.load("boss_state")
+    p.test_a()
+    p.when(.Z) { p => p.jump("snuf_cloak") }
+    p.op([0xAF])
+    p.store_at("parts", CLOAK * 8)
+    p.ret()
+    p.label("snuf_cloak")
+    p.addr(0x21, "parts", CLOAK * 8)
+    // It rings under a blade, and only shots get into it.
+    p.load("hit_on")
+    p.test_a()
+    p.a(CLOAK_RINGS | pepper.knight.PART_SOFT)
+    p.when(.NZ) { p => p.a(CLOAK_RINGS) }
+    p.op([0x47])
+    p.load("snuf_end")
+    p.cp(BLIND)
+    p.when(.Z) { p => p.op([0x06, CLOAK_RINGS | pepper.knight.PART_SOFT]) }
+    p.op([0x70, 0x2C])
+    p.load("rig_x_2")
+    p.op([0xD6, 14, 0x22, 0x36, (FLOOR - 60).to_u8(), 0x2C, 0x36, 28, 0x2C, 0x36, 60])
+    // While the last part goes on there's nothing to touch.
+    p.load("snuf_end")
+    p.op([0x3D])
+    p.cp(COMES)
+    p.ret_if(.NC)
+    p.label("snuf_untouchable")
+    p.hl("parts")
+    p.op([0xAF, 0x06, 56])
+    p.label("snuf_no_parts")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "snuf_no_parts")
+    p.ret()
+
+    snuffer_plans(mut p)
+    snuffer_cues(mut p)
+    snuffer_hit(mut p)
+    snuffer_looks(mut p)
+    dusk(mut p)
+    finale(mut p)
+    ending(mut p)
+}
+
+priv fn snuffer_plans(mut p: pepper.sm83.Asm) {
+    // Under the floor. He comes up at `snuf_goal` once the room is ready and the last cloak is gone.
+    p.label("snuf_arrives")
+    p.load("snuf_ready")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("snuf_row")
+    p.op([0x3C])
+    p.ret_if(.NZ)
+    p.load("snuf_goal")
+    p.store("rig_x_2")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 31, 0xD6, 6, 0x47, 0x0E, 10])
+    p.a(pepper.knight_boss_art.background_id(SNUFFER.to_u8(), "calm"))
+    p.call("bg_place")
+    p.ret_if(.NC)
+    p.set("snuf_placed", 1)
+    p.op([0xAF])
+    p.store("boss_state")
+    face_him(mut p)
+    p.load("snuf_first")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0xAF])
+        p.store("snuf_first")
+        rig.play(mut p, snuffer_rig(), "enter")
+        p.ret()
+    }
+    rig.play(mut p, snuffer_rig(), "come")
+    p.ret()
+
+    // A move has ended.
+    p.label("snuf_next")
+    p.load("boss_state")
+    p.cp(SINKS)
+    p.when(.Z) { p =>
+        p.set("boss_state", AWAY)
+        p.ret()
+    }
+    p.load("snuf_end")
+    p.cp(BLIND)
+    p.when(.Z) { p =>
+        rig.play(mut p, snuffer_rig(), "blind")
+        p.ret()
+    }
+    p.test_a()
+    p.jump_if(.NZ, "snuf_snuffs_you")
+    // A breath between attacks.
+    p.load("snuf_kind")
+    p.cp(0xFF)
+    p.when(.NZ) { p =>
+        p.set("snuf_kind", 0xFF)
+        rig.play(mut p, snuffer_rig(), "waits")
+        p.ret()
+    }
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("snuf_wait")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.load("snuf_lamps")
+            p.test_a()
+            p.jump_if(.NZ, "snuf_reaches")
+        }
+    }
+    p.load("snuf_beat")
+    p.op([0x3C])
+    p.store("snuf_beat")
+    p.cp(TURNS + 1)
+    p.jump_if(.C, "snuf_picks")
+    p.op([0xAF])
+    p.store("snuf_beat")
+    p.tick_down("snuf_wait")
+    // Down here, and up in one of the other two places.
+    p.call("random")
+    p.and(1)
+    p.a(48)
+    p.when(.NZ) { p => p.a(96) }
+    p.add_var("rig_x_2")
+    p.when_else(.C, { p => p.sub(144) }, { p =>
+        p.cp(177)
+        p.when(.NC) { p => p.sub(144) }
+    })
+    p.label("snuf_sinks_to")
+    p.store("snuf_goal")
+    p.set("boss_state", SINKS)
+    rig.play(mut p, snuffer_rig(), "leave")
+    p.jump("say_smoke_back")
+
+    // Which attack: never the same three times running, and never two echoes, so something of his always gets stuck.
+    p.label("snuf_picks")
+    p.call("random")
+    p.and(3)
+    p.cp(3)
+    p.jump_if(.Z, "snuf_picks")
+    p.op([0x47])
+    p.load("snuf_last")
+    p.op([0xB8])
+    p.when_else(.Z, { p =>
+        p.op([0x78])
+        p.cp(ECHO)
+        p.jump_if(.Z, "snuf_picks")
+        p.load("snuf_again")
+        p.test_a()
+        p.jump_if(.NZ, "snuf_picks")
+        p.set("snuf_again", 1)
+    }, { p =>
+        p.op([0xAF])
+        p.store("snuf_again")
+    })
+    p.op([0x78])
+    p.store("snuf_last")
+    p.store("snuf_kind")
+    p.op([0xC5])
+    face_him(mut p)
+    p.op([0xC1, 0x78])
+    for k in [(SLAM, "slam", "slams", "cap_slam"), (CLAP, "clap", "claps", "clap"), (ECHO, "echo", "echoes", "mimic")] {
+        let next = p.fresh()
+        p.cp(k.0)
+        p.jump_if(.NZ, next)
+        p.load("boss_low")
+        p.test_a()
+        p.when_else(.Z, { p => rig.play(mut p, snuffer_rig(), k.1) }, { p => rig.play(mut p, snuffer_rig(), k.2) })
+        rig.say(mut p, k.3)
+        p.ret()
+        p.label(next)
+    }
+    p.ret()
+
+    // For a lamp: the one the candle stands by, if it's lit. His hand goes there.
+    p.label("snuf_reaches")
+    p.call("snuf_his_side")
+    p.load("snuf_lamps")
+    p.op([0xA0])
+    p.when(.Z) { p => p.op([0x78, 0xEE, 3, 0x47]) }
+    p.op([0x78])
+    p.store("snuf_reach")
+    p.store("snuf_kind")
+    p.call("snuf_lamp_at")
+    p.store("rig_spot")
+    p.op([0x47])
+    p.load("rig_x_2")
+    p.op([0x4F, 0x78, 0xB9, 0x3E, 1])
+    p.when(.C) { p => p.a(0) }
+    p.store("rig_face")
+    rig.play(mut p, snuffer_rig(), "pinch")
+    rig.say(mut p, "snuff")
+    p.ret()
+
+    // B = the bit of the lamp whose half of the room the candle is in.
+    p.label("snuf_his_side")
+    p.load("px")
+    p.op([0xC6, 8, 0x07, 0xE6, 1, 0x3C, 0x47])
+    p.ret()
+    // A = where the lamp with bit A stands. Overwrites nothing else.
+    p.label("snuf_lamp_at")
+    p.op([0xFE, 2, 0x3E, 56])
+    p.when(.Z) { p => p.a(184) }
+    p.op([0xF5])
+    p.load("room_flip")
+    p.test_a()
+    p.when(.NZ) { p => p.op([0xF1, 0xC6, 16]); p.ret() }
+    p.op([0xF1])
+    p.ret()
+
+    // A dark half costs the candle a glow now and then.
+    p.label("snuf_drains")
+    p.load("boss_low")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("snuf_end")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.call("snuf_his_side")
+    p.load("snuf_lamps")
+    p.op([0xA0])
+    p.ret_if(.NZ)
+    p.inc("snuf_drain")
+    p.load("snuf_drain")
+    p.and(63)
+    p.ret_if(.NZ)
+    p.tick_down("glow")
+    p.ret()
+}
+
+priv fn snuffer_cues(mut p: pepper.sm83.Asm) {
+    p.label("snuf_cues")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    rig.on(mut p, cue(SNUFFER, "smoke")) { p =>
+        p.set("fx_y", (FLOOR - 16).to_u8())
+        p.set("fx_kind", 3)
+        p.load("rig_x_2")
+        p.op([0xD6, 28])
+        p.store("fx_x")
+        p.call("add_fx")
+        p.load("rig_x_2")
+        p.op([0xC6, 12])
+        p.store("fx_x")
+        p.jump("add_fx")
+    }
+    for name in ["clang", "snuff"] {
+        rig.on(mut p, cue(SNUFFER, name)) { p =>
+            p.set("shake", 10)
+            rig.say(mut p, "slam")
+            p.load_at("rig_parts", 9)
+            p.op([0xD6, 24])
+            p.store("fx_x")
+            p.set("fx_y", (FLOOR - 14).to_u8())
+            p.set("fx_kind", 3)
+            p.call("add_fx")
+            p.load_at("rig_parts", 9)
+            p.op([0xC6, 8])
+            p.store("fx_x")
+            p.jump("add_fx")
+        }
+    }
+    rig.on(mut p, cue(SNUFFER, "clap")) { p =>
+        rig.say(mut p, "slam")
+        p.load("rig_spot")
+        p.sub(8)
+        p.store("fx_x")
+        p.set("fx_y", (FLOOR - 24).to_u8())
+        p.set("fx_kind", 2)
+        p.jump("add_fx")
+    }
+    rig.on(mut p, cue(SNUFFER, "echo")) { p => p.jump("snuf_echoes") }
+    rig.on(mut p, cue(SNUFFER, "lamp_out")) { p =>
+        p.load("snuf_reach")
+        p.op([0x2F, 0x47])
+        p.load("snuf_lamps")
+        p.op([0xA0])
+        p.store("snuf_lamps")
+        p.op([0xAF])
+        p.store("snuf_reach")
+        p.set("snuf_wait", 1)
+        p.load("rig_spot")
+        p.sub(8)
+        p.store("fx_x")
+        p.set("fx_y", (FLOOR - 40).to_u8())
+        p.set("fx_kind", 3)
+        p.call("add_fx")
+        p.jump("say_smoke_back")
+    }
+    rig.on(mut p, SLAMS_AGAIN) { p => rig.say(mut p, "cap_slam") }
+    rig.on(mut p, CLAPS_AGAIN) { p => rig.say(mut p, "clap") }
+    rig.on(mut p, ECHOES_AGAIN) { p => rig.say(mut p, "mimic") }
+    rig.on(mut p, cue(SNUFFER, "blackout")) { p => p.jump("snuf_blackout") }
+    rig.on(mut p, cue(SNUFFER, "cry")) { p => p.jump("say_smoke_back") }
+    rig.on(mut p, cue(SNUFFER, "lit")) { p =>
+        p.set("white", 4)
+        p.set("palette_dirty", 1)
+        p.jump("say_relight")
+    }
+    p.ret()
+
+    // The first picture of the slash of whatever blade the candle holds, along the floor at his height.
+    p.label("snuf_echoes")
+    p.set("snuf_echo", 100)
+    p.load_at("rig_parts", 33)
+    p.op([0xD6, 8, 0x47, 0x0E, (FLOOR - 21).to_u8()])
+    p.load("px")
+    p.op([0xB8, 0x16, 40])
+    p.when(.C) { p => p.op([0x16, 0xD8]) }
+    p.op([0x1E, 0, 0x3E, pepper.knight.BOLT])
+    p.call("throw")
+    p.ret_if(.NZ)
+    p.op([0x7D, 0xC6, 7, 0x6F, 0x36, 0, 0x2C])
+    p.load("w_arc")
+    p.op([0x22, 0x36, 8 | pepper.knight.PALE | pepper.knight.PAIR])
+    p.ret()
+}
+
+/// What an echo does to him when it's sent back.
+const SENT_BACK: u8 = 10
+
+priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
+    p.label("snuf_hit")
+    p.load("snuf_end")
+    p.cp(BLIND)
+    p.when(.Z) { p =>
+        // Any blow at all.
+        p.op([0x06, 255])
+        p.ret()
+    }
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        // A slash met the cap or a hand: it stays where it is.
+        p.load("part_hit")
+        p.cp(3)
+        p.when_else(.C, { p => rig.play(mut p, snuffer_rig(), "downed") }, { p => rig.play(mut p, snuffer_rig(), "stuck") })
+        rig.say(mut p, "stagger")
+        p.jump("snuf_untouchable")
+    }
+    p.load("part_hit")
+    p.cp(CLOAK.to_u8())
+    p.when(.Z) { p =>
+        p.op([0x7B, 0xB7, 0x06, 0])
+        p.ret_if(.Z)
+        p.op([0x06, 1])
+        p.load("snuf_echo")
+        p.test_a()
+        p.jump_if(.Z, "snuf_not_dead")
+        p.op([0xAF])
+        p.store("snuf_echo")
+        rig.say(mut p, "stagger")
+        p.op([0x06, SENT_BACK])
+        p.jump("snuf_not_dead")
+    }
+    p.test_a()
+    p.when(.Z) { p => p.op([0xCB, 0x20]) }
+    p.load("snuf_reach")
+    p.test_a()
+    p.when(.NZ) { p =>
+        // The hand draws back, and the lamp burns on.
+        p.op([0xAF])
+        p.store("snuf_reach")
+        p.set("snuf_wait", 1)
+        rig.play(mut p, snuffer_rig(), "flinch")
+        p.op([0xC5])
+        rig.say(mut p, "stagger")
+        p.op([0xC1])
+    }
+    // The last of a chain, or a critical: the lamp behind the candle catches again.
+    p.op([0x7B, 0xB7])
+    p.jump_if(.NZ, "snuf_not_dead")
+    p.load("heavy")
+    p.op([0x57, 0x79, 0xE6, 1, 0xB2])
+    p.when(.NZ) { p =>
+        p.op([0xC5])
+        p.call("snuf_his_side")
+        p.load("snuf_lamps")
+        p.op([0x4F, 0xA0])
+        p.when(.Z) { p =>
+            p.op([0x79, 0xB0])
+            p.store("snuf_lamps")
+            p.set("snuf_wait", 2)
+            p.op([0x78])
+            p.call("snuf_lamp_at")
+            p.sub(8)
+            p.store("qx")
+            p.set("qy", (FLOOR - 36).to_u8())
+            p.call("burst")
+            p.call("gain_glow")
+            p.call("gain_glow")
+            p.call("say_relight")
+        }
+        p.op([0xC1])
+    }
+    // B, but never past the last tenth.
+    p.label("snuf_not_dead")
+    p.load("boss_hp")
+    p.op([0xD6, TENTH, 0x6F])
+    p.load_at("boss_hp", 1)
+    p.op([0xDE, 0, 0x67])
+    p.when(.C) { p => p.op([0x21, 0, 0]) }
+    p.op([0x7C, 0xB7, 0xC0, 0x78, 0xBD, 0xD8])
+    p.op([0x45, 0x7D, 0xB7])
+    p.when(.Z) { p => p.op([0x04]) }
+    p.set("snuf_end", ASKED)
+    p.ret()
+}
+
+priv fn snuffer_looks(mut p: pepper.sm83.Asm) {
+    p.label("snuf_over")
+    rig.play(mut p, snuffer_rig(), "death")
+    p.jump("snuf_cues")
+
+    p.label("snuf_draw")
+    p.load("boss_phase")
+    p.cp(3)
+    p.when(.Z) { p =>
+        p.call("snuffer_rig")
+        p.call("snuf_cues")
+        // No puffs: he burns down by himself, and then it's morning.
+        p.set("boss_wait", 2)
+        p.load("rig_done")
+        p.test_a()
+        p.jump_if(.NZ, "snuf_ending")
+    }
+    p.load("boss_state")
+    p.cp(AWAY)
+    p.when(.NZ) { p => p.call("snuffer_draw_all") }
+    // The lamps' flames.
+    p.load("snuf_ready")
+    p.test_a()
+    p.ret_if(.Z)
+    for bit in 1..3u8 {
+        p.load("snuf_lamps")
+        p.and(bit)
+        p.when(.NZ) { p =>
+            p.a(bit)
+            p.call("snuf_lamp_at")
+            p.op([0xD6, 3, 0x47, 0x0E, (FLOOR - 33).to_u8()])
+            p.load("frame")
+            p.op([0xE6, 8, 0x0F, 0x0F])
+            if bit == 2 { p.xor(2) }
+            p.add(rig.tile(0, SPARK_TILE + 2))
+            p.op([0x57, 0x1E, 3])
+            p.call("add_back")
+        }
+    }
+    p.ret()
+}

@@ -1,0 +1,966 @@
+
+/// Walking: through a door, into an area, and what happens on the far side.
+priv fn emit_doors(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Through side A. Carry: moved, and every answer is about the new node. No carry: A is the lock, or 0 for shut.
+        rx_go:
+            cp 4
+            jp nc,rx_no
+            ld c,a
+            get run_exits
+            ld b,a
+            cp $SHUT
+            jp z,rx_no
+            ld a,c
+            get run_locks
+            or a
+            ret nz
+            ld a,b
+            bit 7,a
+            jp z,.walk
+            and 0x7F
+            jp rx_depart
+        .walk:
+            ; Going through one of a fork's doors shuts the other for good.
+            ld a,[run_node]
+            ld [run_came],a
+            ld hl,run_fork
+            cp [hl]
+            jp nz,.chosen
+            ld a,b
+            sub [hl]
+            jp c,.chosen
+            ld [run_branch],a
+        .chosen:
+            ld a,b
+            ld [run_node],a
+            call rx_enter
+            scf
+            ret
+        rx_no:
+            xor a
+            ret
+
+        ; Into area A, from the Crossing, a rest room or the end of the opening. Carry: there. Otherwise that door is shut.
+        rx_depart:
+            ld b,a
+            cp 7
+            jp nc,rx_no
+            ld a,[run_area]
+            or a
+            jp z,.crossing
+            cp $OPENING_AREA
+            jp z,.opening
+            ld a,[run_kind]
+            cp $REST
+            jp nz,rx_no
+            ld hl,run_options
+            ld a,b
+            cp [hl]
+            jp z,.go
+            inc hl
+            cp [hl]
+            jp z,.go
+            jp rx_no
+        .opening:
+            ld a,b
+            or a
+            jp nz,rx_no
+            jp .go
+        .crossing:
+            ld a,b
+            call rx_bit
+            ld hl,run_gates
+            and [hl]
+            ret z
+        .go:
+            ld a,b
+            ld [run_area],a
+            or a
+            jp z,.counted
+            ld hl,run_step
+            inc [hl]
+            call rx_bit
+            ld hl,run_visited
+            or [hl]
+            ld [hl],a
+            call rx_meet
+            jp .arrive
+        .counted:
+            ld a,1
+            ld [run_opened],a
+        .arrive:
+            call rx_arrive
+            scf
+            ret
+
+        ; The second and third areas ever entered bring something new.
+        rx_meet:
+            ld a,[run_area]
+            call rx_bit
+            ld hl,run_been
+            or [hl]
+            ld [hl],a
+            ld b,a
+            ld c,0
+        .area:
+            ; Takes away the lowest bit each time.
+            ld a,b
+            dec a
+            and b
+            ld b,a
+            inc c
+            or a
+            jp nz,.area
+            ld hl,run_met
+            ld a,c
+            cp 2
+            ret c
+            ld a,[hl]
+            or $SECOND_AREA
+            ld [hl],a
+            ld a,c
+            cp 3
+            ret c
+            ld a,[hl]
+            or $THIRD_AREA
+            ld [hl],a
+            ret
+
+        ; Builds `run_area` afresh and stands in its first room.
+        rx_arrive:
+            xor a
+            ld hl,run_state
+            ld b,$MOST_NODES
+            call rx_fill_bytes
+            ld [run_sold],a
+            ld [run_branch],a
+            ld [run_prize],a
+            ld [run_node],a
+            ld [run_area_time],a
+            ld [run_area_time+1],a
+            ld a,$SHUT
+            ld [run_came],a
+            ; What the shuffle may depend on is written down here, so loading a save builds the same rooms.
+            ld a,[abilities]
+            ld [run_had],a
+            ld a,[run_met]
+            ld [run_knew],a
+            ld a,[blade]
+            ld [run_held],a
+            ld a,[ember]
+            ld [run_held+1],a
+            ld de,run_first_pool
+            ld a,[run_area]
+            or a
+            jp nz,.pool
+            ld de,run_no_pool
+        .pool:
+            ld hl,run_found
+            ld a,[de]
+            or [hl]
+            ld b,a
+            inc de
+            inc hl
+            ld a,[de]
+            or [hl]
+            ld c,a
+            ld hl,run_ready
+            ld a,[hl+]
+            and b
+            ld [run_pool],a
+            ld a,[hl]
+            and c
+            ld [run_pool+1],a
+            call rx_build
+
+        ; Everything that comes with setting foot in `run_node`, having come from `run_came`.
+        rx_enter:
+            clr run_hurt_here
+            ld [run_warded],a
+            ld [run_new_outfit],a
+            ld [run_points_wax],a
+            ld [run_points_wax+1],a
+            call rx_flare_due
+            ld a,[run_node]
+            at run_state
+            ld a,[hl]
+            ld c,a
+            or $SEEN
+            ld [hl],a
+            bit 0,c
+            jp nz,.looked
+            ld a,[run_node]
+            call rx_node
+            ld a,[hl]
+            cp $REST
+            call z,rx_rest
+            ld a,[run_node]
+            call rx_node
+            ld a,[hl]
+            cp $BOSS
+            jp nz,.looked
+            ld a,[run_area]
+            cp 5
+            ld a,5
+            call z,rx_outfit
+        .looked:
+            call rx_look
+            ; Stand in the doorway that leads back to where you were.
+            ld a,[run_came]
+            ld b,a
+            ld a,[run_enter]
+            ld [run_arrive],a
+            cp 4
+            ret nc
+            get run_exits
+            cp b
+            ret z
+            ld a,b
+            cp $SHUT
+            ret z
+            ld hl,run_exits
+            ld c,0
+        .side:
+            ld a,[hl+]
+            cp b
+            jp z,.here
+            inc c
+            ld a,c
+            cp 4
+            jp nz,.side
+            ret
+        .here:
+            ld a,c
+            ld [run_arrive],a
+            ret
+
+        ; Every hundred points of this area become one wax in the purse. `run_points_wax` says how many, two digits a byte.
+        rx_exchange:
+            ld hl,run_digits
+            ld a,[run_area_points]
+            ld [run_points_wax],a
+            call rx_pay.split
+            ld a,[run_area_points+1]
+            ld [run_points_wax+1],a
+            call rx_pay.split
+            ld hl,run_area_points
+            xor a
+            ld b,3
+            call rx_fill_bytes
+            ld hl,wax
+            ld de,run_digits
+            jp rx_add
+
+        ; A rest room pays for your points, banks what you carry, and sees whether you were quick.
+        rx_rest:
+            ld hl,run_met
+            ld a,[hl]
+            or $MET_OILS
+            ld [hl],a
+            call rx_exchange
+            ld hl,wax
+            call rx_bank
+            xor a
+            ld hl,wax
+            ld b,4
+            call rx_fill_bytes
+            ld a,[run_area]
+            dec a
+            add a
+            at run_targets
+            ld a,[run_area_time]
+            sub [hl]
+            inc hl
+            ld a,[run_area_time+1]
+            sbc [hl]
+            ret nc
+            ld hl,run_prize
+            ld a,[hl]
+            or 2
+            ld [hl],a
+            ret
+
+        ; Puts the four digits at HL in the bank, and in the total ever banked. 500 of those earn an outfit.
+        rx_bank:
+            ld d,h
+            ld e,l
+            push de
+            ld hl,run_bank
+            call rx_add
+            pop de
+            ld hl,run_banked
+            call rx_add
+            ld a,[run_banked]
+            or a
+            jp nz,.rich
+            ld a,[run_banked+1]
+            cp 5
+            ret c
+        .rich:
+            ld a,2
+
+        ; Unlocks outfit A. `run_new_outfit` names it until the next door.
+        rx_outfit:
+            ld b,a
+            call rx_bit
+            ld c,a
+            ld hl,run_outfits
+            and [hl]
+            ret nz
+            ld a,[hl]
+            or c
+            ld [hl],a
+            ld a,b
+            ld [run_new_outfit],a
+            ret
+    ")
+}
+
+/// Money is four decimal digits, highest first, as the status bar shows them.
+priv fn emit_prizes(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Adds the digits at DE to those at HL, stopping at 9999.
+        rx_add:
+            ld bc,3
+            add hl,bc
+            ld a,e
+            add 3
+            ld e,a
+            ld a,d
+            adc 0
+            ld d,a
+            ld bc,0x0400
+        .digit:
+            ld a,[de]
+            add [hl]
+            add c
+            ld c,0
+            cp 10
+            jp c,.small
+            sub 10
+            inc c
+        .small:
+            ld [hl-],a
+            dec de
+            dec b
+            jp nz,.digit
+            ld a,c
+            or a
+            ret z
+            inc hl
+            ld a,9
+            ld b,4
+            jp rx_fill_bytes
+
+        ; DE = `run_digits`, holding A as digits.
+        rx_digits:
+            ld hl,run_digits
+            ld [hl],0
+            inc hl
+            ld bc,0xFFFF
+        .hundreds:
+            inc b
+            sub 100
+            jp nc,.hundreds
+            add 100
+        .tens:
+            inc c
+            sub 10
+            jp nc,.tens
+            add 10
+            ld [hl],b
+            inc hl
+            ld [hl],c
+            inc hl
+            ld [hl],a
+            ld de,run_digits
+            ret
+
+        ; Takes the price BC, two digits a byte, from the purse at HL. Carry: paid.
+        rx_pay:
+            push hl
+            ld hl,run_digits
+            ld a,b
+            call .split
+            ld a,c
+            call .split
+            pop hl
+            ld de,run_digits
+            ld c,4
+        .compare:
+            ld a,[de]
+            cp [hl]
+            jp c,.enough
+            jp nz,.dear
+            inc de
+            inc hl
+            dec c
+            jp nz,.compare
+            jp .last
+        .enough:
+            inc de
+            inc hl
+            dec c
+            jp nz,.enough
+        .last:
+            ; Both now point just past the last digit. B is what is borrowed.
+            ld bc,0x0004
+        .digit:
+            dec hl
+            dec de
+            ld a,[de]
+            add b
+            ld b,a
+            ld a,[hl]
+            sub b
+            ld b,0
+            jp nc,.whole
+            add 10
+            inc b
+        .whole:
+            ld [hl],a
+            dec c
+            jp nz,.digit
+            scf
+            ret
+        .dear:
+            ld a,$TOO_DEAR
+            or a
+            ret
+        .split:
+            ld d,a
+            swap a
+            and 15
+            ld [hl+],a
+            ld a,d
+            and 15
+            ld [hl+],a
+            ret
+
+        ; Sets bits A in the current node's state.
+        rx_mark:
+            ld b,a
+            ld a,[run_node]
+            at run_state
+            ld a,[hl]
+            or b
+            ld [hl],a
+            ret
+
+        ; Takes what this node pays. A = which of `run_offer`, B = the oil to give up, 0 to 2, if you carry three.
+        ; Carry: yours. For a weapon A, B and C are then the one to drop, its level and its tempers. A forge or shop has its own calls.
+        rx_claim:
+            ld [run_index],a
+            ld a,b
+            ld [run_swap],a
+            ld a,[run_reward]
+            cp $PAYS_SHOP
+            jp z,.gone
+            cp $PAYS_FORGE
+            jp z,.gone
+            cp $PAYS_WAX
+            jp z,.wax
+            cp $PAYS_ABILITY
+            jp z,.ability
+            cp $PAYS_SHARD
+            jp z,.shard
+            or a
+            jp z,.gone
+            ld a,[run_index]
+            cp 3
+            jp nc,.gone
+            get run_offer
+            ld c,a
+            cp $NOTHING
+            jp z,.gone
+            ld a,[run_reward]
+            cp $PAYS_OIL
+            jp z,.oil
+            cp $PAYS_OILS
+            jp z,.oil
+            ; Weapons from the box in the Crossing are plain ones.
+            cp $PAYS_START
+            ld a,[run_level]
+            jp nz,.weapon
+            ld a,1
+        .weapon:
+            ld b,a
+            ld a,c
+            ld c,0
+            call rx_take
+            push af
+            push bc
+            call .settle
+            pop bc
+            pop af
+            scf
+            ret
+        .oil:
+            ld a,[run_swap]
+            ld b,a
+            ld a,c
+            call rx_oil
+            ret nc
+            jp .settle
+        .ability:
+            call rx_area_ability
+            ld hl,abilities
+            or [hl]
+            ld [hl],a
+            jp .settle
+        .wax:
+            ld a,$WAX_TREASURE
+            call rx_gain
+            jp .settle
+        .shard:
+            call rx_shard
+        .settle:
+            ; In the Crossing the free oil gives way to the choice of weapon, on the same stands.
+            ld a,[run_area]
+            ld b,a
+            ld a,[run_reward]
+            sub $PAYS_OILS
+            or b
+            ld a,$TAKEN
+            call nz,rx_mark
+            call rx_look
+            scf
+            ret
+        .gone:
+            ld a,$GONE
+            or a
+            ret
+
+        ; Four shards make a step of taller candle, or wax once there are no more.
+        rx_shard:
+            ld hl,run_shards
+            inc [hl]
+            ld a,[hl]
+            cp $SHARDS_A_STEP
+            ret nz
+            ld [hl],0
+            ld hl,run_up+$TALLER_CANDLE
+            ld a,[hl]
+            cp 4
+            jp z,.wax
+            inc [hl]
+            jp rx_vessels
+        .wax:
+            ld a,$SHARD_WAX
+            call rx_digits
+            ld hl,run_digits
+            jp rx_bank
+
+        ; Health and glow the candle holds, how long flares burn, and the oils as bits, all from what is saved.
+        rx_vessels:
+            ld b,0
+            ld hl,run_runs
+            ld a,[hl+]
+            or [hl]
+            jp nz,.known
+            inc b
+        .known:
+            ld a,b
+            ld [run_novice],a
+            ld a,[run_up+$TALLER_CANDLE]
+            add $HEALTH_FIRST
+            add b
+            ld [masks_max],a
+            ld a,[run_up+$DEEPER_GLOW]
+            ld b,a
+            ld c,$GLOW_FIRST
+        .step:
+            ld a,b
+            or a
+            jp z,.glow
+            dec b
+            ld a,c
+            add $GLOW_STEP
+            ld c,a
+            jp .step
+        .glow:
+            ld a,c
+            ld [run_glow_max],a
+            ld a,[run_up+$LONGER_FLARES]
+            or a
+            ld a,$FLARE_STEPS
+            jp z,.flare
+            add $LONGER_STEPS
+        .flare:
+            ld [run_flare_full],a
+            ld hl,run_oil_mask
+            xor a
+            ld [hl+],a
+            ld [hl],a
+            ld de,run_oils
+            ld b,3
+        .oil:
+            ld a,[de]
+            inc de
+            cp $NOTHING
+            ld hl,run_oil_mask
+            call nz,rx_add_to_set
+            dec b
+            jp nz,.oil
+            ret
+
+        ; Picks up weapon A of level B with tempers C. A, B and C = the one it replaces.
+        rx_take:
+            ld d,a
+            ld e,b
+            ld hl,run_found
+            call rx_add_to_set
+            ld a,d
+            ld hl,run_blades
+            call rx_in_set
+            ld hl,blade
+            jp nz,.hand
+            ld hl,ember
+        .hand:
+            ld a,[hl]
+            push af
+            ld [hl],d
+            inc hl
+            ld b,[hl]
+            ld [hl],e
+            inc hl
+            ld a,[hl]
+            ld [hl],c
+            ld c,a
+            inc hl
+            ld [hl],0
+            pop af
+            ret
+
+        ; HL = the blade in hand, or the ember when `run_index` is 1: four bytes, its number, level, tempers and kills.
+        rx_hand:
+            ld hl,blade
+            ld a,[run_index]
+            or a
+            ret z
+            ld hl,ember
+            ret
+
+        ; Lays out the forge's cards for hand A, 0 the blade or 1 the ember: `run_cards`, the same each time you ask.
+        ; Carry: choose one. Otherwise A = GONE when there is no forge here, or HANDS_FULL when the weapon has its two.
+        rx_forge:
+            ld [run_index],a
+            cp 2
+            jp nc,rx_claim.gone
+            ld a,[run_forge_open]
+            or a
+            jp z,rx_claim.gone
+            ld hl,run_cards
+            ld a,$NOTHING
+            ld b,3
+            call rx_fill_bytes
+            call rx_hand
+            inc hl
+            inc hl
+            ; Two bits are set when taking one away leaves something behind.
+            ld d,[hl]
+            ld a,d
+            dec a
+            and d
+            jp nz,rx_oil.full
+            ld a,[run_index]
+            rrc a
+            ld b,a
+            ld a,[run_area]
+            swap a
+            or b
+            ld hl,run_node
+            or [hl]
+            call rx_stream
+            ; Past the numbers a rest room's oils came from.
+            ld b,4
+        .past:
+            call rx_random
+            dec b
+            jp nz,.past
+            ld a,[run_up+$THIRD_CARD]
+            add 2
+            ld e,a
+            ld hl,run_cards
+        .card:
+            ld b,8
+            call rx_below
+            ld b,a
+        .test:
+            push hl
+            call rx_bit
+            pop hl
+            ld c,a
+            and d
+            jp z,.deal
+            ld a,b
+            inc a
+            and 7
+            ld b,a
+            jp .test
+        .deal:
+            ; Not on the weapon and not dealt yet.
+            ld a,c
+            or d
+            ld d,a
+            ld a,b
+            ld [hl+],a
+            dec e
+            jp nz,.card
+            scf
+            ret
+
+        ; Tempers hand A with card B, 0 to 2, and raises its level. Carry: done. Otherwise as for `run_forge`.
+        rx_temper:
+            push bc
+            call rx_forge
+            pop bc
+            ret nc
+            ld a,b
+            cp 3
+            jp nc,rx_claim.gone
+            get run_cards
+            cp $NOTHING
+            jp z,rx_claim.gone
+            call rx_bit
+            ld c,a
+            call rx_hand
+            inc hl
+            ld a,[hl]
+            cp 5
+            jp nc,.top
+            inc [hl]
+        .top:
+            inc hl
+            ld a,[hl]
+            or c
+            ld [hl],a
+            ld a,[run_kind]
+            cp $REST
+            jp nz,rx_claim.settle
+            ld hl,run_prize
+            ld a,[hl]
+            or $FORGE_USED
+            ld [hl],a
+            call rx_look
+            scf
+            ret
+
+        ; Takes oil A, in place of number B of the three if there is no room. Carry: done.
+        rx_oil:
+            ld d,a
+            ld e,b
+            ld hl,run_oils
+            ld b,3
+        .same:
+            ld a,[hl+]
+            cp d
+            jp z,.no
+            dec b
+            jp nz,.same
+            ld hl,run_oils
+            ld b,3
+        .room:
+            ld a,[hl]
+            cp $NOTHING
+            jp z,.pour
+            inc hl
+            dec b
+            jp nz,.room
+            ld a,e
+            cp 3
+            jp nc,.full
+            at run_oils
+        .pour:
+            ld [hl],d
+            call rx_vessels
+            scf
+            ret
+        .no:
+            ld a,$GONE
+            or a
+            ret
+        .full:
+            ld a,$HANDS_FULL
+            or a
+            ret
+
+        ; Buys item A from the chandler: 0 and 1 weapons, 2 the third weapon, 3 one health, 4 an oil, with B as in `run_claim`.
+        ; Carry: sold, and for a weapon A, B and C are the one to drop. The engine gives the health.
+        rx_buy:
+            ld [run_index],a
+            ld a,b
+            ld [run_swap],a
+            ld a,[run_reward]
+            cp $PAYS_SHOP
+            jp nz,rx_claim.gone
+            ld a,[run_index]
+            cp 5
+            jp nc,rx_claim.gone
+            call rx_bit
+            ld hl,run_sold
+            and [hl]
+            jp nz,rx_claim.gone
+            ld a,[run_index]
+            cp 3
+            jp nc,.stocked
+            get run_offer
+            cp $NOTHING
+            jp z,rx_claim.gone
+        .stocked:
+            ld a,[run_index]
+            cp 4
+            jp nz,.pay
+            ; Room for the oil before any wax changes hands.
+            ld a,[run_oils+2]
+            cp $NOTHING
+            jp z,.pay
+            ld a,[run_swap]
+            cp 3
+            jp nc,rx_oil.full
+        .pay:
+            ld a,[run_index]
+            add a
+            at run_prices
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            ld hl,wax
+            call rx_pay
+            ret nc
+            ld a,[run_index]
+            call rx_bit
+            ld hl,run_sold
+            or [hl]
+            ld [hl],a
+            ld a,[run_index]
+            cp 3
+            jp z,.done
+            jp nc,.oil
+            get run_offer
+            ld c,a
+            ld a,[run_level]
+            ld b,a
+            ld a,c
+            ld c,0
+            call rx_take
+            scf
+            ret
+        .oil:
+            ld a,[run_swap]
+            ld b,a
+            ld a,[run_offer+3]
+            jp rx_oil
+        .done:
+            scf
+            ret
+
+        ; BC = the price of the next step of upgrade A, two digits a byte. No carry: there is none.
+        rx_quote:
+            cp $UPGRADES
+            ret nc
+            ld c,a
+            get run_upgrade_needs
+            ld b,a
+            ld a,[run_met]
+            and b
+            cp b
+            jp nz,rx_no
+            ld a,c
+            get run_up
+            ld b,a
+            ld a,c
+            add a
+            add a
+            add b
+            add a
+            at run_upgrade_prices
+            ld a,b
+            cp 4
+            ret nc
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            or c
+            ret z
+            scf
+            ret
+
+        ; Buys it from the bank. Carry: bought.
+        rx_upgrade:
+            ld [run_index],a
+            call rx_quote
+            jp nc,rx_claim.gone
+            ld hl,run_bank
+            call rx_pay
+            ret nc
+            ld a,[run_index]
+            at run_up
+            inc [hl]
+            call rx_vessels
+            call rx_save
+            scf
+            ret
+
+        ; Opens prize door A: 0 for beating the area's time, 1 for fifteen kills unhurt. Carry: A = a weapon and B its level,
+        ; or A = NOTHING and the wax is already in the purse.
+        rx_open_prize:
+            ld b,a
+            cp 2
+            jp nc,rx_claim.gone
+            ld a,[run_met]
+            and $MET_PRIZES
+            jp z,rx_claim.gone
+            ld a,[run_kind]
+            cp $REST
+            jp nz,rx_claim.gone
+            ; Bits of `run_prize`: 1 unhurt, 2 quick, then 4 and 8 once the doors 1 and 0 have been opened.
+            ld a,b
+            xor 1
+            inc a
+            ld c,a
+            ld hl,run_prize
+            ld a,[hl]
+            and c
+            jp z,rx_claim.gone
+            ld a,c
+            add a
+            add a
+            and [hl]
+            jp nz,rx_claim.gone
+            ld a,c
+            add a
+            add a
+            or [hl]
+            ld [hl],a
+            ; One door has a weapon and the other wax.
+            ld a,[run_seed]
+            ld hl,run_area
+            xor [hl]
+            xor b
+            and 1
+            jp z,.wax
+            ld hl,run_offer
+            ld a,$NOTHING
+            ld b,4
+            call rx_fill_bytes
+            ld a,13
+            call rx_weapon
+            push af
+            ld hl,run_found
+            call rx_add_to_set
+            call rx_look
+            pop af
+            ld hl,run_level
+            ld b,[hl]
+            scf
+            ret
+        .wax:
+            ld a,$WAX_PRIZE
+            call rx_gain
+            ld a,$NOTHING
+            scf
+            ret
+    ")
+}

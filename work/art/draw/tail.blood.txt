@@ -1,0 +1,131 @@
+/// Every area, in GAME.md's order.
+pub fn area(n: u64) -> Scenery {
+    match n { 0 => crossing(), 1 => rootwell(), 2 => belfry(), 3 => cistern(), 4 => mothwood(), _ => snuffer() }
+}
+
+/// Where in `rock`, `rock2` or `slick` to find one quarter of a cell. Quarters are 0 1 over 2 3.
+/// `edges`: 1 open above, 2 below, 4 left, 8 right.
+pub fn rock_part(edges: u64, quarter: u64) -> u64 {
+    let tall = edges & if quarter >= 2 { 2 } else { 1 } != 0
+    let wide = edges & if quarter % 2 == 1 { 8 } else { 4 } != 0
+    quarter / 2 * 8 + quarter % 2 + if tall { 2 } else { 0 } + if wide { 4 } else { 0 }
+}
+
+priv fn rgb(r: u16, g: u16, b: u16) -> u16 { r | g << 5 | b << 10 }
+
+priv fn start(dark: [u16; 32], lit: [u16; 32]) -> Scenery {
+    let s = Scenery { tiles: Vec.filled(TILE_LIMIT * 16, 0u8), attrs: Vec.filled(TILE_LIMIT, 0u8), used: Vec.filled(TILE_LIMIT, false), dark: [], lit: [], pieces: [], first: 0, next: 1 }
+    s.used[0] = true
+    for c in dark { s.dark.push((c & 255).to_u8()); s.dark.push((c >> 8).to_u8()) }
+    for c in lit { s.lit.push((c & 255).to_u8()); s.lit.push((c >> 8).to_u8()) }
+    s
+}
+
+/// Packs one 8x8 tile of `px`, a picture `w` wide, read through flips (1 across, 2 down).
+priv fn pack(px: Vec<u8>, w: u64, left: u64, top: u64, flip: u64) -> [u8; 16] {
+    let out: [u8; 16] = [0; 16]
+    for y in 0..8u64 {
+        for x in 0..8u64 {
+            let sx = if flip & 1 != 0 { 7 - x } else { x }
+            let sy = if flip & 2 != 0 { 7 - y } else { y }
+            let c = px[(top + sy) * w + left + sx]
+            let bit = 0x80u8 >> x.to_u8()
+            if c & 1 != 0 { out[y * 2] = out[y * 2] | bit }
+            if c & 2 != 0 { out[y * 2 + 1] = out[y * 2 + 1] | bit }
+        }
+    }
+    out
+}
+
+priv fn same(tiles: Vec<u8>, id: u64, tile: [u8; 16]) -> bool {
+    for i in 0..16u64 { if tiles[id * 16 + i] != tile[i] { return false } }
+    true
+}
+
+/// Reads a picture, unfolds it and files its tiles from `s.next` on, reusing any earlier tile that matches in a flip.
+priv fn add(mut s: Scenery, name: str, palette: u8, fold: Fold, across: u64, text: str) {
+    let half: Vec<u8> = []
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '.' { half.push(0) } else if c >= '1' && c <= '3' { half.push(c - '0') }
+    }
+    let w = across * 8
+    let drawn = match fold { Fold.Whole => w, _ => w / 2 }
+    let rows = half.len() / drawn
+    let h = match fold { Fold.Quarter => rows * 2, _ => rows }
+    let px: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            let sy = if y < rows { y } else { h - 1 - y }
+            let sx = if x < drawn { x } else { w - 1 - x }
+            px.push(half[sy * drawn + sx])
+        }
+    }
+    let piece = Piece { name: name.clone(), w: across, tiles: [], attrs: [] }
+    for top in 0..h / 8 {
+        for left in 0..across {
+            let (id, flip) = file(mut s, px, w, left * 8, top * 8, palette)
+            piece.tiles.push(id.to_u8())
+            piece.attrs.push(if id == 0 { 0 } else { palette | (flip << 5).to_u8() })
+        }
+    }
+    s.pieces.push(move piece)
+}
+
+/// The number and flip that draw one tile, adding the tile if it is new. An empty tile is always number 0.
+priv fn file(mut s: Scenery, px: Vec<u8>, w: u64, left: u64, top: u64, palette: u8) -> (u64, u64) {
+    for flip in 0..4u64 {
+        let tile = pack(px, w, left, top, flip)
+        for id in 0..TILE_LIMIT {
+            if s.used[id] && (id == 0 || s.attrs[id] == palette && id >= s.first) && same(s.tiles, id, tile) { return (id, flip) }
+        }
+    }
+    let id = s.next
+    let tile = pack(px, w, left, top, 0)
+    for i in 0..16u64 { s.tiles[id * 16 + i] = tile[i] }
+    s.attrs[id] = palette
+    s.used[id] = true
+    s.next += 1
+    (id, 0)
+}
+
+/// Moves on to another range. Tiles are only shared inside one range, so a number always says what the tile does.
+priv fn begin(mut s: Scenery, first: u64) {
+    s.first = first
+    s.next = first
+}
+
+test "every tile number says what it does" {
+    for n in 0..6u64 {
+        let s = area(n)
+        assert s.tiles.len() == TILE_LIMIT * 16 && s.dark.len() == 64 && s.lit.len() == 64
+        for p in s.pieces {
+            let low: u64 = match p.name { "ledge" => LEDGE, "spikes" => SPIKES, "wax" => WAX, "rock" | "rock2" | "slick" | "breakable" | "web" | "gate" | "levergate" => SOLID, _ => 0 }
+            let high: u64 = match low { 116 => SPIKES, 120 => WAX, 124 => SOLID, 128 => TILE_LIMIT, _ => LEDGE }
+            for t in p.tiles { assert t == 0 && low < SOLID || t.to_u64() >= low && t.to_u64() < high }
+        }
+    }
+}
+
+test "one palette swap lights the lamps, and glow is never cut out of the wall" {
+    for n in 0..6u64 {
+        let s = area(n)
+        for pal in 0..7u64 {
+            for b in 0..2u64 {
+                assert s.dark[pal * 8 + b] == s.dark[b]
+                assert s.lit[pal * 8 + b] == s.lit[b]
+            }
+        }
+        let hidden = LAMP.to_u64() * 8 + 2
+        assert s.dark[hidden] == s.dark[0] && s.dark[hidden + 1] == s.dark[1]
+        assert s.lit[hidden] != s.lit[0] || s.lit[hidden + 1] != s.lit[1]
+    }
+}
+
+test "rock parts" {
+    assert rock_part(0, 3) == 9
+    assert rock_part(1, 0) == 2
+    assert rock_part(1, 2) == 8
+    assert rock_part(4 + 2, 2) == 14
+    assert rock_part(15, 3) == 15
+}

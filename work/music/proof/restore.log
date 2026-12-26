@@ -1,0 +1,16 @@
+patching file knight_sfx.blood
+patching file knight_sfx_world.blood
+patching file knight_sfx_world.blood
+patching file knight_sfx.blood
+patching file knight_sfx_world.blood
+patching file knight_sfx.blood
+UserWarning: Using SDL2 binaries from pysdl2-dll 2.32.10
+512 rows and loop, lamp-off score, chord, heat, clock, hook, lead dip verified
+music_ping returns correct bytes
+belfry-dark.wav: OK
+belfry-lit.wav: OK
+cistern-dark.wav: OK
+cistern-lit.wav: OK
+rootwell-dark.wav: OK
+rootwell-fight.wav: OK
+rootwell-lit.wav: OK

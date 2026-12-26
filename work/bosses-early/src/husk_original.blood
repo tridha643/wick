@@ -1,0 +1,149 @@
+/// The bosses. ENGINE.md says what a boss may call and what each routine is given.
+///
+/// The husk is the worked example, not a boss of the game. It stands in the boss yard, rears for 32 frames, then drops
+/// its fist and sends a wave each way. Its head is soft, its body isn't, and the fist can be clashed as it falls.
+namespace pepper.knight_bosses
+
+pub fn bosses() -> Vec<pepper.knight.Boss> {
+    [
+        pepper.knight.Boss {
+            name: "husk", area: 0, hits: 60, start: "husk_start", think: "husk_think", draw: "husk_draw", hit: "husk_hit",
+            drop: "Match spear", tiles: straw(),
+        },
+    ]
+}
+
+pub fn emit(mut p: pepper.sm83.Asm) { husk(mut p) }
+
+// ---- the husk ----
+
+// `boss_state`: what it's doing. `boss_ram` holds how long it still will.
+const STANDS: u8 = 0
+const REARS: u8 = 1
+const SLAMS: u8 = 2
+const RESTS: u8 = 3
+/// Its first tile is the first one a boss owns.
+const STRAW: u8 = 24
+
+/// One 16x16 block of straw: two 8x16 sprites, 64 bytes.
+priv fn straw() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for col in 0..2u64 {
+        for y in 0..16u64 {
+            let edge = y == 0 || y == 15
+            out.push(if edge { 0xFF } else if col == 0 { 0x80 } else { 0x01 })
+            out.push(if edge { 0 } else if y % 4 == 1 { 0x2A } else { 0x7E })
+        }
+    }
+    out
+}
+
+/// Goes to a state for so many frames.
+priv fn become(mut p: pepper.sm83.Asm, state: u8, frames: u8) {
+    p.set("boss_state", state)
+    p.set("boss_ram", frames)
+}
+
+/// Fills in part `n`: what it does, its corner from (boss_x, boss_y), and its size.
+priv fn part(mut p: pepper.sm83.Asm, n: u64, does: u8, x: u8, y: u8, w: u8, h: u8) {
+    p.a(does)
+    p.store_at("parts", n * 8)
+    p.load("boss_x")
+    p.add(x)
+    p.store_at("parts", n * 8 + 1)
+    p.load("boss_y")
+    p.add(y)
+    p.store_at("parts", n * 8 + 2)
+    p.a(w)
+    p.store_at("parts", n * 8 + 3)
+    p.a(h)
+    p.store_at("parts", n * 8 + 4)
+}
+
+/// Adds a block of straw at an offset from (boss_x, boss_y).
+priv fn block(mut p: pepper.sm83.Asm, x: u8, y: u8, colours: u8) {
+    p.load("boss_x")
+    p.op([0xC6, x, 0x47])
+    p.load("boss_y")
+    p.op([0xC6, y, 0x4F])
+    p.op([0x16, STRAW, 0x1E, colours | pepper.knight.PAIR])
+    p.call("boss_back")
+}
+
+priv fn husk(mut p: pepper.sm83.Asm) {
+    // Everything it keeps is already nought, and (boss_x, boss_y) is the corner of its cell.
+    p.label("husk_start")
+    become(mut p, STANDS, 60)
+    p.ret()
+
+    p.label("husk_think")
+    // The head is part 0, so a swing that meets head and body counts for the head.
+    part(mut p, 0, pepper.knight.PART_SOFT | pepper.knight.PART_HURTS | pepper.knight.PART_BOUNCES, 0, 0xE0, 16, 14)
+    part(mut p, 1, pepper.knight.PART_HURTS, 2, 0xEE, 12, 34)
+    p.op([0xAF])
+    p.store_at("parts", 16)
+    p.load("boss_state")
+    p.cp(SLAMS)
+    p.when(.Z) { p => part(mut p, 2, pepper.knight.PART_HURTS | pepper.knight.PART_CLASHES, 0xF0, 0, 16, 16) }
+
+    p.dec("boss_ram")
+    p.ret_if(.NZ)
+    p.load("boss_state")
+    p.cp(REARS)
+    p.jump_if(.Z, "husk_slams")
+    p.cp(SLAMS)
+    p.when(.Z) { p =>
+        become(mut p, RESTS, 50)
+        p.ret()
+    }
+    p.cp(RESTS)
+    p.when(.Z) { p =>
+        become(mut p, STANDS, 30)
+        p.ret()
+    }
+    // The warning: its own pose and its own sound, 32 frames before anything hurts. Less once it's low.
+    p.set("boss_state", REARS)
+    p.load("boss_low")
+    p.test_a()
+    p.a(32)
+    p.when(.NZ) { p => p.a(24) }
+    p.store("boss_ram")
+    p.a(pepper.knight.sound_id("arm_slam"))
+    p.jump("say_world")
+
+    p.label("husk_slams")
+    become(mut p, SLAMS, 10)
+    p.set("shake", 10)
+    p.load("boss_x")
+    p.op([0x47])
+    p.load("boss_y")
+    p.op([0x4F])
+    p.jump("wave_both")
+
+    // Three blocks high. Rearing leans it back and lifts the fist.
+    p.label("husk_draw")
+    block(mut p, 0, 0, pepper.knight.PALE)
+    block(mut p, 0, 0xF0, pepper.knight.PALE)
+    p.load("boss_state")
+    p.cp(REARS)
+    p.when(.Z) { p =>
+        block(mut p, 4, 0xE0, pepper.knight.GRAND)
+        block(mut p, 0xF4, 0xD8, pepper.knight.DANGER)
+        p.ret()
+    }
+    block(mut p, 0, 0xE0, pepper.knight.GRAND)
+    p.load("boss_state")
+    p.cp(SLAMS)
+    p.ret_if(.NZ)
+    block(mut p, 0xF0, 0, pepper.knight.DANGER)
+    p.ret()
+
+    // B = damage, C = 1 critical or 2 clash. A clash breaks the slam off and leaves it open for a second.
+    p.label("husk_hit")
+    p.op([0xCB, 0x49])
+    p.ret_if(.Z)
+    p.op([0xAF])
+    p.store_at("parts", 16)
+    become(mut p, RESTS, 60)
+    p.ret()
+}

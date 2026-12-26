@@ -1,0 +1,99 @@
+/// How big moments look: eight small parts, used at different sizes, and the floor they mark. See "Effects" in FEEL.md.
+///
+/// `art(mut p, bank)` fills whole banks and returns how many it used. All three tables are in the last of them.
+///
+/// `fx_moves`, 8 bytes each: first picture, how many pictures, frames to hold each, where it stands, palette, 3 spare.
+///   Where it stands: 0 its middle, 1 the hero's feet, 2 the floor under its middle, 3 its head (the front of a tail).
+///   `effect(name)` finds a row: `effect("star")`. Everything plays once and is gone, except where it says otherwise.
+/// `fx_pictures`, 8 bytes each, laid out like `weapon_effects`: bank and address of the tiles, sprite count, address of the
+///   sprite list, 2 spare. A sprite list has y, x, tile and palette for each sprite.
+/// `fx_floors`, 8 bytes each, laid out like `toy_pictures`: bank, address of tiles, tiles, address of the map, width and
+///   height in tiles. The map has two bytes a cell, tile then attribute. Tile 255: leave the room's own tile.
+///   A row is area * 15 + `floor(name)`. Areas are in the order of `knight_scenery.area`.
+///
+/// Palettes: 2 is FIRE (burnt orange, orange, white), 1 is HEAD (ink, wax white, orange) for smoke, 3 is STEEL, so those take the
+/// blade's own tint. No effect needs a palette of its own. Everything is drawn facing right: mirror it when he faces left.
+/// Nothing is red, nothing is dithered, nothing fades: tails catch up, rings break, fire cools, smoke comes apart.
+///
+/// The parts, with the most sprites on a line and in all:
+///{COUNTS}
+///
+///   tail, tail_long    behind anything thrown or dashing. For a body in the air hold the first picture; play the rest when it lands.
+///   star_small, star   where a hit lands: small for a hit, `star` for a critical or a kill.
+///   ring_small, ring   small for a kill, `ring` for a finisher.
+///   spark, spark_high, _up, _low   move them 3 pixels a frame the way they point, slowing. 2 to 4 for a hit. Flip for the other ways.
+///   ember              falls 1 pixel every 3 frames and drifts. One sprite: the first thing to drop on a full line.
+///   puff_small, puff   small for a landing or a roll, `puff` for a kill. They rise by themselves.
+///   ghost_*            his outline in one flat dark colour. Leave it where he was and show it on odd frames only, 6 to 9 frames.
+///
+/// Floors, each _1 hot (4 frames), _2 cooling (10), _3 cold (40), then put the room's own tiles back:
+///   crack_small 16x16, crack 48x16, crack_big 80x16, scorch 32x8, and shock 96x8, whose three are 3 frames each and move outwards.
+///   The top middle goes on the top edge of flat floor, snapped to 8 pixels. Skip cells that aren't open floor. None is over
+///   {GROUND} tiles. Load them at 160 and up, so bit 7 still says wall.
+///
+/// The finisher, 40 frames at most. Any button after the hold cancels the rest.
+///   0   coil      hero `coil` 5 frames, on his own side of the target
+///   5   strike    put him 24 pixels past the target's middle, facing away from where he came. Hero `through`. `ghost_coil` where he was, on odd frames. Effect
+///                 `through` from his feet, held on its first picture for the whole freeze. `star` on the target, target white
+///   5   hold      9 frames. The star plays on; everyone else is still
+///   14  shot      hero `no_look` 10 frames: he fires behind himself without looking. `through` plays its last three. The body bursts:
+///                 `ring`, two sparks, `puff`, `crack` and `shock` on the floor. The muzzle flash is `weapon_effects` MUZZLE, mirrored
+///   24  settle    hero `settle` 8 frames, then `cuff` if nothing else is near
+/// A boss's last blow: coil 8, hold 16, then `through_big`, `star_big`, `ring_big`, `burst`, two `puff_big` and `crack_big`. The five
+/// at the end of the list are for this only: hide the hero's flame trail and every shot while they play.
+///
+/// The eight signature endings:
+///   Pin              `through` on the last slash, with his `through` pose for 6 frames. It hits all it crosses.
+///   Twin needles     `spin` round his feet, twice
+///   Match spear      `flame_line`, one every 16 pixels along the floor, each starting 2 frames after the last, for up to 6. Show even ones on even
+///                    frames and odd ones on odd frames. Leave `scorch_3` under every second one
+///   Scissors         `snip` on the target. It dies on the third picture, with `star`
+///   Fishhook         `catch` on what he pulled in; its barbs fly 30 pixels, over the rest
+///   Thorn whip       `thorns`: the first two pictures, hold the third for 2 seconds, then the fourth. Up to 3, 24 pixels apart
+///   Bell hammer      `toll` on both sides of the blow, one mirrored, moving out 6 pixels a frame, with `shock` and `crack` on the floor
+///   Snuffer's cap    `snuff`, dropping onto the middle of the group, then `puff_small` for each creature it put out
+///
+/// Launched creatures wear their `flung` pose from `knight_creatures`, flipped every 4 frames, for their 24 frames in the air.
+/// No weak creature needed a new picture for it.
+namespace pepper.knight_fx
+
+const HEAD: u8 = 1
+const FIRE: u8 = 2
+const STEEL: u8 = 3
+
+/// The most sprites one picture needs, and the most on one line: for what shares the screen with a fight, and for a boss's last blow.
+pub const MOST_SPRITES: u64 = 28
+pub const SMALL_LINE: u64 = 5
+pub const BIG_LINE: u64 = 8
+pub const MOST_GROUND: u64 = {GROUND}
+/// The first move that is only for a boss's last blow.
+pub const BOSS_SIZED: u8 = {BOSS}
+
+struct Part { palette: u8, w: u64, px: Vec<u8>, x: i64, y: i64, spots: Vec<(i64, i64)> }
+struct Ground { palette: u8, w: u64, h: u64, px: Vec<u8>, keep: str }
+
+/// Pixels and width of a drawing.
+fn read(text: str) -> (Vec<u8>, u64) {
+    let px: Vec<u8> = []
+    let w: u64 = 0
+    let first = true
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '.' || c >= '1' && c <= '3' {
+            px.push(if c == '.' { 0 } else { c - '0' })
+            if first { w += 1 }
+        } else if w > 0 { first = false }
+    }
+    (move px, w)
+}
+
+fn part(palette: u8, text: str, x: i64, y: i64, move spots: Vec<(i64, i64)>) -> Part {
+    let q = read(text)
+    Part { palette: palette, w: q.1, px: q.0.clone(), x: x, y: y, spots: move spots }
+}
+
+/// `keep` has a dot for each cell that stays the room's.
+fn ground(palette: u8, text: str, keep: str) -> Ground {
+    let q = read(text)
+    Ground { palette: palette, w: q.1 / 8, h: q.0.len() / q.1 / 8, px: q.0.clone(), keep: keep.clone() }
+}

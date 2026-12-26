@@ -1,0 +1,400 @@
+/// Three colours of white and grey, for the moment a hit lands.
+pub fn white() -> Vec<u8> { bytes([0, rgb(20, 20, 22), rgb(31, 31, 31), rgb(31, 31, 31)]) }
+
+fn bytes(colours: Vec<u16>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in colours {
+        out.push((c & 255).to_u8())
+        out.push((c >> 8).to_u8())
+    }
+    out
+}
+
+/// One of a boss's palettes, 8 bytes: 0 main, 1 danger, 2 second, then what the background wears.
+/// The Snuffer: 3 cold echo, 4 cloak, 5 its burning hem, 6 to 9 the lights of Rootwell, Belfry, Cistern and Mothwood.
+pub fn palette(boss: u8, row: u64) -> Vec<u8> {
+    let all = bytes(colours(boss.to_u64()))
+    let out: Vec<u8> = []
+    for i in 0..8u64 { out.push(all[row * 8 + i]) }
+    out
+}
+
+/// Where a word stands in a list of words, or stop the build.
+fn find(list: str, name: str) -> u8 {
+    let at: u8 = 0
+    for word in list.split(" ") {
+        if word == name { return at }
+        at += 1
+    }
+    assert false
+    0
+}
+
+pub fn move_id(boss: u8, name: str) -> u8 { find(names(boss.to_u64())[0], name) }
+/// Cues start at 1.
+pub fn cue_id(boss: u8, name: str) -> u8 { find(names(boss.to_u64())[1], name) + 1 }
+/// Shots, dust and shards are pictures no pose uses: `picture_id(WORM, "thorn_1")`.
+pub fn picture_id(boss: u8, name: str) -> u8 { find(names(boss.to_u64())[2], name) }
+pub fn part_id(boss: u8, name: str) -> u8 { find(names(boss.to_u64())[3], name) }
+pub fn background_id(boss: u8, name: str) -> u8 { find(names(boss.to_u64())[4], name) }
+
+// ---- into the cartridge ----
+
+fn at(p: Pic, x: i64, y: i64) -> u8 {
+    let left = x - p.x
+    let top = y - p.y
+    if left < 0 || top < 0 || left >= p.w.to_i64() { return 0 }
+    let i = top.to_u64() * p.w + left.to_u64()
+    if i < p.px.len() { p.px[i] } else { 0 }
+}
+
+/// The 32 bytes of each sprite in turn. A pixel two sprites cover goes to the first.
+fn tiles(p: Pic) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in 0..p.spots.len() {
+        for row in 0..16i64 {
+            let low: u8 = 0
+            let high: u8 = 0
+            for col in 0..8i64 {
+                let x = p.spots[n].0 + col
+                let y = p.spots[n].1 + row
+                let c = at(p, x, y)
+                for before in 0..n {
+                    let s = p.spots[before]
+                    if x >= s.0 && x < s.0 + 8 && y >= s.1 && y < s.1 + 16 { c = 0 }
+                }
+                low = low << 1 | c & 1
+                high = high << 1 | c >> 1
+            }
+            out.push(low)
+            out.push(high)
+        }
+    }
+    out
+}
+
+/// The drawing without its outline: x, y, width, height.
+fn extent(p: Pic) -> [i64; 4] {
+    let l: i64 = 999
+    let t: i64 = 999
+    let r: i64 = -999
+    let b: i64 = -999
+    for i in 0..p.px.len() {
+        if p.px[i] > 1 {
+            let x = (i % p.w).to_i64() + p.x
+            let y = (i / p.w).to_i64() + p.y
+            if x < l { l = x }
+            if x > r { r = x }
+            if y < t { t = y }
+            if y > b { b = y }
+        }
+    }
+    [l, t, r - l + 1, b - t + 1]
+}
+
+pub struct Paper { pub tiles: Vec<u8>, pub map: Vec<u8> }
+
+/// A background `w` by `h` tiles cut up, each tile kept once however it is turned, and its map. From row `second` on it wears
+/// palette 1.
+pub fn paper(px: Vec<u8>, w: u64, h: u64, second: u64) -> Paper {
+    let kept: Vec<u8> = []
+    let map: Vec<u8> = []
+    for row in 0..h {
+        for col in 0..w {
+            let blank = true
+            let cell: Vec<u8> = []
+            for i in 0..64u64 {
+                let c = px[(row * 8 + i / 8) * w * 8 + col * 8 + i % 8]
+                cell.push(c)
+                if c != 0 { blank = false }
+            }
+            if blank {
+                map.push(255)
+                map.push(0)
+                continue
+            }
+            let found: u64 = 255
+            let turned: u64 = 0
+            for n in 0..kept.len() / 64 {
+                for f in 0..4u64 {
+                    if found == 255 && same(kept, n, cell, f) {
+                        found = n
+                        turned = f
+                    }
+                }
+            }
+            if found == 255 {
+                found = kept.len() / 64
+                for c in cell { kept.push(c) }
+            }
+            map.push(found.to_u8())
+            map.push((turned * 32 + (if row >= second { 1 } else { 0 })).to_u8())
+        }
+    }
+    let out: Vec<u8> = []
+    for i in 0..kept.len() / 8 {
+        let low: u8 = 0
+        let high: u8 = 0
+        for x in 0..8u64 {
+            low = low << 1 | kept[i * 8 + x] & 1
+            high = high << 1 | kept[i * 8 + x] >> 1
+        }
+        out.push(low)
+        out.push(high)
+    }
+    Paper { tiles: move out, map: move map }
+}
+
+/// Whether kept tile `n`, turned by `f` (1 left to right, 2 top to bottom), is this cell.
+fn same(kept: Vec<u8>, n: u64, cell: Vec<u8>, f: u64) -> bool {
+    for i in 0..64u64 {
+        let x = if f & 1 != 0 { 7 - i % 8 } else { i % 8 }
+        let y = if f & 2 != 0 { 7 - i / 8 } else { i / 8 }
+        if kept[n * 64 + y * 8 + x] != cell[i] { return false }
+    }
+    true
+}
+
+fn signed(n: i64) -> u8 {
+    assert n >= -128 && n < 256
+    ((n + 256) % 256).to_u8()
+}
+
+fn wide(mut p: pepper.sm83.Asm, n: i64) {
+    let v = (n + 65536) % 65536
+    p.op([(v & 255).to_u8(), (v >> 8).to_u8()])
+}
+
+/// The address of something already emitted, low byte first.
+fn word(mut p: pepper.sm83.Asm, target: str) {
+    let place = p.labels.get_cloned(target) ?? 0
+    assert place != 0
+    p.op([(place & 255).to_u8(), (place >> 8).to_u8()])
+}
+
+fn far(mut p: pepper.sm83.Asm, target: str) {
+    p.op([(p.banks.get_cloned(target) ?? 0).to_u8()])
+    word(mut p, target)
+}
+
+/// Fills banks from `bank` on with every boss and returns how many it used. No picture crosses a bank.
+pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
+    let n = bank
+    p.bank(n)
+    for boss in 0..BOSSES {
+        let i: u64 = 0
+        for q in pictures(boss) {
+            let t = tiles(q)
+            if p.rom.len() + t.len() > (n + 1) * pepper.sm83.BANK_SIZE {
+                n += 1
+                p.bank(n)
+            }
+            p.data("boss_tiles_${boss}_$i", t)
+            i += 1
+        }
+        i = 0
+        for q in walls(boss) {
+            let cut = paper(q.px, q.w, q.h, q.second)
+            if p.rom.len() + cut.tiles.len() + cut.map.len() > (n + 1) * pepper.sm83.BANK_SIZE {
+                n += 1
+                p.bank(n)
+            }
+            p.data("boss_wall_${boss}_$i", cut.tiles)
+            p.data("boss_map_${boss}_$i", cut.map)
+            // Tiles must start on 16 bytes for the copier, and maps can be any length.
+            while p.rom.len() % 16 != 0 { p.op([0]) }
+            i += 1
+        }
+    }
+    for boss in 0..BOSSES {
+        n += 1
+        p.bank(n)
+        tables(mut p, boss)
+    }
+    n + 1 - bank
+}
+
+fn tables(mut p: pepper.sm83.Asm, boss: u64) {
+    let body = parts(boss)
+    let stances = poses(boss)
+    let acts = moves(boss)
+    let drawn = pictures(boss)
+    let papers = walls(boss)
+    let front = order(boss)
+    let fact = facts(boss)
+    p.label("boss_parts_$boss")
+    for row in body { for v in row { p.op([signed(v)]) } }
+    p.label("boss_poses_$boss")
+    for row in stances { for v in row { p.op([signed(v)]) } }
+    let i: u64 = 0
+    for act in acts {
+        p.label("boss_move_${boss}_$i")
+        p.op([act.len().to_u8()])
+        for s in act {
+            p.op([signed(s[0]), signed(s[1])])
+            wide(mut p, s[2])
+            wide(mut p, s[3])
+            wide(mut p, s[4])
+            p.op([signed(s[5])])
+            wide(mut p, s[6])
+            wide(mut p, s[7])
+            p.op([signed(s[8]), signed(s[9]), signed(s[10])])
+        }
+        i += 1
+    }
+    p.label("boss_moves_$boss")
+    for k in 0..acts.len() { word(mut p, "boss_move_${boss}_$k") }
+    i = 0
+    for q in drawn {
+        p.label("boss_sprites_${boss}_$i")
+        for s in q.spots { p.op([signed(s.1), signed(s.0)]) }
+        i += 1
+    }
+    p.label("boss_pictures_$boss")
+    i = 0
+    for q in drawn {
+        far(mut p, "boss_tiles_${boss}_$i")
+        p.op([q.spots.len().to_u8(), q.palette])
+        word(mut p, "boss_sprites_${boss}_$i")
+        for v in extent(q) { p.op([signed(v)]) }
+        p.op([0])
+        i += 1
+    }
+    p.label("boss_order_$boss")
+    for v in front { p.op([signed(v)]) }
+    p.label("boss_walls_$boss")
+    i = 0
+    for q in papers {
+        far(mut p, "boss_wall_${boss}_$i")
+        p.op([(paper(q.px, q.w, q.h, q.second).tiles.len() / 16).to_u8()])
+        word(mut p, "boss_map_${boss}_$i")
+        p.op([q.w.to_u8(), q.h.to_u8()])
+        i += 1
+    }
+    p.label("boss_colours_$boss")
+    p.op(bytes(colours(boss)))
+    p.label("boss_$boss")
+    p.op([body.len().to_u8(), front.len().to_u8(), signed(fact[0]), signed(fact[1]), signed(fact[2])])
+    wide(mut p, fact[3])
+    p.op([drawn.len().to_u8()])
+    for name in ["parts", "poses", "moves", "pictures", "order", "walls", "colours"] { word(mut p, "boss_${name}_$boss") }
+    p.op([signed(fact[4]), signed(fact[5]), acts.len().to_u8(), papers.len().to_u8(), 0, 0, 0, 0, 0, 0])
+}
+
+// ---- tests ----
+
+test "every pixel of a boss is under a sprite, and a picture loads in one frame" {
+    for boss in 0..BOSSES {
+        for q in pictures(boss) {
+            assert q.px.len() % q.w == 0 && q.spots.len() <= MOST_SPRITES
+            let drawn: u64 = 0
+            for c in q.px { if c != 0 { drawn += 1 } }
+            let shown: u64 = 0
+            let t = tiles(q)
+            for i in 0..t.len() / 2 {
+                for bit in 0..8u8 { if (t[i * 2] | t[i * 2 + 1]) >> bit & 1 != 0 { shown += 1 } }
+            }
+            assert drawn == shown
+        }
+    }
+}
+
+test "the rigs hold together" {
+    for boss in 0..BOSSES {
+        let body = parts(boss)
+        let seen = pictures(boss).len()
+        let look = facts(boss)[1].to_u64()
+        for i in 0..body.len() {
+            assert body[i].len() == 16
+            // A parent moves first, or its children would trail a frame behind it.
+            assert body[i][0] == 255 || body[i][0] < i.to_i64()
+            assert body[i][13] <= 7
+        }
+        for row in poses(boss) {
+            assert row.len() == body.len() * 4
+            for i in 0..body.len() {
+                let q = row[i * 4 + 2]
+                if q == 255 { continue }
+                let last = q.to_u64() + (if body[i][7] == 1 { 3 } else { 0 })
+                assert last + look < seen
+                // It fits its slot, before and after half health.
+                let all = pictures(boss)
+                assert all[last].spots.len() * 2 <= body[i][12].to_u64() && all[last + look].spots.len() * 2 <= body[i][12].to_u64()
+            }
+        }
+        assert order(boss).len() == body.len()
+        assert facts(boss)[4].to_u64() <= MOST_TILES
+    }
+}
+
+test "an attack is announced for at least 24 frames" {
+    for boss in 0..BOSSES {
+        let listed = names(boss)[0]
+        let i: u64 = 0
+        for act in moves(boss) {
+            let calm: i64 = 0
+            let warned = false
+            for s in act {
+                if s[6] != 0 {
+                    if !warned { assert calm >= 24 }
+                    warned = true
+                }
+                calm += s[1]
+                assert s[1] > 0 && s[0] < poses(boss).len().to_i64()
+            }
+            i += 1
+        }
+        assert listed.split(" ").len() == i
+    }
+}
+
+test "every boss can be hurt, and dies" {
+    for boss in 0..BOSSES {
+        let open = false
+        for act in moves(boss) { for s in act { if s[7] != 0 { open = true } } }
+        assert open
+        assert move_id(boss.to_u8(), "death") > 0
+    }
+}
+
+test "backgrounds are rebuilt by their maps" {
+    for boss in 0..BOSSES {
+        for q in walls(boss) {
+            let cut = paper(q.px, q.w, q.h, q.second)
+            assert cut.tiles.len() / 16 < 128 && cut.map.len() == q.w * q.h * 2
+            for i in 0..q.px.len() {
+                let cell = i / (q.w * 8) / 8 * q.w + i % (q.w * 8) / 8
+                let n = cut.map[cell * 2]
+                let c: u8 = 0
+                if n != 255 {
+                    let f = cut.map[cell * 2 + 1]
+                    let x = if f & 32 != 0 { 7 - i % 8 } else { i % 8 }
+                    let y = if f & 64 != 0 { 7 - i / (q.w * 8) % 8 } else { i / (q.w * 8) % 8 }
+                    let b = n.to_u64() * 16 + y * 2
+                    c = cut.tiles[b] >> (7 - x).to_u8() & 1 | (cut.tiles[b + 1] >> (7 - x).to_u8() & 1) << 1
+                }
+                assert c == q.px[i]
+            }
+        }
+    }
+}
+
+test "tables and tiles land where the engine looks" {
+    let p = pepper.sm83.Asm.new()
+    let used = art(mut p, 1)
+    for boss in 0..BOSSES {
+        assert (p.banks.get_cloned("boss_$boss") ?? 0) == used - 4 + boss
+        for i in 0..pictures(boss).len() { assert (p.labels.get_cloned("boss_tiles_${boss}_$i") ?? 1) % 16 == 0 }
+        for i in 0..walls(boss).len() { assert (p.labels.get_cloned("boss_wall_${boss}_$i") ?? 1) % 16 == 0 }
+        assert (p.labels.get_cloned("boss_poses_$boss") ?? 0) - (p.labels.get_cloned("boss_parts_$boss") ?? 0) == parts(boss).len() * 16
+    }
+}
+
+test "names find their numbers" {
+    assert move_id(WORM, "hidden") == 0
+    assert cue_id(SNUFFER, "smoke") == 1
+    assert part_id(SNUFFER, "cap") == 1
+    assert picture_id(WORM, "thorn_1") >= facts(0)[1].to_u8()
+    assert background_id(DRAIN, "calm") == 0
+    assert palette(SNUFFER, 9).len() == 8
+}

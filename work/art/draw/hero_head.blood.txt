@@ -1,0 +1,77 @@
+/// Wick himself: every pose, his flame, the pin, the ember gun and the slashes, for the black suit (outfit 0).
+///
+/// All positions count from the point between his feet: x to the right, y down, so up is negative. He faces right.
+/// His box is 10x22 standing and 12x14 rolling; put the point at the middle of its bottom edge.
+///
+/// To put art in the cartridge: `art(mut p, bank)` fills whole banks with tiles and returns how many it used, then
+/// `tables(mut p)` goes in any one switchable bank after it. `frame_id`, `animation_id`, `mood_id` give row numbers.
+///
+/// `hero_frames` has 16 bytes a row:
+///   0 bank of its tiles   1-2 address of its tiles (16-byte aligned, ready for DMA)   3 sprite count
+///   4-5 address of its sprite list, in the bank `tables` is in
+///   6-7 flame x, y (y = 128: the frame carries its own flame)   8-9 hand x, y   10 what the hand holds
+///   11-12 other hand x, y   13 what it holds   14-15 neck x, y, for collars and hoods
+/// Hands hold a `hero_blades` row, 32 + a `hero_guns` row, or 255 for nothing.
+/// `hero_flames`, `hero_blades`, `hero_guns` and `hero_arcs` have 8 bytes a row: the same first six, then two spare.
+///
+/// A sprite list has 4 bytes a sprite: y, x, tile and palette. Add y and x to the feet, hand or flame point, plus the
+/// hardware's own 16 and 8. Tiles count from wherever you copied the picture. Facing left, x becomes 248 - x (that is,
+/// -8 - x, taken after adding the hand or flame point) and flip bit 5 goes on.
+/// Give the hardware the sprites in this order, front to back: held things or the arc, the frame, the flame.
+///
+/// `hero_animations` has 8 bytes a row: 0-1 address of its steps, 2 step count, 3 loops, 4 mood (255: none),
+/// 5 first `hero_arcs` row (255: none), 6 frame the arc starts on, 7 length in frames. A step is a frame row and how
+/// many screen frames to hold it. Each arc has three pictures of three frames; leave the blade out while one shows.
+/// HIS FLAME IS HIS HEALTH. `hero_moods` has 4 bytes a row: first `hero_flames` row, steps, frames to hold each, first doubled row.
+/// A flame's row is first + step * 3 + size: 0 small and guttering (one health left), 1 half, 2 tall (full health). At WICKED it's
+/// doubled: byte 3 + step instead, whatever his health. Each size keeps the same sprites a line; the doubled one is two sprites high.
+/// The roll has its own mood, so its flame follows his health too: six steps of 4 frames, one for each roll frame.
+///
+/// Together these never put more than 7 sprites on a screen line.
+namespace pepper.knight_hero
+
+pub const BODY: u8 = 0
+pub const HEAD: u8 = 1
+pub const FIRE: u8 = 2
+pub const STEEL: u8 = 3
+pub const OUTFITS: u64 = 1
+/// Nothing in this hand, no arc, no mood.
+pub const NONE: u8 = 255
+/// Added to a `hero_guns` row when a hand holds the gun.
+pub const GUN: u8 = 32
+/// The most sprites one frame, flame, blade, gun or arc needs. Reserve twice as many tiles for each.
+pub const MOST_FRAME: u64 = 8
+pub const MOST_FLAME: u64 = 3
+pub const MOST_HELD: u64 = 3
+pub const MOST_ARC: u64 = 11
+
+/// One picture in one palette, and the 8x16 sprites that cover it.
+struct Part { palette: u8, w: u64, px: Vec<u8>, x: i64, y: i64, spots: Vec<(i64, i64)> }
+struct Frame { name: str, parts: Vec<Part>, flame: (i64, i64), hand: (i64, i64), holds: u8, palm: (i64, i64), palm_holds: u8, neck: (i64, i64) }
+struct Mood { name: str, steps: u64, hold: u64 }
+struct Animation { name: str, mood: str, loops: bool, arc: u8, strike: u64, steps: Vec<(str, u64)> }
+
+const NO_FLAME: (i64, i64) = (0, -128)
+
+fn rgb(r: u16, g: u16, b: u16) -> u16 { r | g << 5 | b << 10 }
+
+fn part(palette: u8, text: str, x: i64, y: i64, move spots: Vec<(i64, i64)>) -> Part {
+    let px: Vec<u8> = []
+    let rows: u64 = 0
+    let blank = true
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '\n' { blank = true }
+        if c == '.' || c >= '1' && c <= '3' {
+            if blank { rows += 1 }
+            blank = false
+            px.push(if c == '.' { 0 } else { c - '0' })
+        }
+    }
+    Part { palette: palette, w: px.len() / rows, px: move px, x: x, y: y, spots: move spots }
+}
+
+fn frame(name: str, move parts: Vec<Part>, flame: (i64, i64), hand: (i64, i64), holds: u8, palm: (i64, i64), palm_holds: u8, neck: (i64, i64)) -> Frame {
+    Frame { name: name.clone(), parts: move parts, flame: flame, hand: hand, holds: holds, palm: palm, palm_holds: palm_holds, neck: neck }
+}
+

@@ -1,0 +1,463 @@
+        pepper.knight.Boss {
+            name: "thorn worm", area: 1, hits: 110, start: "worm_start", think: "worm_think", draw: "worm_draw", hit: "worm_hit",
+            over: "worm_over", tiles: rig.rig_tiles(worm_rig()),
+            art: pepper.knight_boss_art.WORM,
+        },
+//ROW
+
+// ---- the thorn worm ----
+//
+// Under the floor of its bed until it wants you. It bursts out where you stood, ploughs the whole room at head height, or
+// rains thorns. After the plough its head lies on the floor at the far wall for a second, and blows count double: a roll
+// goes under the plough, a dash gets you to the head in time. Its head can be struck whenever it shows.
+
+const WORM_FLOOR: u8 = 144
+const LEAP: u64 = 0
+const DEEP: u64 = 1
+const STAND: u64 = 2
+const REAR: u64 = 3
+const PLOUGH: u64 = 4
+const ROAR: u64 = 5
+const FLOP: u64 = 6
+const GASP: u64 = 7
+const HURT: u64 = 8
+const TALL: u64 = 9
+const GULP: u64 = 10
+const SPIT: u64 = 11
+const WRITHE: u64 = 12
+const FALLS: u64 = 14
+const GONE: u64 = 17
+
+const HEAD: u8 = 1
+/// The head and every other barrel: nothing fits between them.
+const COILS: u8 = 1 | 2 | 8 | 32
+
+// Its cues.
+const C_DUST: u8 = 1
+const C_BURST: u8 = 2
+const C_HISS: u8 = 3
+const C_THUD: u8 = 4
+const C_GULP: u8 = 5
+const C_SPIT: u8 = 6
+const C_SCREAM: u8 = 7
+const C_POP: u8 = 8
+const C_BLOOM: u8 = 9
+const C_ROAR: u8 = 10
+const C_RUMBLE: u8 = 11
+const C_LOCK: u8 = 12
+const C_ROCK: u8 = 13
+
+// `boss_state`: what it is up to.
+const W_ENTERS: u8 = 0
+const W_BURST: u8 = 1
+const W_SWEEP: u8 = 2
+const W_RAIN: u8 = 3
+const W_UNDER: u8 = 4
+const W_CLASHED: u8 = 5
+const W_DIES: u8 = 6
+
+// Where its bytes are in `boss_ram`: from 2 on, frames of dust and where, flowers, the middle of its bed.
+const W_DUST: u64 = 2
+const W_DUST_X: u64 = 3
+const W_BLOOM: u64 = 4
+const W_MID: u64 = 5
+
+fn worm_rig() -> rig.Rig {
+    rig.Rig {
+        boss: 0, name: "worm", wince: true, floor: WORM_FLOOR, acts: COILS, at: [0, 16, 20, 24, 28, 32, 36, 40],
+        stay: [("thorn_1", 44), ("thorn_2", 46), ("dust_1", 48), ("dust_2", 54), ("dust_3", 60), ("flower_1", 68), ("flower_2", 72), ("flower_3", 76)],
+    }
+}
+
+priv fn worm_bursting(chase: u8, wait: u8) -> Vec<rig.Step> {
+    [
+    rig.Step { pose: DEEP, frames: chase, vy: 40, ay: 2, flags: rig.REACH | rig.AIM | rig.FOLLOW, cue: C_DUST },
+    rig.Step { pose: DEEP, frames: wait, vy: 40, ay: 2, flags: rig.REACH, cue: C_LOCK },
+    rig.Step { pose: LEAP, frames: 72, vx: 20, vy: -104, ay: 44, flags: rig.TRAIL, hurts: COILS, soft: HEAD, cue: C_BURST },
+    rig.Step { pose: LEAP, frames: 28, vy: 48, flags: rig.TRAIL, hurts: COILS, cue: C_THUD },
+    ]
+}
+
+priv fn worm_sweeping(speed: i64, frames: u8) -> Vec<rig.Step> {
+    [
+    rig.Step { pose: DEEP, frames: 6, vy: 40, flags: rig.REACH, cue: C_RUMBLE },
+    rig.Step { pose: STAND, frames: 24, vy: -40, flags: rig.REACH, soft: HEAD, low: 18 },
+    rig.Step { pose: REAR, frames: 30, vx: -5, vy: -46, flags: rig.REACH, soft: HEAD, cue: C_HISS, low: 26 },
+    rig.Step { pose: PLOUGH, frames: frames, vx: speed, vy: -25, ay: 2, flags: rig.REACH | rig.SHAKE, hurts: HEAD, soft: HEAD, clash: HEAD },
+    rig.Step { pose: FLOP, frames: 12, vx: 14, vy: -9, ay: 2, flags: rig.REACH, soft: HEAD, cue: C_THUD },
+    rig.Step { pose: FLOP, frames: 46, vy: -9, flags: rig.REACH | rig.OPEN, soft: HEAD },
+    rig.Step { pose: GASP, frames: 12, vy: -11, flags: rig.REACH | rig.OPEN, soft: HEAD },
+    rig.Step { pose: FLOP, frames: 12, vy: -9, flags: rig.REACH | rig.OPEN, soft: HEAD },
+    rig.Step { pose: DEEP, frames: 34, vy: 56, flags: rig.REACH },
+    ]
+}
+
+priv fn worm_up(pose: u64, frames: u8, h: i64, cue: u8) -> rig.Step {
+    rig.Step { pose: pose, frames: frames, vy: h, flags: rig.REACH, soft: HEAD, cue: cue }
+}
+
+priv fn worm_ending(pose: u64, frames: u8, h: i64, cue: u8) -> rig.Step {
+    rig.Step { pose: pose, frames: frames, vy: h, flags: rig.REACH | rig.SHAKE, cue: cue }
+}
+
+priv fn worm(mut p: pepper.sm83.Asm) {
+    let r = worm_rig()
+    rig.next_bank(mut p)
+    rig.rig_tables(mut p, r)
+
+    rig.move_table(mut p, r, "enter", [
+        rig.Step { pose: DEEP, frames: 12, vy: 40, flags: rig.REACH | rig.SHAKE, cue: C_RUMBLE },
+        rig.Step { pose: DEEP, frames: 12, vy: 40, flags: rig.REACH | rig.SHAKE, cue: C_ROCK },
+        rig.Step { pose: STAND, frames: 30, vy: -46, flags: rig.REACH, soft: HEAD },
+        rig.Step { pose: REAR, frames: 16, vy: -58, flags: rig.REACH, soft: HEAD },
+        rig.Step { pose: ROAR, frames: 36, vy: -44, flags: rig.REACH | rig.SHAKE, soft: HEAD, cue: C_ROAR },
+        rig.Step { pose: DEEP, frames: 34, vy: 56, flags: rig.REACH },
+    ])
+    rig.move_table(mut p, r, "under", [rig.Step { pose: DEEP, frames: 26, vy: 56, flags: rig.REACH, low: 12 }])
+    rig.move_table(mut p, r, "burst", worm_bursting(14, 28))
+    let two = worm_bursting(14, 26)
+    for s in worm_bursting(10, 26) { two.push(s.clone()) }
+    rig.move_table(mut p, r, "burst_twice", two)
+    rig.move_table(mut p, r, "sweep", worm_sweeping(48, 50))
+    rig.move_table(mut p, r, "sweep_fast", worm_sweeping(60, 40))
+    rig.move_table(mut p, r, "clashed", [
+        rig.Step { pose: HURT, frames: 10, vx: -20, vy: -22, ay: 1, flags: rig.REACH, soft: HEAD },
+        rig.Step { pose: FLOP, frames: 10, vy: -9, ay: 2, flags: rig.REACH, soft: HEAD, cue: C_THUD },
+        rig.Step { pose: FLOP, frames: 72, vy: -9, flags: rig.REACH | rig.OPEN, soft: HEAD },
+        rig.Step { pose: DEEP, frames: 34, vy: 56, flags: rig.REACH },
+    ])
+    rig.move_table(mut p, r, "rain", [
+        rig.Step { pose: DEEP, frames: 6, vy: 40, flags: rig.REACH, cue: C_RUMBLE },
+        worm_up(TALL, 26, -78, 0), worm_up(GULP, 28, -62, C_GULP),
+        worm_up(SPIT, 10, -82, C_SPIT), worm_up(TALL, 16, -76, 0), worm_up(SPIT, 10, -82, C_SPIT), worm_up(TALL, 16, -76, 0), worm_up(SPIT, 10, -82, C_SPIT),
+        worm_up(TALL, 26, -76, 0), rig.Step { pose: DEEP, frames: 34, vy: 56, flags: rig.REACH },
+    ])
+    rig.move_table(mut p, r, "death", [
+        worm_ending(WRITHE, 12, -62, C_SCREAM), worm_ending(WRITHE + 1, 12, -72, 0), worm_ending(WRITHE, 12, -62, C_SCREAM), worm_ending(WRITHE + 1, 12, -72, 0),
+        rig.Step { pose: FALLS, frames: 16, vx: 6, vy: -10, ay: 2, flags: rig.REACH, cue: C_POP },
+        worm_ending(FALLS + 1, 16, -9, C_POP), worm_ending(FALLS + 2, 18, -9, C_POP), worm_ending(GONE, 200, -9, C_BLOOM),
+    ])
+    rig.rig_code(mut p, r)
+    rig.rock_in_front(mut p, "worm_rock", true)
+    rig.rock_in_front(mut p, "worm_no_rock", false)
+
+    p.label("worm_start")
+    p.load("boss_x")
+    p.op([0xC6, 8, 0x47, 0x0E, WORM_FLOOR + 56])
+    p.call("worm_begin")
+    // The bed is 12 cells of floor. Turned round, it starts two cells later.
+    p.load("room_flip")
+    p.test_a()
+    p.a(28)
+    p.when(.NZ) { p => p.a(60) }
+    p.store("rig_min")
+    p.add(168)
+    p.store("rig_max")
+    p.sub(84)
+    p.store_at("boss_ram", W_MID)
+    p.call("worm_face")
+    rig.play(mut p, r, "enter")
+    p.jump("worm_cue")
+
+    p.label("worm_think")
+    p.call("worm_rig")
+    p.load("rig_done")
+    p.test_a()
+    p.when(.NZ) { p => p.call("worm_choose") }
+    p.call("worm_cue")
+    // Where it comes apart, and where its weapon falls.
+    p.load("rig_x_2")
+    p.sub(8)
+    p.store("boss_x")
+    p.set("boss_y", WORM_FLOOR - 16)
+    p.jump("worm_parts")
+
+    // Towards the candle, whichever side that is.
+    p.label("worm_face")
+    p.load("rig_x_2")
+    p.op([0x47])
+    p.load("px")
+    p.op([0xC6, 8, 0xB8, 0x3E, 0, 0x8F])
+    p.store("rig_face")
+    p.ret()
+
+    // After anything it waits under the floor. Then it picks: never the same twice running, and a sweep at least every
+    // third time, as that is when its head lies down.
+    p.label("worm_choose")
+    p.load("boss_state")
+    p.cp(W_UNDER)
+    p.when(.NZ) { p =>
+        p.set("boss_state", W_UNDER)
+        rig.play(mut p, r, "under")
+        p.ret()
+    }
+    choose(mut p, "worm", W_BURST, W_SWEEP, W_RAIN)
+
+    p.label("worm_go_${W_BURST}")
+    p.a(W_BURST)
+    p.call("worm_note")
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        rig.play(mut p, r, "burst_twice")
+        p.ret()
+    }
+    rig.play(mut p, r, "burst")
+    p.ret()
+
+    // From the side with more room, so there is always space for a roll.
+    p.label("worm_go_${W_SWEEP}")
+    p.a(W_SWEEP)
+    p.call("worm_note")
+    p.op([0xAF])
+    p.store_at("boss_ram", SINCE)
+    p.a(84)
+    p.call("worm_away")
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        rig.play(mut p, r, "sweep_fast")
+        p.ret()
+    }
+    rig.play(mut p, r, "sweep")
+    p.ret()
+
+    p.label("worm_go_${W_RAIN}")
+    p.a(W_RAIN)
+    p.call("worm_note")
+    p.a(72)
+    p.call("worm_away")
+    rig.play(mut p, r, "rain")
+    p.ret()
+
+    // A pixels from the candle, on the side where more of the room is on screen, and never outside the picture.
+    p.label("worm_away")
+    p.op([0x57])
+    p.load("cam_x")
+    p.op([0x4F])
+    p.load("px")
+    p.op([0xC6, 8, 0x47, 0x91])
+    p.cp(80)
+    p.when_else(.NC, { p =>
+        // B = the candle, C = the left edge.
+        p.op([0x79, 0xC6, 20, 0x4F, 0x78, 0x92])
+        p.when(.C) { p => p.op([0xAF]) }
+        p.op([0xB9])
+        p.when(.C) { p => p.op([0x79]) }
+    }, { p =>
+        p.op([0x79, 0xC6, 140, 0x4F, 0x78, 0x82, 0xB9])
+        p.when(.NC) { p => p.op([0x79]) }
+    })
+    p.op([0x47])
+    p.load("rig_min")
+    p.op([0xB8])
+    p.when(.NC) { p => p.op([0x47]) }
+    p.load("rig_max")
+    p.op([0xB8])
+    p.when(.C) { p => p.op([0x47]) }
+    p.op([0x78])
+    p.store("rig_x_2")
+    p.jump("worm_face")
+
+    // The frame's cue: a sound, dust, thorns.
+    p.label("worm_cue")
+    p.load("rig_cue")
+    p.test_a()
+    p.ret_if(.Z)
+    rig.on(mut p, C_DUST) { p =>
+        // It turns to where there is more room, for its leap.
+        p.load_at("boss_ram", W_MID)
+        p.op([0x47])
+        p.load("rig_x_2")
+        p.op([0xB8, 0x3F, 0x3E, 0, 0x8F])
+        p.store("rig_face")
+        dust(mut p, 48)
+        rig.say(mut p, "worm_burst")
+    }
+    rig.on(mut p, C_BURST) { p =>
+        dust(mut p, 15)
+        p.set("shake", 8)
+        p.call("say_slam")
+    }
+    rig.on(mut p, C_THUD) { p =>
+        dust(mut p, 15)
+        p.set("shake", 8)
+        p.call("say_slam")
+    }
+    // The rock takes half a frame, so not on the frame the fight starts.
+    rig.on(mut p, C_ROCK) { p => p.call("worm_rock") }
+    rig.on(mut p, C_RUMBLE) { p => dust(mut p, 30) }
+    // It has settled on a spot. Its path for the leap starts there.
+    rig.on(mut p, C_LOCK) { p => p.call("worm_hang") }
+    rig.on(mut p, C_HISS) { p => rig.say(mut p, "worm_sweep") }
+    rig.on(mut p, C_GULP) { p => rig.say(mut p, "thorn_rain") }
+    rig.on(mut p, C_ROAR) { p => rig.say(mut p, "phase") }
+    rig.on(mut p, C_SPIT) { p => p.call("worm_thorns") }
+    rig.on(mut p, C_SCREAM) { p => rig.say(mut p, "stagger") }
+    rig.on(mut p, C_POP) { p =>
+        p.call("worm_shards")
+        p.call("say_slam")
+    }
+    rig.on(mut p, C_BLOOM) { p =>
+        p.a(1)
+        p.store_at("boss_ram", W_BLOOM)
+        // Nothing of it is left behind the floor.
+        p.call("worm_no_rock")
+        rig.say(mut p, "ability")
+    }
+    p.ret()
+
+    // Three thorns fall from the ceiling: one on the candle, one each side.
+    p.label("worm_thorns")
+    p.op([0x3E, 212])
+    for _ in 0..3u64 {
+        p.op([0xF5])
+        p.call("random")
+        p.op([0xE6, 7, 0x47, 0xF1, 0xF5, 0x80, 0x47])
+        p.load("px")
+        p.op([0x80, 0x47])
+        p.load("rig_min")
+        p.op([0xD6, 8, 0xB8])
+        p.when(.NC) { p => p.op([0x47]) }
+        p.load("rig_max")
+        p.op([0xB8])
+        p.when(.C) { p => p.op([0x47]) }
+        p.op([0x0E, 18, 0x11, 4, 0])
+        p.a(pepper.knight.GLOB)
+        p.call("throw")
+        p.when(.Z) { p => p.op([0x7D, 0xC6, 8, 0x6F, 0x36, rig.tile(3, 44), 0x2C, 0x36, pepper.knight.DANGER]) }
+        p.op([0xF1, 0xC6, 48])
+    }
+    p.ret()
+
+    p.label("worm_shards")
+    for i in [2u64, 5, 7] {
+        p.load_at("rig_parts", i * 8 + 1)
+        p.sub(8)
+        p.store("fx_x")
+        p.store("qx")
+        p.load_at("rig_parts", i * 8 + 3)
+        p.cp(WORM_FLOOR - 8)
+        p.when(.C) { p =>
+            p.sub(8)
+            p.store("fx_y")
+            p.store("qy")
+            p.set("fx_kind", 3)
+            p.call("add_fx")
+            p.call("burst")
+        }
+    }
+    p.ret()
+
+    // Struck, it shuts its eye. Laid out, it takes twice as much. A slash into the plough stops it dead.
+    p.label("worm_hit")
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        p.set("boss_state", W_CLASHED)
+        rig.play(mut p, r, "clashed")
+        p.ret()
+    }
+    p.set("rig_wince", 8)
+    p.load("rig_flags")
+    p.and(rig.OPEN)
+    p.when(.NZ) { p => p.op([0xCB, 0x20]) }
+    p.op([0x7A, 0xB7])
+    p.load("rig_x_2")
+    p.when_else(.Z, { p => p.op([0x3C, 0x3C]) }, { p => p.op([0x3D, 0x3D]) })
+    p.store("rig_x_2")
+    p.ret()
+
+    p.label("worm_wince")
+    p.op([0x3D])
+    p.store("rig_wince")
+    p.load("rig_face")
+    p.op([0x87, 0xC6, 32, 0x47])
+    p.load("rig_look")
+    p.op([0x80, 0x47])
+    p.ret()
+
+    p.label("worm_over")
+    p.set("boss_state", W_DIES)
+    p.op([0xAF])
+    p.store("rig_wince")
+    rig.play(mut p, r, "death")
+    p.jump("worm_cue")
+
+    p.label("worm_draw")
+    // `think` stops at the last blow, and it still has to fall.
+    p.load("boss_state")
+    p.cp(W_DIES)
+    p.when(.Z) { p =>
+        p.call("worm_rig")
+        p.call("worm_cue")
+    }
+    // Dust at the hole: three pictures in turn.
+    p.load_at("boss_ram", W_DUST)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store_at("boss_ram", W_DUST)
+        p.load_at("boss_ram", W_DUST_X)
+        p.store("rig_dx")
+        p.load("boss_state")
+        p.cp(W_BURST)
+        p.when(.Z) { p =>
+            // While it follows you the dust does too.
+            p.load("rig_flags")
+            p.and(rig.FOLLOW)
+            p.when(.NZ) { p =>
+                p.load("rig_x_2")
+                p.store("rig_dx")
+                p.store_at("boss_ram", W_DUST_X)
+            }
+        }
+        p.load("frame")
+        p.op([0x0F, 0x0F, 0xE6, 3])
+        for k in 1..3u8 {
+            p.cp(k)
+            p.when(.Z) { p =>
+                rig.in_front(mut p, worm_rig(), "dust_${k + 1}", WORM_FLOOR, pepper.knight.DANGER)
+                p.jump("worm_dusted")
+            }
+        }
+        rig.in_front(mut p, worm_rig(), "dust_1", WORM_FLOOR, pepper.knight.DANGER)
+        p.label("worm_dusted")
+    }
+    p.load_at("boss_ram", W_BLOOM)
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3C])
+        p.when(.Z) { p => p.a(255) }
+        p.store_at("boss_ram", W_BLOOM)
+        // Three flowers open one after another where it lay.
+        for k in 0..3u8 {
+            p.load("rig_x_2")
+            p.op([if k == 1 { 0xC6 } else { 0xD6 }, [16u8, 14, 42][k.to_u64()]])
+            p.store("rig_dx")
+            for open in 0..3u8 {
+                let from = 4 + k * 8 + open * 7
+                p.load_at("boss_ram", W_BLOOM)
+                p.cp(from)
+                p.when(.NC) { p =>
+                    if open < 2 { p.cp(from + 7) } else { p.op([0x37]) }
+                    p.when(.C) { p =>
+                        rig.ready(mut p, worm_rig(), "flower_${open + 1}")
+                        p.a(WORM_FLOOR)
+                        p.call("worm_sprites")
+                    }
+                }
+            }
+        }
+        p.ret()
+    }
+    p.call("worm_draw_all")
+    p.ret()
+}
+
+/// Dust where it is, for so many frames.
+priv fn dust(mut p: pepper.sm83.Asm, frames: u8) {
+    p.a(frames)
+    p.store_at("boss_ram", W_DUST)
+    p.load("rig_x_2")
+    p.store_at("boss_ram", W_DUST_X)
+}

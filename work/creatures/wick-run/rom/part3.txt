@@ -1,0 +1,918 @@
+
+// ---- the switchable bank ----
+
+/// Code and tables, about 8 KiB with the full pool, in whichever bank is being written. Call `memory` and `player` first.
+/// `ready` has a bit for each weapon the engine can play: others are never offered. `kept` names more variables to save
+/// and load with the run, such as the hero's health, each with its size.
+pub fn data(mut p: pepper.sm83.Asm, places: [Place], ready: u64, kept: [(str, u64)]) {
+    let bank = p.rom.len() / pepper.sm83.BANK_SIZE
+    assert bank > 0
+    // Two in hand, and three more for the chandler's shelf.
+    let choices: u64 = 0
+    for i in 0..16u64 { choices += (FIRST_POOL & ready) >> i & 1 }
+    assert choices >= 5
+    p.label("run_far_data")
+    emit_dice(mut p)
+    emit_builder(mut p)
+    emit_answers(mut p, places)
+    emit_doors(mut p)
+    emit_prizes(mut p)
+    emit_events(mut p)
+    emit_ends(mut p)
+    emit_save(mut p, kept)
+    emit_tables(mut p, places, ready)
+    p.label("run_data_end")
+    assert p.rom.len() <= (bank + 1) * pepper.sm83.BANK_SIZE
+}
+
+priv fn emit_dice(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; A = the next random byte. Keeps the rest. Four bytes of shift register, with shifts of 3, 2 and 5 because those
+        ; go through all 2^32-1 states before repeating. Most others don't.
+        rx_random:
+            push hl
+            push bc
+            ld hl,run_rng
+            ld a,[hl+]
+            ld b,a
+            add a
+            add a
+            add a
+            xor b
+            ld b,a
+            ld a,[hl-]
+            ld [hl+],a
+            inc hl
+            ld a,[hl-]
+            ld [hl+],a
+            inc hl
+            ld a,[hl-]
+            ld [hl+],a
+            ld c,a
+            srl a
+            srl a
+            xor c
+            xor b
+            ld c,a
+            ld a,b
+            swap a
+            srl a
+            and 7
+            xor c
+            ld [hl],a
+            pop bc
+            pop hl
+            ret
+
+        ; A = 0 to B-1. Overwrites C.
+        rx_below:
+            call rx_random
+            push hl
+            push de
+            ld e,a
+            ld d,0
+            ld hl,0
+            ld c,8
+        .bit:
+            add hl,hl
+            rlc b
+            jp nc,.next
+            add hl,de
+        .next:
+            dec c
+            jp nz,.bit
+            ld a,h
+            pop de
+            pop hl
+            ret
+
+        ; Starts the dice again from the run's seed. A picks one of 256 separate rolls of it. Overwrites BC and HL.
+        rx_stream:
+            ld c,a
+            ld hl,run_rng
+            ld a,[run_seed]
+            ld [hl+],a
+            ld a,[run_seed+1]
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            ld [hl],0x6D
+            ld b,12
+        .warm:
+            call rx_random
+            dec b
+            jp nz,.warm
+            ret
+
+        ; Shuffles E bytes at HL.
+        rx_shuffle:
+            ld a,e
+            cp 2
+            ret c
+            ld b,e
+            call rx_below
+            push hl
+            ld c,a
+            ld b,0
+            add hl,bc
+            ld b,h
+            ld c,l
+            pop hl
+            push hl
+            dec e
+            ld d,0
+            add hl,de
+            ld a,[bc]
+            ld d,a
+            ld a,[hl]
+            ld [bc],a
+            ld [hl],d
+            pop hl
+            jp rx_shuffle
+
+        ; B bytes from HL to DE.
+        rx_copy:
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            dec b
+            jp nz,rx_copy
+            ret
+
+        ; Fills B bytes at HL with A.
+        rx_fill_bytes:
+            ld [hl+],a
+            dec b
+            jp nz,rx_fill_bytes
+            ret
+
+        ; A = 1 shifted left by the low three bits of A. Overwrites HL.
+        rx_bit:
+            and 7
+            get run_bits
+            ret
+    ")
+    p.data("run_bits", [1, 2, 4, 8, 16, 32, 64, 128])
+}
+
+/// Fills `run_nodes` from the seed, the area and what was held at its door. Eight bytes a node: kind, room, flip, then the
+/// sides to enter, leave and turn off by, the room's number within the area, and how far the search got.
+priv fn emit_builder(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; HL = node A.
+        rx_node:
+            add a
+            add a
+            add a
+            at run_nodes
+            ret
+
+        ; HL = entry A of the table of eight-byte rows whose address is in BC.
+        rx_row_at:
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,bc
+            ret
+
+        rx_build:
+            clr run_canned
+            ld a,[run_area]
+            ld bc,run_areas
+            add a
+            call rx_row_at
+            ld de,run_a
+            ld b,16
+            call rx_copy
+            ld a,[run_had]
+            and $DASH
+            ld hl,run_plain
+            jp z,.setup
+            ld hl,run_dash
+        .setup:
+            ld a,[hl+]
+            ld [run_setup],a
+            ld a,[hl]
+            ld [run_setup+1],a
+            ld a,[run_area]
+            call rx_stream
+
+            ; Nodes start as the graph's kinds, with no room.
+            ld hl,run_slots
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+            ld de,run_nodes
+            ld c,$MOST_NODES
+        .node:
+            ld a,[hl]
+            ld [de],a
+            inc de
+            ld b,7
+            ld a,0xFF
+        .blank:
+            ld [de],a
+            inc de
+            dec b
+            jp nz,.blank
+            push bc
+            ld bc,8
+            add hl,bc
+            pop bc
+            dec c
+            jp nz,.node
+
+            ld hl,run_used
+            ld b,$MOST_ROOMS
+            ld a,0
+            call rx_fill_bytes
+            ; Shuffle the rooms of each kind among themselves.
+            ld hl,run_order
+        .count:
+            ld [hl+],a
+            inc a
+            cp $MOST_ROWS
+            jp nz,.count
+            ld hl,run_ranges
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+        .range:
+            ld a,[hl+]
+            ld c,a
+            ld a,[hl+]
+            or a
+            jp z,.shuffled
+            push hl
+            ld e,a
+            ld a,c
+            at run_order
+            call rx_shuffle
+            pop hl
+            jp .range
+
+        .shuffled:
+            ; The start of the setup: how strictly doors face, sides of the side rooms, how many plans.
+            call rx_setup
+            ld a,[hl+]
+            ld [run_loose],a
+            ld a,[hl+]
+            ld [run_mask_t],a
+            ld a,[hl+]
+            ld [run_mask_r],a
+            ld a,[hl+]
+            ld d,a
+            ld e,[hl]
+            add e
+            jp z,rx_canned
+            ; D plans without a chandler come first, then E with one. He is one of two doors out of four, so half the forks.
+            ld b,2
+            call rx_below
+            or a
+            jp z,.no_shop
+            ld a,[run_knew]
+            and $MET_CHANDLER
+            jp z,.no_shop
+            ld a,e
+            or a
+            jp nz,.shop
+        .no_shop:
+            ld a,d
+            or a
+            jp z,.shop
+            ld b,a
+            ld d,0
+            jp .pick
+        .shop:
+            ld b,e
+        .pick:
+            call rx_below
+            add d
+            ; Plans are three bytes each and follow the ways in and the finished answer.
+            ld c,a
+            ld b,0
+            inc hl
+            add hl,bc
+            add hl,bc
+            add hl,bc
+            ld a,[run_end]
+            ld c,a
+            add hl,bc
+            add hl,bc
+            call rx_plan
+            clr run_slot
+            ld a,$PATIENCE
+            ld [run_left],a
+
+        ; A new slot: try the shuffled rooms from the first.
+        rx_fill:
+            ld a,[run_slot]
+            ld hl,run_end
+            cp [hl]
+            jp z,rx_side_rooms
+            clr run_cursor
+
+        ; What this slot asks of a room.
+        rx_ask:
+            ld a,[run_slot]
+            call rx_node
+            ld a,[hl]
+            cp $CHANDLER
+            ld a,$SHOP_SLOT
+            jp z,.row
+            ld a,[run_slot]
+        .row:
+            call rx_slot
+            inc hl
+            ld a,[hl+]
+            ld [run_first],a
+            ld a,[hl+]
+            ld [run_many],a
+            ld a,[hl+]
+            ld [run_want],a
+            ld a,[run_had]
+            and $DASH
+            or [hl]
+            cpl
+            ld [run_deny],a
+            ; Side doors are few, so keep them for a slot further on that has to have one.
+            clr run_keep
+            ld a,[run_plan+1]
+            call .spare
+            ld a,[run_plan+2]
+            call .spare
+            ; The sides to come in by, as bits: those that suit the way out of the room before.
+            ld a,0x0F
+            ld [run_ask],a
+            ld [run_match],a
+            ld a,[run_slot]
+            or a
+            jp z,rx_try
+            ld b,a
+            ld a,[run_fork]
+            ld c,a
+            ld a,b
+            sub c
+            cp 2
+            jp z,.second
+            cp 3
+            jp z,.rejoin
+            ld a,b
+            dec a
+            call rx_beyond
+        .asked:
+            ld [run_ask],a
+            jp rx_try
+        .rejoin:
+            ; Both doors of the fork lead here.
+            ld a,c
+            inc a
+            call rx_beyond
+            ld d,a
+            ld a,[run_slot]
+            dec a
+            call rx_beyond
+            and d
+            jp .asked
+        .second:
+            ; The fork's other door. Where this room lets out must suit the same next room as the first.
+            ld a,c
+            inc a
+            call rx_beyond
+            ld [run_match],a
+            ld a,[run_fork]
+            call rx_node
+            ld bc,5
+            add hl,bc
+            ld a,[hl]
+            call rx_facing
+            jp .asked
+
+        ; Sets `run_keep` if slot A is a host still to come, and of the same kind as this slot.
+        .spare:
+            ld hl,run_slot
+            ld b,[hl]
+            cp 0xFF
+            ret z
+            cp b
+            ret c
+            ret z
+            call rx_node
+            ld d,[hl]
+            ld a,b
+            call rx_node
+            ld a,[hl]
+            cp d
+            ret nz
+            ld a,1
+            ld [run_keep],a
+            ret
+
+        ; A = the sides that suit the way out of node A.
+        rx_beyond:
+            call rx_node
+            ld bc,4
+            add hl,bc
+            ld a,[hl]
+
+        ; A = bits of the sides a room may be entered by after leaving another by side A. Overwrites HL.
+        rx_facing:
+            ld h,a
+            ld a,[run_loose]
+            cp $NOT_BACK
+            ld a,h
+            jp z,.not_back
+            jp nc,.any
+            xor 1
+            jp rx_bit
+        .not_back:
+            call rx_bit
+            xor 0x0F
+            ret
+        .any:
+            ld a,0x0F
+            ret
+
+        ; The next room in the shuffled list for this slot, or back a slot when there are none.
+        rx_try:
+            ld hl,run_cursor
+            ld a,[run_many]
+            cp [hl]
+            jp z,rx_back
+            ld a,[hl]
+            inc [hl]
+            ld hl,run_first
+            add [hl]
+            get run_order
+            ld e,a
+            call rx_row
+            inc hl
+            inc hl
+            ; HL runs along enter, leave, side, number, needs, side needs. Most rooms fail on the first.
+            ld a,[hl]
+            push hl
+            call rx_bit
+            ld hl,run_ask
+            and [hl]
+            pop hl
+            jp z,rx_try
+            ld a,e
+            ld [run_row],a
+            push hl
+            ld hl,run_left
+            dec [hl]
+            pop hl
+            jp z,rx_canned
+            inc hl
+            ld a,[hl+]
+            ld b,a
+            ld a,[run_want]
+            cp 0xFF
+            jp z,.wanted
+            cp b
+            jp nz,rx_try
+        .wanted:
+            ld a,[hl+]
+            ld c,a
+            ld a,[hl+]
+            ld e,a
+            ld a,[run_deny]
+            and [hl]
+            jp nz,rx_try
+            inc hl
+            ld d,[hl]
+            ld a,e
+            get run_used
+            or a
+            jp nz,rx_try
+            ld a,c
+            cp 0xFF
+            jp z,.common
+            ld a,[run_keep]
+            or a
+            jp z,.common
+            ld a,[run_slot]
+            ld hl,run_plan+1
+            cp [hl]
+            jp z,.common
+            inc hl
+            cp [hl]
+            jp nz,rx_try
+        .common:
+
+            ; Look ahead: can what follows be entered from here?
+            ld a,[run_slot]
+            ld e,a
+            ld hl,run_fork
+            sub [hl]
+            jp nz,.straight
+            inc e
+            inc e
+            ld a,c
+            call rx_leads_on
+            jp z,rx_try
+            dec e
+            dec e
+            xor a
+        .straight:
+            inc e
+            cp 1
+            jp nz,.one
+            inc e
+        .one:
+            ld a,b
+            call rx_leads_on
+            jp z,rx_try
+
+            ; Does a side door have to be here?
+            ld a,[run_slot]
+            ld b,a
+            ld a,[run_plan+1]
+            cp b
+            jp nz,.trial
+            ld a,[run_lock_t]
+            ld e,a
+            ld a,[run_mask_t]
+            call rx_holds
+            jp z,rx_try
+        .trial:
+            ld a,[run_plan+2]
+            cp b
+            jp nz,.take
+            ld a,[run_lock_r]
+            ld e,a
+            ld a,[run_mask_r]
+            call rx_holds
+            jp z,rx_try
+        .take:
+            ld a,[run_slot]
+            ld e,a
+            ld a,[run_row]
+            call rx_place
+            get run_used
+            ld [hl],1
+            ; Remember how far the list was read, in case of coming back.
+            inc de
+            ld a,[run_cursor]
+            ld [de],a
+            ld hl,run_slot
+            inc [hl]
+            jp rx_fill
+
+        rx_back:
+            ld hl,run_slot
+            ld a,[hl]
+            or a
+            jp z,rx_canned
+            dec [hl]
+            dec a
+            call rx_node
+            ld bc,6
+            add hl,bc
+            ld a,[hl]
+            inc hl
+            ld b,[hl]
+            get run_used
+            ld [hl],0
+            ld a,b
+            ld [run_cursor],a
+            jp rx_ask
+
+        ; The answer worked out beforehand, one byte a slot.
+        rx_canned:
+            ld a,1
+            ld [run_canned],a
+            call rx_setup
+            ld bc,5
+            add hl,bc
+            ld a,[run_end]
+            ld c,a
+            add hl,bc
+            push hl
+            add hl,bc
+            call rx_plan
+            pop hl
+            ld e,0
+        .slot:
+            ld a,[hl+]
+            push hl
+            push de
+            call rx_place
+            pop de
+            pop hl
+            inc e
+            ld a,[run_end]
+            cp e
+            jp nz,.slot
+
+        ; The rooms behind the side doors, now their hosts are known.
+        rx_side_rooms:
+            ld a,[run_plan+1]
+            ld b,a
+            ld a,[run_treasure]
+            call .side
+            ld a,[run_plan+2]
+            ld b,a
+            ld a,[run_trial]
+            call .side
+            jp rx_weapons
+        .side:
+            ld e,a
+            ld a,b
+            cp 0xFF
+            ret z
+            call rx_node
+            ld bc,5
+            add hl,bc
+            ld a,[hl]
+            call rx_facing
+            ld d,a
+            ld a,e
+            call rx_slot
+            inc hl
+            ld a,[hl+]
+            ld c,a
+            ld b,[hl]
+        .look:
+            push bc
+            ld a,c
+            get run_order
+            ld [run_row],a
+            call rx_row
+            inc hl
+            inc hl
+            ld a,[hl]
+            call rx_bit
+            and d
+            jp nz,.found
+            pop bc
+            inc c
+            dec b
+            jp nz,.look
+            ret
+        .found:
+            pop bc
+            ld a,[run_row]
+
+        ; Puts room row A in node E. Returns the room's number within the area.
+        rx_place:
+            call rx_row
+            push hl
+            ld a,e
+            call rx_node
+            inc hl
+            ld d,h
+            ld e,l
+            pop hl
+            ld b,6
+            call rx_copy
+            dec de
+            ld a,[de]
+            ret
+
+        rx_row:
+            ld hl,run_rows
+            ld c,[hl]
+            inc hl
+            ld b,[hl]
+            jp rx_row_at
+        rx_slot:
+            ld hl,run_slots
+            ld c,[hl]
+            inc hl
+            ld b,[hl]
+            jp rx_row_at
+        rx_setup:
+            ld hl,run_setup
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+            ret
+
+        ; NZ when slot E can be entered after leaving by side A, or there is no slot E. Keeps BC and DE.
+        rx_leads_on:
+            push af
+            ld hl,run_end
+            ld a,e
+            cp [hl]
+            jp nc,.end
+            pop af
+            push de
+            call rx_facing
+            ld hl,run_match
+            and [hl]
+            ld d,a
+            call rx_setup
+            ld a,e
+            add 5
+            add l
+            ld l,a
+            ld a,h
+            adc 0
+            ld h,a
+            ld a,[hl]
+            and d
+            pop de
+            ret
+        .end:
+            pop af
+            or 1
+            ret
+
+        ; NZ when a room with side door C, asking for D, can hold one that E opens and that leads to a side in A.
+        rx_holds:
+            ld h,a
+            ld a,e
+            cpl
+            and d
+            jp nz,.no
+            ld a,c
+            cp 0xFF
+            ret z
+            ld d,h
+            call rx_facing
+            and d
+            ret
+        .no:
+            xor a
+            ret
+
+        ; Takes the three bytes at HL as the plan, and decides what the fork's doors pay.
+        rx_plan:
+            ld de,run_plan
+            ld b,3
+            call rx_copy
+            ld a,[run_fork]
+            cp $NO_FORK
+            ret z
+            inc a
+            call rx_node
+            ld d,h
+            ld e,l
+            ; D and E lead to the two rooms, which are fights unless the chandler has one.
+            ld bc,8
+            add hl,bc
+            ld a,$FIGHT
+            ld [hl],a
+            ld [de],a
+            ; B and C = two different ones of what has been met: weapon, oil and forge, or at first a weapon and wax.
+            push de
+            push hl
+            ld b,2
+            ld de,run_first_pays
+            ld a,[run_knew]
+            and $MET_OILS
+            jp z,.deal
+            ld de,run_fork_pays
+            ld a,[run_knew]
+            and $MET_FORGE
+            jp z,.deal
+            inc b
+        .deal:
+            call rx_below
+            ld l,a
+            ld h,b
+            dec b
+            call rx_below
+            inc a
+            add l
+            cp h
+            jp c,.second
+            sub h
+        .second:
+            call .pay
+            push af
+            ld a,l
+            call .pay
+            ld b,a
+            pop af
+            ld c,a
+            pop hl
+            pop de
+            ld a,[run_plan]
+            or a
+            jp z,.done
+            cp 1
+            ld a,$CHANDLER
+            jp z,.first
+            ld [hl],a
+            ld c,$PAYS_SHOP
+            jp .done
+        .first:
+            ld [de],a
+            ld b,$PAYS_SHOP
+        .done:
+            ld a,b
+            ld [run_pays],a
+            ld a,c
+            ld [run_pays+1],a
+            ret
+        ; A = entry A of the table at DE.
+        .pay:
+            push hl
+            ld l,a
+            ld h,0
+            add hl,de
+            ld a,[hl]
+            pop hl
+            ret
+
+        ; The area's weapons in a shuffled order: those not in hand at its door, then the two that were.
+        rx_weapons:
+            ld a,[run_area]
+            add 8
+            call rx_stream
+            call rx_random
+            and 7
+            get run_treasures
+            ld b,$MET_OILS
+            cp $PAYS_OIL
+            jp z,.new
+            ld b,$MET_TRIALS
+            cp $PAYS_SHARD
+            jp nz,.old
+        .new:
+            ld c,a
+            ld a,[run_knew]
+            and b
+            ld a,c
+            jp nz,.old
+            ld a,$PAYS_WAX
+        .old:
+            ld [run_pays+2],a
+            ld hl,run_list
+            xor a
+        .each:
+            ld [hl+],a
+            inc a
+            cp 16
+            jp nz,.each
+            ld hl,run_list
+            ld e,16
+            call rx_shuffle
+            ld de,run_list
+            ld bc,run_list
+            ld a,16
+            ld [run_index],a
+        .keep:
+            ld a,[de]
+            ld hl,run_held
+            cp [hl]
+            jp z,.skip
+            inc hl
+            cp [hl]
+            jp z,.skip
+            ld hl,run_pool
+            call rx_in_set
+            jp z,.skip
+            ld a,[de]
+            ld [bc],a
+            inc bc
+        .skip:
+            inc de
+            ld hl,run_index
+            dec [hl]
+            jp nz,.keep
+            ld a,[run_held]
+            ld [bc],a
+            inc bc
+            ld a,[run_held+1]
+            ld [bc],a
+            ld hl,run_list
+            ld a,c
+            sub l
+            inc a
+            ld [run_list_all],a
+            dec a
+            dec a
+            ld [run_list_fresh],a
+            ret
+
+        ; NZ when number A is in the two bytes of bits at HL. Overwrites A and HL.
+        rx_in_set:
+            cp 8
+            jp c,.low
+            inc hl
+        .low:
+            push de
+            ld d,[hl]
+            call rx_bit
+            and d
+            pop de
+            ret
+        ; Puts number A in the set at HL.
+        rx_add_to_set:
+            cp 8
+            jp c,.low
+            inc hl
+        .low:
+            push hl
+            call rx_bit
+            pop hl
+            or [hl]
+            ld [hl],a
+            ret
+    ")
+}

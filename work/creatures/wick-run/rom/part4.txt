@@ -1,0 +1,710 @@
+
+/// Everything the engine reads about the current node, worked out from `run_nodes` and the state of the run.
+priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
+    code(mut p, "
+        rx_look:
+            ld a,[run_node]
+            call rx_node
+            ld de,run_kind
+            ld b,6
+            call rx_copy
+            ; How hard it is here tonight.
+            ld a,[run_area]
+            cp $OPENING_AREA
+            jp nz,.hard
+            xor a
+        .hard:
+            add a
+            add a
+            ld hl,run_night
+            add [hl]
+            add a
+            add a
+            at run_hardships
+            ld de,run_hard
+            ld b,4
+            call rx_copy
+            call rx_choices
+            call rx_open_gates
+
+            ld hl,run_exits
+            ld a,$SHUT
+            ld b,4
+            call rx_fill_bytes
+            xor a
+            ld b,8
+            call rx_fill_bytes
+            ld a,[run_area]
+            or a
+            jp z,.crossing
+            ; The way back. A side room's two doors both lead to its host.
+            ld a,[run_node]
+            call rx_before
+            ld d,a
+            ld e,0
+            ld a,[run_enter]
+            call rx_door
+            ld a,[run_node]
+            ld hl,run_treasure
+            cp [hl]
+            jp z,.side_room
+            inc hl
+            cp [hl]
+            jp z,.side_room
+            call rx_after
+            ld a,[run_leave]
+            call rx_door
+            call rx_beside
+            ld a,[run_side]
+            call rx_door
+            jp .paid
+        .side_room:
+            ld a,[run_leave]
+            ld hl,run_enter
+            cp [hl]
+            call nz,rx_door
+            jp .paid
+        .crossing:
+            ld a,[run_node]
+            ld b,a
+            add a
+            add b
+            at run_crossing
+            ld a,[run_enter]
+            call .way
+            ld a,[run_leave]
+            call .way
+            ld a,[run_side]
+            call .way
+        .paid:
+            ld a,[run_node]
+            call rx_reward
+            ld [run_reward],a
+            call rx_offers
+
+            ; The forge is lit where it is the prize, and once in every rest room.
+            ld b,1
+            ld a,[run_reward]
+            cp $PAYS_FORGE
+            jp z,.forge
+            ld a,[run_kind]
+            cp $REST
+            jp nz,.cold
+            ld a,[run_met]
+            and $MET_FORGE
+            jp z,.cold
+            ld a,[run_prize]
+            and $FORGE_USED
+            jp z,.forge
+        .cold:
+            ld b,0
+        .forge:
+            ld a,b
+            ld [run_forge_open],a
+
+            ; Your smoke waits in the lamp room of the area where you fell.
+            ld b,0
+            ld a,[run_kind]
+            cp $LAMP
+            jp nz,.smoke
+            ld a,[run_area]
+            ld hl,run_smoke_area
+            cp [hl]
+            jp nz,.smoke
+            inc b
+        .smoke:
+            ld a,b
+            ld [run_smoke_here],a
+            ret
+        ; The next way in the table, on side A. Gates of areas whose lamps are dark are locked.
+        .way:
+            ld c,a
+            ld a,[hl+]
+            ld d,a
+            ld e,0
+            push hl
+            bit 7,a
+            jp z,.open
+            call rx_bit
+            ld hl,run_gates
+            and [hl]
+            jp nz,.open
+            ld e,$DARK_LAMP
+        .open:
+            ld a,c
+            call rx_door
+            pop hl
+            ret
+
+        ; Puts exit D with lock E on side A. The sign over it is what the room beyond pays, if you haven't been.
+        rx_door:
+            cp 4
+            ret nc
+            ld c,a
+            at run_exits
+            ld [hl],d
+            ld a,c
+            at run_locks
+            ld [hl],e
+            ld a,d
+            bit 7,a
+            ret nz
+            push de
+            push bc
+            call rx_reward
+            pop bc
+            pop de
+            ld b,a
+            ld a,c
+            at run_signs
+            ld [hl],b
+            ret
+
+        ; A = the node before node A, or SHUT.
+        rx_before:
+            ld c,a
+            ld hl,run_treasure
+            cp [hl]
+            ld a,[run_plan+1]
+            ret z
+            ld a,c
+            inc hl
+            cp [hl]
+            ld a,[run_plan+2]
+            ret z
+            ld a,[run_kind]
+            cp $REST
+            jp z,.none
+            ld a,c
+            or a
+            jp z,.none
+            ld hl,run_fork
+            sub [hl]
+            cp 2
+            jp z,.fork
+            cp 3
+            jp z,.rejoin
+            ld a,c
+            dec a
+            ret
+        .rejoin:
+            ld a,[run_branch]
+            cp 2
+            ld a,[hl]
+            jp nz,.first
+            inc a
+        .first:
+            inc a
+            ret
+        .fork:
+            ld a,[hl]
+            ret
+        .none:
+            ld a,$SHUT
+            ret
+
+        ; D = where the way on leads, E = what locks it.
+        rx_after:
+            ld e,0
+            ld a,[run_kind]
+            cp $REST
+            jp z,.rest
+            cp $BOSS
+            jp nz,.lit
+            ; Nobody leaves an arena while its Great Lamp is dark.
+            ld a,[run_area]
+            call rx_bit
+            ld hl,lit
+            and [hl]
+            jp nz,.lit
+            ld e,$DARK_LAMP
+        .lit:
+            ld a,[run_node]
+            ld c,a
+            call rx_reward
+            cp $PAYS_ABILITY
+            jp nz,.free
+            ; Nor a shrine without its gift, because the way on may need it.
+            call rx_area_ability
+            ld e,a
+        .free:
+            ld a,c
+            inc a
+            ld d,a
+            ld hl,run_end
+            cp [hl]
+            jp z,.last
+            ld hl,run_fork
+            ld a,c
+            sub [hl]
+            jp z,.fork
+            dec a
+            ret nz
+            inc d
+            ret
+        .fork:
+            ld a,[run_branch]
+            cp 2
+            ret nz
+        .shut:
+            ld d,$SHUT
+            ret
+        .last:
+            ld a,[run_area]
+            cp $OPENING_AREA
+            jp nz,.shut
+            ld d,$TO_AREA
+            ret
+        .rest:
+            ld a,[run_options]
+            jp rx_to_area
+
+        ; The same for the second way out.
+        rx_beside:
+            ld e,0
+            ld d,$SHUT
+            ld a,[run_kind]
+            cp $REST
+            ld a,[run_options+1]
+            jp z,rx_to_area
+            ld a,[run_node]
+            ld b,a
+            ld hl,run_fork
+            cp [hl]
+            jp z,.fork
+            ld hl,run_plan+1
+            cp [hl]
+            jp z,.treasure
+            inc hl
+            cp [hl]
+            ret nz
+            ld a,[run_knew]
+            and $MET_TRIALS
+            ret z
+            ld a,[run_trial]
+            ld d,a
+            ld a,[run_lock_r]
+            jp .lock
+        .treasure:
+            ld a,[run_treasure]
+            ld d,a
+            ld a,[run_lock_t]
+        .lock:
+            ld hl,abilities
+            ld e,a
+            ld a,[hl]
+            cpl
+            and e
+            ld e,a
+            ret
+        .fork:
+            ld a,[run_branch]
+            cp 1
+            ret z
+            inc b
+            inc b
+            ld d,b
+            ret
+
+        rx_to_area:
+            ld d,a
+            cp $SHUT
+            ret z
+            or $TO_AREA
+            ld d,a
+            ret
+
+        ; A = the bit of the ability this area's shrine holds.
+        rx_area_ability:
+            ld a,[run_area]
+            dec a
+            jp rx_bit
+
+        ; A = what node A pays. Overwrites B and HL.
+        rx_reward:
+            ld b,a
+            get run_state
+            and $TAKEN
+            ld a,$PAYS_NOTHING
+            ret nz
+            ld a,b
+            ld hl,run_fork
+            sub [hl]
+            dec a
+            cp 2
+            jp nc,.plain
+            get run_pays
+            ret
+        .plain:
+            ld a,b
+            call rx_node
+            ld a,[hl]
+            cp $SHRINE
+            jp z,.shrine
+            cp $CROSSING
+            jp z,.crossing
+            cp $TREASURE
+            jp z,.treasure
+            get run_kind_pays
+            ret
+        .shrine:
+            call rx_area_ability
+            ld hl,abilities
+            and [hl]
+            ld a,$PAYS_WEAPON
+            ret nz
+            ld a,$PAYS_ABILITY
+            ret
+        .treasure:
+            ld a,[run_pays+2]
+            ret
+        .crossing:
+            ; Its first room offers two oils, and once you hold one, two old friends, to those who paid for them.
+            ld a,b
+            or a
+            ld a,$PAYS_NOTHING
+            ret nz
+            ld a,[run_up+$FIRST_OIL]
+            or a
+            jp z,.friends
+            ld a,[run_oils]
+            cp $NOTHING
+            ld a,$PAYS_OILS
+            ret z
+        .friends:
+            ld a,[run_up+$START_CHOICE]
+            or a
+            ret z
+            ld a,[run_list_fresh]
+            or a
+            ret z
+            ld a,$PAYS_START
+            ret
+
+        ; At a rest room, the areas its two doors lead to. Campaign rules 2 to 4.
+        rx_choices:
+            ld a,$NOTHING
+            ld [run_options],a
+            ld [run_options+1],a
+            ld a,[run_kind]
+            cp $REST
+            ret nz
+            ld de,run_options
+            ld a,[run_visited]
+            ld b,a
+            bit 4,b
+            jp nz,.after_mothwood
+            ld a,[run_area]
+            cp 1
+            ld c,4
+            jp nz,.add
+            ld c,2
+            bit 2,b
+            call z,.add
+            ld c,3
+            bit 3,b
+            call z,.add
+            ld a,[run_options]
+            inc a
+            ret nz
+            ld c,4
+        .add:
+            ld a,c
+            ld [de],a
+            inc de
+            ret
+        .after_mothwood:
+            ; Whatever is still dark and not yet tried, else the seal.
+            ld a,[lit]
+            or b
+            ld b,a
+            ld c,1
+        .dark:
+            ld a,c
+            call rx_bit
+            and b
+            call z,.add
+            inc c
+            ld a,c
+            cp 5
+            jp nz,.dark
+            ld a,[run_options]
+            inc a
+            ret nz
+            jp .add
+
+        ; Bits of the areas open from the Crossing: Rootwell, those whose lamp is lit, and Snuffer's Hall behind all four.
+        rx_open_gates:
+            ld a,[lit]
+            and 0x1E
+            cp 0x1E
+            jp nz,.sealed
+            or 0x20
+        .sealed:
+            or 2
+            ld [run_gates],a
+            ret
+
+        ; What is on offer here. Never what is in hand, and never two the same.
+        rx_offers:
+            ld hl,run_offer
+            ld a,$NOTHING
+            ld b,4
+            call rx_fill_bytes
+            ld a,[run_reward]
+            cp $PAYS_WEAPON
+            jp z,.weapon
+            cp $PAYS_CHOICE
+            jp z,.choice
+            cp $PAYS_SHOP
+            jp z,.shop
+            cp $PAYS_OIL
+            jp z,.oil
+            cp $PAYS_OILS
+            jp z,.oils
+            cp $PAYS_START
+            ret nz
+            ; Two found weapons, or one if that is all there is.
+            ld a,[run_list]
+            ld [run_offer],a
+            ld a,[run_list_fresh]
+            cp 2
+            ret c
+            ld a,[run_list+1]
+            ld [run_offer+1],a
+            ret
+
+        .weapon:
+            ; Treasure rooms are where the Long needle and Wax mines are first found.
+            ld a,[run_kind]
+            cp $SHRINE
+            jp z,.better
+            cp $TREASURE
+            jp nz,.plain
+            ld b,$LONG_NEEDLE
+            call .unfound
+            jp nz,.hidden
+            ld b,$WAX_MINES
+            call .unfound
+            jp nz,.hidden
+        .plain:
+            ld b,1
+            jp rx_offer_weapons
+        .hidden:
+            ld a,b
+            ld [run_offer],a
+            ret
+        .unfound:
+            ld a,b
+            ld hl,run_ready
+            call rx_in_set
+            ret z
+            ld a,b
+            ld hl,run_found
+            call rx_in_set
+            jp z,.yes
+            xor a
+            ret
+        .yes:
+            or 1
+            ret
+
+        .choice:
+            ld b,2
+            jp rx_offer_weapons
+        .better:
+            ; A shrine has one stand. Of two weapons it gives the one for the hand that holds the lower level.
+            ld b,2
+            call rx_offer_weapons
+            ld a,[run_offer+1]
+            call .level
+            ld b,a
+            ld a,[run_offer]
+            call .level
+            cp b
+            jp c,.one
+            jp z,.one
+            ld a,[run_offer+1]
+            ld [run_offer],a
+        .one:
+            ld a,$NOTHING
+            ld [run_offer+1],a
+            ret
+        .level:
+            ld hl,run_blades
+            call rx_in_set
+            ld a,[run_blade_level]
+            ret nz
+            ld a,[run_ember_level]
+            ret
+
+        .shop:
+            ; The oil first, while no weapon's number can be taken for an oil's.
+            ld de,run_offer+3
+            ld b,1
+            call rx_offer_oils
+            ld a,[run_up+$THIRD_ITEM]
+            add 2
+            ld b,a
+            call rx_offer_weapons
+            ; The price goes up by a third with every area of the run.
+            ld a,[run_step]
+            or a
+            jp z,.first
+            dec a
+        .first:
+            cp $SHOP_AREAS
+            jp c,.priced
+            ld a,$SHOP_AREAS
+            dec a
+        .priced:
+            ld b,a
+            add a
+            add a
+            add b
+            add a
+            at run_shop_prices
+            ld de,run_prices
+            ld b,10
+            jp rx_copy
+        .oil:
+            ld b,1
+            jp .bottles
+        .oils:
+            ld b,3
+            ld a,[run_area]
+            or a
+            jp nz,.bottles
+            dec b
+        .bottles:
+            ld de,run_offer
+            jp rx_offer_oils
+
+        ; B weapons into `run_offer`, starting at this slot's place in the list.
+        rx_offer_weapons:
+            push bc
+            ld a,[run_node]
+            call rx_slot
+            ld bc,7
+            add hl,bc
+            ld a,[hl]
+            pop bc
+            ld c,a
+            ld de,run_offer
+        .next:
+            push bc
+            ld a,c
+            call rx_weapon
+            ld [de],a
+            pop bc
+            inc de
+            inc c
+            dec b
+            jp nz,.next
+            ret
+
+        ; A = the weapon at place A in the list. If that has come to be in hand since, one that was in hand at the area's
+        ; door instead, because those end the list. Keeps DE.
+        rx_weapon:
+            push de
+            ld hl,run_list_fresh
+            call rx_modulo
+            get run_list
+            ld b,a
+            call rx_free
+            jp nz,.done
+            ld a,[run_list_all]
+            ld e,a
+        .scan:
+            ld a,e
+            dec a
+            ld e,a
+            get run_list
+            ld b,a
+            call rx_free
+            jp nz,.done
+            ld a,e
+            or a
+            jp nz,.scan
+            ld b,$NOTHING
+        .done:
+            ld a,b
+            pop de
+            ret
+
+        ; NZ when nobody holds weapon B and it isn't already on offer.
+        rx_free:
+            ld a,[blade]
+            cp b
+            ret z
+            ld a,[ember]
+            cp b
+            ret z
+            ld hl,run_offer
+            ld c,3
+        .each:
+            ld a,[hl+]
+            cp b
+            ret z
+            dec c
+            jp nz,.each
+            or 1
+            ret
+
+        ; A = A modulo the byte at HL.
+        rx_modulo:
+            cp [hl]
+            ret c
+            sub [hl]
+            jp rx_modulo
+
+        ; B oils nobody holds, into DE on. The same ones each time you come back.
+        rx_offer_oils:
+            push bc
+            push de
+            ld a,[run_area]
+            swap a
+            ld hl,run_node
+            or [hl]
+            call rx_stream
+            pop de
+            pop bc
+        .next:
+            push bc
+            ld b,$OILS
+            call rx_below
+            ld b,a
+        .test:
+            ld hl,run_oils
+            ld c,3
+            call .among
+            jp z,.other
+            ld hl,run_offer
+            ld c,4
+            call .among
+            jp nz,.keep
+        .other:
+            inc b
+            ld a,b
+            cp $OILS
+            jp nz,.test
+            ld b,0
+            jp .test
+        .keep:
+            ld a,b
+            ld [de],a
+            inc de
+            pop bc
+            dec b
+            jp nz,.next
+            ret
+        .among:
+            ld a,[hl+]
+            cp b
+            ret z
+            dec c
+            jp nz,.among
+            or 1
+            ret
+    ")
+}

@@ -1,0 +1,22 @@
+Base 494827ece2013f0193688263a76b4466ce7ff713785b7e02ecc9713c37618a9d Hook [0, 0, 1, 2] Noise [84, 37, 18, 53, 18]
+old frames with starts 153 voice starts 234 pulse/noise [738 438] both 362 any 814 nonzero pulse writes 397 Counter({'cut': 56, 'wax_note': 44, 'hit_cut': 35, 'shot': 26, 'kill_cut': 15, 'chain_note': 13, 'boss_hit': 9, 'charger': 8, 'combo_m': 8, 'roll': 5, 'ting': 3, 'jump': 2, 'land': 2, 'kill_note': 2, 'empty': 2, 'hurt': 2, 'loss': 2})
+old lead/bass/clock control identical 1196 frames, wet and dry traces match
+old same gain LUFS/RMS/peak [-21.056 -21.269  -4.105]
+old matched LUFS/RMS/peak [-23.    -23.213  -6.048]
+old dry LUFS/RMS/peak [-22.175 -22.966  -6.238]
+new frames with starts 140 voice starts 152 pulse/noise [236 482] both 117 any 601 nonzero pulse writes 88 Counter({'swing': 29, 'shoot': 21, 'hit': 16, 'kill': 15, 'wax': 12, 'tough-hit': 10, 'roll': 10, 'warning': 8, 'hook0': 3, 'hook1': 3, 'hook2': 3, 'hook3': 3, 'jump': 2, 'land': 2, 'kill-1': 2, 'kill-2': 2, 'kill-3': 2, 'kill-5': 2, 'kill-6': 2, 'hurt': 2, 'kill-7': 1, 'kill-8': 1, 'empty': 1})
+chord proof 36 delay Counter({4: 11, 2: 8, 0: 7, 3: 5, 1: 4, 5: 1}) pitches 785 2081 duck [282, 630, 699, 1008]
+impacts 41 shot requests 22 shot voices 21
+new lead/bass/clock control identical 1196 frames, wet and dry traces match
+new same gain LUFS/RMS/peak [-23.95  -23.853  -6.511]
+new matched LUFS/RMS/peak [-23.    -22.904  -5.561]
+new dry LUFS/RMS/peak [-26.85  -27.76   -7.151]
+OK
+old peak start frames/60 11.0
+old frame 152 to 178 [152, 158, 168, 172, 177]
+new peak start frames/60 12.0
+new frame 152 to 178 [152, 156, 168]
+changes [(0, '1'), (288, '2'), (672, '3'), (768, '1'), (1056, '2')]
+every pitch in live chord 36 delay range, mean 0 5 2.33
+first pings 27
+verified 54 files {'old': (np.int64(153), 738, 362), 'new': (np.int64(140), 236, 117)}

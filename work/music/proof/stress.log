@@ -1,0 +1,3 @@
+same-frame theft, exact row release OK [(0, 'noise'), (12, 'pulse'), (12, 'noise'), (24, 'noise'), (36, 'noise')]
+on-row pulse release, stop/restart, 900 warning pairs under repeated kill/crit/attack and 30 hurt overrides OK
+11 other ROM scores identical after decoding

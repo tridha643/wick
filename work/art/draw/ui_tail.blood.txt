@@ -1,0 +1,148 @@
+fn find(list: str, name: str) -> u8 {
+    let at: u8 = 0
+    for word in list.split(" ") {
+        if word == name { return at }
+        at += 1
+    }
+    assert false
+    0
+}
+
+/// A bar piece's tile.
+pub fn piece(name: str) -> u8 { FIRST_PIECE + find(PIECES, name) }
+/// A row of `ui_slots`.
+pub fn icon(name: str) -> u8 { find(ICONS, name) }
+/// A row of `ui_signs`.
+pub fn sign(name: str) -> u8 { find(SIGNS, name) }
+/// A row of `ui_pages`.
+pub fn page(name: str) -> u8 { find(PAGES, name) }
+
+/// The tile of a letter, digit or mark, from its byte. A space is 0.
+pub fn glyph(c: u8) -> u8 {
+    if c == ' ' { return 0 }
+    for i in 0..LETTERS.len() { if LETTERS.byte(i) == c { return (i + 1).to_u8() } }
+    assert false
+    0
+}
+
+fn hex(c: u8) -> u8 { if c >= 'A' { c - 'A' + 10 } else { c - '0' } }
+
+fn bytes(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let half = false
+    let high: u8 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c != '\n' && c != ' ' {
+            if half { out.push(high * 16 + hex(c)) } else { high = hex(c) }
+            half = !half
+        }
+    }
+    out
+}
+
+// ---- into the cartridge ----
+
+fn room_for(mut p: pepper.sm83.Asm, n: u64, size: u64) -> u64 {
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    if p.rom.len() + size <= (n + 1) * pepper.sm83.BANK_SIZE { return n }
+    p.bank(n + 1)
+    n + 1
+}
+
+/// Fills banks from `bank` on and returns how many it used.
+pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
+    let n = bank
+    p.bank(n)
+    for b in blocks() {
+        let data = bytes(b.1)
+        n = room_for(mut p, n, data.len())
+        p.data("ui_${b.0}", data)
+    }
+    for s in screens() {
+        let tiles = bytes(s.tiles)
+        let map = bytes(s.map)
+        n = room_for(mut p, n, tiles.len() + map.len())
+        p.data("ui_${s.name}_tiles", tiles)
+        p.data("ui_${s.name}_map", map)
+    }
+    n = room_for(mut p, n, screens().len() * 8)
+    p.label("ui_pages")
+    for s in screens() {
+        let at = p.labels.get_cloned("ui_${s.name}_tiles") ?? 0
+        let map = p.labels.get_cloned("ui_${s.name}_map") ?? 0
+        assert at != 0 && map != 0
+        p.op([(p.banks.get_cloned("ui_${s.name}_tiles") ?? 0).to_u8()])
+        p.op([(at & 255).to_u8(), (at >> 8).to_u8(), ((map - at) / 16).to_u8(), (map & 255).to_u8(), (map >> 8).to_u8(), 0, 0])
+    }
+    n + 1 - bank
+}
+
+/// Every block's label.
+pub fn labels() -> Vec<str> {
+    let out: Vec<str> = ["ui_pages"]
+    for b in blocks() { out.push("ui_${b.0}") }
+    out
+}
+
+fn size(name: str) -> u64 {
+    for b in blocks() { if b.0 == name { return bytes(b.1).len() } }
+    0
+}
+
+test "the lists and the tables are the same length" {
+    let icons = ICONS.split(" ").len()
+    assert size("slots") == icons * 64 && size("slot_palettes") == icons
+    assert size("base") == BASE * 16 && BASE <= 128
+    assert FIRST_PIECE.to_u64() + PIECES.split(" ").len() == BASE
+    assert size("tall") == LETTERS.len() * 32
+    assert size("signs") == SIGNS.split(" ").len() * 128 && size("sign_frames") == FRAME * 32
+    assert size("points") == POINTS * 96 && size("point_wide") == POINTS && size("pairs") == 260 * 32 && size("stamps") == 24 * 128 && size("point_of") == 72
+    assert size("words_of") == 41 * 32 && size("big") == 34 * 256
+    assert size("book") == 23 * 32 && size("stamp_rows") == 28 * 4 && size("dummy") == 11 * 32 && size("moves") == 12 * 64
+    assert size("names") == 36 * 256 && size("name_wide") == 36 && size("name_marks") == 128 && size("times") == 8 * 64 && size("tiny") == 16 * 32 && size("full") == 256 && size("empty") == 320
+    assert size("palettes") == 72
+    assert size("arms") == 16 * 128 && size("flare_bar") == 45 * 32
+}
+
+test "a name and its mark fit on one line" {
+    for b in blocks() { if b.0 == "name_wide" { for v in bytes(b.1) { assert v <= 8 } } }
+}
+
+test "every point value has its picture" {
+    for b in blocks() { if b.0 == "point_of" { for v in bytes(b.1) { assert v.to_u64() < POINTS } } }
+}
+
+test "pages point at tiles they have" {
+    assert screens().len() == PAGES.split(" ").len()
+    for s in screens() {
+        let own = bytes(s.tiles).len() / 16
+        let map = bytes(s.map)
+        assert map.len() == (if s.name == "card" { 360 } else { 720 }) && own <= 128
+        for i in 0..map.len() / 2 {
+            let second = map[i * 2 + 1] & 8 != 0
+            assert map[i * 2].to_u64() < (if second { own } else { BASE })
+            if s.name == "card" { assert map[i * 2 + 1] & 7 == 7 }
+        }
+    }
+}
+
+test "places stay on the page" {
+    for q in places() {
+        let rows = (q.count + q.across - 1) / q.across
+        assert q.x + q.dx * (q.across - 1) < 20 && q.y + q.dy * (rows - 1) < 18
+        assert page(q.page) < screens().len()
+    }
+}
+
+test "the interface lands where the engine looks" {
+    let p = pepper.sm83.Asm.new()
+    let used = art(mut p, 1)
+    assert used <= 6
+    for b in blocks() {
+        let at = p.labels.get_cloned("ui_${b.0}") ?? 1
+        assert at % 16 == 0
+    }
+    assert glyph('0') == 1 && glyph('A') == 11 && glyph(' ') == 0
+    assert piece("health") == FIRST_PIECE && icon("arm_0") == 0 && sign("weapon") == 0
+}

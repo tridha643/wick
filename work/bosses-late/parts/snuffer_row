@@ -1,0 +1,4 @@
+        pepper.knight.Boss {
+            name: "Snuffer", area: 5, hits: SNUFFER_HITS, start: "snuf_start", think: "snuf_think", draw: "snuf_draw", hit: "snuf_hit",
+            over: "snuf_over", song: pepper.knight_music.FINAL, tiles: rig.rig_tiles(snuffer_rig()), art: SNUFFER.to_u8(), crowd: 0,
+        },

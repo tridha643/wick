@@ -1,0 +1,97 @@
+/// Everything the player reads. SCREEN.md rules: during play there is no bar and no card, only the small pops below, one at a time, beside what just
+/// happened. Everything else waits behind Start: the pause pages, choices, shop, cabinet, prize doors, the pick-up card.
+///
+/// DURING PLAY, sprites 8x16, left to right. Drop them first when a line is full.
+///   ui_names         weapons 0-15, then the 15 combos (16), then WARM LIT BURNING BLAZING WICKED (31): 8 sprites kept for each, HEAD. ui_name_wide says how
+///                    many are used. Over a weapon on the ground: name, then a mark. Over his head: a combo's name and NEW the first time it's ever done;
+///                    a chain word when it's reached.
+///   ui_name_marks    one sprite: arrow up, HEAD (better); one: arrow down, STEEL (worse); two: NEW, HEAD. Name and mark are never more than 10 sprites.
+///   ui_points        +N, then right against it ui_times: x2 to x9, two sprites each, HEAD. From x2 up only. At most 5 sprites.
+///   ui_tiny          health over his head for 60 frames after it changes, two candles to a sprite, HEAD. Row left * 4 + right: 0 none, 1 lit, 2 unlit,
+///                    3 just lost and still smouldering. Bottom of the sprite about 6 above his flame.
+///   ui_full          two sprites, four frames of 3, STEEL: his flame glints when the shots are full again. Centre on the flame point, 16 up.
+///   ui_empty         two sprites, five frames of 4, STEEL: the dry puff at the gun's muzzle. Left edge on the muzzle, bottom 4 under it.
+///   The boss's line: window rows 0-2 of a 20-tile row, then the window goes off. `line_0` to `line_8` hold 0 to 8 lit pixels, `tick_0` to `tick_8` the same with
+///   a change of phase on their left edge. Palette 7. No skull, no name.
+///
+/// COLOURS. Every palette runs 0 dark shade, 1 black, 2 body, 3 light, the bar's own palette 7 included. One letter tile works in all of them.
+/// They mean one thing everywhere: orange and yellow good, white glint slash now, purple tough, grey shut. Red is never used here.
+///
+/// TILES. `ui_base` (BASE tiles) goes to 0x9000 in the first tile bank and stays there: letters, digits, marks and the bar's pieces. `glyph(c)` and
+/// `piece(name)` give numbers. A page brings its own tiles to 0x9000 in the second tile bank, from tile 0; put icons right after them.
+/// Going back to play, send the area's tiles and palettes again.
+///
+/// `art(mut p, bank)` fills whole banks and returns how many. Labels, all 16-byte aligned and each inside one bank:
+///   ui_base          BASE tiles.
+///   ui_tall          2 tiles a letter, in `glyph` order from 1: the big two-tone letters of titles.
+///   ui_slots         4 tiles an icon (`icon(name)`), its dithered slab behind it. ui_slot_palettes: a byte each. Grey (3) for anything shut or too dear.
+///   ui_big           16 tiles, 32x32: the 16 weapons, 9 oils, 8 tempers, then a bare slab. Same palette as the icon; give it to all 6x6 cells of its plinth.
+///   ui_arms          8 tiles a weapon for the bar: 4 plain, 4 white. Swap to white while the next swing is critical, 4 frames on and 4 off.
+///   ui_card_art      16 tiles a weapon for the pick-up card, in palette 7.
+///   ui_nodes         4 tiles for each room kind 0 to 11 of the map. ui_node_palettes: a byte each. State 0 grey (3), cleared gold (4).
+///   ui_gaps          3 strips of 1x6 tiles between two columns of the map: straight on, splitting to two rooms, joining again.
+///   ui_tempers       4 tiles a temper, on black. ui_shards: 1 tile, empty then full.
+///   ui_steps         2 tiles: an upgrade with 1, 3 or 4 steps (5 pictures each) and 0 to 4 bought.
+///   ui_digits        2 tiles, one above the other: the chain, 1 to 9.
+///   ui_flare_bar     2 tiles, one above the other: 9 for each flare, burnt out to full. Show row flare * 9 + time left * 8 / full.
+///   ui_words_of      32 bytes: name in tile numbers (13), what it does (18), the name's length. Weapons 0-15, oils 16-24, tempers 25-32, upgrades 33-40.
+///   ui_flare_names   12 bytes: 11 letters and the length.
+///   ui_palettes      64 bytes, the eight palettes of a page: 0 slate, 1 steel and plain words, 2 fire, 3 grey, 4 gold, 5 green, 6 violet, 7 blue.
+/// Combos:
+///   ui_stamp_names   the tiles of 15 combo names, 5 chain words and 8 signatures, all in palette 7, row by row. For the combo book and pages, not for play.
+///   ui_stamp_rows    4 bytes each: offset into ui_stamp_names (2), tiles across, tiles down (2, or 4 for a signature). WARM is 15, WICKED 19, Pin 20.
+///   ui_moves         4 tiles each: slash, up, down, shoot, shoot down, roll, bounce, throw, turn, jump, run, finish. ui_move_palettes: a byte each.
+///   ui_move_glow     the same on bare wall, in an area's GLOW palette (6), for the wall behind the dummy.
+///   ui_book          32 bytes a combo, the 15 then the signatures: name in tile numbers (13), its length, what it pays, how many moves, up to 8 moves (255 none).
+///                    Five to a page. Not done yet: grey (3), `?` for each letter, the first move, then icon("unknown").
+///   ui_new           5 tiles by 2: NEW, in FIRE (2) or palette 7.
+/// Sprites, 8x16, two tiles each, left to right:
+/// Plus and minus. These wear palettes with a dark ink so they read on lit walls: HEAD (hero, white over orange), DANGER (red), STEEL (grey).
+///   ui_points        POINTS numbers with their plus, HEAD, 3 sprites kept for each; ui_point_wide says how many are used: 2, or 3 from 100 up.
+///                    ui_point_of: 18 bytes for each of 10, 50, 100 and 1000: which picture, by multiplier less one.
+///   ui_words         HEAD, three sprites each: BODY CLASH BELL WALL BACK.
+///   ui_pairs         one sprite with two characters: 00-99, then blank and 0-9 (100), + and 0-9 (110), - and 0-9 (120). So +250 is `+2` `50`. 130 for HEAD,
+///                    then 130 for DANGER or STEEL. +1 beside a coin for wax, -25 in STEEL for wax spent.
+///   ui_coin          one sprite, four frames, HEAD, 4 game frames each. Mirror it on the way back.
+///   ui_pouch         two sprites, HEAD: falling, squashed (4 game frames), settled. Let three coins hop out towards the seller as it squashes.
+///   ui_health_pop    two sprites: +1 and a flame for HEAD, -1 and a torn one for DANGER.
+///   ui_stamps        16x32, top two sprites then bottom two, for each of x2 to x9: whole (HEAD), and the upper and lower piece of the cracked one (DANGER when
+///                    hurt, STEEL when too slow). Only the crack is shown in play, from x4 up, where the last kill was: pieces 1 px apart
+///                    for 4 frames, then the upper falls left and the lower right.
+///   ui_flares        two sprites, three frames each, 6 game frames a picture. ui_sprite_palettes, 8 bytes each: the five flares, the glint, the cursor.
+///                    A flare's palette is also what the hero's FIRE palette becomes while it burns.
+///   ui_glint         two sprites, three frames, 3 game frames each: an opening. Centre it on the spot to hit.
+///   ui_marks         one corner of the selection bracket (flip it for the other three), then two frames of the flame that says you are here.
+///   ui_dummy         the straw dummy, HEAD palette, 32 bytes a frame: sprites, first sprite in ui_dummy_tiles (2 bytes), then y and x of each from the knot
+///                    of its rope (up_ frames: from its hat). Frames: hang_1 hang_2 hit_1 hit_2 swing_1 swing_2 swing_3 up_1 up_2 up_3 up_4.
+///                    Hang 24 frames each. Hit from the left: 2 for 3, 3 for 4, then 4, 5, 6 for 6, 5, 4 and back mirrored. Launched: 7 for 3, then 8, 9, 10 for 5 each.
+/// Door signs, background, 32x32, for a wall over a doorway:
+///   ui_sign_frames   FRAME tiles for an open board, then as many for a shut one.
+///   ui_signs         4 tiles a picture (`sign(name)`): all the open ones, then all the shut ones.
+///   ui_sign_map      16 cells of (tile, flips), open then shut. Tiles below FRAME are the frame's, the next 4 the picture's.
+///                    Open boards wear the area's GLOW palette (6), shut ones ROCK (2), so they work dark and lit.
+/// Pages (the pause is map, weapons, oils, combos, controls): `ui_pages`, 8 bytes each in `page(name)` order: bank, address of tiles, tiles, address of map (same bank), 0, 0. A map has two bytes a cell, tile and whole
+/// attribute byte, 20x18. The card is 20x9 and stops at line CARD_LINES. `places()` says where the changing parts go.
+///
+/// THE MAP is the first page and answers everything. Area's name as `heading`. Rows 15-17 are the strip, all in palette 7, which on THIS page alone is the
+/// bar's (the 8 bytes after the eight page palettes in `ui_palettes`): `points` star and points, `flare_name` ending at column 19, `weapons` two pictures from ui_arms,
+/// `health` a tile each, `flame` then `glow` two cells a tile, `flare` from ui_flare_bar, `wax` icon and number ending at 18, `chain` the best chain from ui_digits
+/// with `times` at its lower left.
+/// CONTROLS: give the chosen layout's panel (18x5) and its keys palette 2, the other palette 1, and write `ROLL_1` or `ROLL_2` at the `line` place.
+/// LEVELS are roman everywhere: `LV III` at the weapons page's `level` place, `LEVEL III` as the forge's line, `III` on the card.
+/// THE MAP: room at column B, row C goes to `nodes` place (B, then half) plus 2 tiles a row. Twelve columns, six to a half.
+namespace pepper.knight_ui
+
+pub const CARD_LINES: u8 = 69
+pub const ROLL_1: str = "DOWN + A: ROLL"
+pub const ROLL_2: str = "DOWN + B: ROLL"
+
+struct Screen { name: str, tiles: str, map: str }
+
+/// Something the engine fills in. `x`, `y` in tiles; more of them `across` to a row, `dx` and `dy` apart.
+pub struct Place { page: str, what: str, x: u8, y: u8, dx: u8, dy: u8, across: u8, count: u8 }
+
+fn place(page: str, what: str, x: u8, y: u8, dx: u8, dy: u8, across: u8, count: u8) -> Place {
+    Place { page: page.clone(), what: what.clone(), x: x, y: y, dx: dx, dy: dy, across: across, count: count }
+}
+

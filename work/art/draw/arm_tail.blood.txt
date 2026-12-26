@@ -1,0 +1,175 @@
+// ---- into the cartridge ----
+
+fn at(p: Part, x: i64, y: i64) -> u8 {
+    let left = x - p.x
+    let top = y - p.y
+    if left < 0 || top < 0 || left >= p.w.to_i64() { return 0 }
+    let i = top.to_u64() * p.w + left.to_u64()
+    if i < p.px.len() { p.px[i] } else { 0 }
+}
+
+/// The 32 bytes of each sprite in turn. A pixel two sprites cover goes to the first.
+fn tiles(p: Part) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in 0..p.spots.len() {
+        for row in 0..16i64 {
+            let low: u8 = 0
+            let high: u8 = 0
+            for col in 0..8i64 {
+                let x = p.spots[n].0 + col
+                let y = p.spots[n].1 + row
+                let c = at(p, x, y)
+                for before in 0..n {
+                    let s = p.spots[before]
+                    if x >= s.0 && x < s.0 + 8 && y >= s.1 && y < s.1 + 16 { c = 0 }
+                }
+                low = low << 1 | c & 1
+                high = high << 1 | c >> 1
+            }
+            out.push(low)
+            out.push(high)
+        }
+    }
+    out
+}
+
+/// An icon's 64 bytes, plain or white. The dark outline stays.
+pub fn icon(weapon: u8, white: bool) -> Vec<u8> {
+    let out = tiles(icons()[weapon.to_u64()])
+    if white { for i in 0..out.len() / 2 { out[i * 2] = out[i * 2] | out[i * 2 + 1] } }
+    out
+}
+
+fn signed(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
+
+/// Every table of pictures under the name its label uses.
+fn groups() -> Vec<(str, Vec<Part>)> { [("held", held()), ("guns", guns()), ("arcs", arcs()), ("effects", effects())] }
+
+/// Fills banks from `bank` on with tiles and returns how many it used. A picture never crosses a bank.
+pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
+    let n = bank
+    p.bank(n)
+    let bytes: Vec<u8> = []
+    for weapon in 0..WEAPONS {
+        for white in [false, true] { for b in icon(weapon.to_u8(), white) { bytes.push(b) } }
+    }
+    p.data("weapon_icons", bytes)
+    for group in groups() {
+        for i in 0..group.1.len() {
+            let picture = tiles(group.1[i])
+            if p.rom.len() + picture.len() > (n + 1) * pepper.sm83.BANK_SIZE {
+                n += 1
+                p.bank(n)
+            }
+            p.data("weapon_tiles_${group.0}$i", picture)
+        }
+    }
+    n + 1 - bank
+}
+
+/// The address of something already emitted, low byte first.
+fn word(mut p: pepper.sm83.Asm, target: str) {
+    let at = p.labels.get_cloned(target) ?? 0
+    assert at != 0
+    p.op([(at & 255).to_u8(), (at >> 8).to_u8()])
+}
+
+/// Emits every table in the current bank. Call it after `art`.
+pub fn tables(mut p: pepper.sm83.Asm) {
+    let all = groups()
+    for group in all {
+        for i in 0..group.1.len() {
+            p.label("weapon_sprites_${group.0}$i")
+            let tile: u8 = 0
+            for s in group.1[i].spots {
+                p.op([signed(s.1), signed(s.0), tile, group.1[i].palette])
+                tile += 2
+            }
+        }
+    }
+    for group in all {
+        p.label("weapon_${group.0}")
+        for i in 0..group.1.len() {
+            let tiles = "weapon_tiles_${group.0}$i"
+            p.op([(p.banks.get_cloned(tiles) ?? 0).to_u8()])
+            word(mut p, tiles)
+            p.op([group.1[i].spots.len().to_u8()])
+            word(mut p, "weapon_sprites_${group.0}$i")
+            p.op([0, 0])
+        }
+    }
+    p.label("weapon_moves")
+    for m in cuts() {
+        p.op([pepper.knight_hero.animation_id(m.animation), m.start, signed(m.left), signed(m.top), m.w, m.h, signed(m.left + m.w.to_i64() * 2 / 3), 0])
+    }
+}
+
+test "every pixel is under a sprite" {
+    for group in groups() {
+        for q in group.1 {
+            let drawn: u64 = 0
+            for c in q.px { if c != 0 { drawn += 1 } }
+            let shown: u64 = 0
+            let bytes = tiles(q)
+            for i in 0..bytes.len() / 2 {
+                for bit in 0..8u8 { if (bytes[i * 2] | bytes[i * 2 + 1]) >> bit & 1 != 0 { shown += 1 } }
+            }
+            assert drawn == shown
+        }
+    }
+}
+
+test "every weapon has everything" {
+    assert icons().len() == WEAPONS
+    assert held().len() == BLADES * BLADE_ROWS
+    assert guns().len() == (WEAPONS - BLADES) * 3
+    assert arcs().len() == BLADES * MOVES * 3
+    assert cuts().len() == BLADES * MOVES
+    assert effects().len() == MUZZLE.to_u64() + 2
+    for blade in 0..BLADES { assert tint(blade.to_u8()).len() == 8 }
+}
+
+test "no two icons share a silhouette" {
+    let all = icons()
+    for a in 0..WEAPONS {
+        assert all[a].px.len() == 256
+        for b in 0..a {
+            let apart: u64 = 0
+            let ink: u64 = 0
+            for i in 0..256u64 {
+                if (all[a].px[i] != 0) != (all[b].px[i] != 0) { apart += 1 }
+                if all[a].px[i] != 0 || all[b].px[i] != 0 { ink += 1 }
+            }
+            assert apart * 100 >= ink * 30
+        }
+    }
+}
+
+test "a slash never needs more than five sprites on a line, and holds fit the hero's tiles" {
+    for q in arcs() {
+        assert q.spots.len() <= pepper.knight_hero.MOST_ARC
+        for row in -90..40i64 {
+            let n: u64 = 0
+            for s in q.spots { if row >= s.1 && row < s.1 + 16 { n += 1 } }
+            assert n <= 5
+        }
+    }
+    for q in held() { assert q.spots.len() <= 4 }
+    for q in guns() { assert q.spots.len() <= pepper.knight_hero.MOST_HELD }
+}
+
+test "the tables and tiles land where the engine looks" {
+    let p = pepper.sm83.Asm.new()
+    let used = art(mut p, 1)
+    p.bank(1 + used)
+    let begin = p.rom.len()
+    tables(mut p)
+    assert p.rom.len() - begin <= pepper.sm83.BANK_SIZE
+    for group in groups() { for i in 0..group.1.len() { assert (p.labels.get_cloned("weapon_tiles_${group.0}$i") ?? 1) % 16 == 0 } }
+    assert (p.labels.get_cloned("weapon_icons") ?? 1) % 16 == 0
+    let rom = p.finish("ARMS")?
+    let last = effects().len() - 1
+    let row = (p.banks.get_cloned("weapon_effects") ?? 0) * 0x4000 + (p.labels.get_cloned("weapon_effects") ?? 0) % 0x4000 + last * 8
+    assert rom[row].to_u64() == (p.banks.get_cloned("weapon_tiles_effects$last") ?? 0)
+    assert rom[row + 1].to_u64() + rom[row + 2].to_u64() * 256 == (p.labels.get_cloned("weapon_tiles_effects$last") ?? 0)
+}

@@ -1,0 +1,355 @@
+/// How it looks, and its end.
+priv fn moth_looks(mut p: pepper.sm83.Asm) {
+    p.label("moth_over")
+    p.op([0xAF])
+    p.store("late_push_wait")
+    rig.play(mut p, moth_rig(), "death")
+    p.jump("moth_cues")
+
+    p.label("moth_draw")
+    p.load("boss_phase")
+    p.cp(3)
+    p.when(.Z) { p =>
+        // `think` stops at the last blow. It burns for as long as its last move takes, and `boss_wait` is held where no
+        // puff is due until it's over.
+        p.call("moth_light")
+        p.call("moth_rig")
+        p.call("moth_cues")
+        p.load("rig_done")
+        p.test_a()
+        p.a(2)
+        p.when(.NZ) { p => p.a(1) }
+        p.store("boss_wait")
+        p.jump("moth_draw_all")
+    }
+    p.call("moth_draw_gust")
+    p.load("late_dark")
+    p.test_a()
+    p.jump_if(.Z, "moth_draw_all")
+    // Out of the candle's light there are only its eyes. They redden before it strikes.
+    p.load("px")
+    p.op([0xC6, 8])
+    p.sub_var("rig_x_2")
+    p.op([0xC6, 46, 0xFE, 93])
+    p.jump_if(.NC, "moth_only_eyes")
+    p.load("py")
+    p.sub_var("rig_y_2")
+    p.op([0xC6, 50, 0xFE, 101])
+    p.jump_if(.C, "moth_draw_all")
+    p.label("moth_only_eyes")
+    p.load("rig_x_2")
+    p.op([0xD6, 8, 0x47])
+    p.load("rig_y_2")
+    p.op([0xD6, 9, 0x4F, 0x16, moth_tile(EYES_TILE), 0x1E, pepper.knight.GRAND | pepper.knight.PAIR])
+    p.load("boss_state")
+    p.cp(ACTS)
+    p.when(.Z) { p => p.op([0x1E, pepper.knight.DANGER | pepper.knight.PAIR]) }
+    p.jump("boss_back")
+
+    p.label("moth_draw_gust")
+    p.addr(0x21, "late_spare", 2)
+    p.op([0x7E, 0xB7, 0xC8, 0x35, 0x2C])
+    p.load("rig_x_2")
+    p.op([0xBE, 0x7E, 0x1E, pepper.knight.PALE | pepper.knight.PAIR])
+    p.when_else(.C, { p => p.op([0xC6, 3]) }, { p => p.op([0xD6, 3, 0xCB, 0xEB]) })
+    p.op([0x22, 0x47, 0x4E])
+    p.load("frame")
+    p.op([0xE6, 4, 0xC6, moth_tile(GUST_TILE), 0x57])
+    p.jump("add_back")
+
+    dark(mut p)
+}
+
+// ---- the dark ----
+//
+// Every square of the room points at one of eight palettes. In the dark, palette 0 is black, 1 is dim and 4 is thorns that
+// only glint. The light is a round patch of squares in brighter ones: 2 rock, 3 wall, 5 thorns. A dark square of wall keeps
+// bit 4, which the console ignores, so it knows what to be when the light comes by. Only the patch's edge changes as the
+// candle moves, a square at a time.
+
+/// How far the light reaches, in tiles, squared: full, then dim.
+const LIT_FAR: i64 = 22
+const DIM_FAR: i64 = 46
+const ROWS: u8 = 24
+
+/// Colour C of palette PAL, of an area's own in the dark.
+priv fn dim_colour(own: Vec<u8>, pal: u64, c: u64) -> u64 { own[192 + pal * 8 + c * 2].to_u64() | own[193 + pal * 8 + c * 2].to_u64() << 8 }
+
+/// The room's colours in the dark, at a quarter, a half and all of their brightness: seven palettes each time.
+priv fn dark_colours() -> Vec<u8> {
+    let own = pepper.knight_art.area_palettes(pepper.knight_scenery.area(4))
+    let out: Vec<u8> = []
+    for step in 0..3u64 {
+        for pal in 0..7u64 {
+            for c in 0..4u64 {
+                let v = match pal {
+                    0 => 0,
+                    1 => dim_colour(own, 0, c) >> 1 & 0x3DEF,
+                    2 => dim_colour(own, 2, c),
+                    3 => dim_colour(own, 0, c),
+                    4 => if c == 0 { 0 } else { dim_colour(own, 4, c) >> 1 & 0x3DEF },
+                    5 => dim_colour(own, 4, c),
+                    _ => dim_colour(own, 1, c),
+                }
+                for _ in step..2u64 { v = v >> 1 & 0x3DEF }
+                out.push((v & 255).to_u8())
+                out.push((v >> 8).to_u8())
+            }
+        }
+    }
+    out
+}
+
+/// How bright a tile is that far from the candle's.
+priv fn light_at(dx: i64, dy: i64) -> i64 {
+    let far = dx * dx + dy * dy
+    if far <= LIT_FAR { 2 } else if far <= DIM_FAR { 1 } else { 0 }
+}
+
+/// The tiles that change when the candle has gone one tile right, left, down or up: the ones above it, then the rest. Then
+/// all that aren't dark, for when the light first comes on. Three lists each: to be dark, dim and lit. An entry is how far
+/// from the candle's own tile, high byte first, and 0x80 ends a list.
+priv fn light_lists(mut p: pepper.sm83.Asm) {
+    for way in 0..5u64 {
+        let (gx, gy) = [(1i64, 0i64), (-1, 0), (0, 1), (0, -1), (0, 0)][way]
+        for half in 0..2u64 {
+            p.label("light_list_${way * 2 + half}")
+            for want in 0..3i64 {
+                for dy in -8..9i64 {
+                    for dx in -8..9i64 {
+                        let was = if way == 4 { 0 } else { light_at(dx + gx, dy + gy) }
+                        if (dy >= 0) == (half == 1) && light_at(dx, dy) == want && was != want {
+                            let to = (dy * 32 + dx + 65536) % 65536
+                            p.op([(to / 256).to_u8(), (to % 256).to_u8()])
+                        }
+                    }
+                }
+                p.op([0x80])
+            }
+        }
+    }
+    p.label("light_lists")
+    for k in 0..10u64 { pepper.knight_boss_art.word(mut p, "light_list_$k") }
+}
+
+priv fn dark(mut p: pepper.sm83.Asm) {
+    p.data("dark_colours", dark_colours())
+    // A square of the lit room as one of the dark: walls and lamps keep bit 4, thorns glint, the rest is rock. Never over a page's end.
+    if p.rom.len() % 256 > 248 { p.align_page() }
+    p.data("dark_squares", [0x10, 0, 0, 0, 4, 0x10, 0x10, 0])
+    light_lists(mut p)
+
+    // Counts `late_fade_wait` down through the steps of putting the room out.
+    p.label("moth_dark")
+    p.load("late_fade")
+    p.test_a()
+    p.jump_if(.Z, "moth_light")
+    p.hl("late_fade_wait")
+    p.op([0x35, 0xC0, 0x36, 3])
+    p.hl("late_fade")
+    p.op([0x34])
+    for step in 2..12u8 {
+        p.cp(step - 1)
+        p.jump_if(.Z, "moth_fade_$step")
+    }
+    p.ret()
+
+    // The room's own colours to where a boss's go, then darker and darker.
+    p.label("moth_fade_2")
+    p.load("palette_page")
+    p.hl("area_palettes")
+    p.op([0x84, 0x67, 0x7D, 0xC6, 192, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+    p.de("worn")
+    p.op([0x0E, 56])
+    p.bank_of("area_palettes")
+    p.call("fetch")
+    p.set("worn_bg", 0x7F)
+    p.label("moth_fade_3")
+    p.label("moth_fade_4")
+    p.hl("worn")
+    p.op([0x06, 28])
+    p.label("moth_halve")
+    p.op([0x2C, 0x56, 0x2D, 0x5E, 0xCB, 0x3A, 0xCB, 0x1B, 0x7B, 0xE6, 0xEF, 0x22, 0x7A, 0xE6, 0x3D, 0x22, 0x05])
+    p.jump_if(.NZ, "moth_halve")
+    p.set("palette_dirty", 1)
+    p.ret()
+    p.label("moth_fade_5")
+    p.hl("worn")
+    p.op([0x06, 56, 0xAF])
+    p.label("moth_blacken")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "moth_blacken")
+    p.set("palette_dirty", 1)
+    p.set("late_fade_wait", 1)
+    p.set("late_row", 0)
+    p.ret()
+
+    // Black. Four rows a frame become squares of a dark room.
+    p.label("moth_fade_6")
+    p.load("late_row")
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29, 0x7C, 0xF6, 0xD4, 0x67, 0x0E, 128])
+    p.de("dark_squares")
+    p.label("moth_darken")
+    p.op([0x7E, 0xE6, 7, 0xC6, (place_of(mut p, "dark_squares") & 255).to_u8(), 0x5F, 0x1A, 0x47, 0x7E, 0xE6, 0xE8, 0xB0, 0x22, 0x0D])
+    p.jump_if(.NZ, "moth_darken")
+    p.set("late_fade_wait", 1)
+    p.load("late_row")
+    p.add(4)
+    p.store("late_row")
+    p.cp(ROWS)
+    p.when(.C) { p =>
+        p.set("late_fade", 5)
+        p.ret()
+    }
+    p.set("send_map", 2)
+    p.call("moth_flame_at")
+    p.op([0x78])
+    p.store("late_light_x")
+    p.op([0x79])
+    p.store("late_light_y")
+    p.ret()
+    // The candle's own light, upper half and lower.
+    p.label("moth_fade_7")
+    p.a(8)
+    p.jump("light_upper")
+    p.label("moth_fade_8")
+    p.set("late_dark", 1)
+    p.a(9)
+    p.jump("light_lower")
+    // And its flame recovers.
+    for step in 9..12u8 {
+        p.label("moth_fade_$step")
+        p.addr(0x21, "dark_colours", (step.to_u64() - 9) * 56)
+        p.de("worn")
+        p.op([0x01, 56, 0])
+        p.call("memcpy")
+        p.set("palette_dirty", 1)
+        p.set("late_fade_wait", 5)
+        if step == 11 { p.set("late_fade", 0) }
+        p.jump("moth_light")
+    }
+
+    // Lit again, all at once: the room as it was, unpacked anew under a white screen.
+    p.label("moth_lit")
+    p.load("worn_bg")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0xAF])
+    p.store("worn_bg")
+    p.store("late_dark")
+    p.store("late_fade")
+    p.store("send_rows")
+    p.set("white", 6)
+    p.set("palette_dirty", 1)
+    pepper.knight.call_far(mut p, "unpack_room")
+    p.load("room_flip")
+    p.test_a()
+    p.when(.NZ) { p => pepper.knight.call_far(mut p, "turn_room") }
+    pepper.knight.call_far(mut p, "set_doors")
+    p.set("send_map", 2)
+    p.ret()
+
+    // B, C = the candle's tile.
+    p.label("moth_flame_at")
+    p.load("px")
+    p.op([0xC6, 8, 0x0F, 0x0F, 0x0F, 0xE6, 31, 0x47])
+    p.load("py")
+    p.op([0xC6, 4, 0x0F, 0x0F, 0x0F, 0xE6, 31, 0x4F])
+    p.ret()
+
+    // The light follows the candle a tile at a time, its upper half on one frame and its lower on the next.
+    p.label("moth_light")
+    p.load("late_dark")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("send_rows")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("late_light_part")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0xAF])
+        p.store("late_light_part")
+        p.load("late_light_dir")
+        p.op([0x87, 0x3C])
+        p.jump("light_lower")
+    }
+    p.call("moth_flame_at")
+    for axis in [("late_light_x", 0x78u8, 0u8), ("late_light_y", 0x79, 2)] {
+        p.hl(axis.0)
+        p.op([axis.1, 0xBE])
+        p.when(.NZ) { p =>
+            // Carry: it's to the left, or above.
+            p.when_else(.C, { p => p.op([0x35, 0x3E, axis.2 + 1]) }, { p => p.op([0x34, 0x3E, axis.2]) })
+            p.store("late_light_dir")
+            p.op([0xF5])
+            p.set("late_light_part", 1)
+            p.op([0xF1, 0x87])
+            p.jump("light_upper")
+        }
+    }
+    p.ret()
+
+    // List A, and the rows it's in: seven above the candle's.
+    p.label("light_upper")
+    p.call("light_tiles")
+    p.load("late_light_y")
+    p.op([0x47, 0xD6, 7])
+    p.when(.C) { p => p.a(0) }
+    p.store("send_row")
+    p.op([0x4F, 0x78, 0x91])
+    p.store("send_rows")
+    p.ret()
+    // Or its own and seven below.
+    p.label("light_lower")
+    p.call("light_tiles")
+    p.load("late_light_y")
+    p.store("send_row")
+    p.op([0x47, 0x3E, ROWS, 0x90])
+    p.cp(8)
+    p.when(.NC) { p => p.a(8) }
+    p.store("send_rows")
+    p.ret()
+    p.label("light_tiles")
+    p.op([0x87, 0x5F, 0x16, 0])
+    p.hl("light_lists")
+    p.op([0x19, 0x5E, 0x23, 0x56])
+    // BC = the candle's own tile.
+    p.load("late_light_y")
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29])
+    p.load("late_light_x")
+    p.op([0xB5, 0x4F, 0x7C, 0xF6, 0xD4, 0x47])
+    for want in 0..3u8 {
+        let next = p.fresh()
+        let end = p.fresh()
+        p.label(next)
+        p.op([0x1A, 0x13, 0xFE, 0x80])
+        p.jump_if(.Z, end)
+        p.op([0x67, 0x1A, 0x13, 0x81, 0x6F, 0x7C, 0x88, 0x67])
+        // Above the room.
+        p.cp(0xD4)
+        p.jump_if(.C, next)
+        p.op([0x7E])
+        if want == 0 { p.op([0xE6, 0xFC]) }
+        if want == 1 { p.op([0xE6, 0xFC, 0xF6, 1]) }
+        if want == 2 {
+            p.op([0xE6, 0xFC, 0xCB, 0x57])
+            p.when_else(.NZ, { p => p.op([0xF6, 1]) }, { p =>
+                p.op([0xF6, 2, 0xCB, 0x67])
+                p.when(.NZ) { p => p.op([0xF6, 3]) }
+            })
+        }
+        p.op([0x77])
+        p.jump(next)
+        p.label(end)
+    }
+    p.ret()
+}
+
+/// The address of something already emitted.
+priv fn place_of(mut p: pepper.sm83.Asm, name: str) -> u64 {
+    let at = p.labels.get_cloned(name) ?? 0
+    assert at != 0
+    at
+}

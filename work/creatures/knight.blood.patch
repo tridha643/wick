@@ -1,0 +1,33 @@
+--- a/knight.blood	2026-12-26 10:38:12
++++ b/knight.blood	2026-12-26 10:42:20
+@@ -245,10 +245,10 @@
+ pub fn creatures() -> Vec<Creature> {
+     let all = [
+         Creature { letter: ' ', name: "nothing" },
+-        Creature { letter: 'c', name: "crawler", hits: 4, wax: 2, think: "think_crawler", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
++        Creature { letter: 'c', name: "crawler", hits: 4, wax: 2, think: "think_creeper", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
+         Creature { letter: 'f', name: "fly", hits: 2, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
+-        Creature { letter: 'C', name: "brute", hits: 14, wax: 6, think: "think_crawler", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
+-        Creature { letter: 'F', name: "needle fly", hits: 8, wax: 4, think: "think_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
++        Creature { letter: 'C', name: "brute", hits: 14, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
++        Creature { letter: 'F', name: "needle fly", hits: 8, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
+     ]
+     for c in pepper.knight_beasts.creatures() { all.push(c.clone()) }
+     for c in [
+@@ -3508,10 +3508,13 @@
+     p.and(1)
+     p.ret_if(.NZ)
+     // Each keeps its own distance, so a swarm spreads out instead of stacking.
++    p.load("px")
++    p.sub(32)
++    p.when(.C) { p => p.a(0) }
++    p.op([0x47])
+     p.load("m_i")
+-    p.op([0xCB, 0x3F])
+-    p.add_var("px")
+-    p.sub(32)
++    p.op([0xCB, 0x3F, 0x80])
++    p.when(.C) { p => p.a(0xFF) }
+     p.cp_var("m_x")
+     p.when(.NZ) { p =>
+         p.op([0x3E, 0, 0x8F])

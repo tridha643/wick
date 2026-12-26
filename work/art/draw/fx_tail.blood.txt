@@ -1,0 +1,182 @@
+// ---- into the cartridge ----
+
+fn find(list: str, name: str) -> u8 {
+    let at: u8 = 0
+    for word in list.split(" ") {
+        if word == name { return at }
+        at += 1
+    }
+    assert false
+    0
+}
+
+/// A row of `fx_moves`.
+pub fn effect(name: str) -> u8 { find(NAMES, name) }
+/// 0 to 14: add 15 times the area for a row of `fx_floors`.
+pub fn floor(name: str) -> u8 { find(FLOORS, name) }
+
+fn at(p: Part, x: i64, y: i64) -> u8 {
+    let left = x - p.x
+    let top = y - p.y
+    if left < 0 || top < 0 || left >= p.w.to_i64() { return 0 }
+    let i = top.to_u64() * p.w + left.to_u64()
+    if i < p.px.len() { p.px[i] } else { 0 }
+}
+
+/// The 32 bytes of each sprite in turn. A pixel two sprites cover goes to the first.
+fn tiles(p: Part) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in 0..p.spots.len() {
+        for row in 0..16i64 {
+            let low: u8 = 0
+            let high: u8 = 0
+            for col in 0..8i64 {
+                let x = p.spots[n].0 + col
+                let y = p.spots[n].1 + row
+                let c = at(p, x, y)
+                for before in 0..n {
+                    let s = p.spots[before]
+                    if x >= s.0 && x < s.0 + 8 && y >= s.1 && y < s.1 + 16 { c = 0 }
+                }
+                low = low << 1 | c & 1
+                high = high << 1 | c >> 1
+            }
+            out.push(low)
+            out.push(high)
+        }
+    }
+    out
+}
+
+fn signed(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
+
+fn word(mut p: pepper.sm83.Asm, target: str) {
+    let place = p.labels.get_cloned(target) ?? 0
+    assert place != 0
+    p.op([(place & 255).to_u8(), (place >> 8).to_u8()])
+}
+
+/// The map of a floor picture: tile then attribute for each cell. 255 is a cell the room keeps.
+fn cells(g: Ground, map: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in 0..map.len() / 2 {
+        if g.keep.byte(c) == '.' {
+            out.push(255)
+            out.push(0)
+        } else {
+            assert map[c * 2] != 255
+            out.push(map[c * 2])
+            out.push(map[c * 2 + 1] | g.palette)
+        }
+    }
+    out
+}
+
+/// Fills banks from `bank` on and returns how many it used. The tables are in the last one.
+pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
+    let n = bank
+    p.bank(n)
+    let all = pictures()
+    for i in 0..all.len() {
+        let picture = tiles(all[i])
+        if p.rom.len() + picture.len() > (n + 1) * pepper.sm83.BANK_SIZE {
+            n += 1
+            p.bank(n)
+        }
+        p.data("fx_tiles_$i", picture)
+    }
+    let land = grounds()
+    for i in 0..land.len() {
+        let cut = pepper.knight_boss_art.paper(land[i].px, land[i].w, land[i].h, 99)
+        if p.rom.len() + cut.tiles.len() + cut.map.len() + 16 > (n + 1) * pepper.sm83.BANK_SIZE {
+            n += 1
+            p.bank(n)
+        }
+        p.data("fx_ground_$i", cut.tiles)
+        p.data("fx_map_$i", cells(land[i], cut.map))
+        while p.rom.len() % 16 != 0 { p.op([0]) }
+    }
+    n += 1
+    p.bank(n)
+    for i in 0..all.len() {
+        p.label("fx_sprites_$i")
+        let tile: u8 = 0
+        for s in all[i].spots {
+            p.op([signed(s.1), signed(s.0), tile, all[i].palette])
+            tile += 2
+        }
+    }
+    p.label("fx_pictures")
+    for i in 0..all.len() {
+        p.op([(p.banks.get_cloned("fx_tiles_$i") ?? 0).to_u8()])
+        word(mut p, "fx_tiles_$i")
+        p.op([all[i].spots.len().to_u8()])
+        word(mut p, "fx_sprites_$i")
+        p.op([0, 0])
+    }
+    p.label("fx_moves")
+    for m in moves() { p.op([m.0, m.1, m.2, m.3, m.4, 0, 0, 0]) }
+    p.label("fx_floors")
+    for i in 0..land.len() {
+        p.op([(p.banks.get_cloned("fx_ground_$i") ?? 0).to_u8()])
+        word(mut p, "fx_ground_$i")
+        p.op([(((p.labels.get_cloned("fx_map_$i") ?? 0) - (p.labels.get_cloned("fx_ground_$i") ?? 0)) / 16).to_u8()])
+        word(mut p, "fx_map_$i")
+        p.op([land[i].w.to_u8(), land[i].h.to_u8()])
+    }
+    n + 1 - bank
+}
+
+test "every pixel of an effect is under a sprite" {
+    for q in pictures() {
+        let drawn: u64 = 0
+        for c in q.px { if c != 0 { drawn += 1 } }
+        let shown: u64 = 0
+        let bytes = tiles(q)
+        for i in 0..bytes.len() / 2 {
+            for bit in 0..8u8 { if (bytes[i * 2] | bytes[i * 2 + 1]) >> bit & 1 != 0 { shown += 1 } }
+        }
+        assert drawn == shown
+    }
+}
+
+test "effects stay inside the sprite budget" {
+    let all = pictures()
+    let next: u64 = 0
+    let row: u64 = 0
+    let list = moves()
+    assert list.len() == NAMES.split(" ").len()
+    for m in list {
+        assert m.0.to_u64() == next && m.1 > 0 && m.2 > 0
+        for i in next..next + m.1.to_u64() {
+            for y in -90..60i64 {
+                let n: u64 = 0
+                for s in all[i].spots { if y >= s.1 && y < s.1 + 16 { n += 1 } }
+                assert n <= (if row < BOSS_SIZED.to_u64() { SMALL_LINE } else { BIG_LINE })
+            }
+            assert all[i].spots.len() <= MOST_SPRITES
+        }
+        next += m.1.to_u64()
+        row += 1
+    }
+    assert next == all.len()
+}
+
+test "the floor set is whole and small" {
+    let land = grounds()
+    assert land.len() == 6 * 15 && FLOORS.split(" ").len() == 15
+    for g in land {
+        assert g.px.len() == g.w * g.h * 64 && g.keep.len() == g.w * g.h
+        assert g.palette == 2 || g.palette == 6
+        assert pepper.knight_boss_art.paper(g.px, g.w, g.h, 99).tiles.len() <= MOST_GROUND * 16
+    }
+}
+
+test "effects land where the engine looks" {
+    let p = pepper.sm83.Asm.new()
+    let used = art(mut p, 1)
+    for name in ["fx_moves", "fx_pictures", "fx_floors"] { assert (p.banks.get_cloned(name) ?? 0) == used }
+    for i in 0..pictures().len() { assert (p.labels.get_cloned("fx_tiles_$i") ?? 1) % 16 == 0 }
+    for i in 0..grounds().len() { assert (p.labels.get_cloned("fx_ground_$i") ?? 1) % 16 == 0 }
+    assert effect("tail") == 0 && floor("crack_small_1") == 0
+}

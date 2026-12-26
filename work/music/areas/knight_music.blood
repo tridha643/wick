@@ -1,0 +1,1072 @@
+/// Wick. Channel 2 sings and channel 3 plays a plucked wave. Borrow idle 1 and 4 on scored rows.
+namespace pepper.knight_music
+
+// Area IDs 0–4 are also song IDs.
+pub const BOSS: u8 = 5
+pub const FINAL: u8 = 6
+pub const REST: u8 = 7
+pub const LAMP: u8 = 8
+pub const ABILITY: u8 = 9
+pub const DEATH: u8 = 10
+pub const TITLE: u8 = 11
+pub const HALL: u8 = 12
+pub const BELL: u8 = 13
+pub const DRAIN: u8 = 14
+pub const MOTH: u8 = 15
+pub const ENDING: u8 = 16
+pub const CREDITS: u8 = 17
+
+/// Emit in bank zero. Start with A = song, then optionally call music_lit.
+/// Tick with A = current ROM bank (MBC5 is write-only). All calls may clobber AF/BC/DE/HL.
+pub fn player(mut p: pepper.sm83.Asm) {
+    p.vars("mu_song mu_wait mu_speed mu_rows mu_light mu_age mu_decay mu_duty mu_env mu_low mu_attack")
+    p.array("mu_order", 2)
+    p.array("mu_notes", 2)
+    p.vars("mu_comp mu_kit mu_chord mu_step mu_bar mu_hook mu_heat mu_heat_now")
+    p.vars("mu_duck mu_hi mu_level mu_lamps")
+
+    p.label("music_start")
+    p.store("mu_song")
+    p.op([0x47])
+    p.call("music_stop")
+    p.op([0xAF])
+    p.store("mu_light")
+    p.store("mu_rows")
+    p.store("mu_lamps")
+    p.set("mu_heat", 1)
+    p.set("mu_bar", 15)
+    p.op([0x78, 0x87, 0x87])
+    p.store("mu_hook")
+    // Rounded triangle with a second harmonic to keep the bass audible on a small speaker.
+    p.io(0x1A, 0)
+    let wave = [0x89u8, 0xBD, 0xEF, 0xFF, 0xED, 0xBA, 0x98, 0x88, 0x87, 0x77, 0x76, 0x54, 0x32, 0x11, 0x12, 0x46]
+    for i in 0..16u64 {
+        p.io(0x30 + i.to_u8(), wave[i])
+    }
+    p.io(0x1A, 0x80)
+    p.op([0x78, 0x87, 0x87, 0x80, 0x5F, 0x16, 0])
+    p.hl("mu_songs")
+    p.op([0x19, 0x2A])
+    p.store("mu_speed")
+    p.op([0x2A])
+    p.store("mu_attack")
+    p.op([0x2A])
+    p.store("mu_env")
+    p.op([0x2A])
+    p.store("mu_order")
+    p.op([0x7E])
+    p.store_at("mu_order", 1)
+    p.set("mu_wait", 1)
+    p.ret()
+
+    p.label("music_lit")
+    p.set("mu_light", 1)
+    p.ret()
+
+    p.label("music_stop")
+    p.op([0xAF])
+    p.store("mu_wait")
+    p.store("mu_step")
+    p.store("mu_duck")
+    p.store("mu_level")
+    p.store("mu_age")
+    p.store("mu_decay")
+    p.op([0xE0, 0x1C])
+    // Cut a borrowed note on stop, never a warning or other live script. Preserve B.
+    for pair in [("pulse", 0x12u8), ("noise", 0x21)] {
+        p.load(pair.0)
+        p.test_a()
+        p.when(.Z) { p =>
+            p.io(pair.1, 8)
+            p.io(pair.1 + 2, 0x80)
+        }
+    }
+    p.io(0x17, 8)
+    p.io(0x19, 0x80)
+    p.ret()
+
+    p.label("music_tick")
+    p.op([0x47])
+    p.load("mu_wait")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("mu_duck")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.dec("mu_duck")
+        p.when(.Z) { p => p.call("mu_relevel") }
+    }
+    p.dec("mu_wait")
+    p.when(.Z) { p =>
+        p.op([0x78, 0xF5])
+        p.select_bank("mu_score")
+        p.call("mu_row")
+        p.op([0xF1, 0xEA, 0, 0x20])
+    }
+    p.load("mu_wait")
+    p.cp_var("mu_speed")
+    p.when(.Z) { p => p.op([0xAF]) }
+    p.store("mu_step")
+    // Soften the attack, then let the wave ring at quarter volume before damping it.
+    p.load("mu_age")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store("mu_age")
+        p.cp(48)
+        p.when(.Z) { p =>
+            p.load("mu_duty")
+            p.op([0xE0, 0x16])
+        }
+        // A one-count shimmer on held notes, without retriggering the envelope.
+        p.load("mu_age")
+        p.cp(40)
+        p.when(.C) { p =>
+            p.and(4)
+            p.op([0x0F, 0x0F])
+            p.hl("mu_low")
+            p.op([0xAE, 0xE0, 0x18])
+        }
+    }
+    p.load("mu_decay")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0x3D])
+    p.store("mu_decay")
+    p.when(.Z) { p =>
+        p.op([0xE0, 0x1C])
+        p.ret()
+    }
+    p.cp(54)
+    p.ret_if(.NZ)
+    p.io(0x1C, 0x60)
+    p.ret()
+
+    // Frames per step, attack duty, envelope, order pointer. Indexed by song ID.
+    p.label("mu_songs")
+    let id: u8 = 0
+    for song in [
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (5u8, 0u8, 86u8), // Belfry
+        (6u8, 128u8, 85u8), // Cistern
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+        (6u8, 64u8, 85u8), // Deadpan
+    ] {
+        p.op([song.0, song.1])
+        p.addr(song.2, "mu_order_$id", 0)
+        id += 1
+    }
+
+    // Reward pitches in fixed ROM. Caller supplies a chord degree in A.
+    p.label("music_ping")
+    p.and(3)
+    p.op([0x87, 0x5F])
+    p.load("mu_chord")
+    p.op([0x87, 0x87, 0x87, 0x83, 0x5F, 0x16, 0])
+    p.hl("mu_pings")
+    p.op([0x19, 0x46, 0x23, 0x4E])
+    p.ret()
+
+    p.label("music_duck")
+    p.load("mu_duck")
+    p.test_a()
+    p.when(.NZ) { p => p.set("mu_duck", 5)
+        p.ret() }
+    p.set("mu_duck", 5)
+    p.label("mu_relevel")
+    p.load("mu_level")
+    p.test_a()
+    p.ret_if(.Z)
+    p.op([0xC5, 0x47])
+    // A five-frame envelope step on the main lead, two on the short echo.
+    p.and(7)
+    p.op([0x4F, 0x3E, 53, 0xE5])
+    p.hl("mu_age")
+    p.op([0x96, 0xE1])
+    p.label("mu_age_loop")
+    p.op([0xB9])
+    p.jump_if(.C, "mu_age_done")
+    p.op([0x91, 0xF5, 0x78])
+    p.sub(16)
+    p.op([0x47, 0xF1])
+    p.jump("mu_age_loop")
+    p.label("mu_age_done")
+    p.op([0x78])
+    p.and(0xF0)
+    p.when(.NZ) { p =>
+        p.op([0x78])
+        p.cp(0x80)
+        p.when(.C) { p =>
+            p.load("mu_duck")
+            p.test_a()
+            p.op([0x78])
+            p.when(.NZ) { p => p.sub(16) }
+            p.op([0xE0, 0x17])
+            p.load("mu_hi")
+            p.op([0xE0, 0x19])
+        }
+    }
+    p.op([0xC1])
+    p.ret()
+    p.data("mu_hooks", [0, 0, 1, 2, 0, 0, 1, 2, 0, 2, 3, 2, 2, 1, 0, 0, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2])
+    p.data("mu_pings", [131, 135, 157, 135, 172, 135, 193, 135, 138, 135, 162, 135, 177, 135, 197, 135, 144, 135, 167, 135, 182, 135, 200, 135, 151, 135, 172, 135, 186, 135, 203, 135, 157, 135, 177, 135, 190, 135, 206, 135, 162, 135, 182, 135, 193, 135, 209, 135, 167, 135, 186, 135, 197, 135, 212, 135, 89, 135, 123, 135, 144, 135, 172, 135, 98, 135, 131, 135, 151, 135, 177, 135, 107, 135, 138, 135, 157, 135, 182, 135, 115, 135, 144, 135, 162, 135, 186, 135, 123, 135, 151, 135, 167, 135, 190, 135, 131, 135, 151, 135, 172, 135, 193, 135, 138, 135, 157, 135, 177, 135, 197, 135, 144, 135, 162, 135, 182, 135, 200, 135, 151, 135, 167, 135, 186, 135, 203, 135, 157, 135, 172, 135, 190, 135, 206, 135, 162, 135, 177, 135, 193, 135, 209, 135, 167, 135, 182, 135, 197, 135, 212, 135, 89, 135, 115, 135, 144, 135, 172, 135, 98, 135, 123, 135, 151, 135, 177, 135, 107, 135, 131, 135, 157, 135, 182, 135, 115, 135, 138, 135, 162, 135, 186, 135, 123, 135, 144, 135, 167, 135, 190, 135])
+}
+
+priv fn read_ptr(mut p: pepper.sm83.Asm, name: str) {
+    p.load(name)
+    p.op([0x6F])
+    p.load_at(name, 1)
+    p.op([0x67])
+}
+
+priv fn save_ptr(mut p: pepper.sm83.Asm, name: str) {
+    p.op([0x7D])
+    p.store(name)
+    p.op([0x7C])
+    p.store_at(name, 1)
+}
+
+priv fn sequencer(mut p: pepper.sm83.Asm) {
+    p.label("mu_row")
+    p.assign("mu_wait", "mu_speed")
+    p.load("mu_rows")
+    p.test_a()
+    p.when(.Z) { p =>
+        read_ptr(mut p, "mu_order")
+        // A zero-length entry stops. A 255 entry points back to the first phrase.
+        p.op([0x2A, 0xB7])
+        p.jump_if(.Z, "music_stop")
+        p.cp(255)
+        p.when(.Z) { p => p.op([0x2A, 0x66, 0x6F, 0x2A]) }
+        p.store("mu_rows")
+        p.op([0x2A])
+        p.store("mu_notes")
+        p.op([0x2A])
+        p.store_at("mu_notes", 1)
+        save_ptr(mut p, "mu_order")
+    }
+    p.dec("mu_rows")
+    read_ptr(mut p, "mu_notes")
+    p.load("mu_bar")
+    p.op([0x3C])
+    p.and(15)
+    p.store("mu_bar")
+    p.when(.Z) { p =>
+        p.assign("mu_heat_now", "mu_heat")
+        p.op([0x2A])
+        p.store("mu_chord")
+    }
+    // Mask bits 3..5 carry lead, bass, comp. Kit lives in the bottom three bits.
+    p.op([0x2A, 0x57, 0xAF, 0x47, 0x4F, 0xCB, 0x5A])
+    p.when(.NZ) { p => p.op([0x2A, 0x47]) }
+    p.op([0xCB, 0x62])
+    p.when(.NZ) { p => p.op([0x2A, 0x4F]) }
+    p.op([0xAF, 0xCB, 0x6A])
+    p.when(.NZ) { p => p.op([0x2A]) }
+    p.store("mu_comp")
+    p.op([0x7A])
+    p.and(7)
+    p.op([0x5F])
+    p.load("mu_heat_now")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.op([0x7B])
+        p.cp(3)
+        p.when(.NC) { p => p.op([0x1E, 0]) }
+    }
+    p.op([0x7B])
+    p.cp(5)
+    p.when(.Z) { p =>
+        p.load("mu_heat_now")
+        p.cp(3)
+        p.when(.C) { p =>
+            p.op([0x1E, 0])
+            p.cp(2)
+            p.when(.Z) { p =>
+                p.load("mu_bar")
+                p.and(8)
+                p.when(.NZ) { p => p.op([0x1E, 3]) }
+            }
+        }
+    }
+    p.op([0x7B])
+    p.store("mu_kit")
+    save_ptr(mut p, "mu_notes")
+    p.op([0x78])
+    p.call("mu_pulse")
+    p.op([0x79])
+    p.jump("mu_wave")
+
+    for voice in ["pulse", "wave"] {
+        p.label("mu_$voice")
+        p.op([0x47, 0xCB, 0x7F])
+        p.when(.NZ) { p =>
+            p.load("mu_light")
+            p.test_a()
+            p.ret_if(.Z)
+        }
+        p.op([0x78])
+        p.and(63)
+        p.ret_if(.Z)
+        p.cp(1)
+        p.when(.Z) { p =>
+            if voice == "pulse" {
+                p.set("mu_level", 0)
+                p.io(0x17, 8)
+                p.io(0x19, 0x80)
+            } else {
+                p.io(0x1C, 0)
+                p.set("mu_decay", 0)
+            }
+            p.ret()
+        }
+        // Wave clock is half the square clock. Read the pitch one octave up.
+        if voice == "wave" { p.add(12) }
+        p.op([0x87, 0x5F, 0x16, 0])
+        p.hl("mu_pitch")
+        p.op([0x19])
+        if voice == "pulse" {
+            p.set("mu_age", 53)
+            p.op([0xCB, 0x70])
+            p.when_else(.Z, { p =>
+                p.load("mu_attack")
+                p.op([0xE0, 0x16])
+                p.load("mu_light")
+                p.op([0x3C, 0x0F, 0x0F])
+                p.store("mu_duty")
+                p.load("mu_env")
+            }, { p =>
+                p.io(0x16, 0x40)
+                p.set("mu_duty", 0)
+                p.a(0x42)
+            })
+            p.store("mu_level")
+            p.load("mu_duck")
+            p.test_a()
+            p.load("mu_level")
+            p.when(.NZ) { p => p.sub(16) }
+            p.op([0xE0, 0x17, 0x2A])
+            p.store("mu_low")
+            p.op([0xE0, 0x18, 0x7E, 0xE0, 0x19])
+            p.store("mu_hi")
+        } else {
+            p.set("mu_decay", 63)
+            p.a(0x40)
+            p.op([0xCB, 0x70])
+            p.when(.NZ) { p => p.a(0x60) }
+            p.op([0xE0, 0x1C])
+            p.op([0x2A, 0xE0, 0x1D, 0x7E, 0xE0, 0x1E])
+        }
+        p.ret()
+    }
+    p.label("mu_pitch")
+    let octave = [261626u64, 277183, 293665, 311127, 329628, 349228, 369994, 391995, 415305, 440000, 466164, 493883]
+    p.op([0, 0, 0, 0, 0, 0, 0, 0])
+    for note in 36..96u64 {
+        let hz = (octave[note % 12] << (note / 12)) >> 5
+        let pitch = 2048 - (131072000 + hz / 2) / hz
+        p.op([(pitch & 255).to_u8(), (pitch >> 8 | 0x80).to_u8()])
+    }
+}
+
+/// One bank for all music. Orders reference deduplicated bars.
+pub fn data(mut p: pepper.sm83.Asm) {
+    let start = p.rom.len()
+    p.label("mu_score")
+    sequencer(mut p)
+    p.data("mu_phrase_0_0", [14, 25, 30, 6, 0, 43, 1, 21, 24, 30, 1, 10, 33, 5, 51, 13, 153, 8, 37, 17, 18, 0, 51, 1, 21, 8, 1, 18, 13, 5, 59, 97, 16, 153, 8, 1]) // Deadpan 1 Dm
+    p.data("mu_phrase_0_1", [7, 25, 39, 11, 0, 35, 27, 16, 1, 10, 37, 5, 59, 1, 18, 158, 0, 25, 35, 23, 0, 49, 1, 27, 0, 26, 1, 18, 5, 51, 20, 151, 0]) // Deadpan 2 G
+    p.data("mu_phrase_0_2", [14, 25, 30, 6, 0, 43, 1, 21, 24, 30, 1, 10, 33, 5, 51, 13, 153, 8, 37, 17, 18, 0, 51, 1, 21, 8, 1, 18, 13, 5, 59, 97, 11, 153, 8, 1]) // Deadpan 3 Dm
+    p.data("mu_phrase_0_3", [21, 25, 32, 13, 0, 35, 28, 16, 1, 10, 28, 5, 59, 1, 20, 160, 0, 25, 25, 25, 0, 49, 1, 28, 0, 26, 1, 20, 0, 52, 16, 151, 4]) // Deadpan 4 Am
+    p.data("mu_phrase_0_4", [5, 25, 37, 9, 0, 35, 25, 16, 1, 10, 40, 5, 51, 16, 156, 8, 37, 17, 21, 0, 51, 1, 25, 8, 1, 26, 35, 16, 5, 59, 33, 20, 156, 0]) // Deadpan 5 F
+    p.data("mu_phrase_0_5", [0, 25, 32, 16, 0, 35, 23, 16, 1, 10, 35, 5, 51, 11, 156, 8, 32, 17, 16, 0, 49, 1, 23, 8, 1, 26, 28, 20, 5, 59, 1, 21, 156, 0]) // Deadpan 6 C
+    p.data("mu_phrase_0_6", [7, 25, 27, 11, 0, 43, 30, 27, 16, 1, 10, 35, 5, 51, 18, 158, 8, 37, 17, 15, 0, 59, 39, 1, 30, 0, 26, 37, 18, 5, 59, 35, 23, 155, 0]) // Deadpan 7 G
+    p.data("mu_phrase_0_7", [21, 25, 32, 13, 0, 35, 28, 24, 28, 1, 2, 5, 59, 25, 20, 160, 0, 25, 1, 13, 0, 32, 28, 16, 1, 2, 0, 12, 156, 4]) // Deadpan 8 Am
+    p.data("mu_phrase_0_12", [7, 25, 35, 11, 0, 35, 27, 16, 1, 10, 30, 5, 51, 18, 158, 8, 35, 17, 23, 0, 51, 1, 27, 8, 1, 26, 37, 18, 5, 59, 39, 11, 158, 0]) // Deadpan 13 G
+    p.data("mu_phrase_0_13", [21, 25, 40, 13, 0, 35, 28, 16, 1, 10, 39, 5, 59, 1, 20, 160, 0, 25, 37, 25, 0, 49, 1, 28, 0, 18, 23, 5, 59, 160, 20, 160, 0]) // Deadpan 14 Am
+    p.data("mu_phrase_0_14", [14, 25, 33, 6, 0, 43, 1, 25, 24, 33, 1, 10, 32, 5, 51, 13, 149, 8, 30, 17, 18, 0, 51, 1, 21, 8, 1, 26, 25, 16, 5, 59, 28, 13, 153, 0]) // Deadpan 15 Dm
+    p.data("mu_phrase_0_15", [14, 25, 30, 6, 0, 35, 21, 16, 1, 10, 1, 5, 51, 13, 153, 0, 25, 106, 18, 0, 24, 1, 1, 0, 24, 1, 1, 0, 0, 0]) // Deadpan 16 Dm
+    p.data("mu_phrase_0_16", [10, 25, 42, 14, 5, 35, 21, 0, 19, 21, 5, 35, 154, 16, 1, 26, 40, 18, 5, 35, 21, 8, 37, 19, 16, 0, 41, 33, 154, 16, 1]) // Deadpan 17 Bb
+    p.data("mu_phrase_0_17", [5, 25, 37, 9, 5, 35, 28, 0, 19, 13, 5, 35, 149, 16, 1, 26, 1, 16, 5, 35, 25, 0, 27, 168, 13, 0, 41, 165, 156, 16, 1]) // Deadpan 18 F
+    p.data("mu_phrase_0_18", [0, 25, 35, 16, 5, 35, 20, 0, 19, 20, 5, 35, 151, 16, 1, 26, 32, 23, 5, 35, 28, 8, 35, 19, 20, 0, 41, 40, 151, 16, 1]) // Deadpan 19 C
+    p.data("mu_phrase_0_19", [7, 25, 39, 11, 5, 35, 27, 0, 27, 37, 15, 5, 35, 158, 16, 1, 26, 35, 18, 0, 36, 27, 8, 1, 18, 20, 0, 60, 158, 21, 151, 4]) // Deadpan 20 G
+    p.data("mu_phrase_0_21", [0, 25, 35, 16, 5, 35, 23, 0, 27, 32, 20, 5, 35, 156, 16, 1, 26, 28, 23, 5, 35, 23, 8, 1, 27, 160, 16, 0, 41, 163, 156, 16, 1]) // Deadpan 22 C
+    p.data("mu_phrase_0_22", [14, 25, 37, 6, 0, 43, 1, 21, 24, 37, 1, 10, 40, 5, 51, 13, 153, 8, 42, 17, 18, 0, 49, 1, 21, 8, 1, 26, 40, 16, 5, 59, 37, 18, 153, 0]) // Deadpan 23 Dm
+    p.data("mu_phrase_0_23", [9, 25, 35, 13, 0, 35, 29, 24, 32, 1, 2, 5, 59, 29, 20, 151, 0, 25, 32, 13, 0, 44, 1, 23, 16, 1, 26, 1, 20, 4, 50, 17, 148, 4]) // Deadpan 24 A
+    p.data("mu_phrase_0_30", [10, 25, 33, 14, 0, 35, 30, 24, 33, 1, 2, 5, 59, 30, 21, 149, 0, 25, 26, 14, 0, 51, 1, 30, 0, 18, 21, 5, 59, 158, 18, 149, 0]) // Deadpan 31 Bb
+    p.data("mu_phrase_0_31", [9, 25, 32, 13, 0, 35, 29, 24, 35, 1, 2, 5, 59, 32, 20, 151, 0, 25, 29, 13, 0, 44, 1, 23, 16, 1, 26, 89, 20, 0, 60, 1, 17, 148, 4]) // Deadpan 32 A
+    p.label("mu_order_0")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_0", 0)
+    p.label("mu_order_1")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_1", 0)
+    p.data("mu_phrase_2_0", [2, 25, 42, 18, 0, 0, 3, 32, 34, 5, 59, 37, 25, 158, 0, 18, 30, 8, 46, 0, 3, 48, 1, 25, 5, 59, 106, 25, 162, 0]) // Belfry 1 D
+    p.data("mu_phrase_2_1", [23, 25, 39, 15, 0, 32, 150, 3, 16, 1, 45, 1, 30, 0, 25, 42, 22, 2, 0, 27, 34, 27, 32, 155, 0, 37, 22, 27, 103, 1, 0]) // Belfry 2 Bm
+    p.data("mu_phrase_2_2", [7, 25, 42, 11, 0, 0, 3, 32, 27, 5, 59, 35, 18, 151, 0, 18, 23, 8, 39, 0, 3, 48, 1, 18, 5, 59, 99, 18, 155, 0]) // Belfry 3 G
+    p.data("mu_phrase_2_3", [9, 25, 41, 13, 0, 0, 0, 40, 39, 29, 0, 19, 1, 0, 10, 37, 0, 0, 0, 56, 1, 20, 148, 0, 8, 172, 0]) // Belfry 4 A
+    p.data("mu_phrase_2_4", [23, 25, 46, 15, 0, 32, 150, 3, 24, 44, 1, 37, 30, 0, 25, 42, 22, 2, 0, 19, 27, 40, 98, 155, 0, 37, 22, 27, 1, 1, 0]) // Belfry 5 Bm
+    p.data("mu_phrase_2_5", [18, 25, 37, 10, 0, 0, 3, 40, 41, 25, 5, 51, 17, 150, 0, 26, 46, 22, 0, 0, 3, 56, 105, 1, 17, 5, 51, 17, 153, 0]) // Belfry 6 F#m
+    p.data("mu_phrase_2_6", [7, 25, 44, 11, 0, 0, 11, 42, 32, 27, 5, 59, 39, 18, 151, 0, 18, 23, 0, 8, 35, 3, 48, 1, 18, 13, 165, 51, 18, 155, 0]) // Belfry 7 G
+    p.data("mu_phrase_2_7", [9, 25, 37, 13, 0, 32, 148, 3, 16, 1, 45, 1, 29, 3, 17, 20, 10, 108, 0, 19, 25, 40, 105, 153, 4, 32, 20, 28, 37, 1, 4]) // Belfry 8 A
+    p.data("mu_phrase_2_12", [16, 25, 35, 8, 0, 32, 155, 11, 39, 16, 1, 37, 23, 8, 44, 17, 15, 2, 0, 27, 103, 20, 32, 148, 0, 37, 27, 27, 163, 1, 0]) // Belfry 13 Em
+    p.data("mu_phrase_2_13", [7, 25, 39, 11, 0, 32, 146, 11, 42, 16, 1, 37, 27, 8, 47, 17, 18, 2, 0, 27, 106, 23, 32, 151, 0, 37, 18, 27, 167, 1, 0]) // Belfry 14 G
+    p.data("mu_phrase_2_14", [9, 25, 44, 13, 0, 0, 3, 40, 41, 29, 5, 51, 20, 153, 0, 26, 37, 25, 0, 0, 11, 35, 48, 1, 20, 5, 59, 32, 20, 157, 0]) // Belfry 15 A
+    p.data("mu_phrase_2_15", [2, 25, 34, 18, 0, 0, 0, 32, 25, 0, 27, 106, 25, 32, 162, 18, 18, 8, 1, 16, 1, 0, 0, 0, 0, 0]) // Belfry 16 D
+    p.data("mu_phrase_2_16", [23, 25, 39, 15, 0, 35, 30, 8, 46, 18, 22, 5, 40, 42, 150, 3, 17, 27, 8, 39, 35, 30, 17, 22, 10, 34, 5, 56, 37, 30, 155, 3]) // Belfry 17 Bm
+    p.data("mu_phrase_2_17", [7, 25, 35, 11, 0, 35, 27, 8, 42, 18, 18, 5, 40, 39, 146, 3, 17, 23, 8, 35, 35, 27, 17, 18, 10, 30, 5, 56, 34, 27, 151, 3]) // Belfry 18 G
+    p.data("mu_phrase_2_18", [2, 25, 34, 18, 0, 35, 34, 8, 37, 18, 25, 5, 40, 42, 153, 3, 17, 30, 8, 46, 35, 34, 17, 25, 10, 44, 5, 56, 42, 34, 158, 3]) // Belfry 19 D
+    p.data("mu_phrase_2_19", [9, 25, 41, 13, 0, 35, 29, 0, 26, 44, 20, 5, 32, 148, 3, 25, 37, 25, 0, 43, 105, 29, 17, 20, 2, 5, 56, 172, 29, 153, 3]) // Belfry 20 A
+    p.data("mu_phrase_2_20", [16, 25, 44, 8, 0, 35, 23, 0, 18, 15, 13, 39, 32, 155, 3, 25, 35, 20, 0, 35, 23, 17, 15, 10, 39, 5, 56, 42, 23, 148, 3]) // Belfry 21 Em
+    p.data("mu_phrase_2_21", [23, 25, 46, 15, 0, 35, 30, 0, 18, 22, 13, 42, 32, 150, 3, 25, 39, 27, 0, 35, 30, 17, 22, 10, 98, 5, 56, 1, 30, 155, 3]) // Belfry 22 Bm
+    p.data("mu_phrase_2_22", [7, 25, 47, 11, 0, 35, 27, 0, 26, 46, 18, 5, 32, 146, 11, 42, 17, 23, 0, 43, 39, 27, 17, 18, 2, 5, 56, 35, 27, 151, 3]) // Belfry 23 G
+    p.data("mu_phrase_2_23", [9, 25, 37, 13, 0, 32, 148, 11, 39, 18, 1, 37, 29, 8, 41, 19, 20, 1, 8, 44, 16, 25, 32, 153, 12, 1, 32, 20, 28, 101, 1, 4]) // Belfry 24 A
+    p.data("mu_phrase_2_28", [7, 25, 42, 11, 0, 0, 3, 32, 27, 5, 59, 35, 18, 151, 0, 18, 23, 8, 39, 0, 3, 48, 1, 18, 5, 59, 106, 18, 155, 0]) // Belfry 29 G
+    p.data("mu_phrase_2_29", [9, 25, 44, 13, 0, 32, 148, 3, 24, 41, 1, 37, 29, 0, 17, 20, 10, 37, 0, 19, 25, 32, 153, 8, 96, 37, 20, 27, 163, 1, 0]) // Belfry 30 A
+    p.data("mu_phrase_2_30", [2, 25, 34, 18, 0, 0, 0, 40, 37, 34, 0, 19, 1, 8, 42, 2, 0, 0, 0, 56, 94, 25, 153, 0, 0, 0]) // Belfry 31 D
+    p.data("mu_phrase_2_31", [9, 25, 105, 13, 0, 0, 0, 32, 29, 0, 27, 101, 20, 0, 18, 13, 8, 1, 0, 0, 16, 1, 0, 43, 165, 160, 0]) // Belfry 32 A
+    p.label("mu_order_2")
+    p.addr(16, "mu_phrase_2_0", 0)
+    p.addr(16, "mu_phrase_2_1", 0)
+    p.addr(16, "mu_phrase_2_2", 0)
+    p.addr(16, "mu_phrase_2_3", 0)
+    p.addr(16, "mu_phrase_2_4", 0)
+    p.addr(16, "mu_phrase_2_5", 0)
+    p.addr(16, "mu_phrase_2_6", 0)
+    p.addr(16, "mu_phrase_2_7", 0)
+    p.addr(16, "mu_phrase_2_0", 0)
+    p.addr(16, "mu_phrase_2_1", 0)
+    p.addr(16, "mu_phrase_2_2", 0)
+    p.addr(16, "mu_phrase_2_3", 0)
+    p.addr(16, "mu_phrase_2_12", 0)
+    p.addr(16, "mu_phrase_2_13", 0)
+    p.addr(16, "mu_phrase_2_14", 0)
+    p.addr(16, "mu_phrase_2_15", 0)
+    p.addr(16, "mu_phrase_2_16", 0)
+    p.addr(16, "mu_phrase_2_17", 0)
+    p.addr(16, "mu_phrase_2_18", 0)
+    p.addr(16, "mu_phrase_2_19", 0)
+    p.addr(16, "mu_phrase_2_20", 0)
+    p.addr(16, "mu_phrase_2_21", 0)
+    p.addr(16, "mu_phrase_2_22", 0)
+    p.addr(16, "mu_phrase_2_23", 0)
+    p.addr(16, "mu_phrase_2_0", 0)
+    p.addr(16, "mu_phrase_2_1", 0)
+    p.addr(16, "mu_phrase_2_2", 0)
+    p.addr(16, "mu_phrase_2_3", 0)
+    p.addr(16, "mu_phrase_2_28", 0)
+    p.addr(16, "mu_phrase_2_29", 0)
+    p.addr(16, "mu_phrase_2_30", 0)
+    p.addr(16, "mu_phrase_2_31", 0)
+    p.addr(255, "mu_order_2", 0)
+    p.data("mu_phrase_3_0", [12, 25, 35, 4, 0, 0, 43, 31, 19, 0, 21, 1, 40, 30, 144, 25, 28, 11, 2, 16, 1, 37, 23, 19, 16, 8, 1, 32, 147, 24, 87, 11, 3]) // Cistern 1 Cm
+    p.data("mu_phrase_3_1", [8, 25, 28, 12, 0, 0, 51, 1, 152, 0, 40, 1, 28, 17, 19, 5, 18, 12, 8, 95, 32, 28, 3, 8, 92, 17, 24, 5, 59, 1, 1, 147]) // Cistern 2 Ab
+    p.data("mu_phrase_3_2", [17, 25, 36, 9, 0, 0, 43, 33, 24, 0, 21, 1, 40, 31, 149, 25, 28, 16, 2, 16, 1, 37, 16, 19, 21, 8, 1, 32, 152, 24, 85, 16, 3]) // Cistern 3 Fm
+    p.data("mu_phrase_3_3", [7, 25, 27, 11, 0, 0, 32, 27, 0, 8, 30, 0, 19, 1, 10, 23, 16, 18, 32, 151, 0, 0, 24, 1, 1, 0, 8, 158]) // Cistern 4 G
+    p.data("mu_phrase_3_4", [3, 25, 26, 7, 0, 0, 59, 31, 1, 147, 0, 32, 23, 17, 14, 13, 35, 18, 7, 0, 32, 23, 11, 95, 0, 17, 19, 13, 1, 51, 1, 154]) // Cistern 5 Eb
+    p.data("mu_phrase_3_5", [10, 25, 33, 14, 0, 0, 35, 30, 0, 21, 1, 40, 30, 154, 17, 21, 2, 24, 26, 1, 37, 21, 19, 26, 0, 40, 161, 158, 16, 21, 3]) // Cistern 6 Bb
+    p.data("mu_phrase_3_6", [8, 25, 28, 12, 0, 0, 59, 31, 1, 152, 0, 32, 28, 17, 19, 13, 36, 18, 12, 0, 40, 35, 28, 3, 0, 25, 31, 24, 5, 51, 1, 147]) // Cistern 7 Ab
+    p.data("mu_phrase_3_7", [7, 25, 30, 11, 0, 0, 35, 27, 0, 16, 1, 40, 27, 151, 17, 18, 10, 1, 16, 1, 32, 18, 27, 94, 23, 0, 36, 155, 28, 91, 18, 0]) // Cistern 8 G
+    p.data("mu_phrase_3_12", [8, 25, 31, 12, 0, 0, 43, 28, 28, 0, 21, 1, 40, 26, 152, 25, 24, 19, 2, 16, 1, 37, 19, 19, 24, 8, 92, 32, 156, 16, 19, 3]) // Cistern 13 Ab
+    p.data("mu_phrase_3_13", [17, 25, 28, 9, 0, 0, 51, 1, 149, 0, 40, 24, 24, 17, 16, 5, 26, 21, 9, 0, 32, 24, 3, 8, 1, 17, 21, 13, 156, 51, 1, 144]) // Cistern 14 Fm
+    p.data("mu_phrase_3_14", [7, 25, 23, 11, 0, 0, 43, 27, 27, 0, 21, 1, 40, 30, 151, 25, 33, 18, 2, 16, 1, 45, 30, 18, 19, 23, 0, 40, 27, 155, 16, 18, 3]) // Cistern 15 G
+    p.data("mu_phrase_3_15", [12, 25, 28, 4, 0, 0, 32, 19, 0, 0, 59, 80, 11, 151, 0, 26, 1, 16, 0, 0, 16, 1, 0, 0, 0, 0]) // Cistern 16 Cm
+    p.data("mu_phrase_3_16", [17, 25, 40, 9, 0, 32, 24, 3, 17, 16, 37, 144, 11, 36, 16, 21, 2, 40, 35, 24, 21, 1, 3, 25, 33, 24, 32, 149, 19, 16, 4]) // Cistern 17 Fm
+    p.data("mu_phrase_3_17", [12, 25, 31, 4, 0, 32, 19, 3, 17, 11, 37, 151, 11, 35, 16, 16, 2, 40, 40, 19, 21, 1, 3, 17, 19, 32, 144, 27, 99, 11, 4]) // Cistern 18 Cm
+    p.data("mu_phrase_3_18", [8, 25, 43, 12, 0, 32, 28, 3, 17, 19, 37, 147, 11, 40, 16, 24, 2, 40, 36, 28, 21, 1, 3, 25, 31, 28, 32, 152, 19, 19, 4]) // Cistern 19 Ab
+    p.data("mu_phrase_3_19", [7, 25, 30, 11, 0, 0, 59, 35, 1, 151, 0, 32, 27, 17, 18, 13, 39, 18, 11, 0, 32, 27, 11, 94, 0, 17, 23, 13, 1, 51, 1, 146]) // Cistern 20 G
+    p.data("mu_phrase_3_20", [17, 25, 36, 9, 0, 32, 24, 11, 35, 17, 16, 37, 144, 11, 33, 24, 28, 21, 2, 32, 24, 29, 33, 1, 3, 17, 24, 40, 36, 149, 19, 16, 4]) // Cistern 21 Fm
+    p.data("mu_phrase_3_21", [3, 25, 35, 7, 0, 32, 23, 11, 33, 17, 14, 37, 154, 11, 31, 24, 26, 19, 2, 32, 23, 29, 31, 1, 3, 17, 23, 40, 35, 147, 19, 14, 4]) // Cistern 22 Eb
+    p.data("mu_phrase_3_22", [8, 25, 40, 12, 0, 0, 51, 1, 152, 0, 40, 36, 28, 17, 19, 5, 26, 31, 12, 0, 32, 28, 11, 28, 0, 17, 24, 13, 31, 51, 1, 147]) // Cistern 23 Ab
+    p.data("mu_phrase_3_23", [7, 25, 27, 11, 0, 0, 43, 30, 27, 0, 0, 9, 35, 21, 1, 2, 24, 1, 18, 32, 151, 8, 87, 4, 16, 1, 4, 0]) // Cistern 24 G
+    p.data("mu_phrase_3_28", [8, 25, 28, 12, 0, 0, 43, 31, 28, 0, 21, 1, 32, 152, 25, 36, 19, 2, 16, 1, 37, 19, 19, 24, 8, 92, 32, 156, 16, 19, 3]) // Cistern 29 Ab
+    p.data("mu_phrase_3_29", [10, 25, 30, 14, 0, 0, 59, 33, 1, 154, 0, 32, 30, 17, 21, 13, 38, 18, 14, 0, 32, 30, 3, 8, 94, 17, 26, 5, 51, 1, 149]) // Cistern 30 Bb
+    p.data("mu_phrase_3_30", [12, 25, 35, 4, 0, 0, 43, 31, 19, 0, 21, 1, 40, 30, 144, 25, 28, 11, 2, 16, 1, 37, 23, 27, 87, 16, 0, 32, 147, 24, 1, 11, 3]) // Cistern 31 Cm
+    p.data("mu_phrase_3_31", [7, 25, 27, 11, 0, 0, 32, 27, 0, 0, 8, 94, 19, 1, 2, 24, 23, 18, 32, 151, 0, 8, 1, 16, 1, 4, 8, 158]) // Cistern 32 G
+    p.label("mu_order_3")
+    p.addr(16, "mu_phrase_3_0", 0)
+    p.addr(16, "mu_phrase_3_1", 0)
+    p.addr(16, "mu_phrase_3_2", 0)
+    p.addr(16, "mu_phrase_3_3", 0)
+    p.addr(16, "mu_phrase_3_4", 0)
+    p.addr(16, "mu_phrase_3_5", 0)
+    p.addr(16, "mu_phrase_3_6", 0)
+    p.addr(16, "mu_phrase_3_7", 0)
+    p.addr(16, "mu_phrase_3_0", 0)
+    p.addr(16, "mu_phrase_3_1", 0)
+    p.addr(16, "mu_phrase_3_2", 0)
+    p.addr(16, "mu_phrase_3_3", 0)
+    p.addr(16, "mu_phrase_3_12", 0)
+    p.addr(16, "mu_phrase_3_13", 0)
+    p.addr(16, "mu_phrase_3_14", 0)
+    p.addr(16, "mu_phrase_3_15", 0)
+    p.addr(16, "mu_phrase_3_16", 0)
+    p.addr(16, "mu_phrase_3_17", 0)
+    p.addr(16, "mu_phrase_3_18", 0)
+    p.addr(16, "mu_phrase_3_19", 0)
+    p.addr(16, "mu_phrase_3_20", 0)
+    p.addr(16, "mu_phrase_3_21", 0)
+    p.addr(16, "mu_phrase_3_22", 0)
+    p.addr(16, "mu_phrase_3_23", 0)
+    p.addr(16, "mu_phrase_3_0", 0)
+    p.addr(16, "mu_phrase_3_1", 0)
+    p.addr(16, "mu_phrase_3_2", 0)
+    p.addr(16, "mu_phrase_3_3", 0)
+    p.addr(16, "mu_phrase_3_28", 0)
+    p.addr(16, "mu_phrase_3_29", 0)
+    p.addr(16, "mu_phrase_3_30", 0)
+    p.addr(16, "mu_phrase_3_31", 0)
+    p.addr(255, "mu_order_3", 0)
+    p.label("mu_order_4")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_4", 0)
+    p.label("mu_order_5")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_5", 0)
+    p.label("mu_order_6")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_6", 0)
+    p.label("mu_order_7")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.op([0])
+    p.label("mu_order_8")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.op([0])
+    p.label("mu_order_9")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.op([0])
+    p.label("mu_order_10")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.op([0])
+    p.label("mu_order_11")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_11", 0)
+    p.label("mu_order_12")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_12", 0)
+    p.label("mu_order_13")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_13", 0)
+    p.label("mu_order_14")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_14", 0)
+    p.label("mu_order_15")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_15", 0)
+    p.label("mu_order_16")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_16", 0)
+    p.label("mu_order_17")
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_4", 0)
+    p.addr(16, "mu_phrase_0_5", 0)
+    p.addr(16, "mu_phrase_0_6", 0)
+    p.addr(16, "mu_phrase_0_7", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_12", 0)
+    p.addr(16, "mu_phrase_0_13", 0)
+    p.addr(16, "mu_phrase_0_14", 0)
+    p.addr(16, "mu_phrase_0_15", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_17", 0)
+    p.addr(16, "mu_phrase_0_18", 0)
+    p.addr(16, "mu_phrase_0_19", 0)
+    p.addr(16, "mu_phrase_0_16", 0)
+    p.addr(16, "mu_phrase_0_21", 0)
+    p.addr(16, "mu_phrase_0_22", 0)
+    p.addr(16, "mu_phrase_0_23", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_2", 0)
+    p.addr(16, "mu_phrase_0_3", 0)
+    p.addr(16, "mu_phrase_0_0", 0)
+    p.addr(16, "mu_phrase_0_1", 0)
+    p.addr(16, "mu_phrase_0_30", 0)
+    p.addr(16, "mu_phrase_0_31", 0)
+    p.addr(255, "mu_order_17", 0)
+    assert p.rom.len() - start <= pepper.sm83.BANK_SIZE
+}

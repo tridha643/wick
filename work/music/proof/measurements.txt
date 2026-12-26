@@ -1,0 +1,53 @@
+ROM fixed music, fixed audio, music bank, FX bank, Rootwell, WRAM audio 299 869 4437 11530 315 40
+baseline rootwell-dark 2005910 41.7898 s; RMS/peak -29.08 -11.24
+ T music,fx,commands avg [353.5 712.    0. ] max [1408  712    0] tick avg/max 1065.5 2120 incl calls 2120 row/nonrow avg 1626.0 1018.7
+ attacks [np.int64(74), np.int64(32)]
+ onset mean by beat phase [11.14  7.84  5.37  5.35] beat concentration 0.232
+ quiet 50ms windows <-55dB 102
+baseline rootwell-lit 2005910 41.7898 s; RMS/peak -26.57 -12.06
+ T music,fx,commands avg [380.5 712.    0. ] max [1408  712    0] tick avg/max 1092.5 2120 incl calls 2120 row/nonrow avg 1754.4 1037.4
+ attacks [np.int64(83), np.int64(128)]
+ onset mean by beat phase [14.2   8.92  5.78  9.57] beat concentration 0.197
+ quiet 50ms windows <-55dB 0
+baseline rootwell-fight 960000 20.0 s; RMS/peak -22.76 -3.15
+ T music,fx,commands avg [353.2 889.6  89.8] max [1408 2276 2472] tick avg/max 1242.7 2696 incl calls 4076 row/nonrow avg 1801.7 1196.1
+ busy [627 386] warning frames [37  9] events 103
+ROM fixed music, fixed audio, music bank, FX bank, Rootwell, WRAM audio 329 899 5576 11719 1438 42
+. rootwell-dark 2468812 51.4336 s; RMS/peak -25.73 -8.37
+ T music,fx,commands avg [424.2 824.9   0. ] max [1492 1316    0] tick avg/max 1249.1 2628 incl calls 2628 row/nonrow avg 2092.5 1080.4
+  mu_comp_on 63 written 63 still free after triggers 63
+  mu_drum_on 260 written 260 still free after triggers 260
+ attacks [np.int64(129), np.int64(151)]
+ onset mean by beat phase [28.48 16.7  13.94  9.68] beat concentration 0.292
+ quiet 50ms windows <-55dB 29
+. rootwell-lit 2468812 51.4336 s; RMS/peak -25.29 -8.5
+ T music,fx,commands avg [424.9 827.9   0. ] max [1492 1340    0] tick avg/max 1252.8 2668 incl calls 2668 row/nonrow avg 2115.4 1080.3
+  mu_comp_on 125 written 125 still free after triggers 125
+  mu_drum_on 260 written 260 still free after triggers 260
+ attacks [np.int64(137), np.int64(151)]
+ onset mean by beat phase [29.14 16.79 15.18 10.56] beat concentration 0.262
+ quiet 50ms windows <-55dB 29
+. rootwell-fight 960000 20.0 s; RMS/peak -21.84 -3.66
+ T music,fx,commands avg [423.5 981.9  89.8] max [1492 2304 2472] tick avg/max 1405.4 3156 incl calls 4372 row/nonrow avg 2221.2 1241.6
+ busy [627 366] warning frames [37  9] events 103
+  mu_comp_on 25 written 13 still free after triggers 11
+  mu_drum_on 103 written 78 still free after triggers 75
+. fx-control 960000 20.0 s; RMS/peak -23.9 -3.78
+ T music,fx,commands avg [423.5 896.7  89.8] max [1492 2264 2472] tick avg/max 1320.1 2960 incl calls 4116 row/nonrow avg 1910.4 1201.6
+ busy [627 366] warning frames [37  9] events 103
+frame 222 uninterrupted music, fx-only, mix RMS -26.08 -16.99 -16.4
+frame 685 uninterrupted music, fx-only, mix RMS -27.58 -17.02 -16.86
+frame 60 uninterrupted music, fx-only, mix RMS -33.6 -20.29 -20.53
+frame 78 uninterrupted music, fx-only, mix RMS -28.95 -31.03 -26.8
+frame 1095 uninterrupted music, fx-only, mix RMS -25.08 -17.06 -16.45
+controls RMS first 20s -25.63 -23.9 -21.84
+wax windows 5f 25 effects minus music dB min/median/max [-9.27 -3.13  7.15] negative 17
+musical row recurrence over full loop
+baseline exact opening lead bar [1 9]
+. exact opening lead bar [ 1  3  9 11 25 27 29]
+chord tones + drums 125 260 quarter beat hits 127
+980-2400 Hz effects minus music dB min/median/max [-2.13  6.62 15.42] negative 4
+pickup pulse priorities on first frame Counter({3: 23, 7: 2})
+blocked pickup frames [578, 584]
+accepted wide 23 min/median/max difference dB [-9.27 -3.23  7.15] negative 17
+accepted 980-2400 Hz 23 min/median/max difference dB [-2.13  6.62 15.42] negative 3

@@ -1,0 +1,9 @@
+scripts 324 named 227 unique pairs 227 pulse 162
+duplicates []
+same noise []
+counts Counter({'other': 165, 'weapon': 32, 'alt': 30})
+warn 30 82.0 1985.9 9 23 in kill band 15 3+ distinct 28
+attacks 16 82.0 2080.5 3 14 in kill band 6 3+ distinct 11
+rewards 19 98.0 2621.4 9 120 in kill band 17 3+ distinct 17
+all 227 65.0 2621.4 2 121 in kill band 93 3+ distinct 133
+both voices 97

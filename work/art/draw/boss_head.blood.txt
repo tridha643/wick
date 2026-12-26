@@ -1,0 +1,126 @@
+/// The five bosses: every picture, every pose, every move, and the rig that joins them.
+///
+/// A boss is a handful of parts. Nobody drew it frame by frame: a pose says where each part wants to be, and each part gets
+/// there in its own way, so the body lags, swings and settles by itself. Bosses are numbered WORM 0, BELL, DRAIN, MOTH,
+/// SNUFFER 4. All positions are whole pixels, x ahead of the boss and y down. Facing left turns every x round.
+///
+/// `art(mut p, bank)` fills whole banks and returns how many it used: pictures first, then one bank of tables for each boss.
+/// The label `boss_N` is its header, 32 bytes:
+///    0 parts   1 parts in the drawing order   2 how many of those always stay in front   3 `look`   4 walks (see AIM)
+///    5-6 the whole parts, one bit each   7 pictures   8 parts   10 poses   12 moves   14 pictures   16 order   18 backgrounds
+///   20 colours (8 to 20 are addresses)   22 sprite tiles it needs in all   23 background palettes   24 moves   25 backgrounds
+///
+/// PARTS, 16 bytes each. A parent always comes before its children, so one pass in order moves everything.
+///    0 parent, 255 for the boss itself   1-2 rest place beside the parent, signed   3 how it follows   4 lag
+///    5-6 the farthest it may trail behind its parent, x and y, 0 for no limit   7 turn   8 `to`   9 `back`
+///   10 its first tile   11 the first of its spare tiles, 255 for none   12 tiles   13 the most sprites it puts on one line   14 slot
+/// The target is parent + rest place + the pose's offset. Places are 16-bit with 8 bits of fraction. Each frame:
+///   RIGID    place = target
+///   EASE     place += (target - place) >> lag
+///   SPRING   speed += (target - place) >> (lag & 15); speed -= speed >> (lag >> 4); place += speed
+///   BETWEEN  place = target + (place of `to` - place of parent) * lag >> 3
+/// then keep it within its limits (EASE and SPRING only). Shifts keep the sign.
+/// Turn: ALONG adds 0 level, 1 rising, 2 standing or 3 falling to the picture, whichever lies nearest the line from the part to
+/// its parent (for BETWEEN, the line from its parent to `to`), and never flips. HEADING, in a TRAIL step, adds 0 ahead, 1 up-ahead, 2 up, 3 down-ahead or 4 down by the
+/// boss's own speed. "Level" is when one side is more than twice the other.
+///
+/// POSES, 4 bytes for each part: x, y, picture (255 for none), flip. Flip has two bits: FLIP turns the picture round, SPOT
+/// counts x from where AIM last saw the hero, in place of the parent.
+///
+/// MOVES: an address each, to a count and then steps of 16 bytes:
+///    0 pose   1 frames   2-3 speed x   4-5 speed y, sixteenths of a pixel a frame   6-7 pull down, 256ths added each frame
+///    8 flags   9-10 parts that hurt   11-12 parts that can be hurt   13 cue, 0 for none   14 background   15 the same below half health
+/// Flags: AIM note where the hero is, every time a step with it starts (a boss that `walks` goes there itself); KEEP carry on at
+/// the last step's speed; TRAIL parts that turn ALONG follow the head's path, `back` points behind it (the path is 128 points,
+/// 2 pixels apart); SHAKE the screen; REACH speed y is a height in pixels above or below the floor to ease to, and the pull is how
+/// gently (a shift). HURTS and OPEN are free for the engine: the part bits already say it. The floor is y 0.
+/// A cue is the moment for a sound, a shot or a change in the room: `cue_id(boss, "slam")`. Background 255 changes nothing, 254 clears it.
+///
+/// PICTURES, 12 bytes: bank, address, sprites, palette (0 PLAIN to 3 COLD, as creatures), address of its sprites (y, x each,
+/// signed, from the part's place), then its box without the outline: x, y, width, height. Use the box for hits. To flip a sprite, use -8 - x.
+/// Below half health add `look` to every picture number a pose gives.
+///
+/// Video memory: each part owns its slot of tiles; parts with the same slot always show the same picture. Copy a picture in when
+/// it changes, no more than 256 bytes a frame, and leave the old one up until then. The `whole` parts are one body: load
+/// their next pictures into the spare tiles, then swap them all together with their flips, or the body tears.
+/// Draw the first few parts of the order in front, and let the rest that are showing take turns at the back, one place on each frame;
+/// after each full round, draw every part's sprites last to first, then first to last again.
+/// Don't draw a part whose picture starts at or below the floor, and set the priority bit (128) on the arena's floor tiles, so that rock hides what is buried.
+///
+/// BACKGROUNDS, 8 bytes: bank, address of tiles, tiles, address of the map (same bank), width and height in tiles. The map has two
+/// bytes a cell: tile, then attributes with flips and 0 or 1 for the boss's first or second background palette. Tile 255: leave the room's own.
+///
+/// Colours: put main in the TOUGH slot, second in COLD, danger in DANGER. PLAIN stays as the area has it, except that
+/// the Snuffer's echo of your last weapon wears `colours` row 3 there. Hurt: swap main and second for `white()` for 6 frames. DANGER is for what hurts, and nothing else.
+/// Rooms: the previews used 14 cells across for the worm and the moth, 13 for the bell and the drain, 15 for the Snuffer. The worm needs plain floor; the bell hangs from the ceiling; the drain's mouth is a 12x10 background with two ledges
+/// beside it, and `water_rises` from `knight_toys` floods the floor below half; the moth's dark is the room drawn only near the hero, and
+/// beyond 52 pixels only its `eyes` picture shows. The Snuffer stands at floor level between lamps, 12x10 tiles, and moves by
+/// `leave`, a new x, then `come`. A lamp he puts out takes its stretch of floor to the dark palette.
+/// The end: after `snuff_you` cues "blackout", clear the screen and the boss, show `spark_1` for the hero, and put the background `answer`
+/// in each quarter of the screen with its own light's palette. Light colour 3 first, 2 six frames later, 1 six after that. Send a spark
+/// from each to the hero's. When all four have come, load the lit palettes, start `blind`, and any blow then starts `death`.
+namespace pepper.knight_boss_art
+
+pub const BOSSES: u64 = 5
+pub const WORM: u8 = 0
+pub const BELL: u8 = 1
+pub const DRAIN: u8 = 2
+pub const MOTH: u8 = 3
+pub const SNUFFER: u8 = 4
+
+pub const RIGID: u8 = 0
+pub const EASE: u8 = 1
+pub const SPRING: u8 = 2
+pub const BETWEEN: u8 = 3
+pub const ALONG: u8 = 1
+pub const HEADING: u8 = 2
+
+pub const HURTS: u8 = 1
+pub const OPEN: u8 = 2
+pub const AIM: u8 = 4
+pub const KEEP: u8 = 8
+pub const TRAIL: u8 = 16
+pub const SHAKE: u8 = 32
+pub const REACH: u8 = 64
+pub const FLIP: u8 = 1
+pub const SPOT: u8 = 2
+
+/// The most tiles any boss keeps in video memory at once, spares included.
+pub const MOST_TILES: u64 = 128
+/// The most sprites in one picture: 256 bytes, one frame's copying.
+pub const MOST_SPRITES: u64 = 8
+
+struct Pic { palette: u8, w: u64, px: Vec<u8>, x: i64, y: i64, spots: Vec<(i64, i64)> }
+struct Wall { w: u64, h: u64, px: Vec<u8>, second: u64 }
+
+fn rgb(r: u16, g: u16, b: u16) -> u16 { r | g << 5 | b << 10 }
+
+fn pixels(text: str) -> Vec<u8> {
+    let px: Vec<u8> = []
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '.' || c >= '1' && c <= '3' { px.push(if c == '.' { 0 } else { c - '0' }) }
+    }
+    px
+}
+
+/// The length of a drawing's first line that has any pixels.
+fn width(text: str) -> u64 {
+    let w: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '.' || c >= '1' && c <= '3' { w += 1 } else if w > 0 { return w }
+    }
+    w
+}
+
+fn pic(palette: u8, text: str, x: i64, y: i64, move spots: Vec<(i64, i64)>) -> Pic {
+    Pic { palette: palette, w: width(text), px: pixels(text), x: x, y: y, spots: move spots }
+}
+
+/// `second`: the first row of tiles that wears the second palette.
+fn wall(text: str, second: u64) -> Wall {
+    let px = pixels(text)
+    let w = width(text)
+    Wall { w: w / 8, h: px.len() / w / 8, px: move px, second: second }
+}

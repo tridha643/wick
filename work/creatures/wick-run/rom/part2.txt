@@ -1,0 +1,203 @@
+
+// ---- writing machine code as text ----
+
+const REGISTERS: [str; 8] = ["b", "c", "d", "e", "h", "l", "[hl]", "a"]
+const PAIRS: [str; 4] = ["bc", "de", "hl", "af"]
+const CONDITIONS: [str; 4] = ["nz", "z", "nc", "c"]
+const SUMS: [str; 8] = ["add", "adc", "sub", "sbc", "and", "xor", "or", "cp"]
+const SHIFTS: [str; 8] = ["rlc", "rrc", "rl", "rr", "sla", "sra", "swap", "srl"]
+/// Instructions with one spelling: memory through a pair of registers, and those without operands.
+const SINGLES: [(str, u8); 15] = [
+    ("ld a,[hl+]", 0x2A), ("ld a,[hl-]", 0x3A), ("ld a,[de]", 0x1A), ("ld a,[bc]", 0x0A),
+    ("ld [hl+],a", 0x22), ("ld [hl-],a", 0x32), ("ld [de],a", 0x12), ("ld [bc],a", 0x02),
+    ("ret", 0xC9), ("jp hl", 0xE9), ("rlca", 0x07), ("daa", 0x27), ("cpl", 0x2F), ("scf", 0x37), ("ccf", 0x3F),
+]
+
+priv fn index_in(names: [str], name: str) -> u64 {
+    for i in 0..names.len() { if names[i] == name { return i } }
+    99
+}
+
+priv fn number(text: str) -> Option<u64> {
+    if text.is_empty() || text.byte(0) < '0' || text.byte(0) > '9' { return .None }
+    let n: u64 = 0
+    if text.starts_with("0x") {
+        for i in 2..text.len() {
+            let c = text.byte(i)
+            n = n * 16 + (if c >= 'a' { c - 'a' + 10 } else if c >= 'A' { c - 'A' + 10 } else { c - '0' }).to_u64()
+        }
+    } else { for i in 0..text.len() { n = n * 10 + (text.byte(i) - '0').to_u64() } }
+    .Some(n)
+}
+
+/// `opcode`, then an address: a number, a label, a label+number, or a `.label` local to `scope`.
+priv fn address(mut p: pepper.sm83.Asm, opcode: u8, text: str, scope: str) {
+    if number(text) is .Some(n) {
+        p.op([opcode, (n & 0xFF).to_u8(), (n >> 8).to_u8()])
+        return
+    }
+    let parts = text.split("+")
+    let offset = if parts.len() > 1 { number(parts[1]) ?? 0 } else { 0 }
+    let name = if parts[0].starts_with(".") { "$scope${parts[0]}" } else { parts[0].clone() }
+    p.addr(opcode, name, offset)
+}
+
+/// Assembles lines of ordinary SM83 assembly. `;` starts a comment, `name:` is a label and `.name:` one local to the
+/// routine. Three shorthands: `at list` points HL at entry A of a list of bytes, `get list` then loads it, both
+/// overwriting only A, H and L. `clr name` stores zero.
+priv fn code(mut p: pepper.sm83.Asm, text: str) {
+    let scope = ""
+    for whole in text.lines() {
+        let line = whole.split(";")[0].trim()
+        if line.is_empty() { continue }
+        if line.ends_with(":") {
+            let name: str = line[0..line.len() - 1].clone()
+            if name.starts_with(".") { p.label("$scope$name") } else {
+                assert !p.labels.contains(name)
+                p.label(name)
+                scope = name
+            }
+            continue
+        }
+        instruction(mut p, line, scope)
+    }
+}
+
+priv fn instruction(mut p: pepper.sm83.Asm, line: str, scope: str) {
+    // The divider, a clock that never stops.
+    if line == "ld a,[div]" { p.op([0xF0, 0x04]); return }
+    for one in SINGLES { if one.0 == line { p.op([one.1]); return } }
+    let words = line.split(" ")
+    assert words.len() == 2
+    let verb: str = words[0].clone()
+    let args = words[1].split(",")
+    let first: str = args[0].clone()
+    let last: str = args[args.len() - 1].clone()
+    let to = index_in(REGISTERS, first)
+    let from = index_in(REGISTERS, last)
+    let pair = index_in(PAIRS, first)
+    let sum = index_in(SUMS, verb)
+    let shift = index_in(SHIFTS, verb)
+    if verb == "at" || verb == "get" {
+        p.addr(0x21, first, 0)
+        p.op([0x85, 0x6F, 0x8C, 0x95, 0x67])
+        if verb == "get" { p.op([0x7E]) }
+    } else if verb == "clr" {
+        p.op([0xAF])
+        p.store(first)
+    } else if verb == "ld" && to < 8 && from < 8 {
+        p.op([0x40 + (to * 8 + from).to_u8()])
+    } else if verb == "ld" && pair < 3 {
+        address(mut p, 0x01 + (pair * 16).to_u8(), last, scope)
+    } else if verb == "ld" && to < 8 && !last.starts_with("[") {
+        let n = number(last) ?? 0x100
+        assert n < 0x100
+        p.op([0x06 + (to * 8).to_u8(), n.to_u8()])
+    } else if verb == "ld" && first == "a" {
+        address(mut p, 0xFA, last[1..last.len() - 1].clone(), scope)
+    } else if verb == "ld" {
+        assert last == "a" && first.starts_with("[")
+        address(mut p, 0xEA, first[1..first.len() - 1].clone(), scope)
+    } else if verb == "add" && first == "hl" {
+        p.op([0x09 + (index_in(PAIRS, last) * 16).to_u8()])
+    } else if sum < 8 && to < 8 {
+        p.op([0x80 + (sum * 8 + to).to_u8()])
+    } else if sum < 8 {
+        let n = number(first) ?? 0x100
+        assert n < 0x100
+        p.op([0xC6 + (sum * 8).to_u8(), n.to_u8()])
+    } else if verb == "inc" || verb == "dec" {
+        let down: u64 = if verb == "dec" { 1 } else { 0 }
+        assert to < 8 || pair < 3
+        p.op([if to < 8 { 0x04 + (to * 8 + down).to_u8() } else { 0x03 + (pair * 16 + down * 8).to_u8() }])
+    } else if verb == "push" || verb == "pop" {
+        assert pair < 4
+        p.op([(if verb == "push" { 0xC5u8 } else { 0xC1 }) + (pair * 16).to_u8()])
+    } else if verb == "ret" {
+        p.op([0xC0 + (index_in(CONDITIONS, first) * 8).to_u8()])
+    } else if verb == "jp" || verb == "call" {
+        let extra: u8 = if verb == "call" { 2 } else { 0 }
+        let when = index_in(CONDITIONS, first)
+        if args.len() == 2 { address(mut p, 0xC2 + extra + (when * 8).to_u8(), last, scope) }
+        else { address(mut p, if extra == 0 { 0xC3 } else { 0xCD }, first, scope) }
+    } else if verb == "bit" {
+        p.op([0xCB, 0x40 + ((number(first) ?? 0) * 8 + from).to_u8()])
+    } else {
+        assert shift < 8 && to < 8
+        p.op([0xCB, (shift * 8 + to).to_u8()])
+    }
+}
+
+// ---- bank 0 ----
+
+/// What the engine may call. `run_x` is the stub in bank 0 and `rx_x` the routine it leads to.
+const ENTRIES: [str; 29] = [
+    "load", "new_game", "save", "go", "depart", "claim", "take", "buy", "upgrade", "quote", "open_prize", "mark", "clear", "kill", "hurt",
+    "earn", "drop", "boss", "light", "smoke", "die", "win", "map", "dress", "take_flare", "drop_flare", "forge", "temper", "score",
+]
+/// The rest are sums the menus and the armourer ask for.
+const SUMS_ENTRIES: [str; 4] = ["set_night", "percent", "health", "power"]
+
+/// Call `memory` first. `home` is the bank selected again on the way out, which is always home in the engine.
+/// Entry points take A, B, C, D and E, overwrite HL, and answer in the same registers and the carry.
+pub fn player(mut p: pepper.sm83.Asm, home: u8) {
+    code(mut p, "
+        run_far:
+            push af")
+    p.select_bank("run_far_data")
+    code(mut p, "
+            pop af
+            call .there
+            push af
+            ld a,$home
+            ld [0x2000],a
+            pop af
+            ret
+        .there:
+            jp hl
+
+        ; One frame of play. Skip it while paused, resting or shopping, and the clock and
+        ; the flare stand still.
+        run_tick:
+            ld hl,run_ticks
+            inc [hl]
+            ld a,[hl]
+            and 3
+            jp nz,.clock
+            ld hl,run_flare_time
+            ld a,[hl]
+            or a
+            jp z,.clock
+            dec [hl]
+            jp nz,.clock
+            ld a,$NOTHING
+            ld [run_flare],a
+        .clock:
+            ld hl,run_ticks
+            ld a,[hl]
+            cp 60
+            ret c
+            ld [hl],0
+            ld hl,run_time
+            call .second
+            ld hl,run_area_time
+        .second:
+            inc [hl]
+            ret nz
+            inc hl
+            inc [hl]
+            ret nz
+            dec [hl]
+            dec hl
+            dec [hl]
+            ret
+    ")
+    for name in ENTRIES { stub(mut p, name) }
+    for name in SUMS_ENTRIES { stub(mut p, name) }
+}
+priv fn stub(mut p: pepper.sm83.Asm, name: str) {
+    code(mut p, "
+        run_$name:
+            ld hl,rx_$name
+            jp run_far")
+}

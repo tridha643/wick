@@ -1,0 +1,1 @@
+./py try.py $1 0 100 0 3000 > o1 & ./py try.py $1 1 100 0 3000 1 >o2 & ./py try.py $1 0 100 1 7000 >o3 & ./py try.py $1 1 160 2 7000 > o4 & ./py try.py $1 0 160 0 3000 1 > o5 & ./py try.py $1 1 160 0 3000 0 > o6 & wait; cat o1 o2 o3 o4 o5 o6

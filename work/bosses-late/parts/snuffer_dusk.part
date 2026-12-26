@@ -1,0 +1,175 @@
+// ---- his lamps ----
+//
+// Each lamp keeps half of the room. A half without its lamp wears palette 1, worn nearly black. The room's own palettes are
+// put in order first, while he's still away: 1 is free for the dark, 5 is the lamps' own glow and 3 the Great Lamp, unlit.
+// `snuf_table` remembers which palette each tile belongs in. A half changes a row a frame, from the top down.
+
+const TABLE_TILES: u8 = 76
+
+priv fn dusk(mut p: pepper.sm83.Asm) {
+    let own = pepper.knight_art.area_palettes(pepper.knight_scenery.area(5))
+    p.label("snuf_colours")
+    // The dark, the Great Lamp as it is unlit, and the lamps' glow.
+    for c in [pepper.knight_boss_art.rgb(1, 1, 2), 0, pepper.knight_boss_art.rgb(3, 3, 4), pepper.knight_boss_art.rgb(9, 9, 11)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
+    for i in 0..8u64 { p.op([own[192 + 40 + i]]) }
+    for i in 0..2u64 { p.op([own[192 + 40 + i]]) }
+    for c in [pepper.knight_boss_art.rgb(14, 9, 3), 0, pepper.knight_boss_art.rgb(31, 25, 13)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
+
+    // One frame's share.
+    p.label("snuf_dusk")
+    p.load("snuf_scan")
+    p.cp(8)
+    p.jump_if(.C, "snuf_scans")
+    p.load("snuf_row")
+    p.op([0x3C])
+    p.jump_if(.NZ, "snuf_turns")
+    p.load("snuf_lamps")
+    p.op([0x4F])
+    p.hl("snuf_shown")
+    p.op([0xAE])
+    p.when(.Z) { p =>
+        // All as it should be. The first time, the lamps catch.
+        p.load("snuf_ready")
+        p.test_a()
+        p.ret_if(.NZ)
+        p.set("snuf_ready", 1)
+        p.hl("snuf_colours")
+        for pal in [1u64, 3, 5] {
+            p.addr(0x11, "worn", pal * 8)
+            p.op([0x06, 8])
+            p.label("snuf_wear_$pal")
+            p.op([0x2A, 0x12, 0x1C, 0x05])
+            p.jump_if(.NZ, "snuf_wear_$pal")
+        }
+        p.hl("worn_bg")
+        p.op([0x7E, 0xF6, 0x2A, 0x77])
+        p.set("palette_dirty", 1)
+        p.jump("say_relight")
+    }
+    // Which half is wrong, and which way.
+    p.op([0x06, 1, 0x0F])
+    p.when(.NC) { p => p.op([0x04]) }
+    p.op([0x7E, 0xA8, 0x77])
+    p.op([0x78, 0x3D, 0x87, 0x87, 0x87, 0x87])
+    p.store("snuf_side")
+    p.op([0x79, 0xA0, 0x3E, 0])
+    p.when(.Z) { p => p.op([0x3C]) }
+    p.store("snuf_dim")
+    p.op([0xAF])
+    p.store("snuf_row")
+    p.store("snuf_under")
+    p.ret()
+
+    // What palette each tile has, three rows a frame.
+    p.label("snuf_scans")
+    p.op([0x47, 0x3C])
+    p.store("snuf_scan")
+    p.op([0x78, 0x87, 0x80, 0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29, 0x7C, 0xF6, 0xD0, 0x67, 0x06, 96, 0x16, 0xDE])
+    p.label("snuf_scan_cell")
+    p.op([0x7E, 0xD6, 0x80])
+    p.cp(TABLE_TILES)
+    p.when(.C) { p =>
+        p.op([0xC6, 0x20, 0x5F, 0xCB, 0xD4, 0x7E, 0xCB, 0x94, 0xE6, 7])
+        p.cp(5)
+        p.when(.NZ) { p => p.and(2) }
+        p.op([0x12])
+    }
+    p.op([0x23, 0x05])
+    p.jump_if(.NZ, "snuf_scan_cell")
+    p.ret()
+
+    // First the room kept behind the cloak, a row a frame, then the room itself.
+    p.label("snuf_turns")
+    p.load("bg_busy")
+    p.op([0x47])
+    p.load("send_rows")
+    p.op([0xB0])
+    p.ret_if(.NZ)
+    p.load("snuf_placed")
+    p.test_a()
+    p.jump_if(.Z, "snuf_rows")
+    p.load("snuf_under")
+    p.cp(120)
+    p.jump_if(.NC, "snuf_rows")
+    p.op([0x87, 0x6F, 0x26, 0xCC])
+    p.load("bg_x")
+    p.op([0x5F, 0x06, 12])
+    p.label("snuf_under_cell")
+    p.op([0x56, 0x2C])
+    p.load("snuf_side")
+    p.op([0xAB, 0xE6, 16])
+    p.when(.Z) { p =>
+        p.op([0x7E])
+        p.call("snuf_square")
+        p.op([0x77])
+    }
+    p.op([0x2C, 0x1C, 0x05])
+    p.jump_if(.NZ, "snuf_under_cell")
+    p.load("snuf_under")
+    p.add(12)
+    p.store("snuf_under")
+    p.ret()
+
+    // One row, or three while he's still away.
+    p.label("snuf_rows")
+    p.load("snuf_ready")
+    p.test_a()
+    p.a(1)
+    p.when(.Z) { p => p.a(3) }
+    p.op([0x4F])
+    p.store("send_rows")
+    p.load("snuf_row")
+    p.store("send_row")
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29, 0x7C, 0xF6, 0xD4, 0x67])
+    p.label("snuf_row_next")
+    p.load("snuf_side")
+    p.op([0x5F, 0xB5, 0x6F, 0x06, 16])
+    p.label("snuf_cell")
+    p.op([0xCB, 0x94, 0x56, 0xCB, 0xD4, 0x7E])
+    p.call("snuf_square")
+    p.op([0x22, 0x1C, 0x05])
+    p.jump_if(.NZ, "snuf_cell")
+    // The next row's start.
+    p.op([0x2B, 0x7D, 0xE6, 0xE0, 0xC6, 32, 0x6F])
+    p.when(.C) { p => p.op([0x24]) }
+    p.op([0xE5])
+    p.inc("snuf_row")
+    p.op([0xE1])
+    p.op([0x0D])
+    p.jump_if(.NZ, "snuf_row_next")
+    p.load("snuf_row")
+    p.cp(24)
+    p.ret_if(.C)
+    p.set("snuf_row", 0xFF)
+    p.ret()
+
+    // A = the look of a square with tile D in column E, as this pass wants it. Overwrites D.
+    p.label("snuf_square")
+    p.op([0xC5, 0x47, 0xE6, 5])
+    p.cp(4)
+    p.when(.Z) { p =>
+        // The cloak's own.
+        p.op([0x78, 0xC1])
+        p.ret()
+    }
+    p.op([0x7A, 0xD6, 0x80])
+    p.cp(TABLE_TILES)
+    p.when(.NC) { p => p.op([0x78, 0xC1]); p.ret() }
+    p.op([0xC6, 0x20, 0x4F])
+    p.load("snuf_dim")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x78, 0xE6, 0xF8, 0xF6, 1, 0xC1])
+        p.ret()
+    }
+    p.op([0xE5, 0x69, 0x26, 0xDE, 0x4E, 0xE1, 0x79])
+    p.cp(5)
+    p.when(.Z) { p =>
+        p.load("snuf_great")
+        p.op([0x57, 0x7B, 0x92])
+        p.cp(8)
+        p.when(.C) { p => p.op([0x0E, 3]) }
+    }
+    p.op([0x78, 0xE6, 0xF8, 0xB1, 0xC1])
+    p.ret()
+}

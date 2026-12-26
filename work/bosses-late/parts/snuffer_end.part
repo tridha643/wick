@@ -1,0 +1,521 @@
+// ---- the last tenth ----
+//
+// Nothing hurts any more. He comes to the middle, and the cap comes down over the candle. The screen goes black but for one
+// spark. Then the four Great Lamps lit on the way here answer, one after another, each in its own area's colours, and each
+// sends the spark some of its fire. The room comes back burning, the candle is full, and he stands with his face in his hands
+// until something hits him. Nobody has to do anything but strike, however long that takes.
+
+/// Where the spark is on the screen, the candle's own flame, and where each light's flame is.
+const SPARK_AT: (i64, i64) = (76, 86)
+const LIGHTS: [(i64, i64); 4] = [(36, 30), (116, 30), (36, 94), (116, 94)]
+/// The background palette each light wears, and the sprites' for what it sends.
+const LIGHT_PALETTES: [u8; 4] = [4, 1, 2, 3]
+const MOTE_PALETTES: [u8; 4] = [1, 2, 4, 5]
+const FLIGHT: u64 = 36
+
+/// The Great Lamp's palette in the lit room, while it's the only one that isn't: its glow is wall, its flame too.
+priv fn unlit() -> Vec<u8> {
+    let own = pepper.knight_art.area_palettes(pepper.knight_scenery.area(5))
+    let at: u64 = 256 + 192 + 40
+    [own[at], own[at + 1], own[at], own[at + 1], own[at + 4], own[at + 5], own[at + 6], own[at + 7]]
+}
+
+priv fn finale(mut p: pepper.sm83.Asm) {
+    let who = SNUFFER.to_u8()
+    p.label("snuf_last_part")
+    p.set("snuf_end", COMES)
+    p.set("snuf_lamps", 0)
+    p.op([0xAF])
+    p.store("snuf_reach")
+    p.hl("throws")
+    p.op([0x01, 128, 0])
+    p.call("memzero")
+    p.load("boss_state")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("rig_x_2")
+    p.cp(MIDDLE)
+    p.when(.NZ) { p =>
+        p.a(MIDDLE)
+        p.jump("snuf_sinks_to")
+    }
+    p.label("snuf_snuffs_you")
+    face_him(mut p)
+    rig.play(mut p, snuffer_rig(), "snuff_you")
+    rig.say(mut p, "blackout")
+    p.ret()
+
+    // One frame of the black.
+    p.label("snuf_black_frame")
+    p.call("bg_work")
+    p.set("inv", 2)
+    // The spark: a pixel or two that nearly goes, and more with each light that has answered.
+    p.op([0x21, 0, 0xC0, 0x36, (SPARK_AT.1 + 16).to_u8(), 0x2C, 0x36, (SPARK_AT.0 + 8).to_u8(), 0x2C])
+    p.load("frame")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 1, 0x47])
+    p.load("snuf_spark")
+    p.op([0x80])
+    p.cp(3)
+    p.when(.NC) { p => p.a(2) }
+    p.op([0x87])
+    p.add(rig.tile(0, SPARK_TILE))
+    p.op([0x22, 0x36, 3])
+    p.load("snuf_spark")
+    p.cp(4)
+    p.jump_if(.C, "wait_frame")
+    // All four have answered: it's more than a spark.
+    p.hl("snuf_star")
+    p.op([0x11, 16, 0xC0, 0x01, 8, 0])
+    p.call("memcpy")
+    p.load("frame")
+    p.op([0xE6, 4, 0x47, 0x0F, 0xE6, 2, 0x80, 0x47])
+    p.jump_if(.Z, "wait_frame")
+    let ring = pepper.knight_art.sprite("ring")
+    p.op([0x21, 18, 0xC0, 0x36, ring, 0x21, 22, 0xC0, 0x36, ring + 2])
+    p.jump("wait_frame")
+    let star = pepper.knight_art.sprite("star")
+    p.data("snuf_star", [(SPARK_AT.1 + 12).to_u8(), (SPARK_AT.0 + 4).to_u8(), star, 3, (SPARK_AT.1 + 12).to_u8(), (SPARK_AT.0 + 12).to_u8(), star + 2, 3])
+    // A of them.
+    p.label("snuf_black")
+    p.store("snuf_at")
+    p.label("snuf_black_on")
+    p.call("snuf_black_frame")
+    p.dec("snuf_at")
+    p.jump_if(.NZ, "snuf_black_on")
+    p.ret()
+    // Until the background has changed and gone to the screen.
+    p.label("snuf_black_settle")
+    p.call("snuf_black_frame")
+    p.load("bg_busy")
+    p.op([0x47])
+    p.load("send_rows")
+    p.op([0xB0, 0x47])
+    p.load("send_map")
+    p.op([0xB0])
+    p.jump_if(.NZ, "snuf_black_settle")
+    p.ret()
+
+    p.label("snuf_blackout")
+    p.call("music_stop")
+    p.op([0xAF])
+    for name in ["split", "shake", "stop", "white", "slow", "vy", "vfrac", "speed", "push", "leave", "cut", "cut_wait", "cut_next", "hit_on", "jump_wait", "stagger", "roll_time", "roll_want", "dash_time", "hang", "bounce", "streak", "snuf_spark", "snuf_lit"] { p.store(name) }
+    p.hl("shots")
+    p.op([0x01, 48, 0])
+    p.call("memzero")
+    // Every sprite goes, and every palette is black.
+    p.op([0x21, 0, 0xC0, 0x01, 160, 0])
+    p.call("memzero")
+    p.set("oam_was", 160)
+    for pal in 0..7u8 {
+        p.op([0x3E, 255, 0x0E, pal])
+        p.call("wear")
+    }
+    p.call("snuf_black_frame")
+    // The candle stands in the middle, so the view's corner is on a tile's.
+    p.set("px", 120)
+    p.set("py", (FLOOR - 16).to_u8())
+    p.set("ground", 1)
+    pepper.knight.call_far(mut p, "snap_camera")
+    p.load("cam_x")
+    p.and(0xF8)
+    p.store("cam_x")
+    p.a(pepper.knight.BG_NONE)
+    p.call("bg_show")
+    p.call("snuf_black_settle")
+    p.call("bg_wipe")
+    p.call("snuf_black_settle")
+    p.a(70)
+    p.call("snuf_black")
+
+    // All four are there, unseen: the picture itself, and three copies.
+    p.call("snuf_corner")
+    p.a(pepper.knight_boss_art.background_id(who, "answer"))
+    p.call("bg_place")
+    p.a(pepper.knight_boss_art.background_id(who, "answer"))
+    p.call("bg_show")
+    p.call("snuf_black_settle")
+    for k in 1..4u8 {
+        p.call("snuf_corner")
+        p.op([0x78, 0xC6, (k & 1) * 10, 0x47, 0x79, 0xC6, (k >> 1) * 8, 0x4F, 0x1E, LIGHT_PALETTES[k.to_u64()]])
+        p.call("bg_stamp")
+    }
+    p.call("snuf_black_settle")
+
+    // One light at a time: its flame, then its glow, then the lamp itself, and something of it flies to the spark.
+    for k in 0..4u64 {
+        p.call("say_great_lamp")
+        for step in 0..3u64 {
+            p.op([0x3E, 6 + k.to_u8(), 0x0E, LIGHT_PALETTES[k]])
+            p.call("wear")
+            if step < 2 {
+                p.op([0xAF])
+                for i in 2..(6 - step * 2) { p.store_at("worn", LIGHT_PALETTES[k].to_u64() * 8 + i) }
+            }
+            p.a(6)
+            p.call("snuf_black")
+        }
+        p.op([0x3E, 6 + k.to_u8(), 0x0E, 8 | MOTE_PALETTES[k]])
+        p.call("wear")
+        p.set("snuf_lit", k.to_u8())
+        p.op([0xAF])
+        p.store("snuf_at")
+        p.label("snuf_flies_$k")
+        // Its place on the way, and two behind it.
+        for tail in 0..3u64 {
+            let miss = p.fresh()
+            p.load("snuf_at")
+            if tail > 0 { p.sub(tail.to_u8() * 3) }
+            p.jump_if(.C, miss)
+            p.op([0x87, 0x5F, 0x16, 0])
+            p.addr(0x21, "snuf_paths", k * FLIGHT * 2)
+            p.op([0x19])
+            p.op([0x11, (4 + tail * 4).to_u8(), 0xC0, 0x2A, 0x12, 0x1C, 0x2A, 0x12, 0x1C, 0x3E, rig.tile(0, SPARK_TILE + (2 - tail.to_u8()) * 2), 0x12, 0x1C, 0x3E, MOTE_PALETTES[k], 0x12])
+            p.label(miss)
+        }
+        p.call("snuf_black_frame")
+        p.inc("snuf_at")
+        p.load("snuf_at")
+        p.cp(FLIGHT.to_u8())
+        p.jump_if(.NZ, "snuf_flies_$k")
+        p.op([0x21, 4, 0xC0, 0x01, 12, 0])
+        p.call("memzero")
+        p.inc("snuf_spark")
+        p.a(if k == 3 { 44 } else { 10 })
+        p.call("snuf_black")
+    }
+
+    // White, and under it the room as it will be from now on: lit.
+    p.set("white", 10)
+    p.set("palette_dirty", 1)
+    p.op([0x21, 0, 0xC0, 0x01, 24, 0])
+    p.call("memzero")
+    p.op([0xAF])
+    for name in ["worn_bg", "worn_obj", "bg_wiped", "bg_busy", "send_rows"] { p.store(name) }
+    p.set("bg_on", pepper.knight.BG_NONE)
+    p.set("bg_next", pepper.knight.BG_NONE)
+    p.set("palette_page", 16)
+    for c in [(0u8, 8 | pepper.knight.GRAND), (2, 8 | pepper.knight.COLD), (4, 4), (5, 6)] {
+        p.op([0x3E, c.0, 0x0E, c.1])
+        p.call("wear")
+    }
+    pepper.knight.call_far(mut p, "unpack_room")
+    p.load("room_flip")
+    p.test_a()
+    p.when(.NZ) { p => pepper.knight.call_far(mut p, "turn_room") }
+    pepper.knight.call_far(mut p, "set_doors")
+    // Everything burns but the Great Lamp: it has palette 3 to itself, and that's still unlit.
+    p.op([0xAF])
+    p.store("snuf_dim")
+    p.hl("map_colours")
+    p.label("snuf_burns")
+    p.op([0x7D, 0xE6, 31, 0x5F, 0xCB, 0x94, 0x56, 0xCB, 0xD4, 0x7E])
+    p.call("snuf_square")
+    p.op([0x22, 0x7C, 0xFE, 0xD7])
+    p.jump_if(.NZ, "snuf_burns")
+    p.hl("snuf_unlit")
+    p.addr(0x11, "worn", 24)
+    p.op([0x01, 8, 0])
+    p.call("memcpy")
+    p.hl("worn_bg")
+    p.op([0xCB, 0xDE])
+    p.op([0x06, MIDDLE / 8 - 6, 0x0E, 10])
+    p.a(pepper.knight_boss_art.background_id(who, "calm"))
+    p.call("bg_place")
+    p.set("send_map", 2)
+    p.set("rig_x_2", MIDDLE)
+    p.op([0xAF])
+    p.store("boss_state")
+    p.set("snuf_lamps", 3)
+    p.set("snuf_shown", 3)
+    p.set("snuf_row", 0xFF)
+    p.set("snuf_end", BLIND)
+    p.assign("glow", "glow_most")
+    p.set("split", 1)
+    p.set("press", 0)
+    p.set("dir", 0)
+    p.set("face", 0)
+    pepper.knight.call_far(mut p, "draw_bar")
+    p.a(pepper.knight_music.LAMP)
+    p.call("music_start")
+    p.call("say_full")
+    rig.play(mut p, snuffer_rig(), "blind")
+    // `white` isn't renewed here: while it lasts the palettes go out every frame and no map ever does.
+    p.label("snuf_whitens")
+    p.call("bg_work")
+    p.call("wait_frame")
+    p.load("bg_busy")
+    p.op([0x47])
+    p.load("send_rows")
+    p.op([0xB0])
+    p.jump_if(.NZ, "snuf_whitens")
+    p.set("press", 0)
+    p.ret()
+
+    p.data("snuf_unlit", unlit())
+
+    // B, C = the tile in the view's corner, a row down so the lights are in its middle.
+    p.label("snuf_corner")
+    p.load("cam_x")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 31, 0x47])
+    p.load("cam_y")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 31, 0x3C, 0x4F])
+    p.ret()
+
+    // From each light to the spark, y and x as the console wants them: slowly at first, and round a bend.
+    p.label("snuf_paths")
+    for from in LIGHTS {
+        for t in 0..FLIGHT.to_i64() {
+            let end = FLIGHT.to_i64() - 1
+            let gone = t * t
+            let bend = t * (end - t) / 40 * (if from.0 < 80 { -1 } else { 1 })
+            let x = from.0 + (SPARK_AT.0 - from.0) * gone / (end * end) + bend
+            let y = from.1 + (SPARK_AT.1 - from.1) * gone / (end * end) - t * (end - t) / 24
+            p.op([(y + 16).to_u8(), (x + 8).to_u8()])
+        }
+    }
+}
+
+// ---- the ending ----
+//
+// He burned, and what's left of his fire goes to the Great Lamp behind him, the last one that was dark. Morning comes in. Then
+// the run's totals, the names, and the next candle.
+//
+// Left for others: page PAGE_ENDING shows the totals once `page_open` goes to someone's own pages. `ui_dawn` and `ui_credits`,
+// 20x18 maps in the manner of `ui_pages`, are shown after the morning and after the totals as soon as they exist.
+
+/// Colours of the morning, for the wall's own four: first light, then the sun.
+const DAWN_STEPS: u64 = 16
+
+priv fn mixed(from: [u8], to: [u8], at: u64, part: u64, whole: u64) -> [u8; 2] {
+    let a = from[at].to_u64() | from[at + 1].to_u64() << 8
+    let b = to[at].to_u64() | to[at + 1].to_u64() << 8
+    let v: u64 = 0
+    for shift in [0u64, 5, 10] {
+        let x = a >> shift & 31
+        let y = b >> shift & 31
+        v = v | (x * (whole - part) + y * part) / whole << shift
+    }
+    [(v & 255).to_u8(), (v >> 8).to_u8()]
+}
+
+/// The lit room's palettes 0 to 3 and 5, step by step to the morning's. The Great Lamp, in 3, burns like the others now.
+priv fn dawn() -> Vec<u8> {
+    let all = pepper.knight_art.area_palettes(pepper.knight_scenery.area(5))
+    let lit: Vec<u8> = []
+    for pal in [0u64, 1, 2, 5, 5] { for i in 0..8u64 { lit.push(all[256 + 192 + pal * 8 + i]) } }
+    // What each kind of palette turns to: rose under the wall first, then gold.
+    let rose: Vec<u8> = []
+    let gold: Vec<u8> = []
+    for pal in 0..5u64 {
+        for c in 0..4u64 {
+            let was = lit[pal * 8 + c * 2].to_u64() | lit[pal * 8 + c * 2 + 1].to_u64() << 8
+            let r = was & 31
+            let g = was >> 5 & 31
+            let b = was >> 10 & 31
+            for warm in [(6u64, 0u64, 4u64), (11, 7, 1)] {
+                let most = 31u64
+                let v = (if r + warm.0 > most { most } else { r + warm.0 }) | (if g + warm.1 > most { most } else { g + warm.1 }) << 5 | (if b + warm.2 > most { most } else { b + warm.2 }) << 10
+                // Black stays black, and the glow stays gold.
+                let out = if r + g + b < 6 || pal > 2 && c == 1 { was } else { v }
+                if warm.2 == 4 { rose.push((out & 255).to_u8()); rose.push((out >> 8).to_u8()) } else { gold.push((out & 255).to_u8()); gold.push((out >> 8).to_u8()) }
+            }
+        }
+    }
+    let out: Vec<u8> = []
+    let half = DAWN_STEPS / 2
+    for step in 1..DAWN_STEPS + 1 {
+        for i in 0..20u64 {
+            let c = if step <= half { mixed(lit, rose, i * 2, step, half) } else { mixed(rose, gold, i * 2, step - half, half) }
+            out.push(c[0])
+            out.push(c[1])
+        }
+    }
+    out
+}
+
+const CREDITS: [str; 16] = [
+    "", "", "", "        WICK", "", "", "  EVERY LAMP BURNS", "", "", "   MADE IN BLOOD", "", "        FOR THE", "    GAME BOY COLOR", "", "", "     PRESS START",
+]
+
+priv fn ending(mut p: pepper.sm83.Asm) {
+    p.data("snuf_dawn", dawn())
+    p.label("snuf_credits")
+    for line in CREDITS { letters(mut p, line) }
+
+    // One frame of the room with nothing in it but the candle, and whatever is added first.
+    p.label("snuf_quiet_frame")
+    p.set("inv", 2)
+    p.tick_down("shake")
+    p.call("snuffer_draw_all")
+    pepper.knight.call_far(mut p, "draw_sprites")
+    p.call("wait_frame")
+    p.op([0xAF])
+    p.store("back_n")
+    p.store("front_n")
+    p.store("inv")
+    // The Great Lamp's flame, once it has one.
+    p.load("snuf_lit")
+    p.cp(9)
+    p.ret_if(.C)
+    p.label("snuf_great_flame")
+    p.call("snuf_great_at")
+    p.op([0xD6, 3, 0x47, 0x0E, (FLOOR - 66).to_u8()])
+    p.load("frame")
+    p.op([0xE6, 8, 0x0F, 0x0F])
+    p.add(rig.tile(0, SPARK_TILE + 2))
+    p.op([0x57, 0x1E, 3])
+    p.jump("add_back")
+    // A = its middle.
+    p.label("snuf_great_at")
+    p.load("room_flip")
+    p.test_a()
+    p.a(120)
+    p.when(.NZ) { p => p.a(136) }
+    p.ret()
+    p.label("snuf_quiet")
+    p.store("snuf_at")
+    p.label("snuf_quiet_on")
+    p.call("snuf_quiet_frame")
+    p.dec("snuf_at")
+    p.jump_if(.NZ, "snuf_quiet_on")
+    p.ret()
+
+    p.label("snuf_ending")
+    p.op([0xAF])
+    for name in ["split", "speed", "cut", "roll_time", "push", "stop", "slow", "back_n", "front_n", "snuf_lit"] { p.store(name) }
+    p.a(40)
+    p.call("snuf_quiet")
+    // His last spark, from where he burned up to the lamp.
+    p.load("rig_x_2")
+    p.store("snuf_goal")
+    p.set("snuf_under", (FLOOR - 24).to_u8())
+    p.label("snuf_rises")
+    p.load("snuf_goal")
+    p.op([0xD6, 3, 0x47])
+    p.load("snuf_under")
+    p.op([0x4F, 0x16, rig.tile(0, SPARK_TILE + 2), 0x1E, 3])
+    p.call("add_back")
+    p.call("snuf_quiet_frame")
+    p.load("frame")
+    p.and(3)
+    p.when(.Z) { p =>
+        p.call("snuf_great_at")
+        p.hl("snuf_goal")
+        p.op([0xBE])
+        p.when(.NZ) { p => p.when_else(.C, { p => p.op([0x35]) }, { p => p.op([0x34]) }) }
+    }
+    p.load("frame")
+    p.and(1)
+    p.jump_if(.Z, "snuf_rises")
+    p.dec("snuf_under")
+    p.load("snuf_under")
+    p.cp((FLOOR - 66).to_u8())
+    p.jump_if(.NZ, "snuf_rises")
+    p.set("snuf_lit", 9)
+    p.hl("worn_bg")
+    p.op([0xCB, 0x9E])
+    pepper.knight.call_far(mut p, "unpack_room")
+    p.load("room_flip")
+    p.test_a()
+    p.when(.NZ) { p => pepper.knight.call_far(mut p, "turn_room") }
+    pepper.knight.call_far(mut p, "set_doors")
+    p.set("send_map", 2)
+    p.set("white", 6)
+    p.set("shake", 30)
+    p.set("palette_dirty", 1)
+    p.call("say_great_lamp")
+    p.call("snuf_great_at")
+    p.store("qx")
+    p.set("qy", (FLOOR - 60).to_u8())
+    p.call("burst")
+    p.call("burst")
+    p.a(70)
+    p.call("snuf_quiet")
+
+    // Morning.
+    p.a(pepper.knight_music.TITLE)
+    p.call("music_start")
+    p.op([0xAF])
+    p.store("snuf_beat")
+    p.label("snuf_dawns")
+    p.load("snuf_beat")
+    // HL = 40 x the step into the table.
+    p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x54, 0x5D, 0x29, 0x29, 0x19])
+    p.addr(0x11, "snuf_dawn", 0)
+    p.op([0x19])
+    p.de("worn")
+    p.op([0x06, 40])
+    p.label("snuf_dawn_copy")
+    p.op([0x2A, 0x12, 0x1C, 0x7B])
+    p.cp(32)
+    p.when(.Z) { p => p.op([0x1E, 40]) }
+    p.op([0x05])
+    p.jump_if(.NZ, "snuf_dawn_copy")
+    p.set("worn_bg", 0x2F)
+    p.set("palette_dirty", 1)
+    p.a(14)
+    p.call("snuf_quiet")
+    p.inc("snuf_beat")
+    p.load("snuf_beat")
+    p.cp(DAWN_STEPS.to_u8())
+    p.jump_if(.NZ, "snuf_dawns")
+    p.a(150)
+    p.call("snuf_quiet")
+
+    // The totals, on the pages of whoever draws them.
+    if pages_landed() {
+        p.op([0x0E, pepper.knight.PAGE_ENDING])
+        p.call("page_open")
+    }
+    // Everyone who made it.
+    p.hl("hud")
+    p.op([0x01, 52, 0])
+    p.call("memzero")
+    p.hl("snuf_credits")
+    p.de("page")
+    p.set("rows", 16)
+    p.set("wide", 20)
+    p.op([0x0E, 32])
+    p.call("copy_rows")
+    p.set("send_page", 1)
+    p.set("page_up", 1)
+    p.a(30)
+    p.call("pause")
+    p.label("snuf_reads")
+    p.op([0xAF])
+    p.store("press")
+    p.call("wait_frame")
+    p.load("press")
+    p.op([0xE6, 0x89 | 0x0F])
+    p.jump_if(.Z, "snuf_reads")
+
+    p.call("fade_out")
+    p.op([0xAF])
+    for name in ["page_up", "press", "worn_bg", "worn_obj", "snuf_end", "boss_phase", "smoulder"] { p.store(name) }
+    // The next candle: the run's own way once it's there, or the box, as after a death.
+    if (p.labels.get_cloned("run_win") ?? 0) != 0 {
+        pepper.knight.call_far(mut p, "run_win")
+    } else {
+        p.op([0xAF])
+        for name in ["lamp_room", "blade", "found"] { p.store(name) }
+        pepper.knight.call_far(mut p, "run_save")
+    }
+    pepper.knight.call_far(mut p, "wake")
+    // The engine still thinks he's dying: leave it nothing to finish.
+    p.set("boss_wait", 2)
+    p.ret()
+}
+
+/// Twenty letters of a page.
+priv fn letters(mut p: pepper.sm83.Asm, text: str) {
+    for i in 0..20u64 {
+        let c: u8 = if i < text.len() { text.byte(i) } else { ' ' }
+        p.op([if c == ' ' { pepper.knight_art.HUD_BLANK } else { pepper.knight_art.glyph_index(c) + 1 }])
+    }
+}
+
+/// Whether `page_open` leads to pages that know what PAGE_ENDING is.
+priv fn pages_landed() -> bool {
+    for h in pepper.knight.HOOKS { if h.0 == "page_open" { return h.1 != "pause_menu" && h.1 != "" } }
+    false
+}
