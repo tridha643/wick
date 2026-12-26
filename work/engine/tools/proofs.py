@@ -906,6 +906,17 @@ def boss_rooms_play_only_their_bosss_song():
         while h.r('asleep') and n<900: h.step(1); n+=1
         h.step(60); eq([e for e in log[before:] if e!='stop'],[10,h.r('song_area')&127],'death, then where he wakes'); h.crossing(1); eq(playing(log),area); h.walk(node_of(h,BOSS)); eq(h.r('room_boss'),1); quiet(h,log,120,'the next time'); shut_in(h,log)
 @proof
+def bosses_wait_in_the_runs_own_rooms():
+    import re
+    for area,name in ((1,'WORM'),(2,'BELL'),(3,'DRAIN')):
+        hits=int(re.search(name+r'_HITS: u64 = (\d+)',open(os.path.dirname(ROOT)+'/../knight_bosses.blood').read())[1])
+        g=G(boot=150); g.crossing(area); g.walk(node_of(g,BOSS)); eq(g.r('boss_phase'),1,name); assert g.r('room')<92
+        g.hold('right' if g.r('px')<100 else 'left'); n=0
+        while g.r('boss_phase')!=2 and n<90: g.w('inv',99); g.step(1); n+=1
+        g.hold(); g.step(4); hp=g.r('boss_most')+g.r('boss_most',1)*256; eq(hp,hits*g.r('run_hits'),name+' health, scaled once'); l=g.logic
+        for f in range(600): g.w('masks',5); g.w('inv',99); g.step(1)
+        eq((g.r('boss_phase'),g.r('run_area')),(2,area)); slow=600-(g.logic-l); print('   ',name,'health',hp,'frames late',slow); assert slow<=6,slow
+@proof
 def the_first_run_sends_them_one_at_a_time():
     for novice in (1,0):
         g=rootwell(1); g.w('run_novice',novice); starts=[]; was={}
