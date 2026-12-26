@@ -922,8 +922,8 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
     // that whoever was left out comes early next time.
     let on = (rest + 1) / 2
     while on > 1 && (rest % on == 0 || on % 2 == 0 && rest % 2 == 0) { on -= 1 }
-    // With nobody in front, the order is three groups and each goes first once in three frames.
-    if first == 0 { on = (rest + 2) / 3 }
+    // Three groups take turns for the worm and for the Drain's arm links, one link of each arm per group.
+    if first == 0 || r.boss == pepper.knight_boss_art.DRAIN { on = (rest + 2) / 3 }
     p.load("rig_turn")
     p.add(on.to_u8())
     p.cp(rest.to_u8())

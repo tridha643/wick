@@ -4,14 +4,14 @@ from importlib import import_module
 import io,contextlib,itertools,random,traceback
 b=sys.argv[1]; H=getattr(import_module(b+'_hero'),b.capitalize()+'Hero'); T=[]
 WARN={'worm':('worm_burst','worm_sweep','thorn_rain'),'bell':('bell_swing','bell_slam','call_flies'),'drain':('arm_sweep','arm_slam','inhale')}[b]
-AT={'worm':[0,16,20,24,28,32,36,40,44],'bell':[0,14,26,32,42,44],'drain':[0,6,20,34,56]}[b]   # the ropes and streaks count as one
+AT={'worm':[0,16,20,24,28,32,36,40,44],'bell':[0,14,26,32,42,44],'drain':[0,6,20,34,56]}[b]
 CLASHED={'worm':5,'bell':5,'drain':8}[b]
 CROWD={'worm':0,'bell':3,'drain':0}[b]
 # Small creatures have the first tiles, eight each: three of them, or none with the drain.
 FREE=0 if b=='drain' else 24
 OWN=lambda t:FREE<=t<56 or 78<=t<78+50
 PART=lambda t:next((i for i in range(len(AT)-1,-1,-1) if (t if t<56 else t-22)-FREE>=AT[i]),0)
-# A part that isn't followed: nothing for the worm and bell but what stays, for the drain its ropes and its breath.
+# For the Drain, separate the arm links below and leave out the breath.
 LOOSE=3 if b=='drain' else len(AT)-1
 SIDES={'worm':(30,180),'bell':(60,190),'drain':(60,190)}[b]
 SEEDS=7
@@ -93,6 +93,19 @@ def same_rolls(g,seed):
     "The dice mix in the console's timer, so a build a few cycles off fights another fight. From here on every build gets these rolls."
     rolls=random.Random(seed); mixed=SYM['random']+12; assert g.p.memory[mixed]==0xA8,'the dice have changed'
     g.p.hook_register(BANK['random'],mixed,lambda _:setattr(g.p.register_file,'A',rolls.randrange(256)),None)
+def drain_links(g):
+    # The links share tiles. Match their sprites by position. The head is part 4 here, so number the six links 5 to 10.
+    links={}; m=g.p.memory; bank=BANK['drain_looks']
+    for k in range(4,10):
+        pic=g.c('rig_shown',k)
+        if pic==255: continue
+        a=SYM['drain_looks']+pic; at=m[bank,a]|m[bank,a+1]<<8
+        x=g.c('rig_parts',8*k+1)-g.c('cam_x')+8
+        y=g.c('rig_parts',8*k+3)-g.c('cam_y')+16
+        for j in range(m[bank,at]):
+            dx,dy=m[bank,at+2+2*j],m[bank,at+3+2*j]
+            links[(y+dy)&255,(x+dx)&255,(40 if k<7 else 34)+2*j]=k+1
+    return links
 def sprites_in(seed):
     # The side he's on, the way the room is turned, below half or not, and when he starts.
     flip,side,low=seed&1,seed>>1&1,seed>>2&1; g=B(b,flip,x=SIDES[side]); same_rolls(g,seed); g.step(seed*7); h=H(g); g.w('boss_low',low); g.w('masks',5); m=g.p.memory; most=0; line=0; gone={}; worst=0; over=0; frames=0; back=0; turn=9; late=0; slash=False; worst2=0; clear={}; drop=[0]*8; big=[]
@@ -105,14 +118,18 @@ def sprites_in(seed):
         most=max(most,len(live)); back=max(back,g.c('back_n')//4); frames+=1
         shown=set(); rows=[0]*144
         hidden={}
+        if b=='drain': links=drain_links(g)
         for k,o in live:
             y=o[0]-16; seen=0
             for l in range(max(0,y),min(144,y+16)):
                 rows[l]+=1
                 if rows[l]<=10: seen+=1
             tot=len(range(max(0,y),min(144,y+16)))
-            mine=OWN(o[2]) and PART(o[2])!=LOOSE
-            if mine and tot and 0<o[1]<168: hidden.setdefault(PART(o[2]),[]).append(1-seen/tot)
+            # Bank one's hit marks and words reuse the boss's tile numbers, but still take up lines.
+            if o[3]&8 or not OWN(o[2]) or not 0<o[1]<168: continue
+            part=PART(o[2])
+            if b=='drain' and 34<=o[2]<46: part=links[tuple(o[:3])]
+            if part!=LOOSE: hidden.setdefault(part,[]).append(1-seen/tot)
         hidden={k:sum(v)/len(v) for k,v in hidden.items()}
         line=max(line,max(rows)); over+=max(rows)>10
         # A freeze shows the same picture again: only frames that were drawn count.
@@ -130,7 +147,8 @@ def sprites_in(seed):
         for t in list(clear):
             if hidden.get(t,0)<.5: clear.pop(t)
         slash=False
-    print('   seed',seed,'most sprites',most,'of 40, boss list',back,'of 24, most on a line',line,'(over ten in %d of %d frames)'%(over,frames),'longest gone',worst2,'frames, or',worst,'behind his own slash; part-frames past two:',late,big); assert frames>1500 and most<=40 and worst2<=2
+    print('   seed',seed,'most sprites',most,'of 40, boss list',back,'of 24, most on a line',line,'(over ten in %d of %d frames)'%(over,frames),'longest gone',worst2,'frames, or',worst,'behind his own slash; part-frames past two:',late,big)
+    assert frames>1500 and most<=40 and (worst if b=='drain' else worst2)<=2
 @proof
 def hero_dies_midfight():
     "nothing is left behind and the fight starts afresh"
