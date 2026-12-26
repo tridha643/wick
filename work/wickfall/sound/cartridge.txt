@@ -1,0 +1,39 @@
+/// A cartridge that only plays: one call of `ws_tick` a picture, timed.
+namespace pepper
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let p = pepper.sm83.Asm.new()
+    pepper.wick_sound.declare(mut p)
+    p.array("cost", 2)
+    p.op([0xF3, 0x31, 0xFE, 0xFF, 0xAF, 0xE0, 0xFF, 0xE0, 0x0F])
+    p.io(0x00, 0x30)
+    p.io(0x4D, 1)
+    p.op([0x10, 0x00, 0x21, 0x00, 0xC0, 0x01, 0x00, 0x18])
+    p.label("clear")
+    p.op([0xAF, 0x22, 0x0B, 0x78, 0xB1])
+    p.jump_if(.NZ, "clear")
+    p.io(0x07, 5)
+    p.io(0xFF, 1)
+    p.op([0xFB])
+    p.label("loop")
+    p.op([0x76, 0x00])
+    p.op([0xAF, 0xE0, 0x04, 0xE0, 0x05])
+    p.call("ws_tick")
+    p.op([0xF0, 0x05, 0x47, 0xF0, 0x04])
+    p.store_at("cost", 1)
+    p.op([0x78])
+    p.store("cost")
+    p.jump("loop")
+    p.bank(1)
+    p.label("bank_start")
+    pepper.wick_sound.code(mut p)
+    p.place("bank_end", p.rom.len() % 0x4000 + 0x4000)
+    let rom = p.finish("WICK SOUND")?
+    std.sys.Fs.make_dir_all("build")?
+    std.sys.Fs.write("build/sound.gbc", rom)?
+    let sym = ""
+    for name in p.labels.keys_view() {
+        let at = p.labels.get_cloned(name) ?? 0
+        if !name.starts_with("_") { sym.push("$at $name\n") }
+    }
+    std.sys.write_text("build/sound.sym", sym)?
+}
