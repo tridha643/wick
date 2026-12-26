@@ -3989,25 +3989,25 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.NZ, "decode_two")
 
-    // Layout 1: A jumps, B slashes, and B still held when the slash is over shoots.
+    // Layout 1: B jumps, A slashes, and A still held when the slash is over shoots.
     p.load("press")
-    p.and(KEY_A)
+    p.and(KEY_B)
     p.when(.NZ) { p =>
         p.load("keys")
         p.and(KEY_DOWN)
         p.when_else(.NZ, { p => p.call("down_move") }, { p => p.call("want_jump") })
     }
     p.load("press")
-    p.and(KEY_B)
+    p.and(KEY_A)
     p.when(.NZ) { p => p.call("want_slash") }
     p.load("keys")
-    p.and(KEY_A)
+    p.and(KEY_B)
     p.store("hold_jump")
     p.load("press")
     p.and(KEY_UP)
     p.store("take")
     p.load("keys")
-    p.and(KEY_B)
+    p.and(KEY_A)
     p.call("hold_slash")
     p.load("b_use")
     p.cp(B_GUN)
@@ -9010,11 +9010,11 @@ priv fn pause_page(layout: u64) -> [str; 16] {
             " LAYOUT 1 OF 2",
             " JUMP AND ATTACK",
             "",
-            " JUMP             A",
-            " SLASH            B",
-            " SHOOT    HOLDING B",
-            " ROLL        DOWN A",
-            " HEAL   HOLD DOWN B",
+            " JUMP             B",
+            " SLASH            A",
+            " SHOOT    HOLDING A",
+            " ROLL        DOWN B",
+            " HEAL   HOLD DOWN A",
             " AIM     UP OR DOWN",
             " TAKE            UP",
             "",

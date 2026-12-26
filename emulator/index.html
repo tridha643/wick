@@ -58,7 +58,7 @@ button:focus-visible,label:focus-within{outline:3px solid var(--red);outline-off
 <section><h1>Pocket shelf</h1><p>Pick a cartridge to load it.</p>
 <div id="shelf"><label id="add"><input type="file" id="file" accept=".gb,.gbc,.sgb" multiple>Add a game<small>.gb or .gbc file</small></label></div>
 <div id="note" role="status"></div>
-<div class="keys"><kbd>Arrows</kbd> move &nbsp; <kbd>X</kbd> A &nbsp; <kbd>Z</kbd> B &nbsp; <kbd>Enter</kbd> start &nbsp; <kbd>Shift</kbd> select</div></section>
+<div class="keys"><kbd>Arrows</kbd> move &nbsp; <kbd>X</kbd> A &nbsp; <kbd>Z</kbd> B &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>Enter</kbd> start &nbsp; <kbd>Shift</kbd> select</div></section>
 <section id="unit"><div id="slot"></div><div id="shell">
 <div id="face"><div id="screen" tabindex="0" aria-label="Game screen"><canvas id="c" width="160" height="144"></canvas><div id="cover"><span id="say">No cartridge</span><div id="bar" hidden><i></i></div><button id="go" hidden>Resume</button></div></div></div>
 <div class="tools"><button id="pause" disabled>Pause</button><button id="keep" disabled>Save spot</button><button id="back" disabled>Load spot</button><button id="mute" aria-pressed="false">Mute</button></div>
@@ -339,9 +339,9 @@ function release() {
   document.querySelectorAll('[data-k].down').forEach(b => b.classList.remove('down'));
   aim(0, 0);
 }
-const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyX: 'A', Space: 'A', KeyZ: 'B', Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select' };
+const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyX: 'A', KeyZ: 'B', Enter: 'start', ShiftLeft: 'select', ShiftRight: 'select' };
 function onKey(v) {
-  const name = KEYS[v.code];
+  const name = v.code === 'Space' ? now?.game.jump ?? 'A' : KEYS[v.code];
   if (!name || !running) return;
   const down = v.type === 'keydown';
   if (down && /^(BUTTON|INPUT)$/.test(v.target.tagName) && /Space|Enter/.test(v.code)) return;
@@ -375,7 +375,7 @@ $('cross').onpointerup = $('cross').onpointercancel = $('cross').onlostpointerca
 
 // ---- open the shop ----
 (async () => {
-  for (const g of BUILT_IN) await shelve({ id: g.id, name: g.name, rom: unpack(g.rom), preview: 1 });
+  for (const g of BUILT_IN) await shelve({ id: g.id, name: g.name, jump: g.jump, rom: unpack(g.rom), preview: 1 });
   for (const { id, name } of await load('added') ?? []) {
     const rom = await load('rom:' + id);
     if (rom) await shelve({ id, name, rom, added: true, preview: 6 });
