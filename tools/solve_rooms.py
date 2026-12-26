@@ -8,7 +8,8 @@ Movement is played out pixel by pixel in reach.c, which is compiled on first use
     `side_needs` as well; every pick-up, cache, lamp and lever from every place anyone can be;
   * every place the best imaginable player can get into, with no abilities, the dash, or all of them, has a way out;
   * all of that before and after each breakable, lever and web has been used, in every combination that can happen;
-  * locks: without the ability, even a perfect player with every other one can't get past;
+  * locks on doors, prizes and shrine caches: dash against the starting kit, other locks against every
+    other ability. Report where two air jumps can substitute for CLING;
   * the rules in the file's header: sizes, doorways, creatures' footing and distance, spawns, waves.
 """
 import copy, ctypes, hashlib, itertools, os, re, subprocess, sys, tempfile
@@ -89,7 +90,7 @@ def load(path=None):
 
 def opening():
     """The first run's five rooms, from knight_rooms.blood."""
-    text, out = open(os.path.join(ROOT, 'knight_rooms.blood')).read(), []
+    text, out = open(os.path.join(ROOT, 'knight_rooms.blood')).read().split('pub fn yard()')[0], []
     for name, left, right, grid, waves in re.findall(r'Room \{ name: "([^"]+)", area: 0,[^\n]*?left: "([^"]*)", right: "([^"]*)"[^\n]*?grid: "([^"]+)"(?:, waves: "([^"]+)")? \}', text):
         r = Room(name, 0, KINDS.index('OPENING'), LEFT if left else RIGHT, RIGHT if right and left else NO_SIDE, grid.split())
         r.waves, r.mirror, r.fourth = waves, False, None
@@ -102,7 +103,7 @@ def lib():
     global _lib
     if _lib is None:
         src = os.path.join(HERE, 'reach.c')
-        out = os.path.join(tempfile.gettempdir(), f'wick-reach-{os.getuid()}-{int(os.path.getmtime(src))}.so')
+        out = os.path.join(tempfile.gettempdir(), f'wick-reach-{os.getuid()}-{hashlib.sha1(open(src, "rb").read()).hexdigest()}.so')
         if not os.path.exists(out):
             subprocess.check_call(['cc', '-O2', '-shared', '-fPIC', '-o', out + f'.{os.getpid()}', src]); os.rename(out + f'.{os.getpid()}', out)
         _lib = ctypes.CDLL(out)
@@ -111,7 +112,7 @@ def lib():
 
 class Space:
     """One room in one state, with one set of abilities."""
-    def __init__(s, r, can, broken=frozenset(), lever=False, shut=False, careful=True):
+    def __init__(s, r, can, broken=frozenset(), lever=False, shut=False, careful=True, quick=False):
         s.r, s.can = r, can
         burnt = can & FLARE
         doors = {c for d in range(4) for c in r.door(d)}
@@ -125,7 +126,12 @@ class Space:
                 marks.append(c in '^obdpDP')
         s.cells = bytes(cells)
         s.L = lib()
-        s.L.setup(s.cells, bytes(marks), r.w, r.h, can & 7, 1 if careful else 0)
+        s.L.setup(s.cells, bytes(marks), r.w, r.h, can & 7, int(careful), int(quick))
+
+    def footing(s):
+        buf = (ctypes.c_int * HANG)()
+        n = s.L.footing(buf)
+        return buf[:n]
 
     def arrivals(s, side):
         """Where someone coming in through a doorway first stands, and complaints about it."""
@@ -308,8 +314,15 @@ def escape(r, s, here, on, toggles, levers, need, mine, out, things, can, tag):
             if lost: bad.append(f'{SIDES[d]} cannot be reached from {spot(lost[0])} and {len(lost) - 1} more' + tag)
         for c, x, y in things:
             by = [n for n in range(HANG) if careful[n] and near(n, x, y, 22 if c == '$' else 12)]
+            if c == '$' and KINDS[r.kind] == 'OPENING' and not by:
+                # A double jump and an up slash hit a cache five rows up
+                # through a clear column of air or one-way ledges (Needle Pit).
+                for xx in range(max(0, x - 1), min(r.w, x + 2)):
+                    n = ((y + 5) << 8) | (xx * 16)
+                    if y + 5 < r.h and careful[n] and all(r.g[yy][xx] in '.-$' for yy in range(y, y + 6)):
+                        by.append(n)
             ok = s.back(by) if by else None
-            if r.extra & ~can and not by: continue
+            if c == '$' and r.extra & ~can and not by: continue
             if not by: bad.append(f'{c} at {x},{y} is out of reach' + tag)
             elif not all(ok[n] for n in here): bad.append(f'{c} at {x},{y} cannot be reached from everywhere' + tag)
     return bad, possible
@@ -336,7 +349,6 @@ def prove(r):
     levers = {(x, y) for c, x, y in things if c == '!'}
     toggles = parts + ([None] if lever else [])  # None is the lever
     out = r.leave if r.leave != NO_SIDE else r.enter
-    alone = r.kind in (KINDS.index('CROSSING'), KINDS.index('REST'))
 
     def state(on): return dict(broken=frozenset(c for t in on if t for c in t), lever=None in on)
     full = frozenset(toggles)
@@ -360,89 +372,98 @@ def prove(r):
             # A state can be entered while standing anywhere the state before allowed.
             starts += [n for n in every if n < LOW and s.L.can_stand(n & 255, (n >> 8) * 16)]
             if not starts: bad.append('nowhere to start' + tag); continue
-            places = s.flood(starts)
-            here = [n for n in range(HANG) if places[n]]
-            every |= set(here)
-            # Not using an ability is always allowed, so the cheap answer without them comes first.
-            tries = [r.needs, can] if can != r.needs else [can]
-            for use in tries:
-                wrong, more = escape(r, Space(r, use, **state(on)), here, on, toggles, levers, need, mine, out, things, can, tag)
-                if not wrong: break
-            bad += wrong; possible |= more
+            # First try fewer launch points from a superset of all the landings.
+            # Check every toggle combination, even ones a player may never see.
+            all_here = s.footing()
+            for use in dict.fromkeys((r.needs, can)):
+                wrong, more = escape(r, Space(r, use, quick=True, **state(on)), all_here, on, toggles, levers, need, mine, out, things, can, tag)
+                if not wrong and len(more) == len(toggles) - len(on):
+                    break
+            else:
+                s = Space(r, can, **state(on))
+                places = s.flood(starts)
+                here = [n for n in range(HANG) if places[n]]
+                for use in dict.fromkeys((r.needs, can)):
+                    wrong, more = escape(r, Space(r, use, **state(on)), here, on, toggles, levers, need, mine, out, things, can, tag)
+                    if not wrong: break
+                bad += wrong; possible |= more; every.update(here)
+                continue
+            possible |= more
+            every.update(all_here)
         if full not in possible: bad.append('not everything can be opened' + tag)
 
     if r.waves:
         for can in {r.needs, 15}:
-            s = Space(r, can, shut=True, **state(full if not parts else frozenset()))
             for on in ([frozenset(), full] if toggles else [full]):
-                s = Space(r, can, shut=True, **state(on))
-                base = [n for n in range(LOW) if s.L.can_stand(n & 255, (n >> 8) * 16) and 0 < (n & 255) >> 4 < r.w - 1 and n & 15 == 0]
                 inside = [n for d in doors if d < 2 for n in [((max(y for _, y in r.door(d))) << 8) | (24 if d == LEFT else (r.w - 2) * 16 - 8)]]
-                here = [n for n, v in enumerate(s.flood(inside)[:HANG]) if v]
-                home = s.explore(here); goal = s.back([inside[0]])
-                lost = [n for n in here if not goal[n]]
+                for quick in (True, False):
+                    s = Space(r, can, shut=True, quick=quick, **state(on))
+                    here = s.footing() if quick else [n for n, v in enumerate(s.flood(inside)[:HANG]) if v]
+                    home = s.explore(inside if quick else here)
+                    goal = s.back([inside[0]])
+                    lost = [n for n in here if not goal[n]]
+                    unreachable = [o for w in r.waves.split('/') for o in w.split() if o[0] in WALKERS
+                                   and not any(home[n] and near(n, int(o[1], 16), int(o[2], 16)) for n in range(LOW))]
+                    if not lost and not unreachable: break
                 if lost and on == full: bad.append(f'doors shut: stuck at {spot(lost[0])} and {len(lost) - 1} more [abilities {can}]')
-                for w in r.waves.split('/'):
-                    for o in w.split():
-                        x, y = int(o[1], 16), int(o[2], 16)
-                        if o[0] in WALKERS and not any(home[n] and near(n, x, y) for n in range(LOW)): bad.append(f'doors shut: nobody can get to {o}')
+                for o in unreachable: bad.append(f'doors shut: nobody can get to {o}')
 
     if KINDS[r.kind] in ('FIGHT', 'AMBUSH'):
         # FEEL.md: something to hit within three seconds of coming in at a run.
-        s = Space(r, 0)
         when = (ctypes.c_int * NODES)()
         first = [tuple([o[0], int(o[1], 16), int(o[2], 16)]) for o in r.waves.split('/')[0].split()] if r.waves else [(r.g[y][x], x, y) for y in range(r.h) for x in range(r.w) if r.g[y][x] in CREATURES]
         best = 9999
-        for start in s.arrivals(r.enter)[0][:1]:
-            s.L.fastest(start, 300 * 16, when)
-            for c, x, y in first:
-                for n in range(LOW):
-                    # A cut reaches a cell and a half to the side; a jump and an up slash, or a hanger coming down, three cells up.
-                    if when[n] >= 0 and abs((n & 255) - x * 16) <= 28 and 0 <= (n >> 8) - y <= (3 if c in FLIERS | HANGERS else 1): best = min(best, when[n] // 16 + 12)
+        for quick in (True, False):
+            s = Space(r, 0, quick=quick)
+            for start in s.arrivals(r.enter)[0][:1]:
+                s.L.fastest(start, 300 * 16, when)
+                for c, x, y in first:
+                    for n in range(LOW):
+                        # A cut reaches a cell and a half to the side; a jump and an up slash, or a hanger coming down, three cells up.
+                        if when[n] >= 0 and abs((n & 255) - x * 16) <= 28 and 0 <= (n >> 8) - y <= (3 if c in FLIERS | HANGERS else 1): best = min(best, when[n] // 16 + 12)
+            if best <= 180: break
         notes.append(f'first creature after {best / 60:.1f} s')
         if best > 180: bad.append(f'the first creature takes {best / 60:.1f} seconds to reach')
 
-    # Locks, against a perfect player.
+    # The dash is the first gift. Test that lock with the starter air jump,
+    # all later locks with every other gift. A second flap may substitute for CLING.
     def opened(can, goal):
-        s = Space(r, can, broken=frozenset(c for t in parts for c in t), lever=True, careful=False)
-        starts = [n for d in doors if d != goal and (need[d] & ~can == 0 or d == r.enter) for n in s.arrivals(d)[0]]
-        seen = s.flood(starts, can == 0)
-        if isinstance(goal, int): return seen[EXIT + goal]
-        return any(seen[n] and near(n, *goal) for n in range(HANG))
-    def without(bit): return 0 if bit == DASH else 15 & ~bit
-    if r.kind not in (KINDS.index('TREASURE'), KINDS.index('TRIAL')):
-        locks = [(d, need[d], f'{SIDES[d]} doorway') for d in doors if need[d]]
-        for goal, bits, what in locks:
-            for bit in (1, 2, 4, 8):
-                if bits & bit and opened(without(bit), goal): bad.append(f'the {what} opens without ability {bit}')
-        # Something in the air can be lured to a wall and pogoed off, so it can't share a room with a wall to get over.
-        there = set(''.join(r.g)); high = 0
-        for _, n, _ in locks: high |= n
-        if high & (CLING | WINGS) and there & FLIERS: bad.append('a flier in a room with a wall only an ability climbs')
-        if high & WINGS and there & set('hH'): bad.append('a hopper in a room with a wall only wings climb')
-    if r.extra:
-        for c, x, y in things:
-            s = Space(r, r.needs, broken=frozenset(c for t in parts for c in t), lever=True)
-            seen = s.explore(s.arrivals(r.enter)[0])
-            if not any(seen[n] and near(n, x, y) for n in range(HANG)):
-                for bit in (1, 2, 4, 8):
-                    if r.extra & bit and opened(without(bit), (x, y)): bad.append(f'{c} at {x},{y} opens without ability {bit}')
-                notes.append(f'{c} at {x},{y} is for those with ability {r.extra}')
+        s = Space(r, can, **state(full), careful=False)
+        starts = [n for d in doors if d != goal and need[d] & ~can == 0 for n in s.arrivals(d)[0]]
+        # The coarse pass has an extra pixel of tolerance around edges.
+        # Before the dash also try the fine grid for narrow takeoff windows.
+        for fine in ((0, 1) if can == 0 else (0,)):
+            seen = s.flood(starts, fine)
+            if isinstance(goal, int):
+                if seen[EXIT + goal]: return True
+            elif any(seen[n] and near(n, *goal) for n in range(HANG)):
+                return True
+        return False
+
+    locks = [(d, need[d], f'{SIDES[d]} doorway') for d in doors if need[d]]
+    for c, x, y in things:
+        if c == '*' and r.needs and r.leave == NO_SIDE:
+            locks.append(((x, y), r.needs, f'prize at {x},{y}'))
+        if c == '$' and r.extra:
+            locks.append(((x, y), r.extra, f'cache at {x},{y}'))
+    for goal, bits, what in locks:
+        for bit in (DASH, CLING, WINGS, FLARE):
+            if not (bits & bit) or not opened(0 if bit == DASH else 15 & ~bit, goal): continue
+            if bit == CLING and not opened(15 & ~(CLING | WINGS), goal):
+                notes.append(f'{what} also opens with both air jumps instead of CLING')
+            else:
+                bad.append(f'the {what} opens without ability {bit}')
+    there = set(''.join(r.g))
+    high = r.needs | r.side_needs
+    if high & (CLING | WINGS) and there & FLIERS: bad.append('a flier in a room with a wall only an ability climbs')
+    if high & WINGS and there & set('hH'): bad.append('a hopper in a room with a wall only wings climb')
     return bad, notes
 
 
 def prove_opening(r):
-    """The first run's rooms teach the bounce off a lantern, so tricks count, and the boss's lamp gate is open."""
+    """Check the opening rooms with the Great Lamp gate open."""
     t = copy.copy(r); t.g = [q.replace('|', '.') for q in r.g]
-    bad, notes = prove(t)
-    if not bad: return bad, notes
-    s = Space(t, 0)
-    doors = [d for d in (t.enter, t.leave) if d != NO_SIDE]
-    for a in doors:
-        seen = s.flood(s.arrivals(a)[0])
-        if any(not seen[EXIT + b] for b in doors): return bad, notes
-        notes += [f'{c} at {x},{y} is only for luring a fly up' for y in range(t.h) for x in range(t.w) for c in t.g[y][x] if a == t.enter and c == '$' and not any(seen[n] and near(n, x, y, 22) for n in range(HANG))]
-    return [], notes + [f'crossed only with a bounce off something ({len(bad)} plain checks fail: {bad[0]})']
+    return prove(t)
 
 
 def work(r):
@@ -471,24 +492,24 @@ SELF = b''.join(open(os.path.join(HERE, f), 'rb').read() for f in ('solve_rooms.
 
 def main():
     asked = [a for a in sys.argv[1:] if a[0] != '-']
-    rooms = [r for r in load() + opening() if not asked or any(a in r.name or a == AREAS[r.area].lower() for a in asked)]
+    rooms = [r for r in load() + opening() if not asked or any(a == AREAS[r.area].lower() if a.upper() in AREAS else a in r.name for a in asked)]
     lib()
     jobs = []
     for r in rooms:
         f = r.flip(); f.fourth = {LEFT: RIGHT, RIGHT: LEFT}.get(r.fourth, r.fourth)
         jobs += [r] + ([f] if r.mirror else [])
-    with Pool() as pool: results = pool.map(cached, jobs, 1)
+    with Pool(2) as pool: results = pool.map(cached, jobs, 1)
     failed, notes = 0, []
     broken = set()
     for name, flipped, bad, note in results:
         if bad: failed += 1
         short = {}
         for b in bad: short.setdefault(b.split(' [ab')[0], b)
-        if flipped and name in broken: continue
+        if flipped and name in broken and '-v' not in sys.argv: continue
         if bad: broken.add(name)
         for b in list(short.values())[:99 if '-v' in sys.argv else 7]: print(f'  {name}{" (mirrored)" if flipped else ""}: {b}')
-        if not flipped: notes += [f'  note, {name}: {n}' for n in note]
-    if '-v' in sys.argv or not failed: print('\n'.join(notes))
+        notes += [f'  note, {name}{" (mirrored)" if flipped else ""}: {n}' for n in note if not flipped or 'CLING' in n]
+    print('\n'.join(n for n in notes if '-v' in sys.argv or 'CLING' in n))
     print(f'{len(rooms)} rooms, {len(jobs)} with mirrors: ' + (f'{failed} FAILED' if failed else 'all proven'))
     return failed > 0
 

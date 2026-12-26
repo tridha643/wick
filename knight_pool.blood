@@ -105,15 +105,15 @@ priv fn PoolRoom.one_way_round(move r: PoolRoom) -> PoolRoom { r.mirror = false;
 
 priv fn rootwell() -> Vec<PoolRoom> {
     [
-        // You drop out of the light into a root cellar, and across a pool of wax there's a door you can't reach yet.
+        // You drop into a root cellar. A low roof keeps the wax crossing off the main path until the dash.
         room(ROOTWELL, ENTRANCE, "mouth of the well", UP, RIGHT, """
             #########..#####
             #########.....##
             #########......#
-            #########..---.#
-            #########......#
-            #..........---.#
-            #..........c...#
+            #########....$.#
+            #########...---#
+            #######........#
+            #######....c...#
             .........----...
             ................
             ##vvvvv#########
@@ -322,16 +322,16 @@ priv fn rootwell() -> Vec<PoolRoom> {
         // A guardian walks the hollow under a shelf no jump can reach, which is the first thing the dash is for.
         room(ROOTWELL, SHRINE, "hollow husk", LEFT, RIGHT, """
             ################
-            #..............#
-            #..............#
+            ################
+            #......#########
             #..............#
             #...........$..#
-            #.----.....#####
+            #.---.......####
             #..............#
             #--............#
-            #......*.......#
-            ...--.###.......
-            ......###.X.....
+            #..............#
+            ...--...........
+            ......*...X.....
             ################
         """),
 
@@ -354,13 +354,13 @@ priv fn rootwell() -> Vec<PoolRoom> {
         // The thorn worm's bed: open floor to be hunted on, two shelves to breathe on, a door across a long gap.
         room(ROOTWELL, BOSS, "thorn bed", LEFT, RIGHT, """
             ################
-            #..............#
-            #..............#
+            #.......########
             #...............
             #...............
+            #..---......####
             #............###
-            #....---.....###
-            ..--.........###
+            #.--.........###
+            .............###
             ....G....B...###
             ################
             ################
@@ -383,11 +383,11 @@ priv fn rootwell() -> Vec<PoolRoom> {
         // Two pools of wax, one stump between them, and a dash for each.
         room(ROOTWELL, TRIAL, "thorn hurdles", LEFT, NO_SIDE, """
             ################
-            #..............#
-            #..............#
-            #..............#
+            ################
+            ################
+            ################
             ...............#
-            .......#.....*.#
+            .............*.#
             ##vvvvv#vvvvv###
             ##vvvvv#vvvvv###
             ################
@@ -402,14 +402,14 @@ priv fn belfry() -> Vec<PoolRoom> {
         // You come up through the floor under the first bell, with a door across a gap that a jump can't cross.
         room(BELFRY, ENTRANCE, "under the bells", DOWN, RIGHT, """
             ##############
-            ####......####
-            ##..........##
-            #............#
-            #............#
+            ##############
+            ##############
+            ##############
+            ######.......#
             ..........b..#
             .............#
-            ##.....---...#
-            ##..f........#
+            ##......--...#
+            ##......f....#
             ##........--..
             ##............
             ##.......#####
@@ -507,11 +507,11 @@ priv fn belfry() -> Vec<PoolRoom> {
             #.........---..#
             #.........k....#
             #........----..#
-            #....k.........#
-            #..----.b......#
-            #...k.....~~~~~~
-            #..---....~.....
-            #.........~.....
+            #....k....~~~~~~
+            #..----.b.~.....
+            #...k.....~.....
+            #..---....~..~~~
+            #.........~..~~~
             #.......--~..~~~
             ....--.......~~~
             .......R.....~~~
@@ -581,15 +581,15 @@ priv fn belfry() -> Vec<PoolRoom> {
         // The roof over the stairwell has gone, and shields climb while divers drop past them.
         room(BELFRY, FIGHT, "open stairwell", LEFT, DOWN, """
             ##############
-            #............#
+            #.....########
             ..............
             ..............
-            #####.....####
+            ##--.......###
             #...........d#
-            #....-.......#
+            #............#
+            #.--.........#
             #..........k.#
-            #..--.....---#
-            #......f.....#
+            #......f...--#
             #--....b...--#
             #............#
             #...--...--..#
@@ -614,15 +614,15 @@ priv fn belfry() -> Vec<PoolRoom> {
             ######..########
         """),
 
-        // You fall past a cold window to a lamp, and a slick flue in the corner goes higher than one jump.
+        // You fall past a cold window to a lamp, with a five-cell slick flue in the corner.
         room(BELFRY, LAMP, "window seat", UP, RIGHT, """
             #######..#####
             #####......###
-            #####.......##
-            #####.---...##
-            ~~~~~........#
-            ....~.....--.#
+            ~~~~~.......##
+            ....~.---...##
             ....~........#
+            ~~..~.....--.#
+            ~~..~........#
             ~~..~..--....#
             ~~......-.....
             ~~........L...
@@ -648,34 +648,34 @@ priv fn belfry() -> Vec<PoolRoom> {
         // The ringer's loft has lost its floor, and his savings are across the hole.
         room(BELFRY, TREASURE, "ringer's loft", LEFT, NO_SIDE, """
             ##############
-            #............#
-            #............#
-            #....b.....$.#
+            ##############
+            #########....#
+            ######....b$.#
             ..........---#
             .........*...#
-            ###.....##==##
-            ###.....##.$##
-            ###^^^^^######
+            ###vvvvv##==##
+            ###vvvvv##.$##
+            ###vvvvv######
             ##############
         """).takes(DASH),
 
-        // Every step is one cell too high, so each takes both beats of your wings.
+        // Two five-cell steps up a slick staircase, then one short hop to the prize.
         room(BELFRY, TRIAL, "too high", LEFT, NO_SIDE, """
             ############
             #..........#
             #........*.#
-            #.......####
-            #..........#
-            #..........#
-            #~~~~......#
-            #..........#
-            #..........#
-            #......~~~~#
-            #..........#
-            #..........#
-            #~~~.......#
-            ...........#
-            ...........#
+            #.......~~~~
+            ~..........~
+            ~~~~~......~
+            ~..........~
+            ~..........~
+            ~..........~
+            ~..........~
+            ~......~~~~~
+            ~..........~
+            ~..........~
+            ...........~
+            ...........~
             ############
         """).takes(WINGS),
     ]
@@ -835,13 +835,13 @@ priv fn cistern() -> Vec<PoolRoom> {
             #.........~....~
             #.........~...$~
             #.........~..~~~
-            #.....*......~~~
-            #....###.....~~~
-            #..--.#..-######
-            #.....#.s.######
-            .--...#--.......
-            ......#...K.....
-            ###ueu#ueu######
+            #.....*...~..~~~
+            #....###..~..~~~
+            #..--.#......~~~
+            #.....#.s....~~~
+            .--...#--.######
+            ......#.........
+            ###ueu#ueuK.....
             ################
         """),
 
@@ -867,17 +867,17 @@ priv fn cistern() -> Vec<PoolRoom> {
 
         // You climb out of a flooded cellar past spitters, and the lever at half height empties it behind you.
         room(CISTERN, FIGHT, "flooded cellar", LEFT, UP, """
-            ###..#########
-            ##....########
-            #...........##
-            #.---.........
+            #..###########
+            #.....########
             #.............
-            #....--.....##
-            #..h........##
-            #.----..s.!.##
-            #.......---.##
-            #....K......##
-            #....---....##
+            #.............
+            #---.......###
+            #............#
+            #.h..........#
+            #--..........#
+            #............#
+            #....K..s.!.##
+            #.---------.##
             #...........##
             ..--........##
             ....ueuuueuu##
@@ -887,16 +887,18 @@ priv fn cistern() -> Vec<PoolRoom> {
         // You climb out of the works into a dry dock, where a lamp stands on the quay across from a shut boathouse.
         room(CISTERN, LAMP, "dry dock", DOWN, RIGHT, """
             ##############
-            ####......####
-            ##..........##
-            #............#
-            #............#
+            ##############
+            ##############
+            ##############
+            ######.......#
             ..............
             .........L....
-            ##.....#######
-            ##.....#######
-            ##....-#######
-            ##.....#######
+            ##......---###
+            ##.........###
+            ##.........###
+            ##.......--###
+            ##.........###
+            ##...----..###
             ###..#########
         """).door(LEFT, DASH),
 
@@ -1153,12 +1155,12 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #........~......
             #........~......
             #........~..~~~~
-            ............~~~~
-            ............~~~~
-            ####...#########
-            #.p......p..P.##
-            #..---........##
-            #.............##
+            .........~..~~~~
+            .........~..~~~~
+            ####........~~~~
+            #.p.........~~~~
+            #..---..########
+            #.......p...P.##
             #....---......##
             #.i............#
             #.ii....---....#
@@ -1177,7 +1179,9 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #..........~....
             #..---.....~....
             #........s.~..~~
-            #......---....~~
+            #......---.~..~~
+            #..........~..~~
+            #....---......~~
             #.........s...~~
             ####..##########
         """).door(RIGHT, WINGS),
@@ -1231,20 +1235,23 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ############
         """).takes(CLING),
 
-        // Out over the wax, up two steps too tall for you, and back over the wax to where you came in.
+        // Out over the wax, up the slick wall, then back over the wax to the prize.
         room(MOTHWOOD, TRIAL, "there and back", LEFT, NO_SIDE, """
             ##############
             #............#
             #............#
             #............#
             #*...........#
-            ###vvvvv##...#
-            ##########...#
-            #............#
-            #..........~~#
-            .............#
-            .............#
-            ##vvvvv#######
+            ###vvvvv~~...~
+            ########~~...~
+            #.......~~...~
+            #.......~~...~
+            #.......~~...~
+            #.........---~
+            #............~
+            #............~
+            .............~
+            ..vvvvv......~
             ##############
         """).takes(WINGS),
     ]
