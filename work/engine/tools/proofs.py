@@ -691,40 +691,7 @@ def colours_worn(g,port,slot):
     m=g.p.memory; out=[]
     for i in range(8): m[port]=slot*8+i; out.append(m[port+1])
     return out
-def boss_background(area,who,names,art,rows):
-    "it arrives whole, in its own colours, and the room comes back"
-    yard=6+area; g=G(boot=150); g.goto(yard,20,144); before=room_state(g); g.w('px',60); g.w('py',144); g.step(4); eq(g.r('boss_phase'),2)
-    colour=lambda row:[g.p.memory[BANK[f'boss_colours_{art}'],SYM[f'boss_colours_{art}']+row*8+i] for i in range(8)]
-    eq(colours_worn(g,0xFF6A,5)[2:],colour(0)[2:],'main colours'); eq(colours_worn(g,0xFF6A,4)[2:],colour(2)[2:],'second colours')
-    for slot,row in rows: eq(colours_worn(g,0xFF68,slot)[2:],colour(row)[2:],'background colours')
-    x,y=208//8-10,144//8-8; room=None; want={}
-    for n in names:
-        px=wall_px(who,n); want[n]=[tuple(v for r in px[cy*8:cy*8+8] for v in r[cx*8:cx*8+8]) for cy in range(10) for cx in range(12)]
-    room=screen_cells(g,x,y,12,10); g.w('inv',255); seen=[]; most=0; end=[]
-    g.p.hook_register(0,SYM['wait_frame'],lambda _: end.append((g.p.memory[0xFF44]-144)%154),None)
-    for f in range(220):
-        g.w('inv',255); g.step(1); now=screen_cells(g,x,y,12,10); hit=[n for n in names if all(p==w if any(w) else (p,c)==r for (p,c),w,r in zip(now,want[n],room))]
-        if now==room: hit.append('room')
-        assert hit,f'frame {f}: a mixture is on screen'
-        if not seen or seen[-1][0]!=hit[0]: seen.append((hit[0],f))
-    print('  ',[s[0] for s in seen],'changes at',[s[1] for s in seen],'busiest frame',max(end),'of 154'); assert len({s[0] for s in seen})>=4 and max(end)<140
-    g.w('boss_hp',2); g.w('px',176); g.w('py',144); g.w('dir',0); g.w('face',0); g.step(1); g.press('b',n=3); g.step(8); eq(g.r('boss_phase'),3); 
-    for _ in range(420):
-        g.w('inv',255); g.step(1)
-        if g.r('boss_phase')==0: break
-    g.step(30); eq(screen_cells(g,x,y,12,10),room,'the room is back'); eq((g.r('worn_bg'),g.r('worn_obj')),(0,0)); page=BANK['sprite_palettes'],SYM['sprite_palettes']+(g.r('outfit')*6+area)*256+192
-    for slot in (4,5): eq(colours_worn(g,0xFF6A,slot)[2:],[g.p.memory[page[0],page[1]+slot*8+i] for i in range(2,8)],'the usual colours')
-@proof
-def a_boss_background_changes_all_at_once(): boss_background(5,'SNUFFER',['rise_1','rise_2','calm','wide','cower'],4,((4,4),(6,5)))
-@proof
-def a_boss_streams_its_pictures():
-    g=G(boot=150); g.goto(11,60,144); g.w('inv',255); seen=set(); m=g.p.memory; first=g.r('bx_first'); eq(first,16)
-    for f in range(160):
-        g.w('inv',255); g.step(1); cap=m[SYM['boss_ram']+3]
-        if cap==255 or m[SYM['send_n']]: continue
-        at=SYM['boss_pictures_4']+cap*12; b=BANK['boss_pictures_4']; bank,lo,hi,n=(m[b,at+i] for i in range(4)); src=lo|hi<<8
-        if all(m[0,0x8000+(first+i//16)*16+i%16]==m[bank,src+i] for i in range(n*32)): seen.add(cap)
-    assert len(seen)>=4,seen
+# A boss's background and its streamed pictures: `cloak_is_whole` and `pictures_are_whole` in work/bosses-late/t/bossproofs.py.
 @proof
 def a_boss_gets_dimmed_with_the_room():
     g=G(boot=150); g.w('exit_left',11); g.w('leave',1); steps=[]
