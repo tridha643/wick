@@ -146,7 +146,7 @@ pub fn hints(mut p: pepper.sm83.Asm, rooms: [pepper.knight_rooms.Room], baked: [
 
 // Only the compositor uses the CGB's second WRAM bank. The room lives in bank 1.
 // D000/D300 are the two window planes. D600 holds 41 tiles used above line 96.
-// D900 holds 72 tiles in the common sprite sheet, plus 32 behind the weapons grid.
+// D900 holds 72 common tiles and 32 area tiles. FRAME_A and FRAME_B stage 16 more.
 // The latter borrow only the first static tiles of the area, never a boss picture.
 // The window is twenty tiles across. Reserve the outside cells for arrows.
 const LEFT: u64 = 1
@@ -162,6 +162,15 @@ const MAP_Y: [u64; 2] = [5,10]
 const MAP_LIT: u8 = 4
 const MAP_HERE: u8 = 2
 const MAP_TEXT: u8 = 1
+const RACK_LEFT: u64 = 1
+const RACK_TOP: u64 = 28
+const RACK_STEP: u64 = 20
+const BOARD_X: u64 = 13
+const BOARD_Y: u64 = 3
+// The first 16 tiles of the frame sit above the fold. Stage them in
+// the two gaps at the ends of the visible window planes.
+const FRAME_A: u64 = 0xD240
+const FRAME_B: u64 = 0xD540
 const ROOMS: [u8; 9] = [0,1,5,6,7,8,9,10,11]
 const TOP: u64 = 0xD600
 const PICS: u64 = 0xD900
@@ -269,11 +278,11 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
         }
     }
     if name=="weapons" {
-        // The name strip borrows fourteen of the old grid tiles. The plinth
-        // stays in the upper tile set, with a one-cell gutter on its right.
+        // Keep the plate above the brass line. The rack is in weapon order.
         for y in 3..18u64 {
             for x in 0..20u64 {
-                if x<13 || x>18 || y>=10 { plane.items.set(y*32+x,0) }
+                plane.items.set(y*32+x,0)
+                plane.items.set(0x300+y*32+x,0)
             }
         }
     }
@@ -319,6 +328,54 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
                 plane.items.set(y*32+6+x,next)
                 plane.items.set(y*32+6+x+0x300,4)
                 next += 1
+            }
+        }
+    }
+    if name=="weapons" {
+        let board = source(p,"ui_board")
+        let seen = 0u64
+        let frame: Vec<u8> = []
+        for j in 0..48u64 {
+            let x = j%6
+            let y = j/6
+            if y>=2 && y<6 && x>0 && x<5 { continue }
+            let k = (BOARD_Y+y)*32+BOARD_X+x
+            if seen<16 {
+                plane.items.set(k,160+seen.to_u8())
+                plane.items.set(k+0x300,8|LABEL)
+                for b in 0..16u64 { frame.push(p.rom[board+16*j+b]) }
+            } else {
+                let slot = 19+seen-16
+                plane.items.set(k,52+slot.to_u8())
+                plane.items.set(k+0x300,LABEL)
+                for b in 0..16u64 { upper.items.set(slot*16+b,p.rom[board+16*j+b]) }
+            }
+            seen+=1
+        }
+        assert seen==32
+        p.data("pg_frame_edge",frame)
+        // The first slot is wholly above line 96. The other fifteen
+        // use tiles 4 to 77 in the two picture banks.
+        let used = 4u64
+        for slot in 0..16u64 {
+            let x = RACK_LEFT+slot/4*3
+            let top = RACK_TOP+slot%4*RACK_STEP
+            for j in 0..if slot%2==0 { 6u64 } else { 4u64 } {
+                let k = (top/8+j/2)*32+x+j%2
+                let tile = if slot==0 { 87+j } else if used<72 { 128+used } else { 128+used-72 }
+                plane.items.set(k,tile.to_u8())
+                plane.items.set(k+0x300,if used>=72 { 8u8 } else { 0u8 })
+                if slot!=0 { used+=1 }
+            }
+        }
+        assert used==78
+        let art = source(p,"ui_rack")+48*16
+        p.label("pg_bare")
+        for j in 0..4u64 {
+            for y in 0..8u64 {
+                let row = j/2*8+y+4
+                let k = art+(row/8*2+j%2)*16+row%8*2
+                p.op([p.rom[k],p.rom[k+1]])
             }
         }
     }
@@ -402,7 +459,12 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             continue
         }
         copy(mut p,"pg_${n}_top",0,TOP,41)
-        copy(mut p,"pg_${n}_rest",0,PICS,STARTS[i].to_u64())
+        if n=="weapons" {
+            copy(mut p,"pg_frame_edge",0,FRAME_A,8)
+            copy(mut p,"pg_frame_edge",128,FRAME_B,8)
+            copy(mut p,"ui_marks",0,PICS,2)
+            copy(mut p,"ui_lit",0,PICS+32,2)
+        } else { copy(mut p,"pg_${n}_rest",0,PICS,STARTS[i].to_u64()) }
         p.ret()
     }
     p.label("pg_bars")
@@ -806,7 +868,7 @@ fn dma(mut p: pepper.sm83.Asm, from: u64, to: u64, tiles: u8, beam: bool) {
 
 fn video(mut p: pepper.sm83.Asm) {
     // During a turn, replace each old window row only after the beam has read it.
-    // The last row and any tiles that it could reference wait for VBlank.
+    // The shared pictures, palettes and OAM switch in VBlank.
     p.label("pg_hblank")
     p.op([0xF0,0x41,0xE6,3,0xFE,3])
     p.jump_if(.NZ,"pg_hblank")
@@ -842,13 +904,17 @@ fn video(mut p: pepper.sm83.Asm) {
     // send the top-only picture tiles in the gaps between further rows.
     let n = 0u64
     for row in 0..17u64 {
-        // Only the gallery uses these sixteen tiles and all end above line 72.
+        // Only the gallery uses these tiles and all end by line 72.
         if row==9 {
             p.load("pg_extra")
             p.test_a()
             p.when(.NZ) { p =>
                 p.io(0x4F,1)
                 for i in 0..8u64 { dma(mut p,PICS+80*16+i*32,0x8880+i*32,2,true) }
+                for i in 0..8u64 {
+                    let from = if i<4 { FRAME_A } else { FRAME_B }
+                    dma(mut p,from+i%4*32,0x8A00+i*32,2,true)
+                }
                 p.io(0x4F,0)
             }
         }
@@ -941,7 +1007,7 @@ fn video(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ,"pg_read_ink")
     p.op([0x78,0xE0,0x6A,0xF0,0x6B,0x22,0x04,0x78,0xFE,16])
     p.jump_if(.NZ,"pg_read_ink")
-    // Only the candle and the two halves of a flare are visible here.
+    // The map writes three sprites. The rack overwrites the first six.
     word(mut p,0x21,0xD00C)
     p.op([0xAF,6,37])
     p.label("pg_hide_marks")
@@ -1006,6 +1072,14 @@ fn video(mut p: pepper.sm83.Asm) {
     get(mut p,"pg_areas")
     p.op([0x47,0x23,0x7E,0xC6,8,0x67,0x2E,0,0x78,6,32])
     word(mut p,0x11,PICS+72*16)
+    // pg_copy advances HL and leaves the source bank in the saved A.
+    p.op([0xF5])
+    p.call("pg_copy")
+    p.op([0xF1,0xF5,6,8])
+    word(mut p,0x11,FRAME_A)
+    p.call("pg_copy")
+    p.op([0xF1,6,8])
+    word(mut p,0x11,FRAME_B)
     p.jump("pg_copy")
     p.label("pg_areas")
     let areas = source(p,"area_places")
@@ -1125,8 +1199,9 @@ fn drawing(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("pg_word")
-    p.op([0x6F,0x26,0,0x29,0x29,0x29,0x29,0x29])
     p.de("pg_words_of")
+    p.label("pg_index_word")
+    p.op([0x6F,0x26,0,0x29,0x29,0x29,0x29,0x29])
     p.op([0x19,0xC9])
     p.label("pg_name")
     p.load("pg_item")
@@ -1139,9 +1214,7 @@ fn drawing(mut p: pepper.sm83.Asm) {
         p.op([0x87])
         get(mut p,"pg_half_at")
         p.op([0x23,0x66,0x6F])
-        p.load("pg_id")
-        p.cp(WEAPONS)
-        p.when_else(.Z,{ p => word(mut p,0x11,PICS) },{ p => word(mut p,0x11,PICS+58*16) })
+        word(mut p,0x11,PICS+58*16)
         p.bank_of("pg_half_names")
         p.call("pg_copy")
         p.op([0xC1])
@@ -1149,10 +1222,7 @@ fn drawing(mut p: pepper.sm83.Asm) {
         p.call("pg_row_de")
         p.op([0x3E,20,0x90,0xCB,0x3F,0x83,0x5F])
         p.set("pg_color",VALUE)
-        p.load("pg_id")
-        p.cp(WEAPONS)
         p.a(186)
-        p.when(.Z) { p => p.a(128) }
         p.op([14,1])
         p.jump("pg_picture")
     }
@@ -2014,6 +2084,7 @@ fn chart(mut p: pepper.sm83.Asm) {
     p.op([0x22])
     p.load("pg_x")
     p.op([0x22,0x36,128,0x23,0xAF,0x22,0x22,0x23,0x23,0x23,0x77])
+    for i in 3..6u64 { word(mut p,0xEA,0xD000+4*i) }
     p.io(0x70,2)
     p.set("pg_marks",1)
     p.a(194)
@@ -2387,45 +2458,84 @@ fn goods(mut p: pepper.sm83.Asm) {
     p.jump("pg_error")
 }
 fn arms(mut p: pepper.sm83.Asm) {
+    // The rack has a straight left edge. Use the full-length descriptions.
+    p.label("pg_arm_text")
+    let words = source(p,"ui_words_of")
+    for j in 0..512u64 { p.op([p.rom[words+j]]) }
+    p.label("pg_weapon_spots")
+    for i in 0..16u64 {
+        p.op([((RACK_LEFT+i/4*3)*8).to_u8(),(RACK_TOP+i%4*RACK_STEP).to_u8()])
+    }
+    p.label("pg_where")
+    p.op([0x87])
+    get(mut p,"pg_weapon_spots")
+    p.op([0x47,0x23,0x4E,0xC9])
     p.label("pg_arms")
     p.call("pg_skin_weapons")
     p.set("pg_extra",1)
     p.set("pg_count",16)
-    // Found weapons are full colour. A cell is two by two in grid order.
+    p.set("pg_marks",2)
+    clear(mut p,"pg_frame")
+    p.set("pg_item",255)
+    let used = 4u64
     for i in 0..16u64 {
-        let x = 1+(i%4)*3
-        let y = 3+(i/4)*3
-        let id = i/4*2+i%2+if i%4>=2 { 8u64 } else { 0u64 }
-        p.load_at("run_found",id/8)
-        p.and((1u64<<(id%8)).to_u8())
-        p.when_else(.Z,{ p => p.a(pepper.knight_ui.icon("unknown")) },{ p => p.a(id.to_u8()) })
-        p.store("pg_temp")
-        tile_set(mut p,"slots",4,16+i*4)
-        p.load("pg_temp")
-        get(mut p,"pg_slot_palettes")
-        if i >= 14 { p.or(8) }
-        p.store("pg_color")
-        picture(mut p,x,y,2,2,if i>=14 { ((i-14)*4).to_u8() } else { (16+i*4).to_u8() })
-        selected(mut p,i)
-        p.when(.Z) { p =>
-            p.assign("pg_item","pg_temp")
-            text(mut p,x-1,y,4,">")
-        }
+        let x = RACK_LEFT+i/4*3
+        let y = (RACK_TOP+i%4*RACK_STEP)/8
+        let tall = i%2==0
+        let n = if tall { 6u64 } else { 4u64 }
+        let dest = if i==0 { TOP+35*16 } else { PICS+used*16 }
+        if i!=0 { used+=n }
+        p.load_at("run_found",i/8)
+        p.and((1u64<<(i%8)).to_u8())
+        p.when_else(.Z,{ p =>
+            if tall { copy(mut p,"ui_rack",48*16,dest,6) }
+            else { copy(mut p,"pg_bare",0,dest,4) }
+            p.a(LABEL)
+        },{ p =>
+            if tall { copy(mut p,"ui_rack",i/2*96,dest,6) }
+            else { copy(mut p,"ui_slots",i*64,dest,4) }
+            selected(mut p,i)
+            p.when(.Z) { p => p.set("pg_item",i.to_u8()) }
+            p.a(if i<8 { 1 } else { 2 })
+        })
+        tint(mut p,x,y,2,(n/2).to_u8())
     }
+    p.io(0x70,3)
+    word(mut p,0x11,0xD000)
+    p.load("pg_choice")
+    p.call("pg_where")
+    for flags in [0u8,32,64,96] {
+        let dx = if flags&32==0 { 5u8 } else { 19u8 }
+        let dy = if flags&64==0 { 13u8 } else { 19u8 }
+        p.op([0x79,0xC6,dy,0x12,0x13,0x78,0xC6,dx,0x12,0x13,0x3E,128,0x12,0x13,0x3E,flags,0x12,0x13])
+    }
+    for hand in ["blade","ember"] {
+        p.load(hand)
+        p.call("pg_where")
+        p.op([0x79,0xC6,24,0x12,0x13,0x78,0xC6,17,0x12,0x13,0x3E,130,0x12,0x13,0xAF,0x12,0x13])
+    }
+    p.io(0x70,2)
     p.load("pg_item")
     p.cp(16)
-    p.when(.NC) { p => text(mut p,15,7,3,"?"); center(mut p,FOOT,3,"UNDISCOVERED"); p.ret() }
+    p.when(.NC) { p => text(mut p,LEFT,STRIP,LABEL,"NOT FOUND"); p.ret() }
     tile_set(mut p,"big",16,80)
     p.load("pg_item")
     get(mut p,"pg_slot_palettes")
     p.op([0xF5])
-    tint(mut p,13,4,6,6)
+    tint(mut p,BOARD_X,BOARD_Y,6,8)
     p.op([0xF1])
     p.or(8)
     p.store("pg_color")
-    picture(mut p,14,5,4,4,8)
-    p.set("pg_row",14)
-    p.call("pg_desc")
+    picture(mut p,BOARD_X+1,BOARD_Y+2,4,4,8)
+    p.load("pg_item")
+    p.de("pg_arm_text")
+    p.call("pg_index_word")
+    word(mut p,0x11,pos(LEFT,STRIP))
+    p.op([6,13,14,VALUE])
+    p.call("pg_line")
+    word(mut p,0x11,pos(LEFT,FOOT))
+    p.op([6,18,14,1])
+    p.call("pg_line")
     p.load("pg_item")
     p.cp_var("blade")
     p.when_else(.Z,{ p =>
@@ -2437,10 +2547,14 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.assign("pg_level","run_ember_level")
         p.assign("pg_bits","run_ember_temper")
     })
-    text(mut p,13,11,LABEL,"LV")
-    word(mut p,0x11,pos(15,11))
+    word(mut p,0x11,pos(RIGHT+1,STRIP))
     p.load("pg_level")
-    p.call("pg_roman")
+    p.op([0x47,0xB7,0xC8,0x7B,0x90,0x5F,14,1])
+    p.label("pg_rank")
+    p.a(glyph('I'))
+    p.call("pg_cell")
+    p.op([5])
+    p.jump_if(.NZ,"pg_rank")
     clear(mut p,"pg_i pg_n")
     p.label("pg_pips")
     p.hl("pg_bits")
@@ -2456,10 +2570,10 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.load("pg_i")
         p.when_else(.Z,{ p =>
             tile_set(mut p,"tempers",4,96)
-            picture(mut p,13,12,2,2,24)
+            picture(mut p,13,11,2,2,24)
         },{ p =>
             tile_set(mut p,"tempers",4,100)
-            picture(mut p,17,12,2,2,28)
+            picture(mut p,17,11,2,2,28)
             p.ret()
         })
         p.inc("pg_n")
@@ -3068,6 +3182,14 @@ fn films(mut p: pepper.sm83.Asm) {
     p.jump("pg_frame_zero")
 
     p.label("pg_animate")
+    p.load("pg_marks")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.inc("pg_frame")
+        p.op([0x7E,0xE6,15,0xC0])
+        p.call("pg_brackets")
+        p.ret()
+    }
     p.load("pg_id")
     p.cp(MAP)
     p.when(.Z) { p =>
@@ -3090,6 +3212,22 @@ fn films(mut p: pepper.sm83.Asm) {
     p.hl("pg_frame")
     p.op([0x86])
     p.jump("pg_send_oam")
+
+    p.label("pg_brackets")
+    p.io(0x70,3)
+    p.load("pg_frame")
+    p.op([0xCB,0x37,0xE6,1,0x47])
+    word(mut p,0x21,0xD000)
+    for i in 0..4u64 {
+        for k in 0..2u64 {
+            let up = if k==0 { i<2 } else { i%2==0 }
+            p.op([0x2A,if up { 0x90u8 } else { 0x80u8 }])
+            word(mut p,0xEA,0xFE00+4*i+k)
+        }
+        p.op([0x23,0x23])
+    }
+    p.io(0x70,2)
+    p.ret()
 
     p.label("pg_film_close")
     p.call("pg_black")
