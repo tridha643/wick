@@ -744,8 +744,18 @@ priv fn wisp(mut p: pepper.sm83.Asm) {
     pepper.knight.own(mut p, 1)
     p.op([0x4E])
     pepper.knight.own(mut p, O_FRAC_Y)
-    p.op([0x79])
+    p.load("m_y")
+    p.op([0x57, 0x79])
     p.call("drift")
+    is_a(mut p, "lit wisp")
+    p.when(.Z) { p =>
+        p.load("m_y")
+        p.op([0x47, 0x7A])
+        p.store("m_y")
+        p.op([0x78])
+        p.call("fly_height")
+        p.jump("next_state")
+    }
     p.load("room_bottom")
     p.op([0x47])
     p.load("m_y")
@@ -804,7 +814,14 @@ priv fn wisp(mut p: pepper.sm83.Asm) {
     p.sub(14)
     p.when(.C) { p => p.op([0xAF]) }
     p.cp_var("m_y")
-    p.when(.NZ) { p => p.when_else(.C, { p => p.dec("m_y") }, { p => p.inc("m_y") }) }
+    p.when(.NZ) { p =>
+        p.load("m_y")
+        p.when_else(.C, { p => p.sub(1) }, { p => p.add(1) })
+        p.op([0x47])
+        is_a(mut p, "lit wisp")
+        p.op([0x78])
+        p.when_else(.Z, { p => p.call("fly_height") }, { p => p.store("m_y") })
+    }
     p.call("face_hero")
     p.call("gap")
     p.cp(44)
@@ -1472,15 +1489,7 @@ priv fn crossing(mut p: pepper.sm83.Asm) {
     }
     p.cp(RUSH)
     p.jump_if(.NZ, "next_state")
-    p.call("glide")
-    p.call("glide")
-    p.load("m_y")
-    p.sub_var("py")
-    p.cp(128)
-    p.when(.NC) { p =>
-        p.inc("m_y")
-        p.inc("m_y")
-    }
+    p.call("fly_rush")
     p.load("m_wait")
     p.cp(1)
     p.jump_if(.NZ, "next_state")

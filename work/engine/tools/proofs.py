@@ -21,6 +21,25 @@ def a_hook_that_throws_fails_its_proof():
     except HookError as e: said=str(e)
     assert 'bad at proofs.py' in said,said
 @proof
+def masonry_between_attacker_and_hero():
+    for px,py,x,y in [(100,176,100,128),(100,128,100,176),(125,176,96,176),(99,176,128,176)]:
+        g=ledge.bench({}); m=g.p.memory
+        for row in range(1,12):
+            for col in range(16):
+                solid=row==9 if x==px else col==7
+                g.w('cells',128 if solid else 0,row*16+col)
+        def contact(_):
+            i=((m[SYM['m_y']]+8)&240)+((m[SYM['m_x']]+8)>>4)
+            assert m[SYM['cells']+i]<128,(kind,i)
+        g.p.hook_register(BANK['lose_mask'],SYM['lose_mask'],contact,None)
+        g.w('inv',0); g.w('arrival',0); g.w('masks',6); g.w('begun',1); g.w('run_novice',0); g.step(3)
+        saved=io.BytesIO(); g.p.save_state(saved)
+        for kind in range(1,SMOKE+1):
+            if kind==K['straw_dummy']: continue
+            saved.seek(0); g.p.load_state(saved)
+            g.w('px',px); g.w('py',py); g.put(0,kind,x,y,200,int(x>px),0); g.step(140)
+            if kind not in (K['wisp'],SMOKE): eq(g.r('masks'),6,(kind,px,py))
+@proof
 def swing_hits_each_creature_once():
     g=arena(); g.put(0,CRAWLER,84,80,20,1); g.put(1,CRAWLER,86,80,20,1); g.step(1)
     g.hold('b'); g.step(4); g.hold(); g.step(10)

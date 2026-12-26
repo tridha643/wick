@@ -3518,7 +3518,21 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.set("stop", 1)
     p.ret()
 
+    // Smoke and unlit wisps pass through masonry. Their centre must emerge before contact.
     p.label("hurt")
+    p.load("m_kind")
+    p.cp(kind_of("smoke"))
+    p.when(.NZ) { p => p.cp(kind_of("wisp")) }
+    p.when(.Z) { p =>
+        p.load("m_x")
+        p.add(8)
+        p.store("qx")
+        p.load("m_y")
+        p.add(8)
+        p.call("probe_row")
+        p.cp(pepper.knight_rooms.SOLID)
+        p.ret_if(.NC)
+    }
     p.load("roll_time")
     p.test_a()
     p.jump_if(.NZ, "rolled_through")
@@ -3679,6 +3693,37 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
         p.jump("say_rush")
     }
     p.assign("m_wait", "k_tired")
+    p.ret()
+
+    // Ordinary flies dive two pixels. Unlike smoke they stop at walls and floors.
+    p.label("fly_rush")
+    p.assign("go", "m_dir")
+    p.call("go_step")
+    p.call("go_step")
+    p.load("m_y")
+    p.sub_var("py")
+    p.cp(128)
+    p.ret_if(.C)
+    p.load("m_y")
+    p.add(2)
+    // A is the new height. Probe the leading edge, leaving shelves passable.
+    p.label("fly_height")
+    p.op([0x47])
+    p.cp_var("room_bottom")
+    p.ret_if(.NC)
+    p.cp_var("m_y")
+    p.ret_if(.Z)
+    p.when(.NC) { p => p.add(15) }
+    p.op([0x4F])
+    p.load("m_x")
+    p.add(8)
+    p.store("qx")
+    p.op([0x79])
+    p.call("probe_row")
+    p.cp(pepper.knight_rooms.SOLID)
+    p.ret_if(.NC)
+    p.op([0x78])
+    p.store("m_y")
     p.ret()
 
     p.label("glide")
@@ -4166,15 +4211,7 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p =>
         p.cp(RUSH)
         p.when(.Z) { p =>
-            p.call("glide")
-            p.call("glide")
-            p.load("m_y")
-            p.sub_var("py")
-            p.cp(128)
-            p.when(.NC) { p =>
-                p.inc("m_y")
-                p.inc("m_y")
-            }
+            p.call("fly_rush")
         }
         p.jump("next_state")
     }
@@ -4197,7 +4234,8 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p =>
         p.op([0x3E, 0, 0x8F])
         p.store("m_dir")
-        p.call("glide")
+        p.store("go")
+        p.call("go_step")
     }
     p.load("m_i")
     p.and(0x10)
@@ -4208,8 +4246,9 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.when(.C) { p => p.a(4) }
     p.cp_var("m_y")
     p.ret_if(.Z)
-    p.when_else(.C, { p => p.dec("m_y") }, { p => p.inc("m_y") })
-    p.ret()
+    p.load("m_y")
+    p.when_else(.C, { p => p.sub(1) }, { p => p.add(1) })
+    p.jump("fly_height")
 
     // Your smoke drifts after you through walls, and lunges when it gets close.
     p.label("think_smoke")
