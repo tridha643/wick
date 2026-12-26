@@ -889,6 +889,26 @@ def shallow_water_and_open_shelves():
                 assert WATER in have,name
                 assert not any(a==b==WATER for a,b in zip(have,have[16:])),name
 @proof
+def opening_waves_give_room():
+    for node,x,y in [(2,96,144),(4,144,176)]:
+        g=G(boot=150); g.walk(node); g.w('px',x); g.w('py',y); g.w('vy',0)
+        for i in range(90):
+            g.step()
+            if living(g): break
+        assert living(g)
+        for j in living(g):
+            assert max(abs(g.a(j,'x')-g.r('px')),abs(g.a(j,'y')-g.r('py')))>=48
+            assert g.a(j,'open')>=22
+    for name in ('rotten floor','clock teeth'):
+        for flip in (0,1):
+            g=G(boot=150); g.door(pool_room(name),kind=FIGHT,flip=flip,side=flip); g.step(32)
+            assert living(g)
+            for i in living(g):
+                assert g.a(i,'rest')>0,(name,i)
+                assert max(abs(g.a(i,'x')-g.r('px')),abs(g.a(i,'y')-g.r('py')))>=48,(name,i)
+                if name=='rotten floor' and g.a(i,'y')>=144:
+                    assert (176-g.a(i,'x') if flip else g.a(i,'x'))<=48
+@proof
 def the_opening_has_a_way_on():
     # nothing to light or find: he walks from the last room's door to its other side and out
     g=G(boot=150); g.walk(4); g.clear(); g.w('waves',0); g.w('ambush',0); eq((g.r('room'),g.r('run_area')),(GREAT_HALL,6)); g.w('px',206); g.w('py',176); g.w('masks',2); g.hold('right'); n=0

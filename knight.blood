@@ -1714,7 +1714,7 @@ priv fn copy_size(mut p: pepper.sm83.Asm, tiles: u64) {
     }
 }
 
-priv fn emit_rooms(mut p: pepper.sm83.Asm) {
+priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     // Unpacks room `run_room` into work memory, turned round when `run_flip` says so, and wakes what lives there.
     // Nothing reaches the screen yet.
     p.label("load_room")
@@ -1830,6 +1830,13 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         }
         p.when(.Z) { p =>
             p.call("add_actor")
+            p.when(.Z) { p =>
+                // Let him see the landing before the first rush. Later slots wait longer.
+                p.load("room")
+                p.cp(drop)
+                p.when(.NZ) { p => p.cp(teeth) }
+                p.when(.Z) { p => p.op([0x7D, 0xC6, 3, 0x6F, 0xC6, 32, 0x77]) }
+            }
             p.load("new_kind")
             p.cp(kind_of("wax cache"))
             p.when(.Z) { p => p.call("hang_cache") }
@@ -9354,6 +9361,27 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.NZ) { p =>
         zero(mut p, "new_flag")
+        p.load("run_kind")
+        p.cp(pepper.knight_run.OPENING)
+        p.when(.Z) { p =>
+            // Both halls have open space on the wings. Keep the middle clear around him.
+            p.load("new_y")
+            p.sub_var("py")
+            p.add(47)
+            p.cp(95)
+            p.when(.C) { p =>
+                p.load("new_x")
+                p.sub_var("px")
+                p.add(47)
+                p.cp(95)
+                p.when(.C) { p =>
+                    p.load("new_x")
+                    p.cp(112)
+                    p.when_else(.C, { p => p.add(96) }, { p => p.sub(96) })
+                    p.store("new_x")
+                }
+            }
+        }
         p.call("add_actor")
         p.when(.Z) { p =>
             // It arrives in a puff, and can't act or hurt at first.
@@ -12818,7 +12846,7 @@ pub fn program() -> pepper.sm83.Asm {
     // Home.
     p.bank(1)
     emit_scenes(mut p)
-    emit_rooms(mut p)
+    emit_rooms(mut p, pepper.knight_rooms.find(rooms, "rotten floor"), pepper.knight_rooms.find(rooms, "clock teeth"))
     emit_waves(mut p)
     emit_smoke(mut p)
     emit_status(mut p)
