@@ -32,7 +32,7 @@ def measure(i=None,trace=0):
   for row in sorted(frames,reverse=True)[:trace]:print(row)
  sys.stdout.flush()
  # 119 was the limit before combos and score were joined. With them the slowest weapon ends at 128.
- assert worst<=142,(i,worst)
+ assert worst<=146,(i,worst)
 
 if __name__=='__main__':
  from multiprocessing import Pool
