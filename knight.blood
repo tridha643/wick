@@ -9224,6 +9224,7 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.load("lay_i")
     p.op([0xC6, 4, 0x6F, 0x26, 0xC4, 0x72, 0xE6, 0xF0, 0x6F, 0x26, 0xDD, 0xAF, 0x22, 0x23, 0x78, 0x22, 0x79, 0x22, 0x23, 0x36, 0])
     p.call("say_weapon")
+    p.call("pg_acquired")
     p.jump("taken")
 
     // HL = the actor. Some things are his there and then, and others open a page.

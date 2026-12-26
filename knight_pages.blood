@@ -56,6 +56,42 @@ pub fn player(mut p: pepper.sm83.Asm) {
         p.op([0xF1,0xC9])
     }
 
+    // Private, one-byte acknowledgements beyond both 512-byte run records.
+    // A power cut here can only cost a tip. Never rewrite a run during play.
+    p.label("pg_tip_address")
+    p.op([0x6F,0x26,0xA4,0x3E,10,0xEA,0,0,0xAF,0xEA,0,0x40,0x7E])
+    p.ret()
+    p.label("pg_tip_off")
+    p.op([0xAF,0xEA,0,0])
+    p.ret()
+    p.label("pg_remember")
+    p.call("pg_tip_address")
+    p.op([0x36,0x5A])
+    p.jump("pg_tip_off")
+
+    p.label("pg_acquired")
+    p.load("near_weapon")
+    p.op([0x3D])
+    p.cp(16)
+    p.ret_if(.NC)
+    p.label("pg_queue_tip")
+    p.op([0x47])
+    // Don't replace a pending room grade. A pickup can replace START.
+    p.load("pw_delay")
+    p.test_a()
+    p.when(.NZ) { p => p.load("pw_rank"); p.cp(128); p.ret_if(.C) }
+    p.op([0x78])
+    p.call("pg_tip_address")
+    p.op([0x4F])
+    p.call("pg_tip_off")
+    p.op([0x79])
+    p.cp(0x5A)
+    p.ret_if(.Z)
+    p.op([0x78,0xF6,128])
+    p.store("pw_rank")
+    p.set("pw_delay",4)
+    p.ret()
+
     // The ISR may have run while drawing. Test its flag with interrupts
     // masked so a VBlank between the test and HALT cannot cost a frame.
     p.label("pg_wait")
@@ -98,42 +134,36 @@ pub fn player(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
-/// Carvings in the five opening rooms. Keep the original background behind
-/// layout one's shorter words, including the artist's palette and flip bits.
+/// Write only the letters that change when switching layouts.
 pub fn hints(mut p: pepper.sm83.Asm, rooms: [pepper.knight_rooms.Room], baked: [Vec<u8>]) {
     p.label("pg_hints")
-    for i in 92..95u64 {
+    for i in 92..97u64 {
+        let r = rooms[i].clone()
+        let first = 32u64
+        let last = 0u64
+        for words in pepper.knight_rooms.CARVINGS {
+            if r.name!=words.0 || words.4.len()==0 { continue }
+            first = std.num.min(first,words.2)
+            last = std.num.max(last,words.2)
+        }
+        if first>last { continue }
         let skip = p.fresh()
         p.load("room")
         p.cp(i.to_u8())
         p.jump_if(.NZ,skip)
-        let r = rooms[i].clone()
-        let cells = r.width()*r.height()
-        let colours = cells+r.width()*r.picture_rows()*4
-        let hints = [
-            (92u64,2u64,3u64,"UP JUMP"), (92,2,5,"UP UP HIGHER"),
-            (93,5,3,"DOWN B ROLL"), (93,2,5,"RIGHT RIGHT DASH"),
-            (94,25,14,"B"),
-        ]
-        let first = 31u64
-        let last = 0u64
         p.load("layout")
         p.test_a()
-        for q in hints {
-            if i != q.0 { continue }
-            first = std.num.min(first,q.2)
-            last = std.num.max(last,q.2)
-            for j in 0..q.3.len() {
-                let k = q.2*r.width()*2+q.1+j
-                let letter = q.3.byte(j)
-                let tile = if letter==' ' { 0u8 } else { pepper.knight_art.CARVED+pepper.knight_art.glyph_index(letter) }
-                let dest = q.2*32+q.1+j
-                for v in [("map_tiles",baked[i][cells+k],tile),("map_colours",baked[i][colours+k],8u8)] {
-                    if v.1 == v.2 { continue }
-                    p.a(v.1)
-                    p.when(.NZ) { p => p.a(v.2) }
-                    p.store_at(v.0,dest)
-                }
+        for words in pepper.knight_rooms.CARVINGS {
+            if r.name!=words.0 || words.4.len()==0 { continue }
+            for j in 0..std.num.max(words.3.len(),words.4.len()) {
+                let col = words.1+j
+                let k = r.width()*r.height()+words.2*r.width()*2+col
+                let a = baked[i][k]
+                let b = pepper.knight_rooms.carving(words.4,j)
+                if a==b { continue }
+                p.a(a)
+                p.when(.NZ) { p => p.a(b) }
+                p.store_at("map_tiles",words.2*32+col)
             }
         }
         p.set("send_row",first.to_u8())
@@ -155,7 +185,6 @@ const FOOT: u64 = 16
 const LABEL: u8 = 3
 const VALUE: u8 = 4
 const STRIP: u64 = 14
-const SECOND: u64 = 9
 // Six chambers on each floor, read left to right then right to left.
 const MAP_X: [u64; 12] = [1,4,7,10,13,16,16,13,10,7,4,1]
 const MAP_Y: [u64; 2] = [5,10]
@@ -175,7 +204,7 @@ const ROOMS: [u8; 9] = [0,1,5,6,7,8,9,10,11]
 const TOP: u64 = 0xD600
 const PICS: u64 = 0xD900
 const SKINS: [str; 9] = ["map","weapons","oils","controls","shop","cabinet","prizes","combos","card"]
-const STARTS: [u8; 9] = [1,16,6,52,1,0,37,0,0]
+const ARCH_TILES: u64 = 37
 
 fn word(mut p: pepper.sm83.Asm, op: u8, n: u64) { p.op([op,(n & 255).to_u8(),(n >> 8).to_u8()]) }
 fn pos(x: u64, y: u64) -> u64 { 0xD000 + 32 * y + x }
@@ -204,43 +233,43 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
     // The tab strip and the two frame strips are also bank-local reads.
     let name = SKINS[i]
     let strips = if name=="weapons" { 64+256+64u64 } else if name=="card" { 12*16u64 } else { 64u64 }
-    let space = strips + 0x540 + (41+STARTS[i].to_u64())*16
+    let top = if name=="card" { 8u64 } else { 41u64 }
+    let space = strips + 0x540 + (top+if name=="prizes" { ARCH_TILES } else { 0u64 })*16
     if p.rom.len()%0x4000+space>0x4000 { p.bank(p.rom.len()/0x4000+1) }
     let bank = p.rom.len()/0x4000
     let t = source(p,"ui_${name}_tiles")
     let m = source(p,"ui_${name}_map")
-    let n = (m - t) / 16
-    let count: u64 = if name == "card" { 180 } else { 360 }
+    // Compare builds both slabs from scratch. The old half card has no tiles in common.
+    let n = if name=="card" { 0u64 } else { (m-t)/16 }
+    let count = if name=="card" { 0u64 } else { 360u64 }
     let low = Vec.filled(n,false)
     for j in 240..count {
         let a = m + j*2
         if p.rom[a+1] & 8 != 0 { low.items.set(p.rom[a].to_u64(),true) }
     }
     let ids = Vec.filled(n,0u8)
-    let upper = Vec.filled(41*16,0u8)
+    let upper = Vec.filled(top*16,0u8)
     let rest: Vec<u8> = []
     let h = if name=="map" { 32u64 } else { 0u64 }
     for j in 0..n {
-        if !low[j] && h < 41 {
+        if !low[j] && h < top {
             ids.items.set(j,52+h.to_u8())
             for k in 0..16u64 { upper.items.set(h*16+k,p.rom[t+j*16+k]) }
             h += 1
-        } else {
+        } else if name=="prizes" {
             ids.items.set(j,128+(rest.len()/16).to_u8())
             for k in 0..16u64 { rest.push(p.rom[t+j*16+k]) }
         }
     }
-    assert rest.len() <= STARTS[i].to_u64()*16
+    if name=="prizes" { assert rest.len()==ARCH_TILES*16 }
     let plane = Vec.filled(0x540,0u8)
     for j in 0..count {
         let k = j/20*32+j%20
         let id = p.rom[m+j*2]
         let a = p.rom[m+j*2+1]
         let v = if a & 8 != 0 { ids[id.to_u64()] } else if id >= 52 { 0u8 } else { id }
-        if name!="card" {
-            plane.items.set(k,v)
-            plane.items.set(k+0x300,a & 0xF7)
-        }
+        plane.items.set(k,v)
+        plane.items.set(k+0x300,a & 0xF7)
     }
     // The same pair of mirrored half dots makes either four or five tabs.
     let tabs = ["map","weapons","oils","combos","controls"]
@@ -442,7 +471,7 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
     }
     p.data("pg_${name}_plane",plane)
     p.data("pg_${name}_top",upper)
-    p.data("pg_${name}_rest",rest)
+    if name=="prizes" { p.data("pg_prizes_rest",rest) }
     assert (p.rom.len()-1)/0x4000==bank
 }
 
@@ -480,9 +509,13 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     // Remove the slot background for the free-standing goods.
     p.label("ui_shop_goods")
     let slots = source(p,"ui_slots")
-    for j in 0..67*32u64 {
-        let upper = p.rom[slots+2*j+1]
-        p.op([p.rom[slots+2*j]|(255-upper),upper])
+    // Only weapons, oils and health can appear on the plank.
+    for i in 0..26u64 {
+        let at = slots+64*if i==25 { pepper.knight_ui.icon("health").to_u64() } else { i }
+        for j in 0..32u64 {
+            let upper = p.rom[at+2*j+1]
+            p.op([p.rom[at+2*j]|(255-upper),upper])
+        }
     }
     // The letter tiles are the only part of the old pause HUD still needed outside
     // the compositor. Leave tile zero, the boss bar and boss overflow slots alone.
@@ -534,7 +567,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             p.ret()
             continue
         }
-        copy(mut p,"pg_${n}_top",0,TOP,41)
+        copy(mut p,"pg_${n}_top",0,TOP,if n=="card" { 8u64 } else { 41u64 })
         if n=="controls" {
             copy(mut p,"ui_keys",0,PICS,14)
         } else if n=="weapons" {
@@ -543,8 +576,8 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
             copy(mut p,"ui_marks",0,PICS,2)
             copy(mut p,"ui_lit",0,PICS+32,2)
         } else if n=="prizes" {
-            copy(mut p,"pg_prizes_rest",0,PICS+48,STARTS[i].to_u64())
-        } else { copy(mut p,"pg_${n}_rest",0,PICS,STARTS[i].to_u64()) }
+            copy(mut p,"pg_prizes_rest",0,PICS+48,ARCH_TILES)
+        }
         p.ret()
     }
     p.label("pg_bars")
@@ -679,6 +712,61 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     }
     for title in ["CHOOSE OIL","GIVE UP ONE","OLD FRIEND","FORGE","TEMPER"] { shelf_title(mut p,title) }
     wardrobe(mut p)
+    assert p.rom.len()%16==0
+    for i in 0..TIPS.len() {
+        p.label("pg_tip_$i")
+        pepper.knight_power.word_art(mut p,TIPS[i])
+    }
+    assert p.banks.get_cloned("pg_tip_0")==p.banks.get_cloned("pg_tip_21")
+}
+
+// Weapon order, then the five flares. No button is implicit in the wording.
+const TIPS: [str; 22] = [
+    "ROLL THEN STAB","EIGHT QUICK HITS","THIRD HIT BURNS","STAB FROM BEHIND",
+    "HOOK THEN HIT","HIT WITH THE TIP","HIT THE STUNNED","FINISH WEAK FOES",
+    "SLASH THEN SHOOT","SHOOT UP CLOSE","DROP ON HEADS","LINE UP TWO",
+    "LURE OVER MINES","SWAT THEN SHOOT","PIN TO A WALL","FIRE IN KILL RUSH",
+    "FREE FAST SHOTS","DOUBLE SLASH","BLOCK THREE HITS","ROLL NONSTOP","DOUBLE WAX",
+    "START TO COMPARE",
+]
+pub const LOOK: u8 = 21
+
+// Runs in the power bank, only when the existing delayed notice comes due.
+pub fn tips(mut p: pepper.sm83.Asm) {
+    p.label("pg_first_tip")
+    p.cp(128+LOOK)
+    p.when(.Z) { p => p.load("near_weapon"); p.test_a(); p.ret_if(.Z) }
+    p.op([0xF0,0x44])
+    p.cp(96)
+    p.jump_if(.NC,"pg_try_later")
+    p.load("oam_i")
+    p.cp(64)
+    p.jump_if(.NC,"pg_try_later")
+    p.load("power_pop")
+    for name in ["pw_dirty","send_n","send_rows","send_map","send_tiles","send_page","bg_busy","bgq_n","palette_dirty","boss_phase","smoke_due"] {
+        p.hl(name)
+        p.op([0xB6])
+    }
+    p.jump_if(.NZ,"pg_try_later")
+    p.load("pw_rank")
+    p.store("pw_badge")
+    p.and(127)
+    p.op([0x6F,0x26,0,0x29,0x29])
+    p.de("pg_tips")
+    p.call("pw_line")
+    p.set("power_pop",6)
+    p.set("pw_follow",2)
+    p.bank_of("pg_tip_0")
+    p.store("pw_dirty")
+    p.ret()
+    p.label("pg_try_later")
+    p.set("pw_delay",8)
+    p.ret()
+    p.label("pg_tips")
+    for i in 0..TIPS.len() {
+        p.addr(((pepper.knight_power.word_width(TIPS[i])+7)/8).to_u8(),"pg_tip_$i",0)
+        p.op([0])
+    }
 }
 
 const COATS: [str; 6] = ["BLACK SUIT","PLAIN WAX","BEESWAX","BELL RINGER","MOTH CLOAK","BURNT OUT"]
@@ -1359,6 +1447,11 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.load("pg_id")
     p.cp(CARD)
     p.when(.Z) { p =>
+        p.a(LOOK)
+        p.call("pg_remember")
+        p.load("pw_rank")
+        p.cp(128+LOOK)
+        p.when(.Z) { p => clear(mut p,"pw_delay") }
         p.set("pg_tabs",6)
         p.load("near_weapon")
         p.op([0x3D,0xE6,15])
@@ -1769,6 +1862,15 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.set("pg_hold",1)
     p.jump("pg_redraw")
     p.label("pg_start_game")
+    p.load("pg_choice")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.a(0)
+        p.call("pg_tip_address")
+        p.op([1,TIPS.len().to_u8(),0])
+        p.call("memzero")
+        p.call("pg_tip_off")
+    }
     // On continue, only discoveries made this session can be new.
     clear(mut p,"pg_read0 pg_read1 pg_read2")
     p.load("pg_choice")
@@ -2386,6 +2488,7 @@ fn goods(mut p: pepper.sm83.Asm) {
             p.add(16)
         }
         p.store("pg_temp")
+        if i==3 { p.a(25) }
         tile_set(mut p,"shop_goods",4,4+i*4)
         p.load_at("run_prices",i*2)
         p.store("pg_cost")
@@ -2991,8 +3094,6 @@ fn book(mut p: pepper.sm83.Asm) {
     p.data("pg_masks",[1,2,4,8,16,32,64,128])
 }
 
-// The finished full-screen paintings can replace these three backdrops;
-// lettering and accounts stay independent of the underlying picture.
 fn portraits(mut p: pepper.sm83.Asm) {
     p.label("pg_title")
     p.call("pg_title_picture")
