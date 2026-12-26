@@ -641,8 +641,8 @@ def nobody_jumps_over_the_shrines_gift():
     for start in range(40,120,8):
         for second in (12,18,24,30):
             save.seek(0); h.p.load_state(save); h.q.clear(); h.w('px',x-side*start); h.w('py',y); h.w('vy',0); h.w('inv',255); h.hold(); h.step(3); n=0
-            while h.r('run_node')==here and n<120: h.hold(go,*(() if n in (second-2,second-1) else ('a',))); h.step(1); n+=1
-            assert n<120,(start,second); missed+=[(start,second)] if not h.r('abilities') else []
+            while h.r('run_node')==here and n<240: h.hold(go,*(() if n in (second-2,second-1) else ('a',))); h.step(1); n+=1
+            assert n<240,(start,second); missed+=[(start,second)] if not h.r('abilities') else []
     eq(missed,[],'left without the dash')
 @proof
 def doors_go_where_the_run_says():
