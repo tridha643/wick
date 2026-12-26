@@ -233,7 +233,6 @@ fn half(mut p: pepper.sm83.Asm, row: [u8]) {
 fn buttons(mut p: pepper.sm83.Asm) {
     p.label("pg_divider")
     for row in 0..8u64 { p.op([if row%2==0 { 239u8 } else { 255u8 },0]) }
-    let base = source(p,"ui_base")
     let old = source(p,"ui_keys")
     let start = p.rom.len()
     p.label("pg_buttons")
@@ -247,6 +246,18 @@ fn buttons(mut p: pepper.sm83.Asm) {
             }
         } else {
             for j in 0..16u64 { p.op([p.rom[old+i*16+j]]) }
+        }
+    }
+    // Set HOLD at six pixels per letter to leave one clear cell after CONTROLS.
+    let base = source(p,"ui_base")
+    for tile in 0..3u64 {
+        for y in 0..8u64 {
+            let bits = 0u8
+            for x in tile*8..tile*8+8 {
+                let at = base+16*glyph("HOLD".byte(x/6)).to_u64()
+                bits = (bits<<1)|((p.rom[at+y*2+1]>>(6-x%6).to_u8())&1)
+            }
+            p.op([255,bits])
         }
     }
     // The up arrow on Compare is centred between two cells.
@@ -266,17 +277,6 @@ fn buttons(mut p: pepper.sm83.Asm) {
                 let blank = if k%2==0 { 255u8 } else { 0u8 }
                 p.op([if side==0 { (blank<<4)|(bits>>4) } else { (bits<<4)|(blank>>4) }])
             }
-        }
-    }
-    // The first two moves sit halfway between the setting and row six.
-    p.label("pg_first_moves")
-    for i in 0..12u64 {
-        let at = if i<9 { base+16*glyph("JUMPSLASH".byte(i)).to_u64() } else { start+(i-9)*16 }
-        for y in 0..16u64 {
-            if y>=4 && y<12 {
-                let k = at+2*(y-4)
-                p.op([p.rom[k],p.rom[k+1]])
-            } else { p.op([255,0]) }
         }
     }
 }
@@ -636,8 +636,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         }
         copy(mut p,"pg_${n}_top",0,TOP,if n=="card" { 8u64 } else { 41u64 })
         if n=="controls" {
-            copy(mut p,"pg_buttons",0,PICS,14)
-            copy(mut p,"pg_first_moves",0,PICS+14*16,24)
+            copy(mut p,"pg_buttons",0,PICS,17)
         } else if n=="weapons" {
             copy(mut p,"pg_frame_edge",0,FRAME_A,8)
             copy(mut p,"pg_frame_edge",128,FRAME_B,8)
@@ -2056,38 +2055,28 @@ fn pages(mut p: pepper.sm83.Asm) {
     // Each key digit is one tile of ui_keys, including the three
     // contiguous parts of START (89A) and SELECT (BCD).
     let moves = [
-        ("HIGHER","11","22"), ("SHOOT","05","1"),
-        ("BOUNCE","30","30"), ("HEAL","305","305"),
-        ("ROLL","31","31"), ("TAKE","2","BCD"),
-        ("DASH","44","44"), ("LOOK","89A","89A"),
+        ("JUMP","1/11","2/22"), ("SLASH","0","0"),
+        ("BOUNCE","30","30"), ("SHOOT","05","1"),
+        ("ROLL","31","31"), ("HEAL","305","305"),
+        ("DASH","44","44"), ("TAKE","2","BCD"),
         ("SLIDE","645","645"), ("DROP","731","731"),
-        ("KICK","61","62"), ("HOLD","5","5")
+        ("KICK","61","62"), ("LOOK","89A","89A")
     ]
+    for i in 0..3u64 {
+        p.a(142+i.to_u8())
+        cell(mut p,15+i,1,0)
+    }
+    keys(mut p,18,1,"5")
     p.load("layout")
     p.test_a()
     p.when_else(.Z,{ p => text(mut p,1,3,4,"STANDARD") },{ p => text(mut p,1,3,4,"CLASSIC") })
     keys(mut p,11,3,"0")
     text(mut p,13,3,1,"SWITCH")
-    for j in 0..9u64 {
-        let x = if j<4 { 1+j } else { 7+j }
-        for row in 0..2u64 {
-            p.a((142+2*j+row).to_u8())
-            cell(mut p,x,4+row,1)
-        }
-    }
-    for row in 0..2u64 {
-        p.load("layout")
-        p.test_a()
-        p.when_else(.Z,{ p => p.a(162+row.to_u8()); cell(mut p,9,4+row,7) },
-            { p => p.a(164+row.to_u8()); cell(mut p,9,4+row,1) })
-        p.a(160+row.to_u8())
-        cell(mut p,18,4+row,2)
-    }
     for i in 0..moves.len() {
         let m = moves[i]
         let y = 6+i/2*2
         let end = if i%2==0 { 9u64 } else { RIGHT }
-        text(mut p,LEFT+10*(i%2),y,if m.0=="HOLD" { 0u8 } else { 1u8 },m.0)
+        text(mut p,LEFT+10*(i%2),y,1,m.0)
         if m.1==m.2 { keys(mut p,end,y,m.1) }
         else {
             p.load("layout")
@@ -3107,9 +3096,11 @@ fn arms(mut p: pepper.sm83.Asm) {
 fn keys(mut p: pepper.sm83.Asm, end: u64, y: u64, keys: str) {
     for j in 0..keys.len() {
         let c = keys.byte(j)
+        let x = end+1-keys.len()+j
+        if c=='/' { text(mut p,x,y,0,"/"); continue }
         let id = if c<='9' { c-'0' } else { c-'A'+10 }
         p.a(128+id)
-        cell(mut p,end+1-keys.len()+j,y,match id { 0=>2u8, 1=>7u8, 6=>3u8, 7=>4u8, _=>1u8 })
+        cell(mut p,x,y,match id { 0=>2u8, 1=>7u8, 6=>3u8, 7=>4u8, _=>1u8 })
     }
 }
 
