@@ -1891,6 +1891,7 @@ priv fn snuffer_body(mut p: pepper.sm83.Asm) {
 //
 // Each lamp keeps half of the room. A half without its lamp wears palette 1, worn nearly black. The room's own palettes are
 // put in order first, while he's still away: 1 is free for the dark, 5 is the lamps' own glow and 3 the Great Lamp, unlit.
+// Palette 7 belongs to the name and health bar throughout the fight.
 // `snuf_table` remembers which palette each tile belongs in. A half changes a row a frame, from the top down.
 
 const TABLE_TILES: u8 = 76
@@ -1903,9 +1904,6 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     for i in 0..8u64 { p.op([own[192 + 40 + i]]) }
     for i in 0..2u64 { p.op([own[192 + 40 + i]]) }
     for c in [pepper.knight_boss_art.rgb(14, 9, 3), 0, pepper.knight_boss_art.rgb(31, 25, 13)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
-
-    // A dim edge on the two columns nearest the light.
-    for c in [pepper.knight_boss_art.rgb(3, 3, 5), 0, pepper.knight_boss_art.rgb(5, 5, 8), pepper.knight_boss_art.rgb(12, 12, 16)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
 
     // One frame's share.
     p.label("snuf_dusk")
@@ -1926,7 +1924,7 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
         p.ret_if(.NZ)
         p.set("snuf_ready", 1)
         p.hl("snuf_colours")
-        for pal in [1u64, 3, 5, 7] {
+        for pal in [1u64, 3, 5] {
             p.addr(0x11, "worn", pal * 8)
             p.op([0x06, 8])
             p.label("snuf_wear_$pal")
@@ -1934,7 +1932,7 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
             p.jump_if(.NZ, "snuf_wear_$pal")
         }
         p.hl("worn_bg")
-        p.op([0x7E, 0xF6, 0xAA, 0x77])
+        p.op([0x7E, 0xF6, 0x2A, 0x77])
         p.set("palette_dirty", 1)
         p.jump("say_relight")
     }
@@ -2051,9 +2049,7 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     p.load("snuf_dim")
     p.test_a()
     p.when(.NZ) { p =>
-        p.op([0x7B, 0xD6, 14, 0xFE, 4, 0x0E, 1])
-        p.when(.C) { p => p.op([0x0E, 7]) }
-        p.op([0x78, 0xE6, 0xF8, 0xB1, 0xC1])
+        p.op([0x78, 0xE6, 0xF8, 0xF6, 1, 0xC1])
         p.ret()
     }
     p.op([0xE5, 0x69, 0x26, 0xDE, 0x4E, 0xE1, 0x79])
@@ -2256,7 +2252,7 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     }
 
     // White, and under it the room as it will be from now on: lit. `white` can't do this: while it lasts the palettes go
-    // out every frame and no map ever does. So every palette wears white until the last of the room has gone to the screen.
+    // out every frame and no map ever does. Keep the window hidden and whiten only the room and sprites until the map is complete.
     p.op([0x21, 0, 0xC0, 0x01, 24, 0])
     p.call("memzero")
     p.hl("worn")
@@ -2264,8 +2260,8 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.label("snuf_all_white")
     p.op([0x22, 0x05])
     p.jump_if(.NZ, "snuf_all_white")
-    p.store("worn_bg")
     p.store("worn_obj")
+    p.set("worn_bg", 0x7F)
     p.set("palette_dirty", 1)
     p.call("wait_frame")
     p.op([0xAF])
@@ -2312,7 +2308,6 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.call("snuf_cloak_size")
     p.set("snuf_end", BLIND)
     p.assign("glow", "run_glow_max")
-    p.set("split", 1)
     p.set("press", 0)
     p.set("dir", 0)
     p.set("face", 0)
@@ -2344,6 +2339,7 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.call("memcpy")
     p.hl("worn_bg")
     p.op([0xCB, 0xDE])
+    p.set("split", 1)
     p.set("press", 0)
     p.ret()
 

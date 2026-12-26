@@ -55,6 +55,12 @@ def avoidable():
                 g,L,h,lost,i=fight(flip,x,3000,False,low); kinds={r[1] for r in L.rows}
                 print('   low' if low else '   high','flip',flip,'from',x,'frames',i+1,'hurts',len(lost),lost[:3]); assert not lost and i>2900 and len(kinds)>=3
 @proof
+def bar_colours():
+    "the name and health keep the window palette until the last blow"
+    g=B(b,x=SIDES[0])
+    check_bar_colours(g,H(g))
+
+@proof
 def beaten():
     "a player who dodges and strikes the opening wins, from both sides and turned round"
     for flip in(0,1):
