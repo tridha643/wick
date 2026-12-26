@@ -6,7 +6,7 @@ You own `knight.blood`, `knight_rooms.blood` and `knight_art.blood`. Never edit,
 | Step | State |
 |---|---|
 | Step A, the hooks for B2-B4, his flame as his health | done, accepted, **in the project** |
-| B1a.1: weapon numbers in `knight_weapons`' order | done and proven, **only here, as a patch. Not in the project** |
+| B1a.1: weapon numbers in `knight_weapons`' order | done, proven and **installed in the project** on the Linux machine. Don't apply the patches again |
 | B1a.2: wire `knight_run`, all 97 rooms, delete the stand-ins | **designed below, no code written** |
 | B1b: wall cling, Flare, the great hall's right exit | not started (the exit comes free with B1a) |
 | B1c: flood routine | not started |

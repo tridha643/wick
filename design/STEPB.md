@@ -60,7 +60,7 @@ Step A is in the project: full-screen view, bosses' needs, rooms, toys, 66 proof
 
 **Damage is in plain hits until B1 wires the run, then in quarters.** Either way it's the same unit as `m_hits`, so write "half again", never "+4".
 
-**Weapon numbers** are still the engine's (0 Pin, 1 Match spear, 2 Twin needles, 3 Spark, 4 Scatter), and so are `knight_run`'s. Write yours in `knight_weapons`' order. They change over together: see the lead.
+**Weapon numbers** follow `knight_weapons`' order everywhere, in the engine and `knight_run` alike.
 
 ## Memory
 | Where | Whose |

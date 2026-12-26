@@ -435,8 +435,8 @@ pub fn sprite(name: str) -> u8 {
     0
 }
 
-/// Weapon pictures by weapon number.
-priv fn weapon_art() -> [str; 5] { [PIN_ICON, SPEAR_ICON, NEEDLES_ICON, SPARK_ICON, SCATTER_ICON] }
+/// Weapon pictures: the three blades that work, by weapon number, then the embers.
+priv fn weapon_art() -> [str; 5] { [PIN_ICON, NEEDLES_ICON, SPEAR_ICON, SPARK_ICON, SCATTER_ICON] }
 
 /// Whether the pixel centre (x, y) is inside an ellipse. Everything is in half pixels.
 priv fn inside(x: i64, y: i64, cx: i64, cy: i64, rx: i64, ry: i64) -> bool {

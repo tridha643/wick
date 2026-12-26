@@ -4,7 +4,7 @@ Handoff snapshot from 2026-12-26. Where a note says `docs/` or `wick-knight/*.md
 
 | Part | Folder | State at the move | Next | Model |
 |---|---|---|---|---|
-| Engine, joining | `work/engine` | Step A done: full view, hooks, 69 proofs. New weapon order proven but only a patch. B1 (the run, all 97 rooms) fully designed, no code yet | apply the patch, write B1 as designed, then join each part | Opus 5.6 |
+| Engine, joining | `work/engine` | Step A done: full view, hooks, 69 proofs, new weapon order installed. B1 (the run, all 97 rooms) fully designed, no code yet | write B1 as designed, then join each part | Opus 5.6 |
 | Art | `work/art` | everything drawn and installed except effects | thin out crowded effects, install knight_fx, then emblems, title, Crossing pieces, full-screen pictures, five outfits | Opus 5.6 |
 | Creatures | `work/creatures` | run system finished. knight_beasts not installed: one answer test fails | three steps in its note | Astra |
 | Worm, bell, drain, rig | `work/bosses-early` | rig installed. Worm and bell pass all nine proofs, not installed. Drain is only a design | write the drain | Opus 5.6 |
