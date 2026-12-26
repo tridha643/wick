@@ -70,9 +70,10 @@ def instrument(g):
     g.errors = []
     g.closed = 0
     start = flip = None
+    blocks = 0
 
     def watch(label):
-        nonlocal start, flip
+        nonlocal start, flip, blocks
         m = g.p.memory
         now = g.p._cycles()
         sp = g.p.register_file.SP
@@ -82,15 +83,19 @@ def instrument(g):
                 m[i] = 0xda
         if label in ('pg_redraw','pg_close'):
             start = now
-        if label == 'pg_flip':
+        if label in ('pg_flip','pg_light','pg_reflect'):
             flip = now
+            blocks = 92 if read(g,'pg_extra') else 76
+            if label == 'pg_light':
+                blocks = 64 if page(g)==MIRROR else 4
+            if label == 'pg_reflect':
+                blocks = 80
             if not read(g,'pg_film'):
                 turns.append((now-start)/140448)
             if m[0xff44] != 144:
                 g.errors.append(('late flip',page(g),m[0xff44]))
         if label in ('pg_check','pg_return') and flip is not None:
             # Double speed, 912 clocks per line. Charge GDMA time separately.
-            blocks = 92 if read(g,'pg_extra') else 76
             flips.append((now-flip + 64*blocks)/912)
             flip = None
         if label == 'pg_return':
@@ -101,7 +106,7 @@ def instrument(g):
                 if before[key] != data:
                     bad = [(hex(i),x,y) for i,(x,y) in enumerate(zip(before[key],data)) if x!=y]
                     g.errors.append((read(g,'pg_id'),key,len(bad),bad[:3]))
-    for name in ('pg_enter','pg_redraw','pg_close','pg_flip','pg_check','pg_return'):
+    for name in ('pg_enter','pg_redraw','pg_close','pg_flip','pg_light','pg_reflect','pg_check','pg_return'):
         g.p.hook_register(BANK[name], SYM[name], watch, name)
 
 
@@ -235,8 +240,12 @@ def boss():
     return g
 
 
-def win():
+def win(outfit=0):
     g = boss()
+    if outfit:
+        g.w('outfit',outfit)
+        g.w('run_outfits',g.r('run_outfits') | (1<<outfit))
+        g.w('run_opened',1 | (1<<outfit))
     g.step(194)
     for key,value in [('snuf_end',3),('boss_hp',1),('boss_low',1),('run_time',242),('run_points',0x53)]:
         g.w(key,value)
@@ -589,10 +598,14 @@ def payments():
     shot(g,SHOP,'Full health')
     assert read(g,'pg_note') == 3 and not read(g,'run_sold')
     tap(g,'b')
+    def cost(slot):
+        hi,lo = (g.r('run_prices',2*slot+i) for i in (0,1))
+        return int(f'{hi:02x}{lo:02x}')
+    purse = 1000-cost(0)
     g.w('wax',1)
     visit(g,2)
     tap(g,'a',16)
-    assert (g.wax(),g.r('run_sold'),g.r('blade')) == (975,1,1)
+    assert (g.wax(),g.r('run_sold'),g.r('blade')) == (purse,1,1)
     assert [g.a(i,'hits') for i in g.find(WEAPON)] == [0]
     for layout in range(2):
         g.w('layout',layout)
@@ -602,7 +615,7 @@ def payments():
         assert 'PIN' in line(g,1) and 'TWIN NEEDLES' in line(g,7)
         assert ('UP','SELECT')[layout]+' TO TAKE' in line(g,13)
         strip = [line(g,y) for y in (15,16,17)]
-        assert 'HP 6/6' in strip[0] and '0975' in strip[0] and 'POINTS' in strip[2]
+        assert 'HP 6/6' in strip[0] and f'{purse:04}' in strip[0] and 'POINTS' in strip[2]
         turn(g,'left' if layout else 'right')
         shot(g,MAP)
         assert strip == [line(g,y) for y in (15,16,17)]
@@ -611,7 +624,8 @@ def payments():
     visit(g,2,-2)
     assert read(g,'pg_choice')==3
     tap(g,'a',12)
-    assert g.wax()==960 and g.r('masks')==5
+    purse -= cost(3)
+    assert g.wax()==purse and g.r('masks')==5
     for i in range(3):
         g.w('run_oils',i,i)
     visit(g,2,-1)
@@ -620,7 +634,8 @@ def payments():
     assert read(g,'run_sold')==9
     tap(g,'right')
     tap(g,'a',12)
-    assert g.wax()==910 and g.r('run_oils',1)==5
+    purse -= cost(4)
+    assert g.wax()==purse and g.r('run_oils',1)==5
     finish(g)
 
     g = rest(True)
@@ -680,9 +695,10 @@ def payments():
     g.crossing()
     visit(g,7)
     shot(g,MIRROR,'Mirror')
-    for key in ('up','down','right','left'):
+    for key,choice in [('up',0),('down',0),('right',1),('a',1),('left',0)]:
         tap(g,key)
-        assert not read(g,'pg_choice') and not read(g,'outfit')
+        shot(g,MIRROR)
+        assert read(g,'pg_choice')==choice and not read(g,'outfit')
     tap(g,'a',15)
     assert not g.r('outfit')
     finish(g)
