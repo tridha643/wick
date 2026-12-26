@@ -1,4 +1,5 @@
 """Play the built Wick cartridge. No save file on disk is read or overwritten."""
+from collections import Counter
 import argparse
 import io
 import os
@@ -22,7 +23,13 @@ class Player(Route):
 
     def __init__(self, ram=bytes(8192)):
         self.previous_page = None
-        self.last_hp = None
+        self.damage = Counter()
+        self.deaths = Counter()
+        self.dashes = 0
+        self.dashing = False
+        self.gains = Counter()
+        self.spent = Counter()
+        self.abilities = 0
         self.last_wax = 0
         self.earned = 0
         self.offers = set()
@@ -46,6 +53,26 @@ class Player(Route):
         self.held = set()
         self.p.hook_register(0, klib.SYM['after_vblank'], Player.observe, self)
 
+        self.p.hook_register(klib.BANK['pw_felt'], klib.SYM['pw_felt'], Player.hurt, self)
+
+    def hurt(self):
+        # At pw_felt the old mask count is still in WRAM and A holds the new one.
+        # A heal on the same frame would hide the hit from a frame-to-frame diff.
+        m = self.p.memory
+        hp = self.p.register_file.A
+        loss = m[klib.SYM['masks']] - hp
+        killer = m[klib.SYM['killer']]
+        who = next((name for name, num in klib.K.items() if num == killer), killer)
+        if killer == 0:
+            who = 'terrain'
+        elif killer & 64:
+            who = 'boss'
+        room = self.r('room')
+        self.damage[room] += loss
+        if not hp:
+            self.deaths[room] += 1
+        self.log('hit' if hp else 'killed by', who, 'lost', loss, 'remaining', hp)
+
     def battery(self):
         ram = io.BytesIO()
         self.p.stop(ram_file=ram)
@@ -67,18 +94,28 @@ class Player(Route):
             self.visited.append(room)
             self.log(ROOMS[room].name, 'bank', self.wax('run_bank'))
             self.offers.clear()
+            if self.r('run_kind') == klib.BOSS:
+                self.log('upgrades', sum(self.r('run_up', j) for j in range(8)),
+                         'cabinet', bool(self.r('run_met') & 2),
+                         'oils', [self.r('run_oils', j) for j in range(3)])
             if self.r('run_kind') == klib.CHANDLER:
                 self.log('shop prices', [int(bytes(self.mem[i:i+2]).hex()) for i in
                                          range(klib.SYM['run_prices']-0xc000, klib.SYM['run_prices']-0xc000+10, 2)],
                          'offers', [self.r('run_offer', j) for j in range(4)])
         r = self.r
-        hp = r('masks')
-        if self.last_hp and hp < self.last_hp and (r('inv') or not hp):
-            who = next((name for name, num in klib.K.items() if num == r('killer')), r('killer'))
-            self.log('hit' if hp else 'killed by', who, 'remaining', hp)
-        self.last_hp = hp
+        if r('dash_time') and not self.dashing:
+            self.dashes += 1
+        self.dashing = bool(r('dash_time'))
+        if r('abilities') != self.abilities:
+            self.abilities = r('abilities')
+            self.log('ability mask', self.abilities, self.pos(), 'weapons', self.actors(klib.WEAPON))
         wax = self.wax()
-        self.earned += max(0, wax - self.last_wax)
+        delta = wax - self.last_wax
+        if delta > 0:
+            self.earned += delta
+            self.gains[room] += delta
+        if delta < 0 and r('run_kind') == klib.CHANDLER:
+            self.spent[room] -= delta
         self.last_wax = wax
         if not r('room_w') or r('shade_bg') != 3 or r('leave') or r('asleep'):
             self.last_combat = None
@@ -87,10 +124,6 @@ class Player(Route):
             if weapon not in self.offers:
                 self.log('weapon', weapon, 'at', x, y)
                 self.offers.add(weapon)
-                if r('run_kind') == klib.SHRINE:
-                    for _, gx, gy, *_ in self.actors(klib.K['gift']):
-                        if x == gx and y == gy:
-                            self.warn('weapon on shrine gift', x, y, 'lock', r('run_locks', r('run_leave')))
         if r('px') > r('room_right') or r('py') > r('room_bottom'):
             self.warn('outside room', self.pos())
         if r('ambush') and not self.seen_enemies:
@@ -229,6 +262,7 @@ class Player(Route):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--slow', action='store_true', help='slow reactions, miss a third of jumps, never dash')
     parser.add_argument("--start", type=int, default=95, help="frames to wait before Start on New")
     parser.add_argument('--record', type=Path)
     parser.add_argument('--replay', type=Path, nargs='+', help='play physical tapes, power cycling between files')
@@ -243,7 +277,10 @@ def main():
         from saves import Saves
         g.checks = Saves(g)
     try:
-        if args.replay:
+        if args.slow:
+            from sloppy import play
+            play(g, args.start)
+        elif args.replay:
             for index, tape in enumerate(args.replay):
                 if index:
                     g.power_off()
@@ -272,7 +309,8 @@ def main():
                     if args.record:
                         branch.record(args.record.with_suffix(f'.death{area}.keys'))
     finally:
-        print('wax picked up', g.earned)
+        print('damage', dict(g.damage), 'deaths', dict(g.deaths), 'dashes', g.dashes)
+        print('wax picked up', g.earned, dict(g.gains), 'spent in shops', dict(g.spent))
         print('extra video frames between combat updates by room', g.late)
         g.p.stop(False)
         if args.record:
