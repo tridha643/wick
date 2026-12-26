@@ -137,7 +137,8 @@ class Space:
                 marks.append((c in '^obdpDP') + 2 * (c == 'o'))
         s.cells = bytes(cells)
         s.L = lib()
-        s.L.setup(s.cells, bytes(marks), r.w, r.h, can & 7, int(careful), int(quick), int(onfoot))
+        short = 8 * ((r.needs | r.side_needs | r.extra) & ~can & DASH)      # knight.blood's `short_leap`
+        s.L.setup(s.cells, bytes(marks), r.w, r.h, can & 7 | short, int(careful), int(quick), int(onfoot))
 
     def footing(s):
         buf = (ctypes.c_int * HANG)()

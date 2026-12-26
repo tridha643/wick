@@ -47,9 +47,9 @@ const LUNGES: [Lunge; 1] = [
 const LUNGE_ROWS: u8 = 130
 const LUNGE_ENDS: u64 = 134
 /// How long a creature the Match's goes through stays helpless: until the thrust after it lands.
-const DRIVEN: u8 = 30
+const DRIVEN: u8 = 38
 
-/// NZ while he dashes. Any value but 0 means it goes on: a held dash stays at one for as long as he likes.
+/// NZ while he dashes. A held dash stops counting for its long part, so any value but 0 means it goes on.
 fn test_dash(mut p: pepper.sm83.Asm) {
     p.load("dash_time")
     p.test_a()
@@ -768,13 +768,13 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     test_dash(mut p)
     p.jump_if(.NZ,dashing)
     p.load("anim_now")
-    for name in ["dash","bolt"] {
+    for name in ["dash","bolt","blaze"] {
         p.cp(pepper.knight_hero.animation_id(name))
         p.jump_if(.Z,dashing)
     }
     p.label(none)
+    p.call("cut_dash")
     p.a(0)
-    p.store("dash_time")
     p.store("arm_arc")
     p.ret()
     p.label(dashing)
@@ -1206,7 +1206,10 @@ fn blaze(mut p: pepper.sm83.Asm) {
     burns(mut p)
     p.op([0x36,3])
     p.set("m_flash",3)
-    p.set("m_open",10)
+    // It staggers, or goes on doing so if a harder blow has it already.
+    p.load("m_open")
+    p.cp(10)
+    p.when(.C) { p => p.set("m_open",10) }
     p.set("m_state",0)
     p.load("m_x")
     p.add(4)

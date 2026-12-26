@@ -181,7 +181,7 @@ def alignment(g, n, name):
         for x in range(1,18,4):
             if bounds(10,x,x+2):
                 centered(10,x,x+2)
-    if n==BOOK and read(g,'pg_choice')>=8:
+    if n==BOOK and read(g,'pg_choice')>=9:
         for r in range(3,14,2):
             edges(r)
             gap(img,8*r,8*r+16)
@@ -813,11 +813,11 @@ def revised(g, ref, art):
         mark(8,8,up)
         mark(16,8,down)
         leaf = read(g,'pg_choice')+1
-        write(112,8,f'{leaf:2}/10')
-        if leaf<9:
+        write(112,8,f'{leaf:2}/11')
+        if leaf<10:
             return
         art.paste(bg,(0,24,160,144))
-        if leaf==9:
+        if leaf==10:
             write(8,24,'CHAIN')
             write(96,24,'BEST')
             write(136,24,'x1',gold)
@@ -1137,6 +1137,7 @@ def menus():
     for key,n in [('run_found',2),('pg_book_bits',3)]:
         for i in range(n):
             g.w(key,255,i)
+    g.w('run_version',0xf0|read(g,'run_version'))                         # the last four combos
     for i in range(3):
         g.w('run_oils',i,i)
     g.step(3)
@@ -1184,9 +1185,9 @@ def menus():
     assert read(g,'pg_choice') == 2
     turn(g,'right')
     entries = []
-    for i in range(8):
+    for i in range(9):
         assert read(g,'pg_choice') == i
-        assert f"{i+1}/10" in line(g,1)
+        assert f"{i+1}/11" in line(g,1)
         alignment(g,BOOK,f'Leaf {i+1}')
         shot(g,BOOK,'Book' if i==0 else None)
         for row in (3,8,13):
@@ -1195,9 +1196,9 @@ def menus():
                 entries.append(name)
 
         turn(g,'down')
-    assert len(set(entries))==23, entries
-    for i,name in enumerate(('Chain','Style kills'),9):
-        assert f'{i}/10' in line(g,1)
+    assert len(set(entries))==27, entries
+    for i,name in enumerate(('Chain','Style kills'),10):
+        assert f'{i}/11' in line(g,1)
         shot(g,BOOK,name)
         art_match(g,'combos.png')
         turn(g,'down')

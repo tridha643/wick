@@ -35,7 +35,7 @@ pub fn memory(mut p: pepper.sm83.Asm) {
     assert at == 0xCA10
     for names in [
         "pw_bright pw_third",
-        "pw_room pw_room1 pw_room2 power_chain pw_half pw_hold pw_rank pw_trigger pw_repeat pw_last pw_clock pw_gap pw_head pw_len pw_air pw_running pw_rain pw_bounces pw_juggle pw_jug_id pw_turn pw_bowl pw_landed pw_swing pw_volley",
+        "pw_room pw_room1 pw_room2 pw_room3 power_chain pw_half pw_hold pw_rank pw_trigger pw_repeat pw_last pw_clock pw_gap pw_head pw_len pw_air pw_running pw_rain pw_bounces pw_juggle pw_jug_id pw_turn pw_bowl pw_landed pw_swing pw_volley pw_away",
         "pw_damage pw_kind pw_target pw_bits pw_match pw_bonus pw_new pw_draw_at pw_gift pw_crit pw_hand pw_seen_hp pw_paid pw_coins pw_settle pw_incoming pw_delay pw_flare_id pw_drop_x pw_drop_y pw_drop_left pw_drop_part pw_thorn pw_thorn_x pw_thorn_y",
         "power_pop pw_life pw_x pw_y pw_follow pw_wide pw_ink pw_dirty pw_src pw_src_hi pw_sum pw_sum1 pw_sum2 pw_merge pw_crack pw_floor pw_badge pw_roll_grace pw_pending pw_swat pw_old pw_rush_grace pw_shop pw_scan pw_mode pw_left pw_spark pw_aim pw_shot_id",
     ] {
@@ -47,6 +47,10 @@ pub fn memory(mut p: pepper.sm83.Asm) {
     p.place("pw_tiles", 0xCA70) // up to eight pairs of digits or marks
     // Sprites in a name's upper row, the end of a banner in the sprite table, and where and how many the last pop has.
     for name in ["pw_split","pw_front","pw_at","pw_shown"] { p.place(name, 0xCA78+pop); pop += 1 }
+    // Dashes by their `dash_n`, 0 for none: the last with a kill in it, and the one he last leapt out of onto somebody.
+    // And the swing that last went through two.
+    pop = 0
+    for name in ["pw_wild","pw_leapt","pw_skewer"] { p.place(name, 0xCA7C+pop); pop += 1 }
     p.place("pw_moves", 0xCA80) // mirrored ring, newest first
     p.place("pw_frames", 0xCA90)
     p.place("pw_ids", 0xCAA0)
@@ -262,7 +266,8 @@ priv fn modifiers(mut p: pepper.sm83.Asm) {
 // T turn, I body impact, F finisher, L floor slam, ? any landed blow.
 // Generate the suffix tests by last move and descending length at build time.
 // A signature wins a tie. Air strings take priority over plain triples.
-const BOOK: [(str,str,u8);23] = [
+// The last four come out of a dash and are asked for by name, in `pw_through`, `pw_dashing` and `pw_wildfire`, so they have no moves here.
+const BOOK: [(str,str,u8);27] = [
     ("TRIPLE","SSS",10), ("BEHIND YOU","RS",20), ("UPPERCUT","SSU",20),
     ("JUGGLE","??",30), ("HANGTIME","SSS",30), ("PINBALL","BBB",40),
     ("DRIVE-BY","GGG",20), ("SKEET","UG",30), ("NO LOOK","SG",40),
@@ -271,6 +276,7 @@ const BOOK: [(str,str,u8);23] = [
     ("PIN","RSSS",50), ("TWIN NEEDLES","SSSSSU",50), ("MATCH SPEAR","SSRS",50),
     ("SCISSORS","RSS",50), ("FISHHOOK","SUG",50), ("THORN WHIP","SUD",50),
     ("BELL HAMMER","LS",50), ("SNUFFER'S CAP","SSD",50),
+    ("SKEWER","",30), ("WILDFIRE","",50), ("LEAPFROG","",20), ("PARTING SHOT","",30),
 ]
 const MOVES: str = "SUDG-RB-T--FLI"
 
@@ -477,8 +483,9 @@ priv fn payment(mut p: pepper.sm83.Asm) {
 
     p.label("pw_win")
     p.store("pw_match")
-    p.cp(15)
-    p.when(.NC) { p => p.set("pw_crit",1); p.call("pw_signature") }
+    p.sub(15)
+    p.cp(8)
+    p.when(.C) { p => p.set("pw_crit",1); p.call("pw_signature") }
     p.load("pw_match")
     p.cp(14)
     p.when(.Z) { p => p.call("pw_run_drop_flare"); p.call("pw_leave_flare") }
@@ -526,8 +533,9 @@ priv fn payment(mut p: pepper.sm83.Asm) {
         reward(mut p,11)
     },{ p =>
         p.load("pw_match")
-        p.cp(15)
-        p.when_else(.NC,{ p => p.sub(12) },{ p =>
+        p.sub(15)
+        p.cp(8)
+        p.when_else(.C,{ p => p.add(3) },{ p =>
             p.load("pw_bonus")
             p.op([0x06,0])
             p.cp(21)
@@ -562,10 +570,10 @@ priv fn payment(mut p: pepper.sm83.Asm) {
     // NEW has its own chord. WICKED must still turn the drums on.
     p.cp(5)
     p.when(.NZ) { p => p.hl("pw_new"); p.op([0xCB,0x46]); p.ret_if(.NZ) }
-    p.add(22)
+    p.add(BOOK.len().to_u8()-1)
     p.call("pw_word")
     p.load("pw_badge")
-    p.sub(11)
+    p.sub(BOOK.len().to_u8()-12)
     p.hl("bank_now")
     p.op([0x4E])
     p.jump("sfx_reward")
@@ -659,6 +667,10 @@ priv fn fight(mut p: pepper.sm83.Asm) {
         p.when(.Z) { p => p.load("power_chain"); p.cp(2); p.when(.NC) { p => sound(mut p,"chain_low") } }
     }
     p.tick_down("pw_merge")
+    p.tick_down("pw_away")
+    p.load("dash_time")
+    p.test_a()
+    p.when(.NZ) { p => p.set("pw_away",60) }
     p.tick_down("pw_thorn")
     p.tick_down("pw_pending")
     p.load("power_blade")
@@ -703,7 +715,7 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     p.jump("pw_beads")
 
     p.label("pw_forget")
-    clear(mut p,"pw_gap pw_len pw_landed pw_air pw_running pw_bounces pw_rain pw_juggle pw_bowl")
+    clear(mut p,"pw_gap pw_len pw_landed pw_air pw_running pw_bounces pw_rain pw_juggle pw_bowl pw_wild")
     p.ret()
     p.label("pw_break")
     clear(mut p,"pw_half pw_hold")
@@ -819,7 +831,11 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     },{ p =>
         p.load("pw_landed")
         p.and(1)
-        p.when(.NZ) { p => p.load("cut_id"); p.cp_var("pw_swing"); p.jump_if(.Z,"pw_modify") }
+        p.when(.NZ) { p =>
+            p.load("cut_id")
+            p.cp_var("pw_swing")
+            p.when(.Z) { p => p.call("pw_through"); p.jump("pw_modify") }
+        }
         p.assign("pw_swing","cut_id")
         p.hl("pw_landed")
         p.op([0xCB,0xC6])
@@ -833,6 +849,7 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     },{ p => clear(mut p,"pw_juggle") })
     p.load("pw_old")
     p.call("pw_record")
+    p.call("pw_dashing")
     p.load("pw_old")
     p.cp(SHOT)
     p.when(.C) { p =>
@@ -923,6 +940,68 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     p.op([0x37])
     p.ret()
+
+    // The same swing in another creature. Out of a dash that's a SKEWER, once a swing, unless the swing has won something.
+    p.label("pw_through")
+    p.load("dash_out")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("pw_match")
+    p.op([0x3C])
+    p.ret_if(.NZ)
+    p.load("cut_id")
+    p.cp_var("pw_skewer")
+    p.ret_if(.Z)
+    p.store("pw_skewer")
+    p.a(23)
+    p.jump("pw_win")
+
+    // A blow that won nothing else, and what it owes to a dash. LEAPFROG: a swing in the air of a leap, once a leap.
+    // PARTING SHOT: turned round after a dash, a shot at what he left behind, once a dash.
+    p.label("pw_dashing")
+    p.load("pw_match")
+    p.op([0x3C])
+    p.ret_if(.NZ)
+    p.load("pw_old")
+    p.cp(SHOT)
+    p.when(.Z) { p =>
+        p.load("face")
+        p.cp_var("dash_dir")
+        p.ret_if(.Z)
+        p.load("pw_away")
+        p.test_a()
+        p.ret_if(.Z)
+        clear(mut p,"pw_away")
+        p.a(26)
+        p.jump("pw_win")
+    }
+    p.load("leaping")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("dash_n")
+    p.cp_var("pw_leapt")
+    p.ret_if(.Z)
+    p.store("pw_leapt")
+    p.a(25)
+    p.jump("pw_win")
+
+    // A kill in a dash or by a blow out of one. The next has to come out of another dash, before the combo is forgotten.
+    p.label("pw_wildfire")
+    p.load("dash_out")
+    p.hl("leaping")
+    p.op([0xB6])
+    p.ret_if(.Z)
+    p.load("pw_wild")
+    p.op([0x47])
+    p.load("dash_n")
+    p.store("pw_wild")
+    p.op([0xB8])
+    p.ret_if(.Z)
+    p.op([0x78])
+    p.test_a()
+    p.ret_if(.Z)
+    p.a(24)
+    p.jump("pw_win")
 
     p.label("pw_launch")
     p.load("pw_target")
@@ -1050,10 +1129,11 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     p.cp(BODY)
     p.when(.NC) { p =>
         p.sub(BODY)
-        p.add(28)
+        p.add(BOOK.len().to_u8()+5)
         p.call("pw_word")
         sound(mut p,"style")
     }
+    p.call("pw_wildfire")
     p.load("pw_bits")
     p.and(3)
     p.jump("pw_run_kill")
@@ -1513,8 +1593,15 @@ pub fn pictures(mut p: pepper.sm83.Asm) {
     let start = p.rom.len()
     let names = words()
     for i in 0..names.len() {
-        p.label("pw_text$i")
+        if i != BOOK.len() { p.label("pw_text$i") }
         let (upper,lower) = halves(i,names[i])
+        // One bank is full of the combos' names. The rest have another.
+        if i == BOOK.len() {
+            assert p.rom.len()-start <= 0x4000
+            p.bank(p.rom.len()/0x4000+1)
+            start = p.rom.len()
+            p.label("pw_text$i")
+        }
         if upper.len() > 0 { word_row(mut p,upper,sprites(upper),8); word_row(mut p,lower,sprites(lower),1) } else { word_art(mut p,lower) }
     }
     assert p.rom.len()-start <= 0x4000
@@ -1602,7 +1689,10 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.set("pw_life",60)
     p.set("power_pop",3)
     p.set("pw_ink",15)
+    p.load("pw_badge")
+    p.cp(BOOK.len().to_u8())
     p.bank_of("pw_text0")
+    p.when(.NC) { p => p.bank_of("pw_text${BOOK.len()}") }
     p.store("pw_dirty")
     p.ret()
     p.label("pw_words")
@@ -1655,7 +1745,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
         p.when(.NC) { p => p.cp(128+16); p.ret_if(.C) }
     })
     p.load("pw_shop")
-    p.add(33)
+    p.add(BOOK.len().to_u8()+10)
     p.call("pw_word")
     p.assign("pw_x","m_x")
     p.load("m_y")
@@ -1866,7 +1956,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
             p.load("pw_rank")
             p.cp(128)
             p.when_else(.NC,{ p => p.call("pg_first_tip") },{ p =>
-                p.add(22)
+                p.add(BOOK.len().to_u8()-1)
                 p.call("pw_word")
                 reward(mut p,17)
             })
@@ -1986,7 +2076,13 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.load("pw_follow")
     p.test_a()
     p.op([0x3E,16])
-    p.when(.NZ) { p => p.a(34) }
+    p.when(.NZ) { p =>
+        // Over the Match's flame, which would take the line's last sprites.
+        p.load("blade")
+        p.cp(pepper.knight_weapons.MATCH)
+        p.a(34)
+        p.when(.Z) { p => p.a(52) }
+    }
     p.op([0x57])
     p.load("power_pop")
     p.cp(1)

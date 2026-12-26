@@ -35,7 +35,7 @@ def press(g,seq):
     g.hold()
 
 def book(g):
-    return sum(g.r('power_book',i)<<(8*i) for i in range(3))
+    return sum(g.r('power_book',i)<<(8*i) for i in range(3))|(g.r('run_version')>>4)<<23
 
 def score(g):
     return int(''.join('%02x'%g.r('run_points',i) for i in range(3)))
@@ -69,10 +69,14 @@ cases=[
     ('Thorn whip',dict(blade=5,actors=[(85,80,CRAWLER),(60,51,FLY),(60,)]),'a 17 au 16','ad 20'),
     ('Bell hammer',dict(blade=6,actors=[(105,)],y=52),'ad 34 r6','a 20'),
     ("Snuffer's cap",dict(blade=7,actors=[(80,),(56,)]),'a 18 a 18 u5 3','ad 20'),
+    ('Skewer',dict(actors=[(112,),(122,)]),'r3 3 r8','ra 10'),
+    ('Wildfire',dict(actors=[(112,80,CRAWLER,4),(44,80,CRAWLER,4)]),'r3 3 r8 ra 8 l3 3 l8','la 12'),
+    ('Leapfrog',dict(actors=[(126,62,FLY)]),'r3 3 r8 ur 6','ra 10'),
+    ('Parting shot',dict(actors=[(35,)]),'r3 3 r2 16 l3','lb 12'),
 ]
 
 def combos():
-    prices=[10,20,20,30,30,40,20,30,40,30,20,20,50,40,100]+[50]*8
+    prices=[10,20,20,30,30,40,20,30,40,30,20,20,50,40,100]+[50]*8+[30,50,20,30]
     for row,(name,fixture,prefix,last) in enumerate(cases):
         g=game(**fixture)
         press(g,prefix)
@@ -86,7 +90,7 @@ def combos():
         if row==13:
             eq([g.a(i,'hits') for i in (1,2)],[224,224])
             eq(g.r('run_kills'),1)
-        if row>=15:
+        if 15<=row<23:
             eq(g.r('pw_crit'),1,name)
         print(name,hex(book(g)),g.wax(),score(g))
         g.p.stop(False)

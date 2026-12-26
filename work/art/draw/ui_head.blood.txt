@@ -60,7 +60,7 @@
 ///   ui_stamp_rows    4 bytes each: offset into ui_stamp_names (2), tiles across, tiles down (2, or 4 for a signature). WARM is 15, WICKED 19, Pin 20.
 ///   ui_moves         4 tiles each: slash, up, down, shoot, shoot down, roll, bounce, throw, turn, jump, run, finish. ui_move_palettes: a byte each.
 ///   ui_move_glow     the same on bare wall, in an area's GLOW palette (6), for the wall behind the dummy.
-///   ui_book          32 bytes a combo, the 15 then the signatures: name in tile numbers (13), its length, what it pays, how many moves, up to 8 moves (255 none).
+///   ui_book          32 bytes a combo, the 15, the signatures, then the 4 out of a dash: name in tile numbers (13), its length, what it pays, how many moves, up to 8 moves (255 none).
 ///                    Five to a page. Not done yet: grey (3), `?` for each letter, the first move, then icon("unknown").
 ///   ui_new           5 tiles by 2: NEW, in FIRE (2) or palette 7.
 /// Sprites, 8x16, two tiles each, left to right:

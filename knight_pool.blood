@@ -1821,6 +1821,14 @@ const BEYOND: [(str, u8); 3] = [
     ("dry fountain", WINGS), // beyond
 ]
 
+/// Has a room got a door, a prize or a cache for whoever has this ability?
+pub fn asks_for(name: str, ability: u8) -> bool {
+    let bits = 0u8
+    for r in pool() { if r.room.name == name { bits = bits | r.needs | r.side_needs } }
+    for b in BEYOND { if b.0 == name { bits = bits | b.1 } }
+    bits & ability != 0
+}
+
 priv fn add(mut out: Vec<PoolRoom>, move more: Vec<PoolRoom>) { for r in move more { out.push(move r) } }
 
 /// Keep the opening at 92–96. New rooms follow it so saved room numbers still match.

@@ -296,7 +296,7 @@ pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
         ("run_smoke_ember_temper", 1), ("run_smoke_ember_kills", 1), ("run_found", 2), ("run_shelf", SHELF * 2),
         ("run_shelf_points", POINTS_BYTES), ("run_shelf_best", 1), ("run_best_points", 3), ("run_runs", 2),
         ("run_wins", 1), ("run_kills", 3), ("run_total", 3), ("run_last_time", 2), ("run_best", 2), ("run_seed", 2),
-        ("power_book", 3), // 23 discoveries, low bit first.
+        ("power_book", 3), // 23 discoveries, low bit first. The next four are the top half of `run_version`, so old saves still load.
         // This run.
         ("run_fresh", 0), ("power_best", 1), ("run_area", 1), ("run_step", 1), ("run_visited", 1), ("run_node", 1), ("run_arrive", 1), ("run_branch", 1),
         ("run_sold", 1), ("run_had", 1), ("run_knew", 1), ("run_held", 2), ("run_pool", 2), ("blade", 1), ("run_blade_level", 1),
@@ -3504,8 +3504,12 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
     code(mut p, "
         ; Discover row A. Carry only on the first payment, even across runs.
         rx_combo:
-            cp 23
+            cp 27
             jp nc,rx_no
+            cp 23
+            jp c,.old
+            add 5
+        .old:
             ld b,a
             call rx_bit
             ld c,a
@@ -3513,7 +3517,11 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             srl a
             srl a
             srl a
+            ld hl,run_version
+            cp 3
+            jp z,.have
             at power_book
+        .have:
             ld a,[hl]
             and c
             jp nz,rx_no
@@ -4573,6 +4581,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             cp $SAVE_MARK
             ret nz
             ld a,[hl-]
+            and 0x0F
             cp $SAVE_VERSION
             ret nz
             call rx_sum

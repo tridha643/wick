@@ -30,6 +30,21 @@ def length():
     print('   a dash of',len(drive)+1,'frames is one strike all the way')
 
 @proof
+def held():
+    for d in (0,1):
+        for press in (2,6):
+            g=equip(2,d); x=190 if d else 36; side='left' if d else 'right'; g.goto(GREAT_HALL,x,176); g.clear(); g.w('layout',1); g.step(4); g.w('dir',d); g.w('face',d)
+            for j,far in enumerate((60,76,94)): g.put(j,CRAWLER,x+(-far if d else far),176,30,1,rest=1)
+            m=g.r('masks'); drive=0; over=None
+            for keys in ([side],[side],[],[]): g.hold(*keys); g.step()
+            for f in range(80):
+                g.hold(*([side] if f<30 else [])+(['a'] if f==press+1 or over and f>over and (f-over)%14==4 else [])); g.step()
+                if g.r('cut') and g.r('dash_time'): drive+=1
+                elif drive and not over: over=f
+            assert drive>=14 and g.r('masks')==m,(d,press,drive,m,g.r('masks'))
+    print('   a held dash is one strike as well, and nobody it went through wakes before the next one')
+
+@proof
 def others():
     for i in (0,1,3,4,5,6,7):
         g,l=dash(i,3); k=next(j for j,r in enumerate(l) if r['cut']); assert l[k]['dash_time']==0 and l[k]['arm_arc']<120,(i,l[k])

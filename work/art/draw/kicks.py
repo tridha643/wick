@@ -51,10 +51,13 @@ def ghost(m, age):
     if age < 2: a[X < X[0][left] + np.array([0, 3, 1, 4, 2, 0, 4, 1])[row % 8]] = 0             # torn behind, not cut
     return a
 PUSH = [((-9, 1.6, 2.7), (-14, 1, 1.8), (-4, 1, 1.4)), ((-12, 2.8, 3.1), (-17, 1.6, 2.1), (-7, 1.2, 1.6)), ((-14, 4, 2.6), (-20, 2.8, 2), (-10, 2, 1.4)), ((-16, 5, 1.8), (-22, 3.8, 1.4), (-11, 3, 1.1)), ((-17, 5.8, 1.1), (-23, 4.6, 1))]
-def dash_kicks(shapes):
-    """The ground's dash and the air's: ghosts of him, each where he was, and on the ground the dust of the push. `shapes`: (mask, how far along, the picture it starts on)."""
-    air = [[('FIRE', *done(a))] if a.any() else [] for a in (np.maximum.reduce([np.roll(ghost(m, i - at), x, 1) for m, x, at in shapes if 0 <= i - at < 4]) for i in range(10))]
-    return dict(bolt=(2, False, [q + ([('STEEL', *dust(*PUSH[i]))] if i < len(PUSH) else []) for i, q in enumerate(air)]), gust=(2, False, air))
+STEP = [((0, 1.2, 1.9),), ((-3, 2, 2.2), (2, 1, 1.4)), ((-5, 3, 1.7), (1, 1.6, 1.2)), ((-7, 4, 1.1),)]      # what one foot throws up
+def dash_kicks(shapes, more):
+    """The ground's dash, the air's and what follows when he holds on: ghosts of him, each where he was, and on the ground the dust of his feet. `shapes`: (mask, how far along, the picture it starts on)."""
+    trail = lambda shapes, n: [[('FIRE', *done(a))] if a.any() else [] for a in (np.maximum.reduce([np.zeros(X.shape, np.uint8)] + [np.roll(ghost(m, i - at), x, 1) for m, x, at in shapes if 0 <= i - at < 4]) for i in range(n))]
+    air = trail(shapes, 10); feet = lambda i: [('STEEL', *dust(*((x + far, h, r) for x, h, r in STEP[i - at]))) for far, at in ((-4, 0), (26, 4), (48, 8)) if 0 <= i - at < 4]
+    return dict(bolt=(2, False, [q + ([('STEEL', *dust(*PUSH[i]))] if i < len(PUSH) else []) for i, q in enumerate(air)]), gust=(2, False, air),
+                blaze=(2, False, [q + feet(i) for i, q in enumerate(trail(more, 12))]))
 def on_wall(at, *b):
     """Balls of dust against a wall whose face is at x = at, in front of him or behind: (how far out from it, y, radius)."""
     a = np.zeros(X.shape, np.uint8); out = 1 if at < 0 else -1
@@ -82,12 +85,13 @@ KICKS = dict(
     scrape=(3, True, [[('STEEL', *on_wall(5, PUFF[i], PUFF[(i + 3) % 6])), ('FIRE', *sparks(*FLY[i]))] for i in range(6)]),
     shove=(3, False, one('STEEL', on_wall(-6, (1.2, -7, 3.4), (.8, -13, 2), (.8, -1, 2)), on_wall(-6, (3, -7, 3.3), (1.8, -16, 2.2), (1.8, 2, 2.2)), on_wall(-6, (5, -8, 2.4), (3, -19, 1.7), (3, 5, 1.7)), on_wall(-6, (7, -9, 1.3), (4, -21, 1.1), (4, 7, 1.1)))),
     plough=(5, False, one('STEEL', dust((-7, 2, 3.2), (-13, 1.2, 2)), dust((-10, 3.2, 3.2), (-16, 1.6, 2), (-4, 1.2, 1.7)), dust((-12, 5, 2.2), (-18, 2.6, 1.3), (-5, 2, 1.1)))))
+KICKS['leap'] = (2, False, one('STEEL', *(dust(*PUSH[i], (4 + i, 1 + i * .5, 1.8 - i * .25)) for i in range(5))))      # where he left the floor: twice the dust
 # animation: the kick its first frame sets off
-KICK_OF = dict(take_off='take_off', flip='ring', wings='beat', land='land', skim='skim', slam='slam', bolt='bolt', dash='gust', skid='skid', grip='slap', cling='scrape', kick_off='shove')
+KICK_OF = dict(take_off='take_off', flip='ring', wings='beat', land='land', skim='skim', slam='slam', bolt='bolt', dash='gust', skid='skid', grip='slap', cling='scrape', kick_off='shove', blaze='blaze', veer='skid', brake='skid', leap='leap')
 AGAIN = {'scrape'}
 def kick_row(name):
     """Its first row in the table."""
     return sum(len(v[2]) for v in list(KICKS.values())[:list(KICKS).index(name)])
 def risen(kick, t):
     """How far above a kick he is at least, t frames after it, for counting sprites on a line."""
-    v = dict(take_off=56, ring=45, shove=45).get(kick, 0); return max(0, (v * (t + 1) - 2.5 * t * (t + 1)) // 16) if v else 0
+    v = dict(take_off=56, ring=45, shove=45, leap=52).get(kick, 0); return max(0, (v * (t + 1) - 2.5 * t * (t + 1)) // 16) if v else 0

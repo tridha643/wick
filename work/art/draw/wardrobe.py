@@ -40,7 +40,7 @@ def trail(n):
     """The links his scarf and the point of his hood hang by: those of his coat tails. Flat out he outruns them, and they lie level on the air with a wave in them."""
     b = bones_of(n)
     if n.startswith('cling'): return tuple((-84 - 13 * np.cos((int(n[-1]) - 3.5) * np.pi / 3 - k * .4), 5) for k in range(3))      # flapping as the coat does, clear of it
-    if n != 'dash_6' and (b['up'][1] < -.75 or not n.startswith(('dash', 'bolt', 'through'))): return b['tail']
+    if n != 'dash_6' and (b['up'][1] < -.75 or not n.startswith(('dash', 'bolt', 'blaze', 'leap', 'through'))): return b['tail']
     return tuple((-92 + (a + 114) * .5, 5) for a, _ in b['tail'])
 def bent(links, sway): return [(a + sway, L) for a, L in links]
 

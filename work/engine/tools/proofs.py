@@ -357,7 +357,7 @@ def hero_pixels_match_the_frame():
             if not r[1]: at=last[i]  # it will be sent again, from another bank. Until then the last one is on the screen
             last[i]=at
             held=i<2 or i==2 and at<SYM['weapon_effects']  # what he holds, and his strokes, are in a bank of their own
-            row=rom[BANK['weapon_held' if held else 'hero_frames']*0x4000+at-0x4000:][:4]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=row[3]*32; to=0x8000+T5[i]*16
+            row=rom[BANK['weapon_held' if held else 'hero_frames']*0x4000+at-0x4000:][:4]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=(row[3]&15)*32; to=0x8000+T5[i]*16
             if bytes(m[0,to:to+n])!=rom[src:src+n]: bad.append((i,hex(at)))
             seen.add((i,at))
     g.p.hook_register(BANK['wait_frame'],SYM['wait_frame'],check,None)
@@ -618,8 +618,8 @@ def two_taps_dash_from_the_start():
     for name,keys in dict(slow=[('right',3),('',14),('right',6)],one=[('right',12)],both=[('right',3),('',3),('left',6)]).items():
         g=arena(x=80); g.w('abilities',0)
         for k,n in keys: g.hold(*([k] if k else [])); g.step(n); eq(g.r('dash_time'),0,name)
-    # one after the other needs a rest between, and holding on runs on
-    g=arena(x=20); taps(g,'right'); g.step(14); eq(g.r('dash_time'),0); eq(g.r('speed'),21,'out at a run'); g.hold(); g.step(2); taps(g,'right',3); eq(g.r('dash_time'),0,'too soon'); g.step(8); assert g.r('dash_time'),'kept until he has rested'
+    # one after the other needs a rest between. Holding on is in work/art/jump/proof_dash.py
+    g=arena(x=20); taps(g,'right',keep=False); g.step(14); eq(g.r('dash_time'),0); g.hold(); g.step(2); taps(g,'right',3); eq(g.r('dash_time'),0,'too soon'); g.step(8); assert g.r('dash_time'),'kept until he has rested'
     # a jump and a slash come straight out of it
     g=arena(x=40); taps(g,'right'); g.hold('right','a'); g.step(3); eq((g.r('dash_time'),g.r('ground')),(0,0)); assert g.r('py')<80
     g=arena(x=40); taps(g,'right'); g.hold('right','b'); g.step(3); eq(g.r('dash_time'),0); assert g.r('cut')
@@ -1131,7 +1131,10 @@ def the_lift_goes_only_where_he_can_stand():
         eq(lift({},left,20,12)[0],False,'too far below')
         for rows,why in (({9:'........^^^^^^^^'},'spikes'),({9:'........vvvvvvvv'},'hot wax'),({8:'........########'},'too low to stand'),({10:'........--------',11:'.'*16},"a one-way ledge's side")):
             for vy,below in ((0,3),(-20,9)): eq(lift(rows,left,vy,below),(False,4),f'{why}, left {left}, speed {vy}')
-        for busy in (dict(stagger=16),dict(dash_time=16,dashed=1)): eq(lift({},left,20,3,**busy)[0],False,busy)
+        eq(lift({},left,20,3,stagger=16)[0],False,'staggered')
+        # in a dash too, over a little less, and nowhere else
+        dash=dict(dash_time=12,dashed=1,**dict.fromkeys(('dir','face','dash_dir'),int(left))); eq([lift({},left,0,below,**dash)[0] for below in (3,6)],[True,True],'in a dash')
+        for rows in ({9:'........^^^^^^^^'},{8:'........########'}): eq(lift(rows,left,0,3,**dash),(False,4),'nor there in a dash')
 @proof
 def nothing_moves_until_he_does():
     g=G(boot=150); at=lambda:[(g.a(i,'x'),g.a(i,'state')) for i in g.find(CRAWLER)]; was=at(); eq(len(was),3); assert min(x for x,_ in was)-g.r('px')>=90,'they start far off'

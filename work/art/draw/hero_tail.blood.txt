@@ -179,11 +179,24 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     }
     // Many pictures lie the same way, so a list that is already there, whole or inside another, is used again.
     let lists = p.rom.len()
+    let poses = frames()
+    let n: u64 = 0
     for picture in pictures() {
         let list: Vec<u8> = []
+        let last: Vec<u8> = []
+        let tile: u64 = 0
+        // The outer end of his coat goes last.
+        let loose = if n < poses.len() { poses[n].loose } else { 0 }
+        n += 1
         for q in picture.1 {
-            for s in q.spots { for b in [signed(s.1), signed(s.0), (list.len() / 2).to_u8(), q.palette] { list.push(b) } }
+            for i in 0..q.spots.len() {
+                let s = q.spots[i]
+                let waits = q.palette == BODY && i + loose >= q.spots.len()
+                for b in [signed(s.1), signed(s.0), tile.to_u8(), q.palette] { if waits { last.push(b) } else { list.push(b) } }
+                tile += 2
+            }
         }
+        for b in last { list.push(b) }
         let at = lists
         while at < p.rom.len() && !same(p.rom, at, list) { at += 4 }
         if at == p.rom.len() { p.op(list) }
@@ -192,7 +205,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.label("hero_frames")
     let all = frames()
     for i in 0..all.len() {
-        row(mut p, "frame$i", count(all[i].parts))
+        row(mut p, "frame$i", count(all[i].parts) + all[i].loose * 16)
         for at in [all[i].flame, all[i].hand] { p.op([signed(at.0), signed(at.1)]) }
         p.op([all[i].holds, signed(all[i].palm.0), signed(all[i].palm.1), all[i].palm_holds, signed(all[i].neck.0), signed(all[i].neck.1)])
     }
@@ -304,7 +317,7 @@ test "never more than seven sprites on a line, or eight in a dash" {
                     if k.first != a.kick { continue }
                     let now = tick / k.hold
                     // What stays behind sinks away under him as he rises.
-                    let fast = if a.name == "take_off" { 56i64 } else if a.name == "flip" || a.name == "kick_off" { 45 } else { 0 }
+                    let fast = if a.name == "take_off" { 56i64 } else if a.name == "flip" || a.name == "kick_off" { 45 } else if a.name == "leap" { 52 } else { 0 }
                     let t = tick.to_i64()
                     let risen = if fast == 0 { 0i64 } else { (fast * (t + 1) - 5 * t * (t + 1) / 2) / 16 }
                     if now < k.pictures { for q in kicks()[k.first.to_u64() + now] { stack(mut base, q, if risen > 0 { risen } else { 0 }) } }
@@ -319,7 +332,7 @@ test "never more than seven sprites on a line, or eight in a dash" {
                             at += m.steps * 3
                         }
                     }
-                    for n in lines { assert n <= if a.mood == "streak" { 8 } else { 7 } }
+                    for n in lines { assert n <= if a.mood == "streak" || a.mood == "blaze" { 8 } else { 7 } }
                 }
             }
             time += step.1

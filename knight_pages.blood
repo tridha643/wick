@@ -26,7 +26,7 @@ const CREDITS: u8 = 17
 // Returns A = 0 cancel, 1 done/continue, 2 new, 3 erased, 4 drop B/C/D.
 pub fn player(mut p: pepper.sm83.Asm) {
     let at: u64 = 0xCF80
-    for name in "pg_id pg_arg pg_level pg_bits pg_result pg_choice pg_count pg_hand pg_source pg_index pg_swap pg_hold pg_note pg_next pg_keys pg_first pg_extra pg_item pg_row pg_col pg_mask pg_n pg_x pg_y pg_i pg_mark_y pg_k pg_cost pg_cost2 pg_low pg_high pg_rem pg_digit pg_layout_was pg_now pg_fork_col pg_color pg_timer pg_max pg_slot pg_temp pg_held pg_code pg_tone pg_film pg_delay pg_frame pg_countdown pg_limit pg_offset pg_saved_split pg_initial pg_unread pg_seen pg_can_wear pg_marks pg_saved_marks pg_read0 pg_read1 pg_read2 pg_tabs pg_take pg_glint".split(" ") {
+    for name in "pg_id pg_arg pg_level pg_bits pg_result pg_choice pg_count pg_hand pg_source pg_index pg_swap pg_hold pg_note pg_next pg_keys pg_first pg_extra pg_item pg_row pg_col pg_mask pg_n pg_x pg_y pg_i pg_mark_y pg_k pg_cost pg_cost2 pg_low pg_high pg_rem pg_digit pg_layout_was pg_now pg_fork_col pg_color pg_timer pg_max pg_slot pg_temp pg_held pg_code pg_tone pg_film pg_delay pg_frame pg_countdown pg_limit pg_offset pg_saved_split pg_initial pg_unread pg_seen pg_can_wear pg_marks pg_saved_marks pg_read0 pg_read1 pg_read2 pg_read3 pg_tabs pg_take pg_glint".split(" ") {
         p.place(name, at)
         at += 1
     }
@@ -650,7 +650,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     }
     p.label("pg_bars")
     for i in 0..16u64 { p.op([pepper.knight_arms.bars(i.to_u8())[0]]) }
-    for pair in [("words_of",41*32u64),("slot_palettes",67u64),("book",736),("move_palettes",12)] {
+    for pair in [("words_of",41*32u64),("slot_palettes",67u64),("book",864),("move_palettes",12)] {
         let from = source(p,"ui_${pair.0}")
         p.label("pg_${pair.0}")
         for j in 0..pair.1 { p.op([p.rom[from+j]]) }
@@ -1962,11 +1962,12 @@ fn inputs(mut p: pepper.sm83.Asm) {
         p.call("pg_tip_off")
     }
     // On continue, only discoveries made this session can be new.
-    clear(mut p,"pg_read0 pg_read1 pg_read2")
+    clear(mut p,"pg_read0 pg_read1 pg_read2 pg_read3")
     p.load("pg_choice")
     p.test_a()
     p.when(.Z) { p =>
         for i in 0..3u64 { p.load_at("pg_book_bits",i); p.store_at("pg_read0",i) }
+        p.assign("pg_read3","run_version")
     }
     p.load("pg_choice")
     p.op([0x3C])
@@ -3106,17 +3107,17 @@ fn keys(mut p: pepper.sm83.Asm, end: u64, y: u64, keys: str) {
 
 fn book(mut p: pepper.sm83.Asm) {
     p.label("pg_book_page")
-    p.set("pg_count",10)
+    p.set("pg_count",11)
     p.call("pg_skin_combos")
     copy(mut p,"pg_buttons",2*16,TOP+39*16,2)
     p.a(91)
     cell(mut p,1,1,1)
     p.a(92)
     cell(mut p,2,1,1)
-    text(mut p,16,1,1,"/10")
-    selected(mut p,9)
+    text(mut p,16,1,1,"/11")
+    selected(mut p,10)
     p.when(.Z) { p =>
-        text(mut p,14,1,1,"10")
+        text(mut p,14,1,1,"11")
         text(mut p,1,3,1,"STYLE KILLS")
         p.a(pepper.knight_ui.glyph('x'))
         cell(mut p,17,3,4)
@@ -3130,11 +3131,9 @@ fn book(mut p: pepper.sm83.Asm) {
         text(mut p,1,15,0,"DOUBLE THE POINTS")
         p.ret()
     }
-    p.load("pg_choice")
-    p.add(2)
-    cell(mut p,15,1,1)
-    selected(mut p,8)
+    selected(mut p,9)
     p.when(.Z) { p =>
+        text(mut p,14,1,1,"10")
         text(mut p,1,3,1,"CHAIN")
         text(mut p,12,3,1,"BEST")
         p.a(pepper.knight_ui.glyph('x'))
@@ -3153,6 +3152,9 @@ fn book(mut p: pepper.sm83.Asm) {
         text(mut p,1,15,0,"2 KILLS OR A COMBO")
         p.ret()
     }
+    p.load("pg_choice")
+    p.add(2)
+    cell(mut p,15,1,1)
     p.set("pg_extra",1)
     copy(mut p,"ui_moves_low",0,PICS,72)
     copy(mut p,"ui_rack",48*16,PICS+72*16,6)
@@ -3162,13 +3164,17 @@ fn book(mut p: pepper.sm83.Asm) {
     p.set("pg_row",3)
     p.label("pg_entry")
     p.load("pg_i")
-    p.cp(23)
+    p.cp(27)
     p.ret_if(.NC)
+    // The last four are kept in the top half of `run_version`.
+    p.cp(23)
+    p.when(.NC) { p => p.add(5) }
     p.op([0x47,0xE6,7])
     get(mut p,"pg_masks")
     p.op([0x4F,0x78,0x0F,0x0F,0x0F,0xE6,3])
     p.op([0x47])
-    get(mut p,"pg_book_bits")
+    p.cp(3)
+    p.when_else(.Z,{ p => p.load("run_version") },{ p => get(mut p,"pg_book_bits") })
     p.op([0xA1,0x4F,0x78])
     get(mut p,"pg_read0")
     // 0 locked, 1 already seen, 2 first look. Mark only this leaf.

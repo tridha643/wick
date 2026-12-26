@@ -10,7 +10,8 @@ rd = lambda at, n, bank=tb: rom[bank * 0x4000 + at - 0x4000:][:n]
 sg = lambda b: b - 256 if b > 127 else b
 def put(c, row, ox, oy, left):
     """Front to back: the first sprite to colour a pixel keeps it."""
-    bank, lo, hi, n, sl, sh = row[:6]; tiles = rd(lo | hi << 8, n * 32, bank); assert (lo | hi << 8) % 16 == 0
+    bank, lo, hi, n, sl, sh = row[:6]; n &= 15;  # the top half says how many can wait
+    tiles = rd(lo | hi << 8, n * 32, bank); assert (lo | hi << 8) % 16 == 0
     for k in range(n):
         y, x, t, a = rd((sl | sh << 8) + k * 4, 4); y = (y + oy) & 255; x = (x + ox) & 255
         if left: x = (248 - x) & 255
@@ -64,4 +65,4 @@ for name, (hold, rides, pics) in KICKS.items():
             c = {}; put(c, row, 0, 0, left); w = {(int(yy) + y, int(xx) + x): ({'STEEL': 3, 'FIRE': 2}[pal], int(a[yy, xx])) for pal, a, x, y in reversed(pic) for yy, xx in zip(*np.nonzero(a))}
             assert c == ({(yy, -1 - xx): v for (yy, xx), v in w.items()} if left else w), (name, i, left); checked += 1
 assert list(rd(T['hero_kick_of'][0], len(A))) == [kick_row(KICK_OF[n]) if n in KICK_OF else 255 for n in A]
-print('pictures compared', checked, '| frames', len(E.order), '| animations', len(A), '| tile bytes', sum(rd(T[k][0] + i * s, 6)[3] * 32 for k, n_, s in (('hero_frames', len(E.order), 16), ('hero_flames', len(E.flames), 8), ('hero_blades', len(E.blades), 8), ('hero_guns', 3, 8), ('hero_arcs', len(E.arcs), 8)) for i in range(n_)))
+print('pictures compared', checked, '| frames', len(E.order), '| animations', len(A), '| tile bytes', sum(rd(T[k][0] + i * s, 6)[3] % 16 * 32 for k, n_, s in (('hero_frames', len(E.order), 16), ('hero_flames', len(E.flames), 8), ('hero_blades', len(E.blades), 8), ('hero_guns', 3, 8), ('hero_arcs', len(E.arcs), 8)) for i in range(n_)))

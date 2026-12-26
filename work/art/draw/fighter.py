@@ -217,6 +217,20 @@ f('bolt_3', torso=64, near=(-30, -118), far=(74, 18), arm=(-70, -64), off=(34, 8
 f('bolt_4', torso=62, near=(52, -76), far=(46, -46), arm=(-4, 40), off=(-20, 20), tail=((-127, 8), (-104, 8), (-126, 7)), look='mean', foot=(20, 0))
 f('bolt_5', torso=54, near=(98, 18), far=(-44, -62), arm=(26, 84), off=(-70, -50), tail=((-110, 8), (-126, 7), (-104, 6)), look='mean', foot=(0, 20))
 f('bolt_6', torso=45, near=(66, 24), far=(-34, -72), arm=(-30, 24), off=(20, 88), tail=((-112, 6), (-100, 6), (-116, 5)), foot=(0, 25))
+# HE HOLDS ON: a sprint in the same long bounds, flat along the floor. A whole stride in eight pictures of two frames, from the reach `bolt_4` was gathering for.
+SPRINT = [(92, 40), (64, 12), (10, -28), (-50, -56), (-76, -82), (-42, -124), (34, -88), (86, -16)]
+for i in range(8):
+    n, r = SPRINT[i], SPRINT[(i + 4) % 8]; sw = np.cos(i / 8 * 2 * np.pi); w = [15 * np.sin(i * np.pi / 2 - k * 1.3) for k in range(3)]
+    f(f'blaze_{i + 1}', torso=(62, 70, 68, 62)[i % 4], near=n, far=r, arm=(-24 - 52 * sw, 30 - 62 * sw), off=(-8 + 62 * sw, 56 + 44 * sw), lift=(1, 0, 0, 2)[i % 4],
+      tail=tuple((-113 + v, L) for v, L in zip(w, (9, 9, 8))), look='mean', foot=(30 if n[1] < -60 else 0, 30 if r[1] < -60 else 0))
+# Back the way he came. The skid below has thrown all he wears ahead of him; he turns under it, low on a braced leg with a hand down, and waits like a
+# runner on the line. Then he's thrown off that leg.
+for i in range(3):
+    w = [11 * np.sin(i * 2 * np.pi / 3 - k * 1.3) for k in range(3)]
+    f(f'brake_{i + 1}', torso=(6, 20, 24)[i], near=(-60, (-46, -54, -56)[i]), far=((44, -60), (62, -58), (64, -60))[i], arm=((-70, -104), (-78, -112), (-80, -116))[i], off=((60, 20), (34, 2), (32, 0))[i], x=-1,
+      tail=tuple(((-104, -92, -84)[i] + v, L) for v, L in zip(w, (9, 8, 7))), look='mean', foot=(-6, 0))
+f('veer_1', torso=14, near=(-60, -58), far=(52, -62), arm=(-80, -108), off=(20, 40), x=-2, tail=((-96, 9), (-84, 8), (-100, 8)), look='mean', foot=(-10, 10))
+f('veer_2', torso=40, near=(-66, -68), far=(84, -44), arm=(-40, -10), off=(80, 118), tail=((-112, 9), (-94, 9), (-110, 8)), look='mean', foot=(20, 0))
 # Nobody holding him to it, he stops: heels in, leaning back, and the coat goes on without him.
 f('skid_1', torso=-22, near=(62, -78), far=(74, 66), arm=(-70, -96), off=(96, 128), tail=((112, 7), (124, 7), (138, 6)), look='mean', foot=(-35, 0))
 f('skid_2', torso=-14, near=(50, -62), far=(62, 50), arm=(-56, -74), off=(72, 104), tail=((98, 7), (108, 7), (122, 6)), look='mean', foot=(-20, 0))
@@ -228,10 +242,24 @@ f('dash_3', torso=84, near=(-66, -92), far=(-90, -74), arm=(-60, -78), off=(94, 
 f('dash_4', torso=80, near=(-90, -78), far=(-62, -96), arm=(-64, -66), off=(88, 94), y=11, tail=((-128, 9), (-106, 9), (-136, 8)), look='mean', foot=(-30, -30))
 f('dash_5', torso=62, near=(-50, -100), far=(-14, -84), arm=(-66, -78), off=(60, 84), y=11, tail=((-114, 8), (-136, 8), (-108, 7)), look='mean', foot=(-10, 0))
 f('dash_6', torso=38, near=(-26, -78), far=(60, -36), arm=(-74, -66), off=(82, 100), y=11.5, tail=((-120, 7), (-110, 6), (-126, 6)), foot=(20, 10))
+# THE JUMP OUT OF A DASH goes along, not up: legs split like a hurdler's, a fist ahead, the coat straight out. Then the back leg comes through under him.
+f('leap_1', torso=56, near=(-56, -62), far=(94, -26), arm=(-70, -84), off=(84, 104), y=12, tail=((-120, 9), (-110, 9), (-116, 8)), look='mean', foot=(40, 10))
+f('leap_2', torso=60, near=(-74, -84), far=(100, 74), arm=(-78, -90), off=(88, 98), y=12, tail=((-116, 9), (-100, 9), (-112, 8)), look='mean', foot=(20, 0))
+f('leap_3', torso=62, near=(-80, -92), far=(98, 86), arm=(-84, -92), off=(92, 96), y=12, tail=((-106, 9), (-120, 9), (-98, 8)), look='mean', foot=(10, 0))
+f('leap_4', torso=58, near=(-72, -100), far=(94, 78), arm=(-76, -80), off=(86, 100), y=12, tail=((-114, 9), (-98, 9), (-116, 8)), look='mean', foot=(10, 0))
+for i in range(3):
+    w = [13 * np.sin(i * 2 * np.pi / 3 - k * 1.4) for k in range(3)]
+    f(f'glide_{i + 1}', torso=(46, 44, 42)[i], near=((-50, -112), (-44, -108), (-52, -104))[i], far=((84, 40), (80, 34), (82, 28))[i], arm=((-82, -100), (-88, -104), (-84, -96))[i], off=((74, 112), (70, 116), (66, 108))[i], y=12.5,
+      tail=tuple((-122 + v, L) for v, L in zip(w, (9, 9, 8))), look='mean', foot=(20, 0))
+# Over the top he swings both legs through to the front and sits back into it, like a long jumper, and the coat and the flame stay up where he was.
+SWING = [(36, (-16, -104), (88, 24), (-86, -104), (84, 116)), (26, (30, -76), (90, 40), (-94, -118), (92, 124)), (14, (64, -16), (92, 52), (-104, -134), (98, 132)),
+         (4, (80, 26), (94, 62), (-112, -146), (102, 138)), (-2, (76, 44), (90, 68), (-106, -140), (98, 132)), (0, (66, 40), (82, 58), (-98, -126), (92, 122))]
+for i, (t, n, r, a, o) in enumerate(SWING):
+    f(f'swing_{i + 1}', torso=t, near=n, far=r, arm=a, off=o, y=(12.5, 12.5, 12, 11.5, 11.5, 12)[i], tail=((-124 - 5 * i, 9), (-136 - 5 * i, 8), (-128 - 7 * i, 7)), look='mean', foot=(10 - 8 * i, 0 - 6 * i))
 def smear(n, k):
     """Speed pulls a picture out behind him: everything back of his hips is k times as long."""
     g = F[n]; X_ = np.arange(W) + .5 - CX; g.a = g.a[:, np.clip(np.floor(np.where(X_ < 0, X_ / k, X_) + CX), 0, W - 1).astype(int)]
-smear('bolt_1', 1.35); smear('dash_1', 1.3)
+smear('bolt_1', 1.35); smear('dash_1', 1.3); smear('leap_1', 1.2)
 # THE WALL, whose face is 5 px in front of him. The catch: a hand slaps it, he swings in and squashes against it, and settles leaning out.
 f('grip_1', torso=-12, near=(52, 10), far=(92, 40), arm=(-44, -24), off=(104, 124), y=12, x=-6, tail=((-84, 5), (-92, 5), (-100, 4)), look='mean', foot=(-60, -60))
 f('grip_2', torso=6, near=(70, -44), far=(112, -14), arm=(96, 128), off=(136, 166), y=9.5, x=-4.5, tail=((-10, 5), (24, 5), (50, 4)), look='shut', foot=(-60, -60))
@@ -313,7 +341,9 @@ A = dict(
     drive=('trail', 1, [('drive', 8)]), tuck=('lift', 1, [('tuck', 8)]), over=('float', 1, [('over', 8)]), open=('fall', 1, [('open', 8)]), flip=('flip', 0, held_for('flip', 1, 4, 2, 4, 3, 4, 4, 4)), unfurl=('float', 1, [('unfurl', 8)]), plunge=('plunge', 1, held_for('plunge', 1, 4, 2, 4)),
     skim=('splash', 0, held_for('skim', 1, 4, 2, 4, 3, 3, 4, 3)), steady=('calm', 0, [('land_3', 6)]), slam=('splash', 0, held_for('slam', 1, 6, 2, 8, 3, 6)),
     stream=('plunge', 1, held_for('stream', 1, 4, 2, 4, 3, 4)), dip=('land', 0, [('dip', 5), ('land_3', 3)]), skip=('land', 0, held_for('skim', 3, 4, 4, 4)),
-    sit=('calm', 1, held_for('sit', 1, 34, 2, 34)), melt=('duck', 0, held_for('melt', 1, 12, 2, 12, 3, 10, 4, 12, 5, 10)), melted=('out', 1, [('melt_6', 24)]))
+    sit=('calm', 1, held_for('sit', 1, 34, 2, 34)), melt=('duck', 0, held_for('melt', 1, 12, 2, 12, 3, 10, 4, 12, 5, 10)), melted=('out', 1, [('melt_6', 24)]),
+    blaze=('blaze', 1, [(f'blaze_{i}', 2) for i in range(1, 9)]), veer=('veer', 0, held_for('veer', 1, 2, 2, 2)), leap=('blaze', 0, held_for('leap', 1, 2, 2, 3, 3, 3, 4, 3)), glide=('blaze', 1, held_for('glide', 1, 3, 2, 3, 3, 3)),
+    brake=('lift', 1, held_for('brake', 1, 3, 2, 3, 3, 3, 2, 3)), swing=('lift', 0, held_for('swing', 1, 3, 2, 3, 3, 3)), reach=('plunge', 0, held_for('swing', 4, 3, 5, 3, 6, 3)))
 
 # Frames redrawn by hand where the rig's lines tangled: (left edge, picture standing on the floor line).
 REDRAWN = {
@@ -375,7 +405,7 @@ def mend(name, y, x, line):
     F[name].a[GY + y, CX + x:CX + x + len(line)] = rows(line)[0]
 mend('run_6', -12, -8, '13333133331331'); mend('run_6', -11, -7, '11131333331331')
 # On the ground nothing sinks below the floor line: soles are flat.
-AIRBORNE = ('rise', 'top', 'fall', 'air', 'down', 'bounce', 'fire_air', 'fire_down', 'dash', 'grip', 'cling', 'push', 'pull_1', 'pull_2', 'wings', 'hurt', 'take_off', 'drive', 'tuck', 'over', 'open', 'plunge', 'stream', 'flip', 'unfurl')
+AIRBORNE = ('rise', 'top', 'fall', 'air', 'down', 'bounce', 'fire_air', 'fire_down', 'dash', 'grip', 'cling', 'push', 'pull_1', 'pull_2', 'wings', 'hurt', 'take_off', 'drive', 'tuck', 'over', 'open', 'plunge', 'stream', 'flip', 'unfurl', 'leap', 'glide')
 for _k, _g in F.items():
     if not _k.startswith(AIRBORNE): _g.a[GY:] = 0
 
@@ -488,6 +518,7 @@ LINES = dict(kick=[((0, -1), (-4, -4), (-8, -1), (-10, 5)), ((0, -1), (-5, -4), 
              grip=[((0, -1), (-4, -5), (-9, -5), (-13, -3)), ((0, -1), (1, -5), (4, -8), (7, -9)), ((0, -1), (2, -6), (2, -11), (4, -16))],
              slide=[((0, -1), (-1, -7), (1, -13), (-1, -19)), ((0, -1), (1, -7), (-1, -13), (0, -20)), ((0, -1), (1, -6), (1, -13), (-2, -19)), ((0, -1), (-1, -6), (0, -13), (2, -19))],
              push=[((0, -1), (-3, -7), (-6, -9), (-10, -9)), ((0, -1), (-4, -3), (-8, 2), (-10, 8)), ((0, -1), (-5, -4), (-9, 1), (-11, 9)), ((0, -1), (-4, -5), (-9, -3), (-12, 5))],
+             veer=[((0, -1), (-3, -7), (-8, -11), (-13, -12)), ((0, -1), (-4, -5), (-8, -7), (-12, -6))],
              pull=[((0, -1), (-1, -5), (-3, -10), (-2, -14)), ((0, -1), (-3, -5), (-7, -7), (-11, -6)), ((0, -1), (-2, -6), (-6, -9), (-9, -12)), ((0, -1), (0, -6), (-1, -11), (0, -14))])
 WHIP = [((0, -1), (-6, -4), (-13, -4), (-20, -3)), ((0, -1), (-6, -4), (-13, -5), (-20, -3)), ((0, -1), (-5, -4), (-11, -5), (-18, -6)), ((0, -1), (-4, -5), (-9, -6), (-15, -6)), ((0, -1), (-4, -5), (-8, -7), (-12, -10)), ((0, -1), (-3, -6), (-6, -9), (-9, -13))]
 LEFT = [((-20, -8, 5), (-13, -9, 3), (-20, 0, 2)), ((-20, -7, 3), (-15, -10, 4), (-18, 0, 1)), ((-20, -9, 4), (-14, -10, 2), (-19, -3, 1)), ((-17, -10, 3), (-11, -11, 2), (-17, -3, 1)), ((-15, -13, 2), (-9, -14, 2), (-13, -7, 1)), ((-11, -17, 2), (-6, -17, 1), (-10, -10, 1))]
@@ -498,6 +529,16 @@ def streak(i, size):
         for r, n, c in ((0, w, 2 if w > 1 else 1), (1, w - 2, 1)):
             if n > 0: b[py + r + 32, px + 34:px + 34 + n] = c
     if size == 4: b[b == 1] = 2
+    ys, xs = np.nonzero(b); return b[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()) - 34, int(ys.min()) - 32
+def blaze(i, size):
+    """The long dash's flame: as flat and longer, with a wave running back along it, and a piece torn off its end each time round."""
+    a, x, y = tongue([(0, -1), *((-7.6 * k, -3.6 + .9 * k * np.sin(i * np.pi / 2 - k * 1.5)) for k in (1, 2, 3))], 3.4 * (1 if size < 4 else 1.3), min(size, 3), .5 if size < 4 else .62); b = np.zeros((44, 40), np.uint8)
+    x0 = x + 34; cut = max(0, 13 - x0); b[y + 32:y + 32 + a.shape[0], x0 + cut:x0 + a.shape[1]] = a[:, cut:]
+    for px, py, w in (((-21, -8, 4), (-18, -1, 3)), ((-21, -8, 3), (-20, -1, 3)), ((-19, -9, 4), (-21, -2, 2)), ((-21, -10, 3), (-17, -2, 3)))[i][:max(0, 2 * size - 4)]:
+        b[py + 32, px + 34:px + 34 + w] = 2; b[py + 33, px + 35:px + 34 + w] = 1
+    if size == 4: b[b == 1] = 2
+    b[:, :np.nonzero(b.any(0))[0][-1] - 23] = 0                                # three sprites
+    b[32:] = 0                                                              # clear of his shoulders
     ys, xs = np.nonzero(b); return b[ys.min():ys.max() + 1, xs.min():xs.max() + 1], int(xs.min()) - 34, int(ys.min()) - 32
 def wheel(i, size):
     """The flip's flame: his head goes round and it follows along the same circle."""
@@ -510,11 +551,11 @@ def flame_root(n):
     g = F[n]
     if g.look and g.look.startswith('spin'): return g.head[0]
     _, hx, hy = head_of(g); return hx + (5 if g.head[1] > 9 else 4), hy + (3 if g.look == 'out' else 0)
-GIRTH = dict(kick=3.1, trail=3., lift=3.1, float=3.2, plunge=3.1, grip=3.1, slide=3.1, push=3.1, pull=3.1)
-LAG = {m: (lambda i, size, m=m: tongue(LINES[m][i], GIRTH[m], size)) for m in LINES} | {'flip': wheel, 'streak': streak}
-for _m, _hold in dict(kick=2, trail=4, lift=4, float=4, plunge=3, grip=3, slide=3, push=3, pull=3).items(): MOODS[_m] = ([0] * len(LINES[_m]), _hold)
+GIRTH = dict(kick=3.1, trail=3., lift=3.1, float=3.2, plunge=3.1, grip=3.1, slide=3.1, push=3.1, pull=3.1, veer=3.3)
+LAG = {m: (lambda i, size, m=m: tongue(LINES[m][i], GIRTH[m], size)) for m in LINES} | {'flip': wheel, 'streak': streak, 'blaze': blaze}
+for _m, _hold in dict(kick=2, trail=4, lift=4, float=4, plunge=3, grip=3, slide=3, push=3, pull=3, veer=2).items(): MOODS[_m] = ([0] * len(LINES[_m]), _hold)
 MOODS['splash'] = ([(0, .45, 1.6, 0), (0, .7, 1.3, 0), (-1, 1.3, .85, .3), (.6, 1.12, .95, 0), (0, .96, 1, 0)], 4)     # squashed flat, then it springs up past its height
-MOODS['flip'] = ([0] * 4, 4); MOODS['streak'] = ([0] * 6, 2)
+MOODS['flip'] = ([0] * 4, 4); MOODS['streak'] = ([0] * 6, 2); MOODS['blaze'] = ([0] * 4, 2)
 
 def parts(name, fl, look='plain', arc_=None):
     """Every sprite layer of a frame, front to back: (what, pixels, x, y from the feet, palette)."""
@@ -579,10 +620,11 @@ for _n in F:
 
 def shape_of(n, x0, x1):
     """His silhouette with its flame, between two columns, in the kicks' own field."""
-    m = np.zeros((2 * KICK_MID,) * 2, bool); mood = next(v[0] for v in A.values() if any(q == n for q, _ in v[2])); i = int(n[-1]) - 1
+    m = np.zeros((2 * KICK_MID,) * 2, bool); mood = next(v[0] for v in A.values() if any(q == n for q, _ in v[2])); i = (int(n[-1]) - 1) % len(MOODS[mood][0])
     a, x, y = LAG[mood](i, 3); fx, fy = flame_root(n)
     for a, x, y in [(a, fx + x, fy + y)] + [(a, x, y) for w, a, x, y, _ in parts(n, None) if w in ('body', 'head')]:
         for j, k in np.argwhere(a):
             if x0 <= x + k < x1 and -KICK_MID <= y + j < -9: m[y + j + KICK_MID, x + k + KICK_MID] = 1
     return m
-KICKS |= dash_kicks([(shape_of('bolt_1', 2, 18), 0, 0), (shape_of('bolt_3', 1, 17), 13, 3), (shape_of('bolt_6', -2, 14), 29, 6)])
+KICKS |= dash_kicks([(shape_of('bolt_1', 2, 18), 0, 0), (shape_of('bolt_3', 1, 17), 13, 3), (shape_of('bolt_6', -2, 14), 29, 6)],
+                    [(shape_of('bolt_3', 1, 17), -21, -1), (shape_of('blaze_1', 1, 17), 2, 2), (shape_of('blaze_4', 1, 17), 22, 5), (shape_of('blaze_7', 1, 17), 40, 8)])

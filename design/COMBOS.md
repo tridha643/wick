@@ -38,6 +38,15 @@ A move counts when it hits something (a roll counts when it passes through a cre
 | **BOWLING** | one thrown body hits 2 or more | +40 |
 | **CURTAIN CALL** | a finisher after 4 different moves in one string | +100 and a flare |
 
+## Out of a dash
+A dash counts for as long as he's in it and 16 frames after.
+| Name | Moves | Pays |
+|---|---|---|
+| **SKEWER** | dash, and one slash hits two | +30 |
+| **LEAPFROG** | dash, jump, and hit something in the air. Once a leap | +20 |
+| **PARTING SHOT** | dash, turn round and shoot what's behind, within 60 frames. Once a dash | +30 |
+| **WILDFIRE** | a kill out of one dash, then a kill out of a new one | +50 |
+
 ## One signature for each blade
 Shown as a bigger stamp in the weapon's colour. It ends in a special hit that counts as critical.
 | Blade | Moves | Special end |
@@ -73,4 +82,4 @@ At WICKED the music adds its drum layer until the chain ends. His flame always s
 - Combos never change how far the hero can move, so rooms stay proven.
 
 ## Building it
-Every landed move writes one code into a ring of the last 6, with its frame. After each, one routine compares the ring's end with a table of rows: moves, extra condition, name, bonus, weapon. Longest match wins, and DANCE beats the shorter combos inside it. One match a move. Everything is data, so more combos are only rows. Saved: 23 bits for the book.
+Every landed move writes one code into a ring of the last 6, with its frame. After each, one routine compares the ring's end with a table of rows: moves, extra condition, name, bonus, weapon. Longest match wins, and DANCE beats the shorter combos inside it. One match a move. Everything is data, so more combos are only rows. Saved: 27 bits for the book. The last four are the top half of `run_version`, so old saves still load.

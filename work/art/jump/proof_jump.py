@@ -82,7 +82,7 @@ def held_for(g,keys):
     return log,o
 def the_dash_never_freezes():
     "a new drawing every two frames on the ground and in the air, three in the skid, from the frame he starts to move"
-    for name,ab,first,after,anims,least in (('ground, let go',0,[],[R]*2+[N]*30,('bolt','skid'),9),('ground, held',0,[],[R]*30,('bolt',),6),('air',1,[A]*14,[R]*30,('dash',),6)):
+    for name,ab,first,after,anims,least in (('ground, let go',0,[],[R]*2+[N]*30,('bolt','skid'),9),('ground, held',0,[],[R]*40,('bolt','blaze'),12),('air',1,[A]*14,[R]*30,('dash',),6)):
         g=yard((13,40,160),ab); play(g,first+TAP); x=g.r('px'); log,o=held_for(g,after); mine=[(a,n) for a,n in o if a[0] in anims]; print('   ',name,[(a[0],n) for a,n in mine])
         at=next(i for i,l in enumerate(log) if l[2]); assert log[at][0]==anims[0] and log[at][3],('at once, with its kick',log[at]); assert max(n for _,n in mine)<=3 and len({a for a,_ in mine})==len(mine)>=least,mine
         left=[l[4] for l in log if l[0]==anims[0]]; assert len(set(left))==1,'what he leaves stays where he left it'; names=[a[0] for a,_ in o]
@@ -91,10 +91,10 @@ def the_dash_never_freezes():
 def anything_cuts_the_dash_and_the_skid():
     "and as soon as they'd cut in on him standing still"
     quick={}
-    for keys,want in ((('a',),('take_off',)),(('b',),('slash','quick','thrust')),(('right',),('run','bolt'))): g=yard((13,40,160)); quick[want]=next(i for i,(q,*_) in enumerate(play(g,[keys]*6)) if q.startswith(want))
+    for keys,want in ((('a',),('take_off','leap')),(('b',),('slash','quick','thrust')),(('right',),('run','bolt','blaze'))): g=yard((13,40,160)); quick[want]=next(i for i,(q,*_) in enumerate(play(g,[keys]*6)) if q.startswith(want))
     print('   frames from the button to the move',list(quick.values()))
     for d in range(1,22,2):
-        for keys,want in ((('a',),('take_off',)),(('b',),('slash','quick','thrust')),(('right',),('run','bolt'))):
+        for keys,want in ((('a',),('take_off','leap')),(('b',),('slash','quick','thrust')),(('right',),('run','bolt','blaze'))):
             g=yard((13,40,160)); play(g,TAP); play(g,([R]*2+[N]*30)[:d]); was=AN[g.r('anim_now')]; s=[a for a,*_ in play(g,[keys]*(3 if keys==('b',) else 2))]
             assert any(a.startswith(want) for a in s),(d,was,keys,s)
             if was=='skid': assert next(i for i,q in enumerate(s) if q.startswith(want))==quick[want],(d,keys,s)
@@ -108,12 +108,13 @@ def ghosts_only_where_he_has_been():
                 for x in range(16):
                     solid=y==12 and not (cells and cells(x)) or name=='wall' and y<12 and (x*16>x0+18 if step>0 else x*16+16<x0-18); g.w('cells',0x80 if solid else 0,y*16+x)
             g.w('px',x0); g.w('vy',0); g.step(6); play(g,[(side,)]*3+[N]*3); seen=0
-            for f in range(30):
+            for f in range(38):
                 g.hold(*(then if then and f>3 else (side,))); g.clear(); g.step(1)
-                if g.r('kick_left') and AN[g.r('anim_now')] in ('bolt','run','over','open','take_off','drive','rise','top','tuck','idle'):
+                if g.r('kick_left') and AN[g.r('anim_now')] in ('bolt','blaze','run','over','open','take_off','drive','rise','top','tuck','idle'):
                     row=g.r('kick_row')-BOLT
-                    if 0<=row<20: seen=max(seen,row%10+1); at={3:13,6:29}.get(row%10,0); assert (g.r('px')-g.r('kick_x'))*step>=at-6,(side,name,f,row,g.r('px'),g.r('kick_x'))
-            print('   ',side,name,'pictures shown',seen); assert (seen==10)==(name=='whole'),(name,seen)
+                    n=row%10 if row<20 else row-10                          # held on, the next kick has twelve more
+                    if 0<=row<32: seen=max(seen,n+1); at={3:13,6:29,14:26,18:48}.get(n,0); assert (g.r('px')-g.r('kick_x'))*step>=at-6,(side,name,f,row,g.r('px'),g.r('kick_x'))
+            print('   ',side,name,'pictures shown',seen); assert (seen==22)==(name=='whole'),(name,seen)
 def slash_roll_and_shot_cut_in_at_once():
     JUMPS=[A]*20+[N]*2+[A]*22+[N]*30; shots=0
     for at in range(2,64,4):                                                     # a slash anywhere in both jumps, and the button held on until he shoots
@@ -183,6 +184,6 @@ if __name__=='__main__':
     if sys.argv[1:2]==['--trace']: trace((int(sys.argv[2]),sys.argv[3])); sys.exit()
     from multiprocessing import Pool
     bad=0
-    with Pool(3) as p:
+    with Pool(int(os.environ.get("JOBS",3))) as p:
         for n,r,o in p.imap(go,range(len(T)+(len(sys.argv)>1))): print(r[:4],n,r[5:]); print(o,end=''); bad+=r!='PASS'
     print('failed:',bad); sys.exit(bad>0)

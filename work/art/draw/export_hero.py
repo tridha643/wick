@@ -91,7 +91,7 @@ def flame_at(n):
     g = F[n]
     if n.startswith('roll'): return 0, 0
     return flame_root(n)
-def others(n):
+def others(n, dust=True):
     """Line counts of everything drawn over or under this frame, for each way it is seen."""
     out = []
     for mood, arc_, kick in shows[n]:
@@ -101,7 +101,7 @@ def others(n):
         if arc_: l = l + line_of(arcs[arc_][3][pick_arc[arc_]])
         else:
             for w, (hx, hy), _ in held_of(n): l = l + line_of(w, hy)
-        for q in kicks[kick[:2]] if kick else (): l = l + line_of(q[4], kick[2])
+        for q in kicks[kick[:2]] if kick and dust else (): l = l + line_of(q[4], kick[2])
         out.append(l)
     return out
 def best(n, tries=10):
@@ -148,6 +148,17 @@ for n in FIT:                                                         # then sli
     assert len(spots_) == len(ls[at][4]), n
     ls = ls[:at] + [(*ls[at][:4], spots_)] + ls[at + 1:]; most_ = max(int((sum(line_of(l[4]) for l in ls) + r).max()) for r in others(n)); assert most_ <= most, (n, most_, most)
     frames[n] = ((most_, count), ls)
+# In a crowd six of him a line go before the creatures. More than that is the outer end of his coat, which waits: the last so many of a body's sprites.
+loose = {}
+for n in order:
+    ls = frames[n][1]; at = next(i for i, l in enumerate(ls) if l[0] == 'body'); own = list(ls[at][4]); late = []; rest = sum((line_of(l[4]) for l in ls), np.zeros(160, int))
+    rest = max((rest + r for r in others(n, False)), key=lambda l: (l.max(), l.sum()))
+    while rest.max() > 6:
+        far = [w for w in own if w[0] + 8 <= -4 and line_of([w])[rest == rest.max()].any()]
+        if not far: break
+        w = min(far); own.remove(w); late.insert(0, w); rest = rest - line_of([w])
+    loose[n] = len(late); ls[at] = (*ls[at][:4], own + late)
+print('coat that waits:', {n: k for n, k in loose.items() if k})
 worst = {n: b[0] for n, b in frames.items() if b[0][0] > 5}
 print('over 5 a line:', worst)
 print('most sprites in a frame:', max(b[0][1] for b in frames.values()), 'sprites in all:', sum(b[0][1] for b in frames.values()))
@@ -174,7 +185,7 @@ for n in order:
     h = held_of(n); fl = flame_at(n)
     if h and g.aim is None and not gun_of(n): h = [(0, 0, 'NONE')] + h          # only the far hand holds something
     hold = f'({g.hand[0]}, {g.hand[1]}), {h[0][2] if h else "NONE"}, ({g.palm[0]}, {g.palm[1]}), {h[1][2] if len(h) > 1 else "NONE"}'
-    fr.append(f'        frame("{n}", [{", ".join(ps)}],\n            {f"({fl[0]}, {fl[1]})" if fl else "NO_FLAME"}, {hold}, ({g.neck[0]}, {g.neck[1]})),')
+    fr.append(f'        frame("{n}", [{", ".join(ps)}],\n            {f"({fl[0]}, {fl[1]})" if fl else "NO_FLAME"}, {hold}, ({g.neck[0]}, {g.neck[1]}), {loose[n]}),')
 fb = []
 for m in MOODS:
     for i in range(len(MOODS[m][0])):
@@ -288,7 +299,8 @@ fn look(body: str, x: i64, y: i64, head: str, head_x: i64, head_y: i64) -> Look 
 """]
 names = {}; call = {o: o.replace(' ', '_') for o in DRESS}
 for k, v in HEAD.items(): const(f'HEAD_{k.upper()}', crop(v)[0])          # the heads nothing covers
-for o in DRESS:
+FITTED = set(order) <= set(FIT)                                         # not until fit.py has seen every pose
+for o in DRESS if FITTED else ():
     out.append(f'// ---- {o} ----\n'); looks = []
     for n in order:
         body, (h, hx, hy) = dressed(n, o, FIT[n].get(o, (0, 1.)), fit.room_of(FIT[n]['spots'])); b, x, y = crop(body)
@@ -297,4 +309,4 @@ for o in DRESS:
         looks.append(f'        look({const(f"{call[o].upper()}_{n.upper()}", b)}, {x - CX}, {y - GY}, {head}),')
     out.append(f'fn {call[o]}() -> Vec<Look> {{\n    [\n' + nl.join(looks) + '\n    ]\n}\n')
 out.append('/// By the number of the outfit; the black suit, 0, is in `knight_hero`.\npub fn looks(outfit: u64) -> Vec<Look> {\n    assert outfit > 0 && outfit <= 5\n    ' + ' else '.join(f'if outfit == {i + 1} {{ {call[o]}() }}' for i, o in enumerate(list(DRESS)[:-1])) + f' else {{ {call[list(DRESS)[-1]]}() }}\n}}\n')
-if FIT: open('../knight_outfits.blood', 'w').write('\n'.join(out))
+if FITTED: open('../knight_outfits.blood', 'w').write('\n'.join(out))

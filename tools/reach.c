@@ -15,7 +15,7 @@
 typedef unsigned char u8;
 enum { AIR, LEDGE, HAZARD, WATER, STICKY, ROCK, SLICK };
 enum { LOW = 4096, CLING = 8192, EXIT = CLING + 131072, NODES = EXIT + 4 };
-enum { DASH = 1, HOLD = 2, WINGS = 4 };
+enum { DASH = 1, HOLD = 2, WINGS = 4, SHORT = 8 };
 enum { LEFT, RIGHT, UP, DOWN };
 
 // In the pocket check he can finish a roll already in progress but cannot start another.
@@ -368,15 +368,65 @@ static int pogo_below(int px, int py) {
     }
     return 0;
 }
+// Out of a dash on the ground he leaps faster than he runs, which is the one thing the steps above can't say. So the fast
+// part is played frame by frame: `speed` in sixteenths comes down by 2 a frame to the kill rush's. Each frame is handed to
+// the flood too, and may let go of the jump, bounce or beat his wings, which keeps the speed. A room with something meant
+// for the dash's gift is SHORT for whoever hasn't got it: there a leap spends the jump in the air, and
+// a bounce its speed.
+enum { LEAP = -52, LEAP_SPEED = 60 };
+static u8 rushed[1 << 26];
+static int open_at(int x, int y) {
+    return x >= 0 && x <= (W - 1) * 16 && fits(x, y, 0) && at(x + 5, y + 13) != HAZARD && at(x + 10, y + 13) != HAZARD
+        && at(x + 5, y) != HAZARD && at(x + 10, y) != HAZARD;
+}
+static void rush(int fx, int y, int vy, int speed, int used, int d) {
+    enum { TOP = 25 };
+    while (speed > TOP) {
+        int px = fx >> 4, py = y >> 4;
+        unsigned id = px | py << 8 | (vy + 64) / 4 << 16 | (speed - TOP) / 5 << 21 | (used / 2) << 24;
+        if (rushed[id] & (d > 0 ? 1 : 2)) return;
+        rushed[id] |= d > 0 ? 1 : 2;
+        for (int i = 0; i <= (stride == 1); i++) push(used, k_of(px) + i * d, y, vy);
+        if (used / 2 < 1 + !!(can & WINGS)) rush(fx, y, -61, speed, used + 2, d);
+        if (vy >= 0 && !(can & SHORT) && pogo_below(px, py)) rush(fx, y, -50, speed, 0, d);
+        if (vy < 0) rush(fx, y, vy + 5 > 0 ? 0 : vy + 5, speed, used, d);
+        for (int to = fx + d * speed; fx >> 4 != to >> 4; fx += 16 * d) {
+            int x = (fx >> 4) + d;
+            if (x <= 0) got(EXIT + LEFT);
+            if (x >= (W - 1) * 16 - 1) got(EXIT + RIGHT);
+            if (!open_at(x, y >> 4)) return;
+        }
+        fx = (fx & ~15) + ((fx + d * speed) & 15);
+        speed -= 2;
+        vy += 3; if (vy > 40) vy = 40;
+        for (int left = abs(vy); left > 0; left--) {
+            int x = fx >> 4;
+            if (vy > 0 && !(y & 15) && feet(x, y >> 4)) { got((y >> 8 << 8) | x); return; }
+            if (y >> 4 >= (H - 1) * 16) { got(EXIT + DOWN); return; }
+            if (vy < 0 && y >> 4 < 6) { got(EXIT + UP); return; }
+            if (vy < 0 && !(y & 15) && head_blocked(x, y >> 4, 0)) {
+                push(used, k_of(x), y, 0);  // a bump costs him the speed
+                // A corner that only just clips slips past, up to 4 px either way.
+                int l = solid(x + 4, (y >> 4) - 7), r = solid(x + 11, (y >> 4) - 7), n = l ? 16 - ((x + 3) & 15) : ((x + 12) & 15) + 1;
+                if ((l && r) || n > 4) return;
+                fx += l ? n * 16 : -n * 16;
+            }
+            y += vy > 0 ? 1 : -1;
+            if (!(y & 15) && !open_at(x, y >> 4)) return;
+        }
+    }
+}
 static void ground(int n, int hop) {
     int px = n & 255, py = (n >> 8 & 15) * 16, low = n >= LOW;
     if (!low) for (int k = k_of(px), once = 1; once; once = 0) {
         push(0, k, py * 16, hop); 
+        for (int d = -1; d <= 1 && hop == -61; d += 2) rush(px * 16, py * 16, LEAP, LEAP_SPEED, can & SHORT ? 2 : 0, d);
         if (feet(px, py) == 1) push(0, k, py * 16 + 16, 0);
         for (int d = -1; d <= 1; d += 2) if (!side_blocked(px, py, d, 0) && !feet(px + d, py))
             for (int j = 0; j <= 8; j++) {
                 int q = k + d * j * stride; if (q < 0 || q >= STEPS || !fits(px_of(q), py, 0)) break;
                 push(0, q, py * 16 + 3 * j * (j + 1) / 2, hop == -61 ? hop : 0);
+                if (hop == -61) rush(px_of(q) * 16, py * 16 + 3 * j * (j + 1) / 2, LEAP, LEAP_SPEED, can & SHORT ? 2 : 0, d);
             }
     }
     tick++; cur_n = 0; walk(n);
@@ -405,7 +455,7 @@ void flood(const int *starts, int n, int drop_px, int drop_py, int drop_vy, u8 *
     if (!ring) ring = malloc(sizeof(Air) * RING);
     gen_seen = seen; gen_a = gen_z = 0;
     for (int hop = -64; hop <= -61; hop += 3) {
-        memset(best, 0, sizeof best); head = tail = 0; gen_a = 0; gen_z = 0;
+        memset(best, 0, sizeof best); memset(rushed, 0, sizeof rushed); head = tail = 0; gen_a = 0; gen_z = 0;
         for (int i = 0; i < NODES; i++) if (seen[i]) gen_q[gen_z++] = i;
         for (int i = 0; i < n; i++) got(starts[i]);
         if (drop_px >= 0) push(0, k_of(drop_px), drop_py * 16, drop_vy);

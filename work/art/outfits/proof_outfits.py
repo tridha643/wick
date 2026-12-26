@@ -7,7 +7,7 @@ OUT=('black suit','plain wax','beeswax','bell ringer','moth cloak','burnt out');
 ROM=open(ROOT+'.gbc','rb').read(); sg=lambda b: b-256 if b>127 else b; ART=open(W+'/knight_art.blood').read()
 FIRST=0x8000+16*int(re.search(r'HERO_TILES: \[u8; \d+\] = \[([\d, ]+)\]',ART)[1].split(',')[4])    # where his pose's tiles go in the picture chip
 def rd(bank,at,n): i=bank*0x4000+at%0x4000; return ROM[i:i+n]
-def frame(i): return rd(BANK['hero_frames'],SYM['hero_frames']+i*16,16)
+def frame(i): r=bytearray(rd(BANK['hero_frames'],SYM['hero_frames']+i*16,16)); r[3]&=15; return r                 # its top half says how many can wait
 def tiles_of(i,o): r=frame(i); return rd(r[0]+o*BANKS,r[1]|r[2]<<8,r[3]*32)
 def picture(sprites,tiles):
     "what sprites show, front to back: {(y, x): (palette, colour)}"
@@ -70,7 +70,7 @@ def dressed_room(g,rows,x,y,gifts):
     for n,v in dict(stagger=0,push=0,abilities=gifts,masks=4,px=x,py=y,vy=0,inv=0,seed=77,outfit=g.r('outfit')).items(): g.w(n,v)
     g.step(2); return g
 def the_outfit_changes_nothing_else():
-    with Pool(3) as p: runs={(m,o):q for m,o,*q in p.imap_unordered(run,[(m,o) for m in PLAY for o in range(6)])}
+    with Pool(int(os.environ.get("JOBS",3))) as p: runs={(m,o):q for m,o,*q in p.imap_unordered(run,[(m,o) for m in PLAY for o in range(6)])}
     seen=set(); other=Counter()
     for m in PLAY:
         oam,ram,s,most=runs[m,0]; seen|=s

@@ -50,14 +50,25 @@ Measured with `work/engine/tools/ledge.py`. Air frames and distance read about 1
 - Leaving the ground ends it at run speed, so it adds nothing to a jump. In a gap too low to stand in, it keeps rolling, and turns round at a dead end.
 - Smashes breakable cells. Spikes and hot wax still hurt.
 
-## Air dash (off in the slice, bit 1 of `abilities`)
-- 12 frames at 3 or 4 px a frame, level. Once per airtime.
+## Dash
+- **Tapped:** the same side twice. 12 frames, 42 px: 6 6 5 4 4 3 3 3 2 2 2 2. 16 frames' rest.
+- **Held:** keep the second tap down and it goes on: 6 6 5 4 4 3 3 3, then 4 for 8 frames and 3 for 8. 24 frames, 90 px. Letting go ends it at once. It leaves him at 45/16, which comes down to his run by 3/16 a frame.
+- **In the air** (bit 1 of `abilities`) it's always the short one, once until he lands.
+- **Leap:** a jump in the dash, or up to 8 frames after it with the side still held. Take-off -52 (0xCC), 60/16 a frame, less 2/16 each frame. 34 frames, 70 px far, 26 px high. Over a gap that's 5 cells, and 8 with the jump in the air. A plain run clears 4 and 6, the old dash 4 and 7. A jump in the air keeps what speed is left.
+- **Back the other way** needs no rest. From the first tap back he has turned round and slides on for about 5 px, slowing by 7/16 a frame. The second tap throws him off the other way.
+- **Everything cuts it** on the frame after the press: jump, slash, roll, the dash back. A slash slides on at 45/16.
+- **A kill** clears the rest, and gives the one in the air back.
+- **A lip:** in the air it goes up over the last 6 px of a step and on. **A corner:** in a leap, while rising and still fast, his head slips past up to 4 px of a block's edge, unless he steers into it.
+- **Rooms with something meant for the gift** (`room_gated`, from `knight_pool.asks_for`): until he has it, a leap there spends the jump in the air, and a bounce its speed. Without that it opened eight of them. `tools/reach.c` knows this as `SHORT`.
+- **On a full line** six sprites of him go first, then two creatures, then the end of his coat, the other creatures, and last his ghosts and dust. In a dash through six, none is cut for more than 2 frames.
+- **For other code:** he's dashing while `dash_time` isn't 0. It never goes up in one dash, and waits at 4 during the long part. `dash_long` is what's left of that part, `dash_dir` the side (0 right), `dash_n` changes once a dash, and `dash_out` stays above 0 for 16 frames after. `cut_dash` is how a blow ends it.
+- Proofs: `work/art/jump/proof_dash.py`.
 
 ## Easier jumping (decided 2026-12-26, replaces older numbers and words everywhere)
 - **Double jump from the start.** One more jump in the air at -50, always, with no ability bit. Any A press in the air does it, Down held or not, unless it's a dash.
 - **Bit 4, the Cistern's gift, is now a second flap:** two jumps in the air instead of one. Name, art, sound and shrine stay. Whatever gave the wings back gives back all of them.
 - **Letting go cuts less:** gravity 5 instead of 7 after release. Take-off stays -61 and gravity 3 while held, so a full jump is still 36 px.
-- **Ledge lift:** in the air, pushing towards a wall with the feet at most 8 px below its top (6 missed the goal below by one frame at 24 px) and room to stand there, he's set on top. Rising or falling. Not onto spikes, hot wax or a one-way ledge's side, and not while rolling, dashing or staggered.
+- **Ledge lift:** in the air, pushing towards a wall with the feet at most 8 px below its top (6 missed the goal below by one frame at 24 px) and room to stand there, he's set on top. Rising or falling. Not onto spikes, hot wax or a one-way ledge's side, and not while rolling or staggered. In a dash, at most 6 px.
 - **Coyote 8 frames, jump buffer 8 frames.**
 - **A press just before landing isn't wasted:** falling with floor at most 8 px below the feet, A waits for the landing and gives a full jump, not the air jump.
 - Goal, measured on the ROM: a 100 ms press gets onto a 2-cell ledge from every distance from 0 to 24 px.

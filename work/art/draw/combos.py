@@ -36,7 +36,8 @@ M = {k: i for i, k in enumerate(MOVES_)}
 BOOK = [('TRIPLE', 10, 'slash slash slash'), ('BEHIND YOU', 20, 'roll slash'), ('UPPERCUT', 20, 'slash slash up'), ('JUGGLE', 30, 'throw slash slash'), ('HANGTIME', 30, 'jump slash slash slash'), ('PINBALL', 40, 'bounce bounce bounce'),
         ('DRIVE-BY', 20, 'run shoot shoot shoot'), ('SKEET', 30, 'up shoot'), ('NO LOOK', 40, 'slash turn shoot'), ('RAIN', 30, 'jump shoot_down shoot_down shoot_down'), ('ONE TWO BANG', 20, 'slash slash shoot'), ('DOUBLE TAP', 20, 'shoot shoot slash'),
         ('DANCE', 50, 'roll slash shoot roll'), ('BOWLING', 40, 'throw throw throw'), ('CURTAIN CALL', 100, 'slash shoot roll up finish'),
-        ('PIN', 0, 'roll slash slash slash'), ('TWIN NEEDLES', 0, 'slash slash slash slash slash up'), ('MATCH SPEAR', 0, 'slash slash roll slash'), ('SCISSORS', 0, 'roll slash slash'), ('FISHHOOK', 0, 'slash up shoot'), ('THORN WHIP', 0, 'slash up down'), ('BELL HAMMER', 0, 'down slash'), ("SNUFFER'S CAP", 0, 'slash slash down')]
+        ('PIN', 0, 'roll slash slash slash'), ('TWIN NEEDLES', 0, 'slash slash slash slash slash up'), ('MATCH SPEAR', 0, 'slash slash roll slash'), ('SCISSORS', 0, 'roll slash slash'), ('FISHHOOK', 0, 'slash up shoot'), ('THORN WHIP', 0, 'slash up down'), ('BELL HAMMER', 0, 'down slash'), ("SNUFFER'S CAP", 0, 'slash slash down'),
+        ('SKEWER', 30, 'run slash slash'), ('WILDFIRE', 50, 'run finish run finish'), ('LEAPFROG', 20, 'run jump slash'), ('PARTING SHOT', 30, 'run turn shoot')]
 QUERY = np.where(plinth_icon('unknown')[0] > 0, plinth_icon('unknown')[0], 0)
 def book_page(done=None, first=0, at=0, fresh=()):
     """Five combos a page: name and what it pays, its moves under them. Until it's done only its first move shows."""
