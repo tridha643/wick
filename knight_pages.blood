@@ -613,12 +613,9 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         if name=="mirror" {
             for x in 0..20u64 { plane.items.set(13*32+x,0); plane.items.set(13*32+x+0x300,1) }
         }
-        if name=="dawn" {
-            for x in 0..20u64 { plane.items.set(11*32+x,0); plane.items.set(11*32+x+0x300,0) }
-        }
         if name=="credits" {
-            // Shift the first three lines up, away from GAME BOY COLOR.
-            for y in [8u64,10,12] {
+            // Keep each line two rows from the next, including the prompt.
+            for y in [8u64,10,12,16] {
                 for x in 2..18u64 {
                     for side in [0u64,0x300] {
                         let k = y*32+x+side
@@ -631,7 +628,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
         }
         if name=="credits" {
             let tile = 52u8
-            for place in [(9u64,14u64),(11,8),(16,12)] {
+            for place in [(9u64,14u64),(11,8),(15,12)] {
                 let start = 32*place.0+(20-place.1)/2
                 let ink = plane[start+0x300]
                 for j in 0..place.1 {
@@ -3068,7 +3065,7 @@ fn portraits(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 
-    // A coat notice replaces the bank on death, and the last line at dawn.
+    // A coat notice replaces the bank on death and the percentage at dawn.
     p.label("pg_notice")
     p.op([0x47])
     for j in 1..COATS.len() {
@@ -3079,7 +3076,8 @@ fn portraits(mut p: pepper.sm83.Asm) {
             p.load("pg_id")
             p.cp(DEATH)
             p.when(.Z) { p => text(mut p,1,14,4,"NEW: ${COATS[i]}"); p.ret() }
-            center(mut p,FOOT,4,if COATS[i].len()%2==0 { "NEW ${COATS[i]}" } else { "NEW: ${COATS[i]}" })
+            text(mut p,1,14,3,"NEW")
+            text(mut p,19-COATS[i].len(),14,1,COATS[i])
             p.ret()
         }
     }
@@ -3147,9 +3145,17 @@ fn portraits(mut p: pepper.sm83.Asm) {
 
     p.label("pg_ending")
     p.call("pg_dawn_picture")
-    text(mut p,LEFT,11,LABEL,"POINTS")
-    draw_score(mut p,"run_shelf_points",RIGHT-5,11)
-    text(mut p,LEFT,12,LABEL,"TIME")
+    copy(mut p,"ui_keys",0,PICS+32*16,1)
+    copy(mut p,"ui_signs_small",16,PICS+33*16,1)
+    p.a(53)
+    cell(mut p,1,12,4)
+    p.hl("run_shelf_points")
+    word(mut p,0x11,pos(2,12))
+    p.op([6,3,14,1])
+    p.call("pg_bcd")
+    text(mut p,1,16,2,"CREDITS")
+    p.a(52)
+    cell(mut p,18,16,2)
     // Divide seconds by sixty, avoiding a variable-time subtraction loop.
     p.load("run_last_time")
     p.op([0x6F])
@@ -3168,30 +3174,27 @@ fn portraits(mut p: pepper.sm83.Asm) {
     p.hl("pg_low")
     word(mut p,0x11,pos(11,12))
     p.call("pg_decimal")
-    text(mut p,16,12,VALUE,":")
+    text(mut p,16,12,1,":")
     word(mut p,0x11,pos(17,12))
     p.load("pg_rem")
-
     p.call("pg_pair")
-    text(mut p,LEFT,13,LABEL,"COMPLETE")
+    p.call("pg_unseen")
+    p.jump_if(.NZ,"pg_notice")
+    text(mut p,1,14,3,"COMPLETE")
     p.call("pg_percent")
-    word(mut p,0x11,pos(RIGHT-1,13))
+    word(mut p,0x11,pos(RIGHT-1,14))
     for n in [10u8,100] {
         p.cp(n)
         p.when(.NC) { p => p.op([0x1B]) }
     }
-    p.op([14,4])
+    p.op([14,1])
     p.call("pg_number_a")
     p.a(glyph('%'))
-    p.call("pg_cell")
-    p.call("pg_unseen")
-    p.jump_if(.NZ,"pg_notice")
-    center(mut p,FOOT,4,"A  CREDITS")
-    p.ret()
+    p.jump("pg_cell")
 
     // Five digits, right aligned, for the run counter or minutes.
     p.label("pg_decimal")
-    p.op([0x2A,0x66,0x6F,14,4])
+    p.op([0x2A,0x66,0x6F,14,1])
     p.label("pg_decimal_value")
     clear(mut p,"pg_digit")
     for place in [10000u64,1000,100,10,1] {
@@ -3212,7 +3215,7 @@ fn portraits(mut p: pepper.sm83.Asm) {
         // Time is right aligned. Number the next candle immediately after its label.
         p.test_a()
         p.when_else(.NZ,{ p => p.call("pg_cell") },{ p =>
-            p.op([0x79,0xFE,4])
+            p.op([0x79,0xFE,1])
             p.when(.Z) { p => p.op([0x13]) }
         })
     }
@@ -3439,12 +3442,14 @@ fn films(mut p: pepper.sm83.Asm) {
         dma(mut p,PICS+32*16,0x9340,36,false)
         p.call("pg_read")
     }
-    p.load("pg_id")
-    p.cp(DEATH)
-    p.when(.Z) { p =>
-        p.call("pg_wait")
-        dma(mut p,PICS+32*16,0x9340,2,false)
-        p.call("pg_read")
+    for id in [DEATH,ENDING] {
+        p.load("pg_id")
+        p.cp(id)
+        p.when(.Z) { p =>
+            p.call("pg_wait")
+            dma(mut p,PICS+32*16,0x9340,2,false)
+            p.call("pg_read")
+        }
     }
     p.load("pg_id")
     p.cp(MIRROR)
