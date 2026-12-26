@@ -31,3 +31,24 @@
      p.cp_var("m_x")
      p.when(.NZ) { p =>
          p.op([0x3E, 0, 0x8F])
+@@ -7803,18 +7806,17 @@
+     call_far(mut p, "hero_draw")
+     p.call("draw_cut")
+     p.call("draw_shots")
+-    // Everything after the candle takes turns at going first, since a line holds ten sprites.
++    // Creatures and throws take turns ahead of hit flashes, even during hit stop.
+     p.load("frame")
+     p.and(1)
+     p.when_else(.Z, { p =>
+-        p.call("draw_fx")
+         p.call("draw_extras")
+         p.call("draw_actors")
+     }, { p =>
+         p.call("draw_actors")
+         p.call("draw_extras")
+-        p.call("draw_fx")
+     })
++    p.call("draw_fx")
+     p.call("draw_beads")
+     p.call("draw_sparks")
+     p.call("power_draw")
