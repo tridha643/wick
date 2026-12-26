@@ -82,7 +82,7 @@ def alignment(g, n, name):
     if n!=CREDITS:
         assert bounds(17) is None, (name,'bottom margin')
     start = {SHOP:6, TITLE:13, MIRROR:14, DEATH:11, ENDING:11,
-             PRIZES:14, FORGE:14, TEMPER:14}.get(n,3)
+             PRIZES:14}.get(n,3)
     if n!=CREDITS:
         for y in range(start,17):
             for x in (0,19):
@@ -143,17 +143,19 @@ def alignment(g, n, name):
             gap(img,112,128)
             if read(g,'pg_item') in (read(g,'blade'),read(g,'ember')):
                 assert 148<=bounds(14)[1]<=149, (name,bounds(14))
-    if n in (OILS,CHOOSE,SWAP):
+    if n in (OILS,CHOOSE,SWAP,FORGE,TEMPER):
         assert bounds(12)[0]<=10
         gap(img,72,96)
         if read(g,'pg_item')!=33:
             assert bounds(14)[0]<=10
             gap(img,96,112)
+        if n==FORGE:
+            edges(14)
         if n==SWAP:
             assert line(g,16)[1:5]=='TAKE'
             edges(16)
             gap(img,112,128)
-    if n in (PRIZES,TEMPER,MIRROR):
+    if n in (PRIZES,MIRROR):
         centered(14)
         centered(16)
     if n==CABINET:
@@ -180,9 +182,6 @@ def alignment(g, n, name):
             gap(img,8*r,8*r+8)
             if r<13 and line(g,r+5).strip():
                 gap(img,8*r+8,8*r+40)
-    if n==FORGE:
-        centered(14)
-        edges(16)
     if n==TITLE:
         if not read(g,'pg_arg') or not read(g,'pg_choice'):
             centered(13,5,15,2)
@@ -738,6 +737,44 @@ def shelf(g):
         turn(g,'down')
 
 
+def smith():
+    g = rest()
+    g.w('run_blade_level',2)
+    g.w('run_seed',29)  # Deal Echo and Keen, as in the drawing.
+    visit(g,3)
+    art_match(g,'forge.png',(0,16,160,144))
+    shelf(g)
+    tap(g,'a')
+    shot(g,TEMPER)
+    art_match(g,'temper.png',(0,0,160,144))
+    shelf(g)
+    tap(g,'b',14)
+    finish(g)
+    for level,change in enumerate(('I>II','II>III','III>IV','IV>V','V'),1):
+        g = rest()
+        g.w('run_ember_level',level)
+        g.w('run_up',1,6)
+        visit(g,3)
+        turn(g,'right')
+        assert line(g,14)[1:19]=='LEVEL'+change.rjust(13), line(g,14)
+        tap(g,'a')
+        shot(g,TEMPER)
+        assert read(g,'pg_count')==3
+        shelf(g)
+        tap(g,'a',14)
+        shot(g,None)
+        assert g.r('run_ember_level')==min(level+1,5)
+        finish(g)
+    g = rest()
+    g.w('run_blade_temper',3)
+    visit(g,3)
+    tap(g,'a')
+    shot(g,FORGE)
+    assert line(g,12)[1:5]=='FULL', line(g,12)
+    tap(g,'b',14)
+    finish(g)
+
+
 def oil_rack():
     g = game(1)
     for i,v in enumerate((0,1,255)):
@@ -1277,6 +1314,7 @@ def stock():
 
 
 def play():
+    smith()
     oil_rack()
     upgrade_colors()
     accounts()
