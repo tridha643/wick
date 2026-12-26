@@ -49,7 +49,7 @@ const AREA_BANK: u8 = 8
 
 pub fn slice() -> Vec<Room> {
     [
-        Room { name: "waking", area: 0, map_x: 0, map_y: 0, left: "", right: "small lamp", up: "", down: "", grid: "################ #..............# #......$.......# ###...---......# #.=............. #$=.....#.c.c.c. ################ ################" },
+        Room { name: "waking", area: 0, map_x: 0, map_y: 0, left: "", right: "small lamp", up: "", down: "", grid: "################ #..............# #..............# #......$.......# ###...---......# #.=............. #$=.....#.c.c.c. ################ ################" },
         Room { name: "small lamp", area: 0, map_x: 1, map_y: 0, left: "waking", right: "broken hall", up: "", down: "", grid: "########## #........# #........# #........# .......... .....L.... ########## ##########" },
         Room { name: "broken hall", area: 0, map_x: 2, map_y: 0, left: "small lamp", right: "needle pit", up: "", down: "", grid: "################ ##............## #..............# #.....$..f.....# #...#####...F..# #..............# #.f.......---..# #..............# ......---....... .......C..c..c.. ################ ################" },
         Room { name: "needle pit", area: 0, map_x: 3, map_y: 0, left: "broken hall", right: "great hall", up: "", down: "", grid: "################ #..............# #............$.# #............--# #..............# #..........f...# .......f........ ....o........... ##.....##.....## ##^^^^^##^^^^^##" },
@@ -74,7 +74,7 @@ priv fn boss_yard(name: str, area: u8) -> Room {
 
 /// Background props: room, prop, and its top left corner in tiles. Rock is drawn over them.
 const DECOR: [(str, str, u64, u64); 12] = [
-    ("waking", "keyhole", 20, 2),
+    ("waking", "keyhole", 20, 4),
     ("small lamp", "pillar", 2, 2), ("small lamp", "pillar", 15, 2),
     ("broken hall", "candelabra", 2, 10), ("broken hall", "keyhole", 20, 2), ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
     ("needle pit", "keyhole", 12, 4), ("needle pit", "candelabra", 20, 4),
@@ -83,7 +83,7 @@ const DECOR: [(str, str, u64, u64); 12] = [
 
 /// Words carved in the wall: room, column, row in tiles, text.
 const CARVINGS: [(str, u64, u64, str); 10] = [
-    ("waking", 3, 3, "A JUMP"), ("waking", 3, 5, "A A HIGHER"), ("waking", 13, 9, "B SLASH"),
+    ("waking", 3, 3, "A JUMP"), ("waking", 3, 5, "A A HIGHER"), ("waking", 13, 11, "B SLASH"),
     ("small lamp", 7, 4, "DOWN A"), ("small lamp", 7, 6, "ROLL"),
     ("broken hall", 20, 14, "HOLD B"), ("broken hall", 20, 16, "SHOOT"),
     ("needle pit", 3, 6, "IN AIR"), ("needle pit", 3, 8, "DOWN B"), ("great hall", 9, 18, "DOWN B HEALS"),

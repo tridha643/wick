@@ -267,8 +267,8 @@ def great_lamp_lights_the_area():
     h=G(ram=ram(g),boot=200); eq((h.r('room'),h.r('lit'),h.p.memory[0xC7AD],len(h.find(FIRE))),(GREAT_HALL,1,0,1),'after a restart')
 @proof
 def walls_break():
-    g=G(boot=150); g.w('px',50); g.w('dir',1); g.step(2); g.press('left',n=2); g.press('b',n=3); g.step(20); eq((g.p.memory[0xC752],g.p.memory[0xC742]),(0,0),'slash breaks both cells')
-    g=G(boot=150); g.clear(); g.w('px',60); g.step(2); g.hold('down','a','left'); g.step(3); g.hold(); g.step(40); print('   rolled to',g.r('px')); eq(g.p.memory[0xC752],0); assert g.r('px')<34; eq(g.r('ground'),1)
+    g=G(boot=150); g.w('px',50); g.w('dir',1); g.step(2); g.press('left',n=2); g.press('b',n=3); g.step(20); eq((g.p.memory[0xC762],g.p.memory[0xC752]),(0,0),'slash breaks both cells')
+    g=G(boot=150); g.clear(); g.w('px',60); g.step(2); g.hold('down','a','left'); g.step(3); g.hold(); g.step(40); print('   rolled to',g.r('px')); eq(g.p.memory[0xC762],0); assert g.r('px')<34; eq(g.r('ground'),1)
 @proof
 def roll_fits_one_cell_gap_and_never_sticks():
     g=arena(x=60); 
@@ -961,7 +961,7 @@ def late_and_early_presses_count():
             g.step(1)
             if at is None and not g.r('ground'): return f
             if at is not None and f==at+1: return speed_up(g)<-50,g.r('winged')
-    e=edge(); got=[edge(e+n-2) for n in range(1,12)]; print('   late',got); eq(got[:7],[(True,0)]*7,'seven frames late'); eq(got[8:],[(False,1)]*3,'later than that')
+    e=edge(); got=[edge(e+n-2) for n in range(1,12)]; print('   late',got); eq(got[:7],[(True,0)]*7,'seven frames late'); eq(got[8:],[(True,1)]*3,'later than that')
     # falling with floor close below it waits and is a whole jump. Higher up it's the one in the air
     def fall(px,vy,used=0,wait=0):
         "his height when the game sees the press, whether a whole jump came of it, and how many in the air it cost"
@@ -970,7 +970,7 @@ def late_and_early_presses_count():
         return 176-y,low<-50,g.r('winged')
     for vy in (0,16,40):
         near=[r for r in (fall(px,vy) for px in range(4,14)) if 0<r[0]<=8]; assert len(near)>3; print('   near the floor at speed',vy,near); eq([r[1:] for r in near],[(True,0)]*len(near),f'near the floor at speed {vy}')
-        eq(fall(30,vy)[1:],(False,1),f'far from it at speed {vy}')
+        eq(fall(30,vy)[1:],(True,1),f'far from it at speed {vy}')
     # with none left in the air, a press is kept until the floor comes, but not for long
     got=[fall(40,40,1,w) for w in range(14)]; print('   early (height, whole jump, spent)',got); eq({r[1] for r in got if 0<r[0]<=17},{True}); eq({r[1] for r in got if r[0]>28},{False})
 @proof

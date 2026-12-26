@@ -2066,7 +2066,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm) {
         p.set("resting", 1)
     }, { p =>
         p.set("px", 64)
-        p.set("py", 80)
+        p.set("py", 96)
     })
     p.ret()
 
@@ -4757,7 +4757,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
                 p.ret()
             }
         })
-        // One more jump in the air, and another with the wings.
+        // One more jump in the air, as strong as the first, and another with the wings.
         p.op([0x06, 1])
         p.load("abilities")
         p.and(CAN_WINGS)
@@ -4766,7 +4766,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.op([0xB8])
         p.ret_if(.NC)
         p.inc("winged")
-        p.set("vy", POGO)
+        p.set("vy", JUMP)
         zero(mut p, "jump_wait bounce vfrac dash_time")
         p.op([0x0E, MOVE_JUMP])
         p.call("power_move")
