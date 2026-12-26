@@ -131,3 +131,18 @@ The opening and Crossing have a fixed orientation in play. Optional treasure roo
 | What he kept | Hard webs blocked both pots and the reward. | Open both sides. Drop through the middle shelf for the prize. |
 
 The Hall's side room still requires Flare in the run graph. Its entrance and prize need no special movement once it appears. The pool now rejects levers, lamp gates, lever gates and solid webs, including in the opening.
+
+## Crossing and shops
+
+| Room | Read at the entrance | Change |
+| --- | --- | --- |
+| Burnt candles | On first arrival a long passage led into empty rooms on the right. | Fit everything on one screen. The first way out is the floor opening beside the lamp. The right passage appears once there is a destination at the far end. |
+| The sealed door | A dais and three storeys of steps pointed to a closed roof. | A flat walkway passes the old candle. The ceiling is plain rock until all four bosses fall. Then a two-cell opening appears over the middle shelf. |
+| Far end | A wet pit occupied most of the floor, even without an exit. | Remove the pit. Show the Cistern drop or the Mothwood step, or both, on the same screen. |
+| The chandler | The floor continues past the stall. | Keep. |
+| The stockroom | The shelves lead down to a single open floor. | Keep. |
+| The loft | The floor continues past the shop on the right. | Keep. |
+
+The left column shows the first room at the start and the next two with only the Cistern shortcut available at the far end. The right column shows all four wins. In the middle row, the only change is the opening in the roof.
+
+![The three Crossing rooms as their shortcuts appear](crossing.png)

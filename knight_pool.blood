@@ -1493,50 +1493,43 @@ priv fn hall() -> Vec<PoolRoom> {
 
 priv fn shared() -> Vec<PoolRoom> {
     [
-        // Where every candle wakes: the shelf of the burnt ones, a mirror, the well at your feet and the belfry overhead.
+        // The well at your feet, the lamp on its lip, and the shelf and mirror on the other side.
         room(HUB, CROSSING, "burnt candles", RIGHT, DOWN, """
-            #######..#######
-            ####........####
-            ##............##
-            #.....----.....#
-            #..............#
-            #..--......--..#
-            #..............#
-            #.....----......
-            #*.*.........L..
-            #####..#########
+            ####..####
+            ##......##
+            #........#
+            #..----..#
+            #........#
+            #.--..--.#
+            #.........
+            #*.*...L..
+            #####..###
         """).door(UP, 0).one_way_round(),
 
-        // The sealed door hangs over a dais in the middle, and an old candle sits where it can see who comes.
+        // A straight walk under the old candle's shelves. After all four bosses the ceiling opens to the Hall.
         room(HUB, CROSSING, "the sealed door", LEFT, RIGHT, """
-            #######..#######
-            #####......#####
-            ###..........###
-            ##....----....##
-            #..............#
-            #...--....--...#
-            #..............#
-            #.--........--.#
-            #..............#
-            ......####......
-            .N...######.....
-            ################
+            ####..####
+            #........#
+            #........#
+            #..----..#
+            #........#
+            #.--..--.#
+            ..........
+            .N........
+            ##########
         """).door(UP, 0).one_way_round(),
 
-        // The far end of the hall, where water has got into the floor and roots have got into the wall.
+        // Drop through the floor to the Cistern. The short step on the right leads to Mothwood.
         room(HUB, CROSSING, "far end", LEFT, RIGHT, """
-            ##############
-            #............#
-            #............#
-            #............#
-            #.............
-            #.............
-            #.........####
-            .......--#####
-            .........#####
-            #####---.#####
-            #####uu..#####
-            #######..#####
+            ##########
+            ##......##
+            #........#
+            #........#
+            #.........
+            #.....--..
+            .....--###
+            .......###
+            ####..####
         """).door(DOWN, 0).one_way_round(),
 
         // The high shelf points up. The floor opens just beyond the oils.
@@ -1807,11 +1800,11 @@ pub const PROPS: [(str, str, u8, u8, u8); 439] = [
     ("what he kept", "bars", 11, 10, 6), ("what he kept", "slit", 14, 2, 1), ("what he kept", "bars", 14, 4, 6),
     ("what he kept", "slit", 17, 2, 1), ("what he kept", "bars", 17, 4, 6), ("what he kept", "spent", 20, 9, 1),
     ("what he kept", "stub", 20, 12, 1),
-    ("burnt candles", "candelabra", 4, 13, 1),
-    ("burnt candles", "chain", 25, 4, 3),
-    ("the sealed door", "candelabra", 21, 12, 1),
-    ("the sealed door", "chain", 4, 6, 3),
-    ("far end", "candelabra", 8, 15, 1), ("far end", "chain", 2, 2, 2),
+    ("burnt candles", "candelabra", 3, 10, 1),
+    ("burnt candles", "chain", 15, 3, 2),
+    ("the sealed door", "candelabra", 12, 10, 1),
+    ("the sealed door", "chain", 3, 2, 2),
+    ("far end", "candelabra", 9, 10, 1), ("far end", "chain", 2, 2, 2),
     ("the landing", "candelabra", 13, 9, 1),
     ("the landing", "chain", 25, 2, 2),
     ("the long sill", "chain", 3, 4, 2),
