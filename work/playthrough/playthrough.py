@@ -19,7 +19,7 @@ BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
 class Player(Route):
     buttons = BUTTONS
 
-    def __init__(self, assist=False):
+    def __init__(self, assist=False, ram=bytes(8192)):
         self.assist = assist
         self.frames = 0
         self.tape = []
@@ -28,7 +28,7 @@ class Player(Route):
         self.late = {}
         self.songs = {}
         self.watch = set()
-        self.boot(bytes(8192))
+        self.boot(ram)
 
     def boot(self, ram):
         self.p = klib.PyBoy(klib.ROOT + '.gbc', window='null', cgb=True,
@@ -36,6 +36,11 @@ class Player(Route):
         self.p.set_emulation_speed(0)
         self.held = set()
         self.p.hook_register(0, klib.SYM['after_vblank'], Player.observe, self)
+
+    def battery(self):
+        ram = io.BytesIO()
+        self.p.stop(ram_file=ram)
+        return ram.getvalue()
 
     def observe(self):
         self.mem = self.p.memory[0xc000:0xca00]
@@ -139,6 +144,9 @@ class Player(Route):
             self.nudge('py', 24 if y < 16 else r('room_bottom')-16)
         self.step('', 3)
 
+    def record(self, path):
+        path.write_text(' '.join(f'{k}{n}' for k, n in self.tape) + '\n')
+
     def opening(self):
         self.step('', 150)
         self.play('rb7 r8 ' * 38)
@@ -165,6 +173,7 @@ def main():
     parser.add_argument('--record', type=Path)
     parser.add_argument('--replay', type=Path)
     parser.add_argument('--assist', action='store_true', help='move out of a solid arrival tile')
+    parser.add_argument('--deaths', action='store_true', help='branch from won battery in all five areas')
     args = parser.parse_args()
     g = Player(args.assist)
     try:
@@ -175,16 +184,32 @@ def main():
             g.opening()
             if args.retry is not None:
                 g.room()
+                purse = g.wax()
                 if args.retry:
                     g.step("", args.retry)
                 g.play("l900 10")
-                assert g.r("room") == 84
+                assert g.r('room') == 84 and g.wax() == 0
+                assert g.wax('run_bank') == max(60, purse//2)
+                assert g.wax('smoke_wax') == purse - purse//2
+                g.log('first death bank', g.wax('run_bank'), 'smoke', g.wax('smoke_wax'))
             g.campaign()
+        if args.deaths:
+            assert g.r('run_wins')
+            ram = g.battery()
+            for area in range(1, 6):
+                branch = Player(args.assist, ram)
+                try:
+                    branch.step('', 150)
+                    branch.death_test(area)
+                finally:
+                    branch.p.stop(False)
+                    if args.record:
+                        branch.record(args.record.with_suffix(f'.death{area}.keys'))
     finally:
         print('extra video frames between combat updates by room', g.late)
         g.p.stop(False)
         if args.record:
-            args.record.write_text(' '.join(f'{k}{n}' for k, n in g.tape) + '\n')
+            g.record(args.record)
 
 
 if __name__ == '__main__':

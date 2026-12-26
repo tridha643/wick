@@ -15,6 +15,8 @@ from fight import MothHero, SnufferHero
 
 # Safe intermediate landings, in unmirrored room coordinates.
 STEPS = {
+    4: [(10, 6), (10, 8), (10, 10)],
+    5: [(4, 12)],
     18: [(9, 10)],
     20: [(2, 6), (5, 4), (10, 4), (14, 4)],
     21: [(6, 12), (3, 10), (7, 8), (4, 6), (8, 4), (6, 2)],
@@ -23,7 +25,7 @@ STEPS = {
     24: [(4, 12), (5, 9), (5, 7), (9, 5), (7, 2)],
     25: [(9, 8)],
     27: [(4, 5), (8, 4)],
-    30: [(4.5, 5)],
+    30: [(4.5, 5), (4, 7)],
     35: [(10, 11)],
     37: [(6, 5), (11, 3)],
     39: [(8, 6)],
@@ -89,10 +91,10 @@ class Route:
                     self.play('2 da3')
                     continue
                 if py > y+6 or jump or (i % 100 == 99 and d):
-                    t = 38
+                    t = 56 if py-y >= 64 and self.r("abilities") & 4 and self.r("run_wins") else 38
                     jump = False
             if t > 0:
-                if t not in (19, 20):
+                if t not in (19, 20, 39, 40):
                     keys += 'a'
                 t -= 1
             self.step(keys + (self.slash() if attack else ''))
@@ -232,6 +234,11 @@ class Route:
             self.step("a", 20)
         if room in STEPS:
             for x, y in STEPS[room]:
+                if room == 20 and x == 10 and r("run_wins"):
+                    d = self.steer(self.target(x))
+                    self.step(d + "a", 10)
+                    self.step(d, 2)
+                    self.step(d + "da", 3)
                 self.land(x, y)
         if room == 63:
             self.play("6 da3 18")
@@ -249,6 +256,8 @@ class Route:
             self.land(8, 6)
             self.step(('r' if r('room_flip') else 'l')+'da', 4)
             self.land(3.5, 8)
+            if r("run_wins"):
+                self.land(3.5, 10)
             self.land(5, 10)
         if room == 3:
             self.land(5, 4)
@@ -267,6 +276,23 @@ class Route:
                 self.land(11, 2)
         if kind == k.AMBUSH or kind == k.SHRINE:
             self.fight()
+            if room == 26 and r('run_smoke_area') and self.visited[-2] == 91 and self.wax() >= 25:
+                # Turn back with the ambush purse. The first stall is on the upper shelf.
+                self.step('', 80)
+                self.exit(r('run_enter'))
+                before, item = self.wax(), r('run_offer')
+                price = int(bytes([r('run_prices'), r('run_prices', 1)]).hex())
+                self.land(7, 6)
+                self.play('10 a16 2 a14 2 a15 28')
+                self.land(4, 2, attack=False)
+                self.play('5 u4 15')
+                assert r('run_sold') & 1 and self.wax() == before-price
+                assert r('blade' if item < 8 else 'ember') == item
+                self.log('bought weapon', item, 'for', price)
+                self.land(7, 2, attack=False)
+                self.play('5 da3 24')
+                self.exit()
+                assert r('room') == room and not r('waves')
             if kind == k.SHRINE:
                 if room == 44:
                     self.land(1, 8)
@@ -278,19 +304,35 @@ class Route:
                     assert r('abilities') & bit
             if room == 44:
                 self.land(8, 11)
+            if room == 62 and r("run_wins"):
+                self.land(6, 6)
             if room == 28:
                 self.land(8, 9)
         if room == 80:
+            if r("run_wins") and not r("run_smoke_area"):
+                self.take(k.WEAPON)
+                assert r("blade") != 0
             self.land(3, 7)
             self.land(6, 5)
             self.land(10, 7, jump=True)
         if kind == k.LAMPS:
             if r("run_smoke_here"):
+                before, held = self.wax(), self.wax('smoke_wax')
+                assert self.actors(k.SMOKE), self.state()
+                if room == 31:
+                    self.land(9, 9)
                 for _ in range(80):
                     self.play("b4 9")
                     if not r("run_smoke_here"):
                         break
-                assert not r("run_smoke_here"), self.state()
+                assert not r("run_smoke_here") and not r('run_smoke_area'), self.state()
+                assert self.wax() == before + held and self.wax('smoke_wax') == 0
+                self.log('smoke returned', held, 'wax')
+                if r('smoke_blade') != 0:
+                    self.step('', 32)
+                    self.take(k.WEAPON)
+                    assert self.equipment()[:3] == self.equipment(smoke=True)[:3]
+                    self.log('recovered blade, level, tempers', self.equipment()[:3])
             self.take(k.LAMP)
             assert r('resting') and r('masks') == r('masks_max')
         if kind == k.BOSS:
@@ -320,3 +362,77 @@ class Route:
             if self.r('run_wins'):
                 return
         raise AssertionError(self.state())
+
+    def gate(self, area):
+        if area == 1:
+            return self.exit(3)
+        if area == 2:
+            self.land(9, 6)
+            self.land(11, 4)
+            self.land(9, 2)
+            return self.exit(2)
+        self.exit(1)
+        if area == 5:
+            self.land(2, 6)
+            self.land(4, 4)
+            self.land(7, 2)
+            return self.exit(2)
+        self.land(7, 8)
+        self.exit(1)
+        if area == 3:
+            self.land(6, 8)
+            return self.exit(3)
+        self.land(7, 6)
+        self.exit(1)
+
+    def equipment(self, smoke=False):
+        base = 'smoke_blade' if smoke else 'blade'
+        return tuple(self.r(base, i) for i in range(8))
+
+    def die(self):
+        r = self.r
+        area = r('run_area')
+        permanent = r('lit'), r('abilities'), self.wax('run_bank')
+        seed = self.word('run_seed')
+        held = self.wax()
+        gear = self.equipment()
+        node = r('run_node')
+        self.log('waiting for lethal hit', permanent)
+        for _ in range(6000):
+            if not r('masks'):
+                break
+            self.step(self.steer(120) if r('boss_phase') == 1 else '')
+        assert not r('masks'), self.state()
+        start = self.frames
+        for _ in range(250):
+            self.step('l')
+            if r('room') == 84 and r('masks') and not r('resting') and r('px') < 195:
+                break
+        elapsed = self.frames - start
+        self.log('control after', elapsed, 'frames', 'smoke', self.wax('smoke_wax'), 'from', hex(seed))
+        assert r('room') == 84 and r('px') < 195 and not r('resting')
+        assert permanent == (r('lit'), r('abilities'), self.wax('run_bank'))
+        assert not self.wax() and r('run_smoke_area') == area and self.wax('smoke_wax') == held
+        assert self.equipment(smoke=True) == gear
+        assert self.equipment() == (0, 1, 0, 0, 8, 1, 0, 0)
+        assert r('run_shelf') == 16*area + node and self.word('run_seed') != seed
+        assert r('run_oils') == 255 and not r('glow') and r('masks') == r('masks_max')
+        self.step('', 12)
+
+    def death_test(self, area):
+        for trip in ('die', 'recover'):
+            self.gate(area)
+            assert self.r('run_area') == area
+            for _ in range(15):
+                if self.r('run_kind') == k.BOSS:
+                    assert trip == 'die'
+                    self.die()
+                    break
+                recover = self.r('run_smoke_here')
+                self.room()
+                if recover:
+                    assert trip == 'recover'
+                    return
+            else:
+                raise AssertionError(self.state())
+        raise AssertionError('no smoke')
