@@ -2,6 +2,7 @@
 import sys
 from fighter import *
 from hero_round import MOODS
+from wardrobe import OUTFITS
 import flames as FLM
 SIZES = (1, 2, 3, 4)                                                  # nearly out, half, tall, and doubled at WICKED
 BODY, HEADP, FIREP, STEELP = 0, 1, 2, 3
@@ -238,17 +239,21 @@ fn animations() -> Vec<Animation> {{
     ]
 }}
 ''')
-B, Hd, Fi, _ = LOOKS['suit']
 rgb = lambda p: ', '.join(f'rgb({r}, {g_}, {b})' for r, g_, b in p)
-out.append(f'''/// Palettes BODY, HEAD, FIRE and STEEL for an outfit, 32 bytes in the order the palette port takes them.
-/// Outfit 0 is the black suit.
+clothes = nl.join(f'    [{rgb(body)}, {rgb(fire)}],   // {k} {name}' for k, (name, (body, fire)) in enumerate(OUTFITS.items()))
+out.append(f'''/// What each outfit changes: the three colours of BODY, then the three of FIRE.
+const CLOTHES: [[u16; 6]; {len(OUTFITS)}] = [
+{clothes}
+]
+
+/// Palettes BODY, HEAD, FIRE and STEEL for an outfit, 32 bytes in the order the palette port takes them.
 pub fn palettes(outfit: u64) -> Vec<u8> {{
-    assert outfit < OUTFITS
+    let own = CLOTHES[outfit]
     let out: Vec<u8> = []
     for c in [
-        0u16, {rgb(B)},
-        0, {rgb(Hd)},
-        0, {rgb(Fi)},
+        0u16, own[0], own[1], own[2],
+        0, {rgb(LOOKS['suit'][1])},
+        0, own[3], own[4], own[5],
         0, {rgb(STEEL)},
     ] {{
         out.push((c & 255).to_u8())
