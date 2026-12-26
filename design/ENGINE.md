@@ -133,6 +133,15 @@ Set `shake` to a number of frames to shake the screen. Never touch video memory:
 `call_far(mut p, "step_left")` or `"step_right"` moves him one pixel, stopping at walls. For wind, or something that breathes in. `call "hurt"` costs him one health, unless he's rolling or safe; it pushes him away from `m_x`.
 Read `px`, `py` (his cell corner), `face`, `ground`, `vy`, `roll_time`, `masks` (health), `glow`, `room_right`, `room_bottom`.
 
+### On a wall
+Falling, or rising slower than a pixel a frame, and holding towards rock at his chest and his feet, he grips it. `wall` runs before `jump`:
+- `grip` is 0 off the wall and counts his sliding frames up to 56. His fall is 5 + 3/16 of it, in sixteenths of a pixel: a third of a pixel a frame at first, one at most.
+- `wall_grace` is set while a jump still counts as a kick, six frames after he lets go. `wall_dir` is the wall's side.
+- `kick_time` runs for the kick's eight frames, 2 px each, when no side counts. A kick spends the jump in the air. With the Belfry's gift (`CAN_CLING`) each new grip gives the jump and the dash back.
+- `pulled` is set by the ledge lift until its picture has played or he does anything else.
+- Holding towards a ledge that one jump reaches, he goes straight up instead of kicking: `ledge_above`.
+- `GRIP_LOOK`, `KICK_LOOK` and `PULL_LOOK` name the animations.
+
 ### Darkness
 Shades go from 3 (normal) to 0 (black). For a dark room with everything alive still lit, set `shade_bg` and `shade_to` to the same number and `palette_dirty` to 1. Put both back to 3 afterwards, in `over` too.
 
@@ -401,7 +410,7 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 ## 9. Rooms and the run
 - Room letters are in the headers of `knight_rooms.blood` and `knight_pool.blood`. All of them work, except that the old candle `N` stands there unseen until it has a picture and something to say.
 - A creature's letter works in every room once `creatures()` has a row with it. Until then the rooms and waves leave it out.
-- Room numbers: 0-96 are `pool()` in its own order, and the last five of those, 92-96, are the opening. Then the test yard: 97 the husk's, 98 stands and holes, 99-103 a boss yard for areas 1 to 5. `poolview.py OUT.png 'the sump' 'the sump~'` draws rooms as the console holds them, `~` turned round.
+- Room numbers: 0-96 are `pool()` in its own order, and the last five of those, 92-96, are the opening. Then the test yard: 97 the husk's, 98 stands and holes, 99-103 a boss yard for areas 1 to 5, 104 the proving ground where `arena()` stands. `poolview.py OUT.png 'the sump' 'the sump~'` draws rooms as the console holds them, `~` turned round.
 - **Dying:** in the opening the room starts again at the door, with everything kept. Anywhere else `run_die` ends the run at once, and the next candle wakes where `run_arrive` says.
 - Rooms turn round when `run_flip` is 1: cells, picture, creatures, waves and the boss. A boss must work from both sides, so use `boss_x` and `room_right`, not fixed numbers.
 - Doors: a doorway is open when `run_exits` for its side leads somewhere and `run_locks` for it is 0. Sides are 0 left, 1 right, 2 up, 3 down. Call `call_far "set_doors"` after changing either. A fight shuts all of them. An area's first door has shut behind him, so its cells are rock again and he still comes in through it.
