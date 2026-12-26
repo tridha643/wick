@@ -62,7 +62,7 @@ cases=[
     ('Curtain call',dict(actors=[roll,(113,40,FLY),(137,80,BRUTE,200,1,4)],run_met=255),
         'dbr3 22 l5 la 12 lb 8 ua 30 r4','ra 20'),
     ('Pin',dict(actors=[roll]),'dbr3 22 l5 la 15 la 15','la 15'),
-    ('Twin needles',dict(blade=1,actors=[(76,),(50,56,FLY)]),'a 6 a 6 a 6 a 6 a 12','au 15'),
+    ('Twin needles',dict(blade=1,actors=[(76,),(50,56,FLY)]),'a 6 a 6 a 6 a 6 a 24','au 15'),
     ('Match spear',dict(blade=2,actors=[(85,80,BRUTE,240,1,8)]),'a 21 a 12 dbr3 22 l5','la 20'),
     ('Scissors',dict(blade=3,actors=[(89,80,CRAWLER,240,1,8)]),'dbr3 22 l5 la 15','la 15'),
     ('Fishhook',dict(blade=4,actors=[(85,80,CRAWLER),(60,40,FLY)]),'a 19 au 11','ub 10'),
