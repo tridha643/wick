@@ -278,7 +278,7 @@ const POINTS_LAST: u64 = SHELF * 3 - 4
 const POINTS_END: u64 = SHELF * 3 - 1
 /// On the shelf in place of a killer, for a candle that beat the Snuffer.
 pub const WON: u8 = 0xFE
-const SAVE_VERSION: u8 = 2
+const SAVE_VERSION: u8 = 3
 const SAVE_MARK: u8 = 'W'
 /// The two copies start 512 bytes apart.
 const SAVE_ROOM: u64 = 512
@@ -298,8 +298,9 @@ pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
         ("run_smoke_ember_temper", 1), ("run_smoke_ember_kills", 1), ("run_found", 2), ("run_shelf", SHELF * 2),
         ("run_shelf_points", POINTS_BYTES), ("run_shelf_best", 1), ("run_best_points", 3), ("run_runs", 2),
         ("run_wins", 1), ("run_kills", 3), ("run_total", 3), ("run_last_time", 2), ("run_best", 2), ("run_seed", 2),
+        ("power_book", 3), // 23 discoveries, low bit first.
         // This run.
-        ("run_fresh", 0), ("run_area", 1), ("run_step", 1), ("run_visited", 1), ("run_node", 1), ("run_arrive", 1), ("run_branch", 1),
+        ("run_fresh", 0), ("power_best", 1), ("run_area", 1), ("run_step", 1), ("run_visited", 1), ("run_node", 1), ("run_arrive", 1), ("run_branch", 1),
         ("run_sold", 1), ("run_had", 1), ("run_knew", 1), ("run_held", 2), ("run_pool", 2), ("blade", 1), ("run_blade_level", 1),
         ("run_blade_temper", 1), ("run_blade_kills", 1), ("ember", 1), ("run_ember_level", 1), ("run_ember_temper", 1),
         ("run_ember_kills", 1), ("run_flare", 1), ("run_flare_time", 1), ("run_flare_hits", 1), ("run_flare_kills", 1),
@@ -311,7 +312,7 @@ pub fn memory(mut p: pepper.sm83.Asm, at: u64) {
         ("run_hard", 0), ("run_hits", 1), ("run_pain", 1), ("run_level", 1), ("run_heal", 1),
         ("run_smoke_here", 1), ("run_gates", 1), ("run_options", 4), ("masks_max", 1), ("run_glow_max", 1), ("run_oil_mask", 2),
         ("run_flare_full", 1), ("run_flare_due", 1), ("run_novice", 1), ("run_forge_open", 1), ("run_cards", 3),
-        ("run_points_wax", 2), ("run_new_outfit", 1), ("run_hurt_here", 1), ("run_warded", 1), ("run_ticks", 1), ("run_dust", 2), ("run_rng", 4),
+        ("run_points_wax", 2), ("run_new_outfit", 1), ("run_peak", 1), ("run_hurt_here", 1), ("run_warded", 1), ("run_ticks", 1), ("run_dust", 2), ("run_rng", 4),
         // The builder's desk.
         ("run_a", 0), ("run_end", 1), ("run_treasure", 1), ("run_trial", 1), ("run_lock_t", 1), ("run_lock_r", 1), ("run_fork", 1),
         ("run_rows", 2), ("run_slots", 2), ("run_ranges", 2), ("run_plain", 2), ("run_dash", 2),
@@ -761,9 +762,9 @@ priv fn instruction(mut p: pepper.sm83.Asm, line: str, scope: str) {
 // ---- bank 0 ----
 
 /// What the engine may call. `run_x` is the stub in bank 0 and `rx_x` the routine it leads to.
-const ENTRIES: [str; 29] = [
+const ENTRIES: [str; 30] = [
     "load", "new_game", "save", "go", "depart", "claim", "take", "buy", "upgrade", "quote", "open_prize", "mark", "clear", "kill", "hurt",
-    "earn", "drop", "boss", "light", "smoke", "die", "win", "map", "dress", "take_flare", "drop_flare", "forge", "temper", "score",
+    "earn", "drop", "boss", "light", "smoke", "die", "win", "map", "dress", "take_flare", "drop_flare", "forge", "temper", "score", "combo",
 ]
 /// The rest are sums the menus and the armourer ask for.
 const SUMS_ENTRIES: [str; 4] = ["set_night", "percent", "health", "power"]
@@ -2637,6 +2638,7 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
 
         ; Everything that comes with setting foot in `run_node`, having come from `run_came`.
         rx_enter:
+            clr run_peak
             clr run_hurt_here
             ld [run_warded],a
             ld [run_new_outfit],a
@@ -3428,8 +3430,34 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
 
 /// Things that happen in a fight.
 priv fn emit_events(mut p: pepper.sm83.Asm) {
+    p.data("run_grades", [0, 0, 0, 0, 3, 3, 6, 6, 10, 15])
     code(mut p, "
-        ; The room's fight is over. A = the wax an unhurt ambush paid, or 0.
+        ; Discover row A. Carry only on the first payment, even across runs.
+        rx_combo:
+            cp 23
+            jp nc,rx_no
+            ld b,a
+            call rx_bit
+            ld c,a
+            ld a,b
+            srl a
+            srl a
+            srl a
+            at power_book
+            ld a,[hl]
+            and c
+            jp nz,rx_no
+            ld a,[hl]
+            or c
+            ld [hl],a
+            ld a,10
+            call rx_gain
+            scf
+            ret
+
+        ; A = room grade plus the unhurt ambush award. The engine showers
+        ; that amount instead of keeping the immediate payment.
+
         rx_clear:
             ld a,[run_node]
             get run_state
@@ -3438,16 +3466,33 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             ld a,$CLEARED
             call rx_mark
             ld a,[run_kind]
-            cp $AMBUSH
-            jp nz,rx_no
+            cp 2
+            jp nc,rx_no
+            ld a,[run_peak]
+            cp 10
+            jp nc,rx_no
+            get run_grades
+            ld b,a
             ld a,[run_hurt_here]
             or a
-            jp nz,rx_no
+            jp nz,.pay
+            sla b
+            ld a,[run_kind]
+            cp $AMBUSH
+            jp nz,.pay
+            push bc
             ld a,1
             call rx_outfit
-            ld a,$WAX_UNHURT
+            pop bc
+            ld a,b
+            add $WAX_UNHURT
+            ld b,a
+        .pay:
+            ld a,b
+            or a
+            ret z
             call rx_gain
-            ld a,$WAX_UNHURT
+            ld a,b
             ret
 
         ; A kill. A = KILL_TOUGH and KILL_BY_EMBER as they apply. A = bits for the engine: KILL_FILLS_GLOW, KILL_HEALS,
@@ -4455,6 +4500,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
         .loaded:
             call rx_battery_off
             call rx_vessels
+            clr run_peak
             clr run_hurt_here
             ld [run_warded],a
             ld [run_new_outfit],a

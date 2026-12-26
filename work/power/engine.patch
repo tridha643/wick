@@ -1,0 +1,658 @@
+diff --git a/knight.blood b/knight.blood
+--- a/knight.blood
++++ b/knight.blood
+@@ -1116,6 +1116,7 @@ vblank
+
+     // Everything that touches video memory while the screen is on happens here, straight after `halt`.
+     p.label("vblank")
++    p.call("power_vblank")
+     p.op([0xCD, 0x80, 0xFF])
+     p.load("shake")
+     p.and(2)
+@@ -1384,11 +1385,9 @@ send_palette_set
+     p.label("send_palette_set")
+     // A = one of four steps, 64 bytes each. C = the colour register, with its index register just below.
+     p.op([0xCB, 0x37, 0x87, 0x87, 0x6F])
+-    p.op([0x0D, 0x3E, 0x80, 0xE2, 0x0C, 0x06, 4])
+-    p.label("send_palette_loop")
+-    for _ in 0..16u64 { p.op([0x2A, 0xE2]) }
+-    p.op([0x05])
+-    p.jump_if(.NZ, "send_palette_loop")
++    // Leave room for a weapon tint and flare colour on a boss palette frame.
++    p.op([0x0D, 0x3E, 0x80, 0xE2, 0x0C])
++    for _ in 0..64u64 { p.op([0x2A, 0xE2]) }
+     p.ret()
+
+     p.label("random")
+@@ -1412,6 +1411,7 @@ wait_frame
+     p.op([0x76, 0x00, 0xF0, 0x8B, 0xB7])
+     p.jump_if(.Z, "still_drawing")
+     p.call("vblank")
++    p.call("power_colour")
+     p.label("after_vblank")
+     p.io(0x00, 0x20)
+     p.op([0xF0, 0x00, 0xF0, 0x00, 0x2F, 0xE6, 0x0F, 0x47])
+@@ -2152,6 +2152,7 @@ equip
+
+     // Copies the rows of both weapons in hand to where the swing and the gun look, with the damage their levels do.
+     p.label("equip")
++    p.call("power_change")
+     p.load("blade")
+     p.call("weapon_row")
+     p.op([0x23])
+@@ -2216,17 +2217,7 @@ bank_beads
+
+     // Anything still in the air is yours when the room changes.
+     p.label("bank_beads")
+-    p.hl("beads")
+-    p.op([0x06, BEAD_SLOTS])
+-    p.label("bank_beads_loop")
+-    p.op([0x7E, 0xB7])
+-    p.when(.NZ) { p =>
+-        p.op([0x36, 0, 0xE5, 0xC5])
+-        p.call("add_wax")
+-        p.op([0xC1, 0xE1])
+-    }
+-    p.op([0x7D, 0xC6, 8, 0x6F, 0x05])
+-    p.jump_if(.NZ, "bank_beads_loop")
++    p.call("power_flush")
+     // And what hasn't fallen yet.
+     p.label("bank_rain")
+     p.load("rain")
+@@ -2361,17 +2352,22 @@ HOOKS/emit_hooks
+ /// Where other files join in: the name the engine calls, and the routine it goes to in whatever bank that lives. "" for
+ /// nobody yet. Values go in C and B, a creature in DE, since `far` keeps those and loses A and HL.
+ const HOOKS: [(str, str); 13] = [
+-    ("power_reset", ""), ("power_tick", ""), ("power_hit", ""), ("power_kill", ""), ("power_move", ""),
+-    ("power_hurt", ""), ("power_wax", ""), ("power_draw", ""), ("page_open", "plain_pages"),
++    ("power_reset", "pw_reset"), ("power_tick", "pw_tick"), ("power_hit", "pw_hit"), ("power_kill", "pw_kill"), ("power_move", "pw_move"),
++    ("power_hurt", "pw_hurt"), ("power_wax", "pw_wax"), ("power_draw", "pw_draw"), ("page_open", "plain_pages"),
+     ("arm_look", "arms_look"), ("arm_start", "arms_start"), ("arm_active", "arms_active"), ("arm_shot", "arms_shot"),
+ ]
+
+ priv fn emit_hooks(mut p: pepper.sm83.Asm) {
+     for hook in HOOKS {
+         p.label(hook.0)
++        // Preserve the throw event, but automatic throws are not landed moves.
++        if hook.0 == "power_move" { p.op([0x79]); p.cp(MOVE_THROW); p.ret_if(.Z) }
+         if hook.1.len() > 0 {
+-            p.hl(hook.1)
+             p.bank_of(hook.1)
++            // A bead from power_tick is already in the right bank. Rain can come from home.
++            if hook.0 == "power_wax" { p.cp_var("bank_now") }
++            p.hl(hook.1)
++            if hook.0 == "power_wax" { p.jump_if(.Z, "jump_hl") }
+             p.jump("far")
+         } else {
+             // A blow stays as it was, and critical if its weapon's rule said so. A shot is the engine's to fire.
+@@ -2409,6 +2405,7 @@ emit_shared
+     p.op([0xF1])
+     p.ret()
+     emit_hooks(mut p)
++    pepper.knight_power.player(mut p)
+
+     // A = the cell under (qx, qy), and L = its number. Cells are one page: row in the high half.
+     p.label("probe")
+@@ -2911,6 +2908,7 @@ add_shot_loop
+             p.op([0x22])
+         }
+         p.op([0xAF, 0x22, 0x77])
++        p.call("power_pellet")
+         p.ret()
+     }
+     p.op([0x7D, 0xC6, SHOT_BYTES, 0x6F, 0x05])
+@@ -2961,6 +2959,7 @@ lose_mask
+     p.op([0x4F])
+     p.call("power_hurt")
+     p.set("inv", HURT_SAFE)
++    p.when(.NC) { p => zero(mut p, "push vy"); p.ret() }
+     p.set("stop", HURT_STOP)
+     p.set("shake", 16)
+     p.set("stagger", HURT_PUSH + 2)
+@@ -2968,21 +2967,9 @@ lose_mask
+     p.load("b_use")
+     p.cp(B_HEAL)
+     p.when(.Z) { p => p.set("b_use", B_SPENT) }
+-    p.call("say_hurt")
+     p.load("masks")
+-    p.store("masks_was")
+-    p.op([0x47])
+-    p.load("run_pain")
+-    ask_run(mut p, "hurt")
+-    p.store("masks")
+-    p.when(.Z) { p =>
+-        p.set("lost", 1)
+-        p.ret()
+-    }
+-    // An oil or a flare may have taken it all.
+-    p.cp_var("masks_was")
+-    p.ret_if(.Z)
+-    p.set("smoulder", SMOULDER)
++    p.test_a()
++    p.when(.Z) { p => p.set("lost", 1); p.ret() }
+     p.set("relight", RELIGHT)
+     p.ret()
+     // One pixel towards `go`. `.NC` when a wall or the room's edge is in the way.
+@@ -3154,46 +3141,18 @@ drop_wax/add_wax
+
+     // Throws `count` beads out of the actor. They hang a moment, then fly to the candle.
+     p.label("drop_wax")
+-    p.label("drop_wax_loop")
+-    p.hl("beads")
+-    p.op([0x06, BEAD_SLOTS])
+-    p.label("find_bead")
+-    p.op([0x7E, 0xB7])
+-    p.jump_if(.Z, "found_bead")
+-    p.op([0x7D, 0xC6, 8, 0x6F, 0x05])
+-    p.jump_if(.NZ, "find_bead")
+-    // No room for more: the rest falls a little later.
+     p.load("count")
++    p.op([0x4F])
++    p.jump("power_drop")
+     // A more wax to fall.
+     p.label("more_rain")
+     p.hl("rain")
+     p.op([0x86, 0x77])
+     p.ret()
+-    p.label("found_bead")
+-    p.op([0x36, 1, 0x23])
+-    p.load("m_x")
+-    p.add(4)
+-    p.op([0x22])
+-    p.load("m_y")
+-    p.op([0x22, 0xC5])
+-    p.call("random")
+-    p.op([0xC1, 0x4F, 0xE6, 3, 0xD6, 1])
+-    p.op([0x22])
+-    p.op([0x79, 0x0F, 0x0F, 0xE6, 1, 0xD6, 3, 0x77])
+-    p.dec("count")
+-    p.jump_if(.NZ, "drop_wax_loop")
+-    p.ret()
+
+-    // One more wax. Keeps D.
+     p.label("add_wax")
+-    p.op([0xD5, 0x0E, 1])
+-    p.call("power_wax")
+-    p.op([0xD1])
+-    p.op([0xD5])
+-    p.a(1)
+-    ask_run(mut p, "earn")
+-    p.op([0xD1])
+-    p.ret()
++    p.op([0x0E, 1])
++    p.jump("power_wax")
+
+     // ---- sparks and flashes ----
+
+@@ -3357,9 +3316,10 @@ ladder
+     p.jump_if(.Z, "say_last")
+     p.cp(KILL)
+     p.when(.NC) { p =>
++        p.load("power_chain")
++        p.op([0x3D, 0x47])
++        p.load("event")
+         p.cp(TOUGH_KILL)
+-        p.load("kills")
+-        p.op([0x47])
+         p.load("wound_by")
+         p.jump_if(.Z, "say_tough")
+         p.jump("say_kill")
+@@ -3876,6 +3836,12 @@ look_weapon
+     p.op([0x3C])
+     p.cp_var("near_weapon")
+     p.ret_if(.NZ)
++    p.op([0xC5])
++    p.call("power_weapon")
++    p.op([0xC1])
++    p.load("power_pop")
++    p.cp(4)
++    p.ret_if(.NZ)
+     p.label("arrow_over")
+     p.op([0x79, 0xD6, 32, 0x4F, 0x1E, 3])
+     p.load("layout")
+@@ -5233,7 +5199,12 @@ gun
+         p.op([0xB8])
+         p.ret_if(.NC)
+     }
+-    p.assign("gun_wait", "e_every")
++    p.load("e_every")
++    p.op([0x4F])
++    p.call("power_shot")
++    p.store("gun_wait")
++    p.op([0x78, 0xB7])
++    p.jump_if(.Z, "free_blast")
+     p.load("embers")
+     p.test_a()
+     p.when(.Z) { p =>
+@@ -5247,12 +5218,14 @@ gun/fire
+         p.assign("embers", "e_per_glow")
+     }
+     p.dec("embers")
++    p.label("free_blast")
+     zero(mut p, "cut")
+     p.load("ember")
+     p.call("say_attack")
+
+     // Sends out the ember's pellets without charging for them.
+     p.label("fire")
++    p.inc("pw_trigger")
+     p.load("ember")
+     p.op([0x4F, 0x06, 0])
+     p.call("arm_shot")
+@@ -5445,14 +5418,14 @@ actor
+         zero(mut p, "m_kind")
+         p.ret()
+     }
+-    // Something else finished it: a thrown body.
++    // Resolve secondary damage once, before gravity.
+     p.load("k_traits")
+     p.and(ALIVE)
+     p.when(.NZ) { p =>
+         p.load("m_hits")
+         p.test_a()
+         p.when(.Z) { p =>
+-            p.set("blow", BLOW_BODY)
++            p.call("power_cause")
+             p.jump("kill")
+         }
+         more(mut p, M_SLASHED)
+@@ -5510,6 +5483,16 @@ actor
+             }
+         }
+     }
++    p.load("pw_pending")
++    p.test_a()
++    p.when(.NZ) { p =>
++        p.load("k_traits")
++        p.and(ALIVE)
++        p.when(.NZ) { p =>
++            p.call("power_actor")
++            p.jump_if(.C, "kept_aloft")
++        }
++    }
+     p.load("k_traits")
+     p.and(FALLS)
+     p.when(.NZ) { p =>
+@@ -5517,6 +5500,7 @@ actor/kept_aloft
+         p.op([0x7E, 0xB7])
+         p.when(.Z) { p => p.call("actor_fall") }
+     }
++    p.label("kept_aloft")
+     p.load("m_open")
+     p.test_a()
+     p.when(.NZ) { p =>
+@@ -5636,12 +5620,33 @@ shot_lands
+     }
+     p.ret()
+     p.label("shot_lands")
++    p.load("power_pierce")
++    p.test_a()
++    p.jump_if(.Z, "native_shot")
++    p.load("ember")
++    p.sub(pepper.knight_weapons.GOB_EMBER)
++    p.cp(4)
++    p.jump_if(.C, "native_shot")
++    p.op([0x2D, 0x2D])
++    p.call("power_touch")
++    p.when(.C) { p => p.op([0x3E, 1, 0xB7, 0xC9]) }
++    p.op([0x2C, 0x2C, 0x2C, 0x7E, 0xB7])
++    p.jump("shot_direction")
++    p.label("native_shot")
+     p.call("arm_touch")
++    p.label("shot_direction")
+     p.when(.C) { p => p.op([0x3E, 1, 0xB7, 0xC9]) }
+     p.op([0xE5, 0xC5, 0xD5])
+     p.op([0x07, 0xE6, 1])
+     p.store("m_knock_dir")
+-    p.op([0x2C, 0x2C, 0x7E, 0xB7])
++    p.op([0x2C, 0x7E, 0xB7])
++    p.when_else(.Z, { p => p.a(0) }, { p =>
++        p.and(128)
++        p.when_else(.Z, { p => p.a(2) }, { p => p.a(1) })
++    })
++    p.store("pw_aim")
++    p.call("power_contact")
++    p.op([0x2C, 0x7E, 0xB7])
+     p.a(BLOW_SHOT)
+     p.when(.NZ) { p => p.a(BLOW_BACK) }
+     p.store("blow")
+@@ -5680,6 +5685,9 @@ shot_lands
+             p.when(.NZ) { p =>
+                 p.load("e_knock")
+                 p.op([0xCB, 0x3F, 0x3C, 0x4F, 0x06, STAGGER])
++                p.load("power_ember")
++                p.and(8)
++                p.when(.NZ) { p => p.op([0xCB, 0x21]) }
+                 p.call("flinch")
+             }
+         }
+@@ -5699,49 +5707,49 @@ fling
+
+     // A body in flight: up a little, then down, until it hits a wall, the floor or another creature.
+     p.label("fling")
+-    p.assign("go", "m_knock_dir")
+-    for _ in 0..3u64 {
+-        p.call("go_step")
+-        p.jump_if(.NC, "body_lands")
++    // Aim on the first flying tick, when the other victims of this
++    // swing have all been settled. The kill and its rewards stay immediate.
++    p.load("m_wait")
++    p.test_a()
++    p.when(.Z) { p => p.call("aim_body") }
++    p.load("hit_on")
++    p.test_a()
++    p.when(.NZ) { p =>
++        p.load("cut_id")
++        p.cp_var("m_cut")
++        p.when(.NZ) { p =>
++            p.call("overlaps_hit")
++            p.when(.C) { p => p.call("power_restrike") }
++        }
+     }
++    p.assign("go", "m_knock_dir")
++    p.inc("m_wait")
++    p.op([0x7E])
++    p.cp(40)
++    p.jump_if(.NC, "body_lands")
+     more(mut p, M_SLASHED)
+     p.op([0x7E, 0xB7])
+     p.when(.NZ) { p =>
+-        // Straight at somebody.
+-        p.op([0x2B])
++        // Aimed at somebody. The slope assumes three pixels per tick.
++        for _ in 0..3u64 {
++            p.call("go_step")
++            p.jump_if(.NC, "body_lands")
++        }
++        more(mut p, M_BURNS)
+         p.load("m_vy")
+         p.call("drift")
+-        p.inc("m_wait")
+-        p.op([0x7E])
+-        p.cp(40)
+-        p.jump_if(.NC, "body_lands")
+         p.jump("body_meets")
+     }
++    // With nobody ahead, float in reach for a follow-up. Doors and
++    // rewards already counted this body as dead on the killing frame.
++    p.call("go_step")
++    p.jump_if(.NC, "body_lands")
+     p.load("m_wait")
+-    p.op([0x3C])
+-    p.store("m_wait")
+-    p.cp(5)
+-    p.when_else(.C, { p =>
+-        p.dec("m_y")
+-        p.dec("m_y")
+-    }, { p =>
+-        p.cp(20)
+-        p.jump_if(.NC, "body_lands")
+-        p.sub(4)
+-        p.op([0xCB, 0x3F, 0x47])
+-        p.load("m_y")
+-        p.op([0x80])
+-        p.store("m_y")
+-        p.load("m_x")
+-        p.add(8)
+-        p.store("qx")
+-        p.load("m_y")
+-        p.add(14)
+-        p.store("qy")
+-        p.call("probe")
+-        p.cp(pepper.knight_rooms.SOLID)
+-        p.jump_if(.NC, "body_lands")
+-    })
++    p.cp(9)
++    p.when(.C) { p => p.dec("m_y") }
++    p.load("m_wait")
++    p.cp(32)
++    p.when(.NC) { p => p.inc("m_y") }
+     // What does it hit?
+     p.label("body_meets")
+     p.op([0x21, 0x00, 0xC4, 0x0E, ACTOR_SLOTS])
+@@ -5762,7 +5770,14 @@ body_loop
+             p.when(.C) { p =>
+                 p.op([0xE1, 0xE5, 0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
+                 dead_state(mut p)
+-                p.jump_if(.NC, "body_hits")
++                p.when(.NC) { p =>
++                    p.load("m_rest")
++                    p.op([0xBD])
++                    p.when(.NZ) { p =>
++                        p.op([0x2D, 0x2D, 0x7E, 0x2C, 0x2C, 0xB7])
++                        p.jump_if(.NZ, "body_hits")
++                    }
++                }
+             }
+         }
+     }
+@@ -5783,6 +5798,15 @@ body_hits
+     p.load("stop")
+     p.cp(3)
+     p.when(.C) { p => p.set("stop", 3) }
++    p.load("m_rest")
++    p.cp(255)
++    p.when(.Z) { p =>
++        p.op([0x7D, 0xD6, F_OPEN - F_STATE])
++        p.store("m_rest")
++        call_far(mut p, "count_living")
++        p.cp(2)
++        p.ret_if(.NC)
++    }
+     p.label("body_lands")
+     // Weak walls and floors break under it.
+     p.call("probe")
+@@ -6216,6 +6240,9 @@ kill_as
+     p.load("k_traits")
+     p.and(HEAVY)
+     p.when(.NZ) { p => p.op([0x0C]) }
++    p.load("m_kind")
++    p.cp(kind_of("smoke"))
++    p.when(.Z) { p => p.op([0x0E, 16]) }
+     p.call("tell_kill")
+     p.jump("dies")
+
+@@ -6345,25 +6372,14 @@ dies
+
+     // ---- endings ----
+
+-    // Runs its own ending, or the usual one: kills in quick succession pay more each time.
++    // Power has already counted the kill and dropped its wax.
+     p.label("dies")
+     p.hl("k_dies")
+     p.op([0x7E, 0x23, 0xB6, 0x2B])
+     p.jump_if(.NZ, "own_routine")
+-    p.load("kills")
+-    p.cp(9)
+-    p.when(.C) { p => p.op([0x3C]) }
+-    p.store("kills")
+-    p.set("kill_wait", KILL_WAIT)
+-    p.load("kills")
+-    p.op([0x3D])
+-    p.add_var("k_wax")
+-    p.store("count")
+-    p.call("drop_wax")
+-
+     // A kill pays at once: glow, speed, and every way of moving back.
+     p.call("gain_glow")
+-    p.set("haste", HASTE_FRAMES)
++    p.assign("haste", "power_rush")
+     zero(mut p, "dashed winged roll_wait")
+     // An ambush pays at its end instead.
+     p.load("ambush")
+@@ -6382,9 +6398,14 @@ body_flies/aim_body
+     p.op([0x0E, MOVE_THROW])
+     p.call("power_move")
+     p.set("m_state", FLUNG)
++    // The first victim's slot stays on this body, even if it throws another one.
++    p.assign("m_cut", "cut_id")
++    p.set("m_rest", 255)
+     p.set("m_hits", 1)
+     zero(mut p, "m_wait m_open m_vy")
+
++    p.ret()
++    p.label("aim_body")
+     // The nearest one ahead of it, within 30 degrees, is what it's thrown at.
+     p.set("aim_d", BODY_REACH)
+     more(mut p, M_BURNS)
+@@ -6454,46 +6475,6 @@ beads_update
+     p.op([0x36, 1])
+     p.ret()
+
+-    // Wax hangs a moment where it fell, then flies to the candle, four pixels a frame on each axis.
+-    p.label("beads_update")
+-    p.hl("beads")
+-    p.label("beads_loop")
+-    p.op([0x7E, 0xB7])
+-    p.when(.NZ) { p =>
+-        p.op([0xE5])
+-        p.cp(22)
+-        p.when_else(.C, { p =>
+-            // B = its age. Then x += vx, y += vy, and every fourth frame it falls faster.
+-            p.op([0x34, 0x46, 0x2C, 0x2C, 0x2C, 0x7E, 0x2D, 0x2D, 0x86, 0x77])
+-            p.op([0x2C, 0x2C, 0x2C, 0x7E, 0x2D, 0x2D, 0x86, 0x77, 0x78, 0xE6, 3])
+-            p.when(.Z) { p => p.op([0x2C, 0x2C, 0x34]) }
+-        }, { p =>
+-            // D counts the axes that have arrived.
+-            p.op([0x16, 0])
+-            for axis in [("px", 4u8), ("py", 0)] {
+-                p.load(axis.0)
+-                p.op([0xC6, axis.1, 0x2C, 0x96, 0x4F, 0xC6, 4])
+-                p.cp(9)
+-                p.when_else(.C, { p => p.op([0x14, 0x79]) }, { p =>
+-                    p.op([0xCB, 0x79, 0x3E, 4])
+-                    p.when(.NZ) { p => p.a(0xFC) }
+-                })
+-                p.op([0x86, 0x77])
+-            }
+-            p.op([0x7A])
+-            p.cp(2)
+-            p.when(.Z) { p =>
+-                p.op([0x2D, 0x2D, 0x36, 0])
+-                p.call("add_wax")
+-                p.call("say_wax")
+-            }
+-        })
+-        p.op([0xE1])
+-    }
+-    p.op([0x7D, 0xC6, 8, 0x6F])
+-    p.cp(0x40 + BEAD_SLOTS * 8)
+-    p.jump_if(.NZ, "beads_loop")
+-    p.ret()
+ }
+
+ // ---- what's thrown at you ----
+@@ -7227,6 +7208,9 @@ waves_update
+     p.ret_if(.NZ)
+     p.dec("waves")
+     p.jump_if(.Z, "ambush_over")
++    p.load("waves")
++    p.cp(1)
++    p.when(.Z) { p => p.call("power_flare") }
+
+     // The next wave: six places, each a kind, x and y.
+     p.set("wave_wait", 36)
+@@ -7319,7 +7303,11 @@ fight_won
+     zero(mut p, "had_life")
+     p.call("hold_purse")
+     p.call("run_clear")
+-    p.call("more_rain")
++    p.test_a()
++    p.when(.NZ) { p =>
++        p.call("more_rain")
++        p.call("power_grade")
++    }
+     p.call("give_purse_back")
+     p.jump("lay_out")
+
+@@ -7335,7 +7323,7 @@ count_living
+     copy(mut p, 4)
+     p.ret()
+
+-    // A = how many creatures are still fighting. Z when none are.
++    // A = zero, one, or at least two. Last kills and body impacts need no more.
+     p.label("count_living")
+     p.op([0x21, 0x00, 0xC4, 0x01, 0, ACTOR_SLOTS])
+     p.label("count_loop")
+@@ -7344,7 +7332,7 @@ count_loop
+     p.when(.C) { p =>
+         p.op([0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
+         dead_state(mut p)
+-        p.when(.NC) { p => p.op([0x0C]) }
++        p.when(.NC) { p => p.op([0x0C, 0x79, 0xCB, 0x4F]); p.ret_if(.NZ) }
+         p.op([0x7D, 0xD6, F_STATE, 0x6F])
+     }
+     p.op([0x7D, 0xC6, 16, 0x6F, 0x05])
+@@ -8259,6 +8247,9 @@ flame_step
+         p.load("haste")
+         p.test_a()
+         p.when(.NZ) { p => p.op([0x06, pepper.knight_hero.mood_id("rush")]) }
++        p.load("power_chain")
++        p.cp(9)
++        p.when(.Z) { p => p.op([0x06, pepper.knight_hero.mood_id("rush")]) }
+     }
+     p.load("mood_now")
+     p.op([0xB8])
+@@ -9566,7 +9557,6 @@ main_loop
+     p.test_a()
+     p.when(.Z) { p => p.call("run_tick") }
+     p.call("power_tick")
+-    call_far(mut p, "beads_update")
+     zero(mut p, "press")
+     for event in [("lost", "die"), ("burned", "scorch"), ("leave", "change_room"), ("lighting", "light_area"), ("taking", "take_it")] {
+         p.load(event.0)
+@@ -9748,6 +9738,7 @@ program/memory
+     let room_bank = FIRST_AREA_BANK + (AREAS + sets.len() + 3) / 4
+
+     let p = pepper.sm83.Asm.new()
++    pepper.knight_power.memory(mut p)
+     declare_memory(mut p)
+     emit_main(mut p)
+     pepper.knight_arms.fixed(mut p)
+@@ -9917,6 +9908,12 @@ program/data/pictures
+     p.bank(run_bank)
+     let places = [pepper.knight_run.Place { area: r.room.area, kind: r.kind, enter: r.enter, leave: r.leave, side: r.side, needs: r.needs, side_needs: r.side_needs, mirror: r.mirror } for r in pepper.knight_pool.pool()]
+     pepper.knight_run.data(mut p, places, READY_WEAPONS, [("masks", 1), ("glow", 1)])
++    let power_bank = next_bank(mut p)
++    p.bank(power_bank)
++    pepper.knight_power.data(mut p)
++    let words_bank = next_bank(mut p)
++    p.bank(words_bank)
++    pepper.knight_power.pictures(mut p)
+     let ui_bank = next_bank(mut p)
+     pepper.knight_ui.art(mut p, ui_bank)
+
+diff --git a/work/engine/tools/proofs.py b/work/engine/tools/proofs.py
+--- a/work/engine/tools/proofs.py
++++ b/work/engine/tools/proofs.py
+@@ -184,9 +184,10 @@ beat
+ def node_of(g,kind): return next(n for n,(k,_) in g.nodes().items() if k==kind)
+ def beat(g,s):
+     "slashes the smoke in slot `s` until it's gone"
++    # Space hits beyond the combo window so JUGGLE wax cannot mask a smoke payout error.
+     for n in range(40):
+         if g.a(s,'kind')!=SMOKE: return
+-        g.a(s,'x',g.r('px')+20); g.a(s,'y',g.r('py')-2); g.a(s,'state',0); g.a(s,'rest',200); g.w('inv',200); g.w('dir',0); g.press('b',n=3); g.step(16)
++        g.a(s,'x',g.r('px')+20); g.a(s,'y',g.r('py')-2); g.a(s,'state',0); g.a(s,'rest',200); g.w('inv',200); g.w('dir',0); g.press('b',n=3); g.step(55)
+     raise AssertionError('the smoke is still there')
+ @proof
+ def death_leaves_wax_and_weapon_with_the_smoke():
+@@ -302,7 +303,8 @@ video_memory_only_in_vblank
+         # PyBoy copies blocks in no time at all. The console takes 8 microseconds each, 32 of a line's 456 dots.
+         v=lambda n:m[SYM[n]]
+         area=v('send_map') or v('send_tiles'); sent=sum(m[SYM['sends']+i*5+4]+1 for i in range(v('send_n'))); most[0]=max(most[0],sent); blocks[0]=(2 if v('split') else 4 if v('page_up') else 0)+(0 if area else sent+sum(m[SYM['pictures']+i*6+2] for i in range(5))+v('bgq_n'))+(v('send_rows')*4 if v('send_rows') and not v('palette_dirty') and not area else 0)+(32 if v('send_page') else 0 if v('palette_dirty') else 64 if v('send_map') or v('send_tiles') else 0)
+-        kind[0]=[n for n in ('split','send_map','send_tiles','palette_dirty','send_page','bgq_n','send_rows','send_n','worn_bg') if v(n)]
++        if v('pw_dirty'): blocks[0]+=2*v('pw_wide')  # two tiles per power sprite
++        kind[0]=[n for n in ('split','pw_dirty','send_map','send_tiles','palette_dirty','send_page','bgq_n','send_rows','send_n','worn_bg') if v(n)]
+         if at[0]<144: bad.append(('start',at[0]))
+     def end(_):
+         if at[0] is None: return
+@@ -467,7 +469,7 @@ a_crowd_is_drawn_once_each_and_takes_turns
+     for n,(i,x) in enumerate(((0,40),(1,58),(3,76),(6,126),(9,144),(11,162))): g.put(i,CRAWLER,x,144,50,1,rest=250); g.a(i,'open',250); g.q.append((0xDC00+i*16+4,n*8))
+     g.step(20); shown={}; frames=48
+     for f in range(frames):
+-        g.w('inv',255); g.step(1); o=[tuple(g.p.memory[0xFE00+i*4+k] for k in range(4)) for i in range(40)]; o=[s for s in o if 0<s[0]<160 and 0<s[1]<168 and s[2]<56]
++        g.w('inv',255); g.step(1); o=[tuple(g.p.memory[0xFE00+i*4+k] for k in range(4)) for i in range(40)]; o=[s for s in o if 0<s[0]<160 and 0<s[1]<168 and s[2]<56 and not s[3]&8]  # actor tiles are in OBJ bank zero
+         eq(len(o),len(set(o)),f'nobody twice, frame {f}'); line=[tuple(g.p.memory[0xFE00+i*4+k] for k in range(4)) for i in range(40)]; line=[s for s in line if s[0]-16<=108<s[0]][:10]
+         for s in o:
+             shown.setdefault(s[1],[0,0]); shown[s[1]][0]+=1; shown[s[1]][1]+=s in line

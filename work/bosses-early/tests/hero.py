@@ -43,5 +43,5 @@ class Hero:
         s.t+=1; s.cool-=1
         if s.queue: k=s.queue.pop(0)
         else: k=s.think() or ()
-        s.g.hold(*k)
+        s.g.w('tap_wait',0); s.g.hold(*k)   # these bots walk, roll and jump: two quick steps aren't a dash
     def think(s): return ()

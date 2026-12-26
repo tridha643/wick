@@ -9,8 +9,10 @@ You own `knight.blood`, `knight_rooms.blood`, `knight_art.blood`, `design/ENGINE
 | B1a.2: `knight_run`, all 97 rooms, no stand-ins | **done and proven** |
 | Boss rooms play only their boss's song | done and proven |
 | All five bosses and the ending in the run's own rooms | done and proven |
-| Playtest bugs 2, 3 (the lamp's arrow), 4, 7, 12, 13, 15 | next. `work/playtest/BUGS.md`. 6 is fixed: unclaimed rewards wait |
-| Joining creatures, weapons, music, then pages and power | after that |
+| Playtest bugs 2, 3 (the prompt), 4, 6, 7, 12, 13, 15 of `work/playtest/BUGS.md` | done, a proof each |
+| Creatures | joined. Every test of theirs that ran in scratch runs on the joined ROM too, see `beasts_joined.patch` |
+| Weapons | joined, all 16. `arms.py` proves each one's rule, reach, picture, damage and time |
+| Joining music, then pages and power | next |
 | B1b wall cling and Flare, B1c flood, B1d a scripted run | not started |
 
 ENGINE.md section 9 says how the run, rewards and music work. STEPB.md says who calls the rest of `knight_run`, and what a page gets and answers.
@@ -26,8 +28,10 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 |---|---|
 | `proofs.py` | the gate for every change. Leaves `lit.png`, which git ignores |
 | `klib.py` | PyBoy wrapper: variables by name, buttons, `put(creature)`, and three ways to a room |
+| `arms.py` | the gate for weapons: 25 seconds. `./py arms.py speed` only times them. A weapon you put on the floor needs level 1 in 0xDD02, or it does three quarters of its damage |
 | `banks.py` | calls from one bank straight into another, and `run_` calls from outside bank 1 |
 | `spots.py` | gives the two reward spots of each room without a stand to the room solver |
+| `beasts_joined.patch` | makes `work/creatures/wick-beasts` test the joined ROM: `cp -R work/creatures S; cp klib.py S/wick-knight` (with sound on when `WICK_AUDIO` is 1), `patch -d S -p1`, build `wick-run`, and put the .blood files and `build/` in `S/wick-beasts/rom`. `PAIR=n bash par.sh crowd 4` times all 38 crowds with blade n and ember 8 + n. **The fight bot is chancy**: `WAIT=n` moves its start by n frames, and on the creatures' own build too it then loses 0 to 4 fights of 38 |
 | `ledge.py` `poolview.py` `yard.py` | jumps in numbers; a room as the console holds it; one boss or creature |
 | `edk.py` `prof.py` `cost.py` `budget.py` `gap.py` | patch helper; where a frame goes; which gaps a jump crosses |
 
@@ -37,6 +41,10 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 - Room numbers: 92-96 the opening, 97 the husk's yard, 98 stands, 99-103 boss yards for areas 1 to 5.
 
 `source/` and `history/` are old and only for reading.
+
+**`begun`:** nothing alive moves until a button has been pressed since he woke. `goto`, `door` and `walk` set it. A test that does neither presses something first.
+
+**Buttons:** in the first layout `hold('a')` still means jump, and `klib` presses B for it. `g.held` keeps the real buttons, so a bot that asks what it's holding asks for `'b'` when it means jump.
 
 # B1b and B1c
 - **Wall cling**: ability bit 2. `~` is slick, no cling. Numbers in MOVEMENT.md, and the room solver assumes them. Hero animation and the "cling" sound exist.
@@ -52,7 +60,8 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 - An area's first door has shut behind him, so its cells are rock: `is_doorway` lets him in all the same.
 - `run_arrive` is `NO_SIDE` for the run's very first room. `change_room` works out the side when he walks back into it.
 - `knight_sfx` still numbers weapons the old way; `weapon_voices` in `emit_sounds` translates. Delete it when the new sounds land.
-- Weapon pictures: only five exist in `knight_art`; `weapon_picture` maps numbers to them. `READY_WEAPONS` (0x0307) keeps the others from being offered. It becomes 0xFFFF once B4 is merged.
+- `pause_icons` and the strip on the pause card stand in for the weapons page. They go with `plain_pages`.
+- The blank's work ends at line 152 of 153. Anything more to send there has to take something else's place, or `video_memory_only_in_vblank` fails.
 - `plain_pages` stands in for the pages. It goes when `page_open` in `HOOKS` names theirs. Theirs must not add `knight_ui.art` again: it's in the ROM for the gift icons.
 - `bk_wax` and `bk_drop`, a boss row's `wax` and `drop`, are no longer read. The run decides.
 
@@ -72,6 +81,8 @@ blood check && blood run && blood test && cd work/engine/tools && ./py proofs.py
 | `doors_go_where_the_run_says` | holes and the shrine's lock in the run's own rooms |
 | `the_opening_has_a_way_on` | out into the Crossing, by lighting the lamp for real |
 | `down_and_b_waits_only_when_it_could_heal` | full health is 6 |
+| `doors_go_where_the_run_says` | the shrine has a guard now, so its gift comes once he is dead |
+| `boss_fight_from_door_to_door`, `fight_it_out` | wax beyond the eight beads in the air joins `rain` and falls later, so a boss's 60 take a little longer, and `rain` may be set during a fight |
 | `a_boss_background_changes_all_at_once`, `a_boss_streams_its_pictures` | gone: the late bosses' own proofs cover both |
 
 # Nobody owns these yet

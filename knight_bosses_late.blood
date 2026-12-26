@@ -2494,28 +2494,7 @@ priv fn ending(mut p: pepper.sm83.Asm) {
         p.op([0x0E, pepper.knight.PAGE_ENDING])
         p.call("page_open")
     }
-    // Everyone who made it.
-    p.hl("hud")
-    p.op([0x01, 52, 0])
-    p.call("memzero")
-    p.hl("snuf_credits")
-    p.de("page")
-    p.set("rows", 16)
-    p.set("wide", 20)
-    p.op([0x0E, 32])
-    p.call("copy_rows")
-    p.set("send_page", 1)
-    p.set("page_up", 1)
-    p.a(30)
-    p.call("pause")
-    p.label("snuf_reads")
-    p.op([0xAF])
-    p.store("press")
-    p.call("wait_frame")
-    p.load("press")
-    p.op([0xE6, 0x89 | 0x0F])
-    p.jump_if(.Z, "snuf_reads")
-
+    // PAGE_ENDING includes the illuminated credits.
     p.call("fade_out")
     p.op([0xAF])
     for name in ["page_up", "press", "worn_bg", "worn_obj", "snuf_end", "boss_phase", "smoulder"] { p.store(name) }

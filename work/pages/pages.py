@@ -1,0 +1,745 @@
+"""PyBoy checks on the joined wick-knight ROM. Run each group separately."""
+import io
+import os
+from pathlib import Path
+import sys
+from collections import Counter
+from PIL import Image, ImageDraw
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / 'work/engine/tools'))
+os.environ.setdefault("WORK", str(ROOT))
+from klib import G, BANK, SYM, REST, CHANDLER, BOSS, WEAPON, K, CRAWLER
+from proofs import node_of, ram
+
+(MAP, ARMS, OILS, BOOK, CONTROLS, CARD, SHOP, FORGE, CHOOSE, CABINET, PRIZES,
+ MIRROR, TITLE, DEATH, ENDING, TEMPER, SWAP, CREDITS) = range(18)
+ALPHABET = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ,.'!?+-:/%()x<>"
+pictures = {}
+counts = Counter()
+stacks, flips, turns = [], [], []
+
+
+def read(g, key, offset=0):
+    # The engine's end-of-frame cache doesn't advance inside a page.
+    return g.p.memory[SYM[key] + offset]
+
+
+def page(g):
+    return read(g, 'pg_id') if read(g, 'page_up') else None
+
+
+def line(g, y):
+    a = 0x9C00 + y*32
+    return ''.join(ALPHABET[v] if v < len(ALPHABET) else '_' for v in g.p.memory[0, a:a+20])
+
+
+def tap(g, key, frames=7):
+    # klib swaps gameplay buttons for old movement tests. Menus use raw keys.
+    g.p.button(key,delay=2)
+    g.step(frames)
+
+
+def shot(g, expected, name=None):
+    assert page(g) == expected, (page(g), expected, g.t)
+    if name:
+        pictures[name] = g.p.screen.image.convert('RGB').copy()
+
+
+def video(g):
+    m = g.p.memory
+    colors = []
+    for port in (0xff68, 0xff6a):
+        old = m[port]
+        for i in range(64):
+            m[port] = i
+            colors.append(m[port+1])
+        m[port] = old
+    return {
+        **{f'VRAM {i}': bytes(m[i,0x8000:0x9fff] + [m[i,0x9fff]]) for i in range(2)},
+        'OAM': bytes(m[0xfe00:0xfea0]), 'colors': bytes(colors),
+        'room': bytes(m[0xd000:0xe000]), 'cells': bytes(m[0xc700:0xc800]),
+        'actors': bytes(m[0xc400:0xc4c0]), 'split': bytes([read(g,'split'),m[0xff70]]),
+    }
+
+
+def instrument(g):
+    # Record errors here and assert outside the emulator callback.
+    before = {}
+    g.errors = []
+    g.closed = 0
+    start = flip = None
+
+    def watch(label):
+        nonlocal start, flip
+        m = g.p.memory
+        now = g.p._cycles()
+        sp = g.p.register_file.SP
+        if label == 'pg_enter':
+            before.update(video(g))
+            for i in range(0xffbc, sp):
+                m[i] = 0xda
+        if label in ('pg_redraw','pg_close'):
+            start = now
+        if label == 'pg_flip':
+            flip = now
+            if not read(g,'pg_film'):
+                turns.append((now-start)/140448)
+            if m[0xff44] != 144:
+                g.errors.append(('late flip',page(g),m[0xff44]))
+        if label in ('pg_check','pg_return') and flip is not None:
+            # Double speed, 912 clocks per line. Charge GDMA time separately.
+            blocks = 92 if read(g,'pg_extra') else 76
+            flips.append((now-flip + 64*blocks)/912)
+            flip = None
+        if label == 'pg_return':
+            g.closed += 1
+            counts[read(g,'pg_id')] += 1
+            stacks.append(sp-next((i for i in range(0xffbc,sp) if m[i]!=0xda),sp))
+            for key, data in video(g).items():
+                if before[key] != data:
+                    bad = [(hex(i),x,y) for i,(x,y) in enumerate(zip(before[key],data)) if x!=y]
+                    g.errors.append((read(g,'pg_id'),key,len(bad),bad[:3]))
+    for name in ('pg_enter','pg_redraw','pg_close','pg_flip','pg_check','pg_return'):
+        g.p.hook_register(BANK[name], SYM[name], watch, name)
+
+
+def finish(g):
+    g.p.stop(False)
+    assert not g.errors, g.errors[:8]
+
+
+def title(save=None):
+    g = G(boot=1, ram=save)
+    instrument(g)
+    g.step(99)
+    shot(g, TITLE)
+    assert read(g,'pg_arg') == int(save is not None)
+    return g
+
+
+def game(area=None):
+    g = title()
+    tap(g,'start',60)
+    shot(g,None)
+    assert not g.errors, g.errors
+    # Fix the run's dice, independent of how long we waited on the title.
+    g.w('run_seed',205)
+    g.w('run_seed',212,1)
+    g.w('run_met',255)
+    if area:
+        g.crossing(area)
+    return g
+
+
+def gifts(g, hook):
+    return [i for i in g.find(K['gift']) if g.p.memory[0xdd02+i*16] == hook]
+
+
+def beside(g, hook, index=0):
+    i = gifts(g,hook)[index]
+    g.w('px',g.a(i,'x'))
+    g.w('py',g.a(i,'y'))
+    g.w('vy',0)
+    g.step(6)
+    return 'select' if g.r('layout') else 'up'
+
+
+def visit(g, hook, index=0):
+    tap(g,beside(g,hook,index),16)
+    shot(g,hook+4)
+
+
+def rest(full=False):
+    g = game(1)
+    n = node_of(g,REST)
+    g.w('run_bank',1)
+    g.w('run_prize',3)
+    if full:
+        for i in range(3):
+            g.w('run_oils',6+i,i)
+    g.walk(n)
+    return g
+
+
+def shop():
+    g = game(2)
+    g.walk(node_of(g,CHANDLER))
+    return g
+
+
+def forge(g):
+    visit(g,3)
+    tap(g,'a')
+    shot(g,TEMPER)
+    tap(g,'a',12)
+    shot(g,None)
+    assert g.r('run_blade_temper')
+
+
+def power():
+    g = rest()
+    forge(g)
+    visit(g,5)
+    cuts = []
+    def write(_):
+        cuts.append(bytes(g.p.memory[0xa000:0xc000]))
+    g.p.hook_register(BANK['rx_poke'],SYM['rx_poke'],write,None)
+    tap(g,'a',12)
+    assert read(g,'pg_note') == 4
+    assert len(cuts) == SYM['run_save_bytes']+1, len(cuts)
+    writes = len(cuts)
+    tap(g,'b',12)
+    # Leaving a changed stand also writes the engine's normal room save.
+    assert len(cuts) == 2*writes
+    cuts.append(ram(g))
+    finish(g)
+
+    def reboot(data):
+        h = title(data)
+        m = h.p.memory
+        saved = bytes(m[SYM['run_saved']:SYM['run_saved_end']]+[read(h,'masks'),read(h,'glow')])
+        pair = (int(''.join(str(read(h,'run_bank',i)) for i in range(4))), read(h,'run_up'))
+        finish(h)
+        return pair,saved
+
+    old,new,closed = (reboot(cuts[i]) for i in (0,writes,-1))
+    assert closed[0]==new[0]
+    assert (old[0],new[0]) == ((1000,0),(940,1)), (old[0],new[0])
+    for i, data in enumerate(cuts[1:-1],1):
+        if i!=writes:
+            assert reboot(data) == (old if i<writes else new), i
+    print(len(cuts)-1,'battery writes,',len(cuts),'cold boots',old[0],new[0])
+
+
+def weapon(g, item=2):
+    g.put(0,WEAPON,g.r('px'),g.r('py'),item)
+    g.q.extend(((0xdd02,3),(0xdd03,5)))
+    g.step(5)
+    assert g.r('near_weapon') == item+1
+
+
+def boss():
+    g = game(5)
+    g.walk(node_of(g,BOSS))
+    g.hold('right' if g.r('px')<100 else 'left')
+    for _ in range(90):
+        g.w('inv',255)
+        g.step()
+        if g.r('boss_phase') == 2:
+            break
+    g.hold()
+    g.step(6)
+    assert g.r('boss_phase') == 2 and g.r('split')
+    return g
+
+
+def win():
+    g = boss()
+    g.step(194)
+    for key,value in [('snuf_end',3),('boss_hp',1),('boss_low',1),('run_time',242),('run_points',0x53)]:
+        g.w(key,value)
+    g.w('run_time',2,1)
+    g.w('boss_hp',0,1)
+    g.step(3)
+    for _ in range(60):
+        if g.r('boss_phase') != 2:
+            break
+        g.w('px',g.r('rig_x_2')-14)
+        g.w('dir',0)
+        g.w('face',0)
+        g.w('inv',99)
+        tap(g,'a',15)
+    for _ in range(1500):
+        if read(g,'run_wins'):
+            return g
+        g.step()
+    raise AssertionError('last blow')
+
+
+def wait_for(g, expected, limit=120):
+    for _ in range(limit):
+        if page(g) == expected:
+            return
+        g.step()
+    raise AssertionError((page(g),expected))
+
+
+def save_state(g):
+    assert not g.q and not g.held
+    buf = io.BytesIO()
+    g.p.save_state(buf)
+    return buf.getvalue()
+
+
+def load_state(g, data):
+    g.p.load_state(io.BytesIO(data))
+    g.held.clear()
+    g.q.clear()
+    g.snap = g.p.memory[0xc000:0xca00]
+
+
+def frames(g, key):
+    g.p.button(key)
+    out = []
+    for _ in range(6):
+        g.step()
+        out.append(g.p.screen.image.tobytes())
+    return out
+
+
+def ordinary(g, keys, expected, close):
+    # tick() returns at line zero. Two frozen room frames, then the new
+    # window all at once. Compare the first room frame back, before motion.
+    opening = frames(g,keys[0])
+    assert opening[1]==opening[2] and opening[3]==opening[4]==opening[5], expected
+    for key in keys[1:]:
+        turn(g,key)
+    shot(g,expected)
+    last = g.p.screen.image.tobytes()
+    closing = frames(g,close)
+    assert closing[:3] == [last]*3 and closing[3] == opening[2], (expected,'room pixels')
+
+
+def repeat(g, expected, keys, n=50):
+    state = save_state(g)
+    before = g.closed
+    for i in range(n):
+        load_state(g,state)
+        close = ('b','start')[i%2]
+        if expected in (MIRROR,DEATH,CREDITS):
+            for key in keys:
+                if isinstance(key,int):
+                    g.step(key)
+                else:
+                    tap(g,key,18)
+            shot(g,expected)
+            tap(g,close if expected!=CREDITS else 'start',12)
+        else:
+            ordinary(g,keys,expected,close)
+        shot(g,None)
+        assert g.closed == before+i+1 and not g.errors, (g.closed,g.errors[:3])
+    load_state(g,state)
+    print('restored',expected,n,'max stack',max(stacks),'max turn',round(max(turns,default=0),3),flush=True)
+
+
+def rooms():
+    g = game(1)
+    g.step(3)
+    for n,keys in enumerate([[],['right'],['right','right'],['left','left'],['left']]):
+        repeat(g,n,['start']+keys)
+    weapon(g)
+    repeat(g,CARD,['start'])
+    finish(g)
+    g = game()
+    g.crossing()
+    repeat(g,MIRROR,[beside(g,7)])
+    finish(g)
+    g = shop()
+    repeat(g,SHOP,[beside(g,2)])
+    finish(g)
+    g = rest(True)
+    for hook,expected in [(6,PRIZES),(4,CHOOSE),(3,FORGE)]:
+        key = beside(g,hook)
+        repeat(g,expected,[key])
+        if hook!=6:
+            repeat(g,TEMPER if hook==3 else SWAP,[key,'a'])
+    forge(g)
+    repeat(g,CABINET,[beside(g,5)])
+    finish(g)
+
+
+def fight():
+    g = boss()
+    for i in range(50):
+        g.w('inv',255)
+        g.step(3)
+        assert g.r('boss_phase') == 2 and g.r('split')
+        ordinary(g,['start']+['right']*4,CONTROLS,'start' if i%2 else 'b')
+        assert g.closed == i+2 and not g.errors, g.errors[:3]
+    finish(g)
+    g = game(1)
+    g.step(3)
+    g.w('lost',1)
+    g.step(42)
+    repeat(g,DEATH,[22])
+    finish(g)
+    g = win()
+    # Start just before the ending actually opens.
+    state = save_state(g)
+    start = g.t
+    wait_for(g,ENDING,3000)
+    delay = g.t-start
+    load_state(g,state)
+    g.step(max(0,delay-3))
+    repeat(g,CREDITS,[18,'a'])
+    finish(g)
+    for _ in range(50):
+        g = title()
+        tap(g,'start',20)
+        assert g.closed == 1
+        finish(g)
+
+
+def check_ending():
+    g = win()
+    wait_for(g,ENDING,3000)
+    g.step(18)
+    shot(g,ENDING,'Dawn')
+    elapsed = read(g,'run_last_time') + 256*read(g,'run_last_time',1)
+    assert elapsed>=754 and f'{elapsed//60}:{elapsed%60:02}' in line(g,13), (elapsed,line(g,13))
+    pct = (5*((read(g,'lit') & 30).bit_count() + (read(g,'abilities') & 15).bit_count())
+           + 2*sum(read(g,'run_found',i).bit_count() for i in range(2))
+           + (read(g,'run_outfits') & 62).bit_count() + sum(read(g,'run_up',i) for i in range(8))
+           + 1 + read(g,'run_nights')*3)
+    assert f'{pct}%' in line(g,15), (pct,line(g,15))
+    print(line(g,11),line(g,13),line(g,15))
+    tap(g,'a',16)
+    shot(g,CREDITS,'Credits')
+    for i,word in enumerate(('EVERY LAMP BURNS','MADE IN BLOOD','FOR THE','GAME BOY COLOR')):
+        assert word in line(g,7+2*i)
+    tap(g,'start',120)
+    assert g.r('run_area') == 0 and g.r('boss_phase') == 0
+    finish(g)
+
+
+def check_death():
+    g = game(1)
+    g.step(6)
+    state = save_state(g)
+    g.w('run_runs',254)
+    g.w('run_runs',254,1)
+    g.w('killer',K['tough_shield_bearer'])
+    g.w('lost',1)
+    wait_for(g,DEATH)
+    g.step(15)
+    assert line(g,11).strip()=='CANDLE 65279'
+    assert line(g,13).strip()=='FELL TO A' and line(g,15).strip()=='TOUGH SHIELD BEARER'
+    tap(g,'a',40)
+    load_state(g,state)
+    g.w('masks',1)
+    g.w('inv',0)
+    g.w('smoulder',0)
+    g.w('px',60)
+    g.step()
+    g.put(5,CRAWLER,60,g.r('py'),30,1)
+    start = g.t
+    wait_for(g,DEATH)
+    g.step(13)
+    shot(g,DEATH,'Death')
+    assert line(g,11).strip()=='CANDLE 1' and line(g,13).strip()=='FELL TO A CRAWLER', (line(g,11),line(g,13))
+    tap(g,'a',28)
+    x = g.r('px')
+    g.hold('left')
+    while g.t-start<120 and g.r('px')>=x:
+        g.step()
+    print('death to moving',g.t-start)
+    assert g.r('run_area') == 0 and g.r('px')<x and g.t-start<120
+    finish(g)
+
+
+def turn(g, key):
+    # No intermediate scanlines from a different tab, even on the busiest page.
+    old = g.p.screen.image.tobytes()
+    seen = frames(g,key)
+    new = seen[-1]
+    assert all(frame in (old,new) for frame in seen), (page(g),key,'torn')
+    if new != old:
+        assert seen.index(new) <= 3 and old not in seen[seen.index(new):]
+
+
+def menus():
+    if 'power_book' in SYM:
+        assert SYM['pg_book_bits'] == SYM['power_book']
+    g = game(1)
+    for key,n in [('run_found',2),('pg_book_bits',3)]:
+        for i in range(n):
+            g.w(key,255,i)
+    for i in range(3):
+        g.w('run_oils',i,i)
+    g.step(3)
+    tap(g,'start')
+    shot(g,MAP,'Map')
+    assert len(g.p.screen.image.crop((0,0,160,2)).getcolors())==1
+    assert 'POINTS' in line(g,17) and not line(g,16)[4:].strip()
+    turn(g,'right')
+    shot(g,ARMS,'Weapons')
+    for i in range(16):
+        assert read(g,'pg_choice') == i
+        assert line(g,15).strip() and not line(g,16).strip(), (i,line(g,15))
+        turn(g,'down')
+    turn(g,'right')
+    shot(g,OILS,'Oils')
+    turn(g,'up')
+    assert read(g,'pg_choice') == 2
+    turn(g,'right')
+    entries = []
+    for i in range(6):
+        assert read(g,'pg_choice') == i
+        assert f"{i+1}/6" in line(g,1)
+        shot(g,BOOK,'Book' if i==0 else None)
+        for row in range(3,18,4):
+            name = line(g,row)[1:14].strip()
+            if name:
+                entries.append(name)
+            if row<15:
+                assert not line(g,row+3).strip()
+        turn(g,'down')
+    assert len(set(entries))==23, entries
+    turn(g,'right')
+    shot(g,CONTROLS,'Controls 1')
+    def controls():
+        assert line(g,6).strip() == 'HOLD A:FIRE  UP:GET'
+        assert line(g,11).strip() == 'B:FIRE   SELECT:GET'
+        assert 'DOWN+B: ROLL' in line(g,13) and 'HOLD DOWN+A: HEAL' in line(g,15)
+        assert 'DASH TAP SIDE TWICE' in line(g,17)
+    controls()
+    # Match the A keycap at the second panel's SLASH to the first one.
+    def keycap(x,y):
+        return [g.p.memory[0,0x9c00+r*32+x:0x9c00+r*32+x+2] for r in (y,y+1)]
+    assert keycap(2,3)==keycap(10,8) and keycap(11,3)!=keycap(2,3)
+    for key in ('up','down','a'):
+        turn(g,key)
+    shot(g,CONTROLS,'Controls 2')
+    controls()
+    tap(g,'b')
+    assert g.r('layout') == 1
+    save = ram(g)
+    finish(g)
+    g = title(save)
+    shot(g,TITLE,'Continue')
+    assert read(g,'layout') == 1
+    tap(g,'a',60)
+    assert g.r('run_area') == 1 and g.r('layout') == 1
+    finish(g)
+    for key,result in [('down',2),('up',3)]:
+        g = title(save)
+        tap(g,key)
+        tap(g,'start')
+        shot(g,TITLE)
+        g.p.button_press('a')
+        g.step(59)
+        shot(g,TITLE,'Hold to erase' if result==3 else None)
+        assert read(g,'pg_hold') == 59
+        g.p.button_release('a')
+        g.step(5)
+        assert not read(g,'pg_hold') and ram(g)==save
+        g.p.button('a',delay=60)
+        g.step(60)
+        assert page(g) is None and read(g,'pg_result') == result
+        g.step(60)
+        assert g.r('layout')==0 and g.r('room')==92
+        finish(g)
+
+
+def hints():
+    g = title()
+    tap(g,'up')
+    assert read(g,'pg_choice')==1
+    tap(g,'a',60)
+    tap(g,'start')
+    tap(g,'right')
+    tap(g,'right')
+    shot(g,BOOK)
+    tap(g,'b')
+    for i,words in enumerate([
+        [(3,'B JUMP','UP JUMP'),(5,'B B HIGHER','UP UP HIGHER'),(11,'A SLASH','A SLASH')],
+        [(3,'DOWN B ROLL','DOWN B ROLL'),(5,'RIGHT RIGHT DASH','RIGHT RIGHT DASH')],[(14,'HOLD A','HOLD B')],
+        [(8,'DOWN A','DOWN A')],[(18,'DOWN A HEALS','DOWN A HEALS')]]):
+        if i:
+            g.walk(i)
+        for j in range(2):
+            for y,first,second in words:
+                row = ''.join(chr(65+t-170) if 170<=t<=195 else ' '
+                              for t in g.p.memory[0xd000+y*32:0xd020+y*32])
+                word = (first,second)[g.r('layout')]
+                assert word in row, (i,g.r('layout'),row)
+                if i==1:
+                    assert row.index(word)=={3:5,5:2}[y]
+            if not j:
+                tap(g,'start')
+                tap(g,'left')
+                tap(g,'a')
+                tap(g,'start',14)
+    finish(g)
+
+
+def payments():
+    g = shop()
+    g.w('blade',7)
+    g.w('masks',2)
+    g.w('wax',1)
+    visit(g,2,-2)
+    tap(g,'a')
+    assert read(g,'pg_note') == 2 and not read(g,'run_sold')
+    tap(g,'b')
+    assert g.wax()==1000 and g.r('masks')==2
+    finish(g)
+    g = shop()
+    visit(g,2)
+    shot(g,SHOP,'Stall')
+    tap(g,'a')
+    shot(g,SHOP,'Too dear')
+    assert read(g,'pg_note') == 1 and not read(g,'run_sold')
+    turn(g,'right')
+    turn(g,'right')
+    assert read(g,'pg_choice') == 3  # no third weapon
+    tap(g,'a')
+    shot(g,SHOP,'Full health')
+    assert read(g,'pg_note') == 3 and not read(g,'run_sold')
+    tap(g,'b')
+    g.w('wax',1)
+    visit(g,2)
+    tap(g,'a',16)
+    assert (g.wax(),g.r('run_sold'),g.r('blade')) == (975,1,1)
+    assert [g.a(i,'hits') for i in g.find(WEAPON)] == [0]
+    for layout in range(2):
+        g.w('layout',layout)
+        g.step(3)
+        tap(g,'start')
+        shot(g,CARD,'Comparison' if not layout else 'Comparison 2')
+        assert 'PIN' in line(g,1) and 'TWIN NEEDLES' in line(g,7)
+        assert ('UP','SELECT')[layout]+' TO TAKE' in line(g,13)
+        strip = [line(g,y) for y in (15,16,17)]
+        assert 'HP 6/6' in strip[0] and '0975' in strip[0] and 'POINTS' in strip[2]
+        turn(g,'left' if layout else 'right')
+        shot(g,MAP)
+        assert strip == [line(g,y) for y in (15,16,17)]
+        tap(g,'start')
+    g.w('masks',4)
+    visit(g,2,-2)
+    assert read(g,'pg_choice')==3
+    tap(g,'a',12)
+    assert g.wax()==960 and g.r('masks')==5
+    for i in range(3):
+        g.w('run_oils',i,i)
+    visit(g,2,-1)
+    tap(g,'a')
+    shot(g,SWAP)
+    assert read(g,'run_sold')==9
+    tap(g,'right')
+    tap(g,'a',12)
+    assert g.wax()==910 and g.r('run_oils',1)==5
+    finish(g)
+
+    g = rest(True)
+    visit(g,4,1)
+    shot(g,CHOOSE,'Choose an oil')
+    assert read(g,'pg_choice')==1
+    tap(g,'a')
+    shot(g,SWAP,'Replace an oil')
+    tap(g,'up')
+    tap(g,'a',12)
+    assert g.r('run_oils',2)==1
+    visit(g,6)
+    shot(g,PRIZES,'Prize doors')
+    tap(g,'right')
+    tap(g,'a',12)
+    assert g.r('run_prize') & 4
+    visit(g,6)
+    tap(g,'a',12)
+    assert g.r('run_prize') & 8
+    visit(g,3)
+    shot(g,FORGE,'Forge')
+    tap(g,'right')
+    tap(g,'a')
+    shot(g,TEMPER,'Pick a temper')
+    tap(g,'down')
+    chosen = read(g,'run_cards',1)
+    tap(g,'a',12)
+    assert g.r('run_ember_temper') == 1<<chosen
+    visit(g,5)
+    shot(g,CABINET,'Cabinet')
+    tap(g,'down')
+    assert read(g,'pg_choice')==4
+    tap(g,'up')
+    tap(g,'a')
+    shot(g,CABINET,'Upgrade')
+    tap(g,'b',12)
+    assert g.r('run_up')==1 and g.wax('run_bank')==940
+    finish(g)
+
+    g = rest()
+    g.w('run_offer',255,1)
+    g.w('run_offer',255,2)
+    visit(g,4)
+    turn(g,'right')
+    assert read(g,'pg_count')==1 and not read(g,'pg_choice')
+    oil = read(g,'run_offer')
+    tap(g,'a',12)
+    assert g.r('run_oils')==oil
+    g.w('run_blade_temper',3)
+    visit(g,3)
+    tap(g,'a')
+    assert read(g,'pg_note')==3
+    tap(g,'b')
+    finish(g)
+
+    g = game()
+    g.crossing()
+    visit(g,7)
+    shot(g,MIRROR,'Mirror')
+    for key in ('up','down','right','left'):
+        tap(g,key)
+        assert not read(g,'pg_choice') and not read(g,'outfit')
+    tap(g,'a',15)
+    assert not g.r('outfit')
+    finish(g)
+
+
+def stock():
+    g = game(1)
+    g.step(10)
+    names = set()
+    for item in range(16):
+        g.clear()
+        weapon(g,item)
+        tap(g,'start')
+        shot(g,CARD)
+        assert line(g,7)[6:].strip()==('PIN' if item<8 else 'SPARK')
+        assert 'III ++' in line(g,3) and 'POWER' in line(g,5) and 'POWER' in line(g,11)
+        names.add(line(g,1)[6:])
+        tap(g,'b')
+    assert len(names)==16
+    finish(g)
+    g = rest()
+    forge(g)
+    g.w('run_bank',0)
+    g.w('run_up',4)
+    visit(g,5)
+    assert read(g,'pg_choice')==1
+    tap(g,'a')
+    assert read(g,'pg_note')==1 and not read(g,'run_up',1)
+    tap(g,'start')
+    for i in range(8):
+        g.w('run_up',4,i)
+    visit(g,5)
+    tap(g,'right')
+    tap(g,'a')
+    assert read(g,'pg_note')==2
+    tap(g,'b')
+    finish(g)
+
+
+def play():
+    stock()
+    menus()
+    hints()
+    payments()
+    check_death()
+    check_ending()
+    sheet = Image.new('RGB',(4*172,((len(pictures)+3)//4)*170),'#181820')
+    pen = ImageDraw.Draw(sheet)
+    for i,(name,img) in enumerate(pictures.items()):
+        x,y = (i%4)*172+6, (i//4)*170+4
+        pen.text((x,y),name,fill='#f3d499')
+        sheet.paste(img,(x,y+16))
+    sheet.save(HERE/'pages.png')
+
+
+if __name__ == '__main__':
+    {'play':play, 'rooms':rooms, 'fight':fight, 'power':power}[sys.argv[1]]()
+    print('returns',dict(counts),'stack',max(stacks),'VBlank lines',round(max(flips),3),
+          'longest ordinary turn',round(max(turns,default=0),3))
+    assert max(stacks)<=24 and max(flips)<10 and max(turns,default=0)<=2.01
