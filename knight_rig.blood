@@ -908,6 +908,8 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
     let fact = pepper.knight_boss_art.facts(r.boss)
     let first = fact[0].to_u64()
     let rest = order.len() - first
+    // The Bell pairs rim and clapper (5 + 3), the moth its lower wings (4 + 4).
+    let paired = r.boss == pepper.knight_boss_art.BELL || r.boss == pepper.knight_boss_art.MOTH
     p.label("${n}_draw_all")
     // Those in front go first, but last on every third frame, or whatever is beside them on a crowded line never shows.
     if first > 0 {
@@ -980,9 +982,10 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
                 // Mutually exclusive poses can share a turn, e.g. the Drain’s eyes and emerging head.
                 p.cp((k % 3 + 1).to_u8())
                 p.when(.Z) { p =>
-                    // Unless somebody is there already.
-                    p.load("front_n")
-                    p.test_a()
+                    if !paired {
+                        p.load("front_n")
+                        p.test_a()
+                    }
                     p.load_at("rig_parts", seat(i) + 3)
                     p.jump_if(.Z, "${n}_ahead")
                 }
@@ -1009,7 +1012,7 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
         p.store("rig_hue")
         p.addr(0x11, list, 0)
         p.load("${list}_n")
-        if list == "back" {
+        if list == "back" || paired {
             p.op([0x83, 0x5F, 0xB7])
             p.ret_if(.Z)
         }

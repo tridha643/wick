@@ -637,7 +637,7 @@ pub fn wave_picture(mut p: pepper.sm83.Asm) {
 fn bell_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
         boss: 1, name: "bell", floor: BELL_FLOOR, at: [0, 14, 32, 26, 42, 42, 42], spare: [44, 58, 70], more: bell_poses(),
-        acts: BRONZE | CLAPPER, rank: [3, 1, 2], ahead: [3, 2, 0], stay: [("link", 42)],
+        acts: BRONZE | CLAPPER, rank: [3, 1, 2], ahead: [3, 1, 0, 2], stay: [("link", 42)],
     }
 }
 
@@ -1055,6 +1055,7 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.call("bell_draw_all")
     p.op([0xF1])
     p.store_at("rig_shown", 3)
+    p.assign("rig_draw", "back_n") // where the chain begins, for its turn with the waist
     // The chain: links up from its ring, leaning to what it hangs from, until they are out of sight or it has snapped.
     p.load_at("boss_ram", B_SNAPPED)
     p.test_a()

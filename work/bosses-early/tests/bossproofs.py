@@ -134,6 +134,8 @@ def sprites_in(seed):
             # Bank one's hit marks and words reuse the boss's tile numbers, but still take up lines.
             if o[3]&8 or not OWN(o[2]) or not 0<o[1]<168: continue
             part=PART(o[2])
+            # The Bell swaps its top, waist and rim between two sets of tiles.
+            if b=='bell' and 90<=o[2]<126: part=0 if o[2]<104 else 1 if o[2]<116 else 3
             if b=='drain' and 34<=o[2]<46: part=links[tuple(o[:3])]
             if part!=LOOSE: hidden.setdefault(part,[]).append(1-seen/tot)
         hidden={k:sum(v)/len(v) for k,v in hidden.items()}
@@ -154,7 +156,7 @@ def sprites_in(seed):
             if hidden.get(t,0)<.5: clear.pop(t)
         slash=False
     print('   seed',seed,'most sprites',most,'of 40, boss list',back,'of 24, most on a line',line,'(over ten in %d of %d frames)'%(over,frames),'longest gone',worst2,'frames, or',worst,'behind his own slash; part-frames past two:',late,big)
-    assert frames>1500 and most<=40 and (worst if b=='drain' else worst2)<=2
+    assert frames>1500 and most<=40 and worst<=2
 if b=='bell':
     @proof
     def slam_rim():

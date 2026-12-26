@@ -154,7 +154,7 @@ priv fn moth_move(name: str) -> Vec<pepper.knight_rig.Step> {
 
 priv fn moth_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
-        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32], more: moth_poses(),
+        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32], more: moth_poses(), ahead: [3, 1, 2, 4],
         stay: [("eyes", EYES_TILE), ("dust_1", DUST_TILE), ("dust_2", DUST_TILE + 2), ("gust_1", GUST_TILE), ("gust_2", GUST_TILE + 4), ("burn_2", BURN_TILE), ("burn_3", BURN_TILE + 4)],
     }
 }

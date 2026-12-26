@@ -2076,7 +2076,14 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.sub_var("cam_y")
     p.op([0x90])
     p.when(.C) { p => p.a(0) }
+    // Beside a boss, keep the banner off the rows of the stroke.
     p.op([0x4F])
+    p.load("boss_phase")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x79, 0xFE, 68, 0x0E, 53])
+        p.when(.C) { p => p.op([0x0E, 162]) }
+    }
     p.load("pw_split")
     p.test_a()
     p.when_else(.Z,{ p =>

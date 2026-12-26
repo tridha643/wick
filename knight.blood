@@ -10329,6 +10329,19 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
 
 /// Everything here runs with this bank selected, so it only calls itself and bank 0.
 priv fn emit_hero(mut p: pepper.sm83.Asm) {
+    p.label("boss_trail")
+    p.load("oam_i")
+    p.op([0x5F, 0x16, 0xC0, 0x3E, 160, 0x93])
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.load("arm_ends")
+    p.op([0xB8])
+    p.when(.NC) { p => p.op([0x78]) }
+    p.op([0x4F, 0x06, 0, 0x83])
+    p.store("oam_i")
+    p.op([0x21, 0x30, 0xCF])
+    p.jump("memcpy")
+
     p.label("hero_draw")
     p.load("frozen")
     p.test_a()
@@ -10353,6 +10366,31 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
 
     call_far(mut p, "arm_pose")
     p.assign("arm_body", "oam_i")
+    p.load("boss_phase")
+    p.test_a()
+    // The practice husk has no rig. Leave its actors until after the gun flash as in an ordinary room.
+    p.when(.NZ) { p => p.load("bx_art"); p.op([0x3C]) }
+    p.when(.NZ) { p =>
+        // The firm edge stays first. Park just the trail in the line counters until the boss has had a turn.
+        // A picture with no firm count (the whip) stays whole, even with a word in front.
+        zero(mut p, "arm_ends")
+        p.load("pw_front")
+        p.hl("arm_gives")
+        p.op([0xBE, 0x7E])
+        p.when_else(.C, { p =>
+            p.op([0x6F, 0x26, 0xC0])
+            p.load("oam_i")
+            p.op([0x95])
+            p.when(.NZ) { p =>
+                p.store("arm_ends")
+                p.op([0x4F, 0x06, 0, 0x11, 0x30, 0xCF, 0x7D])
+                p.store("oam_i")
+                p.store("arm_body")
+                p.call("memcpy")
+            }
+        }, { p => zero(mut p, "arm_gives") })
+        call_far(mut p, "boss_first")
+    }
     p.load("pin_flash")
     p.hl("inv")
     p.op([0xB6])
@@ -11492,9 +11530,14 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.label("draw_sprites")
     zero(mut p, "arm_body")
     p.call("power_banner")
-    p.hl("front")
     p.load("front_n")
-    p.call("draw_list")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("boss_phase")
+        p.test_a()
+        p.when(.NZ) { p => p.load("bx_art"); p.op([0x3C]) }
+        p.addr(0xCC, "draw_front", 0)
+    }
     pepper.knight_wax.front(mut p)
     call_far(mut p, "hero_draw")
     call_far(mut p, "draw_marks")
@@ -11512,24 +11555,12 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.load("ember")
     p.cp(pepper.knight_bow.BOW)
     p.when(.Z) { p =>
-        // Only a boss takes turns with the creatures.
         p.load("boss_phase")
         p.test_a()
-        p.when(.Z) { p =>
+        p.when_else(.Z, { p =>
             p.call("draw_crowd")
             p.call("draw_back")
-            p.jump("bow_effects")
-        }
-        p.load("frame")
-        p.and(1)
-        p.when_else(.NZ, { p =>
-            p.call("draw_extras")
-            p.call("draw_actors")
-        }, { p =>
-            p.call("draw_actors")
-            p.call("draw_extras")
-        })
-        p.label("bow_effects")
+        }, { p => p.call("draw_extras") })
         p.assign("arm_extras", "oam_i")
         p.load("blade")
         p.cp(pepper.knight_weapons.NEEDLES)
@@ -11586,20 +11617,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.load("kick_left")
         p.test_a()
         p.when(.NZ) { p => call_far(mut p, "hero_kick") }
-        // A boss is in `back`, so it takes turns with everything else at going first.
-        p.load("frame")
-        p.and(1)
-        p.when_else(.Z, { p =>
-            p.call("draw_extras")
-            p.call("draw_shots")
-            p.call("draw_fx")
-            p.call("draw_actors")
-        }, { p =>
-            p.call("draw_shots")
-            p.call("draw_actors")
-            p.call("draw_extras")
-            p.call("draw_fx")
-        })
+        p.call("draw_extras")
+        p.call("draw_shots")
+        p.call("draw_fx")
         p.call("boss_lines")
     })
     p.call("draw_fists")
@@ -11660,8 +11680,74 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     call_far(mut p, "fists_ring")
     p.ret()
 
+    // How many more sprites, in bytes, go before his body. The back list starts with a different
+    // group each turn. Include the worm's coils, the Drain's links, the moth's body and the Snuffer's rim.
+    // The Bell's three groups fit in front as they are. Its bats follow before his coat and the hit marks.
+    p.label("boss_lead")
+    p.op([10 * 4, 0, 6 * 4, 4 * 4, 11 * 4])
+    p.label("boss_first")
+    p.call("draw_front")
+    p.load("bx_art")
+    p.cp(pepper.knight_boss_art.BELL)
+    p.when(.Z) { p =>
+        // On the waist's turn take the chain from the end of the list. It hangs clear of the waist.
+        p.load("rig_last")
+        p.cp(2)
+        p.load("back_n")
+        p.when(.Z) { p =>
+            p.hl("rig_draw")
+            p.op([0xBE])
+            p.when(.NC) { p => p.op([0x7E]) }
+        }
+        p.store("arm_keeps")
+        p.call("boss_tail")
+        p.jump("draw_actors")
+    }
+    p.op([0x6F, 0x26, 0])
+    p.de("boss_lead")
+    p.op([0x19, 0x46])
+    p.load("back_n")
+    p.op([0xB8])
+    p.when(.NC) { p => p.op([0x78]) }
+    p.store("arm_keeps")
+    p.hl("back")
+    p.call("draw_list")
+    p.jump("draw_actors")
+    p.label("draw_front")
+    p.hl("front")
+    p.load("front_n")
+    p.jump("draw_list")
+
     p.label("draw_extras")
+    p.load("bx_art")
+    p.cp(NO_ART)
+    p.when(.Z) { p =>
+        p.call("draw_actors")
+        p.call("draw_throws")
+        p.jump("draw_back")
+    }
     p.call("draw_throws")
+    // The other half of the list.
+    p.load("bx_art")
+    p.cp(pepper.knight_boss_art.BELL)
+    p.load("arm_keeps")
+    p.when_else(.Z, { p =>
+        p.hl("back")
+        p.call("draw_list")
+    }, { p => p.call("boss_tail") })
+    p.load("arm_ends")
+    p.test_a()
+    p.ret_if(.Z)
+    call_far(mut p, "boss_trail")
+    p.ret()
+
+    p.label("boss_tail")
+    p.hl("back")
+    p.op([0x47, 0x85, 0x6F])
+    p.load("back_n")
+    p.op([0x90])
+    p.jump("draw_list")
+
     p.label("draw_back")
     p.hl("back")
     p.load("back_n")

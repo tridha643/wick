@@ -120,6 +120,7 @@ def own(t):
 PARTS=[(0,12,(0,)),(12,26,(1,2)),(32,40,(3,4))] if MOTH else [(56,66,(0,)),(0,12,(1,)),(24,36,(1,)),(12,24,(2,)),(36,48,(2,)),(66,78,(3,)),(78,90,(4,))]
 NAMES=['body','upper right','upper left','lower right','lower left'] if MOTH else ['head','cap','rim','left hand','right hand']
 def part_of(o):
+    if o[3]&8: return  # bank one is for words and hit marks
     n=own(o[2])
     for a,e,who in PARTS:
         if n is not None and a<=n<e: return who[0] if len(who)==1 else who[0] if (o[3]&0x20)==0 else who[1]
@@ -154,7 +155,7 @@ def sprites():
             for k in range(5):
                 x,y,pic=(g.c('rig_parts',k*8+1),g.c('rig_parts',k*8+3),g.c('rig_shown',k)); due=pic!=255 and 8<x-cx<152 and 16<y-cy<120 and not g.c('boss_state')==3 if not MOTH else pic!=255 and 8<x-cx<152 and 16<y-cy<120
                 if dark: due=False                                       # out of the light there are only its eyes, on purpose
-                if due and (k not in shown or shown[k][0]*2<shown[k][1]): gone[k]=gone.get(k,0)+1
+                if due and (k not in shown or shown[k][0]*2<=shown[k][1]): gone[k]=gone.get(k,0)+1
                 else: gone[k]=0
                 if gone[k]>worst.get(k,(0,))[0]: worst[k]=(gone[k],flip,low,i,g.c('boss_state'),g.c('late_kind') if MOTH else g.c('snuf_kind'),'cut' if g.c('cut') else '')
     print('   frames',frames,'most sprites',most,'of 40, the boss list',back,'of 24, most on a line',line,'(over ten on %d frames)'%over)
