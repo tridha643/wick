@@ -97,7 +97,7 @@ def alignment(g, n, name):
                 if bounds(y,x,x+1):
                     assert line(g,y)[x] in '<>', (name,'margin',x,y)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
-        edge = 6 if n in (CABINET,ARMS,BOOK) else 1
+        edge = 6 if n in (CABINET,ARMS,BOOK,CONTROLS) else 1
         centered(0,edge,20-edge,2)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS):
         count = 5 if read(g,'run_met')&1 else 4
@@ -128,15 +128,14 @@ def alignment(g, n, name):
             gap(img,96,112)
         gap(img,112,128)
     if n==CONTROLS:
-        gap(img,24,36)
-        gap(img,36,48)
-        spaces = []
+        assert not bounds(4) and not bounds(5)
+        assert gap(img,24,48,8,48)==17
         for r in range(6,17,2):
             edges(r,1,10)
             edges(r,11,19)
             if r!=16:
-                spaces.append(gap(img,r*8,(r+2)*8,8,56))
-        assert len(set(spaces))==1, spaces
+                for x in (8,88):
+                    assert gap(img,r*8,(r+2)*8,x,x+32)==9
     if n==ARMS:
         assert bounds(14)[0]<=10, name
         gap(img,88,112)
@@ -781,16 +780,27 @@ def revised(g, ref, art):
         original = art.copy()
         art.paste(bg,(120,8,152,16))
         art.paste(bg,(0,24,160,144))
-        art.paste(original.crop((0,24,160,32)),(0,36))
-        art.paste(original.crop((0,40,160,128)),(0,48))
+        # The legend now sits above SWITCH, with a six-pixel letter advance.
+        for i in range(4):
+            x = 89+8*i
+            art.paste(original.crop((x,120,x+6,128)),(120+6*i,8))
+        art.paste(original.crop((144,120,152,128)),(144,8))
         write(8,24,'CLASSIC' if classic else 'STANDARD',gold)
         art.paste(original.crop((120,8,128,16)),(88,24))
         write(104,24,'SWITCH')
-        for x,y in ((64,64),(128,64),(64,80),(136,112)):
+        # Keep both columns on the same grid. Jump shows one or two presses.
+        for row,old in enumerate((24,56,72,88,104,120)):
+            art.paste(original.crop((8,old,80,old+8)),(8,48+16*row))
+        for row,old in enumerate((24,40,56,72,104,88)):
+            art.paste(original.crop((88,old,152,old+8)),(88,48+16*row))
+        art.paste(original.crop((72,24,80,32)),(48,48))
+        write(56,48,'/',blue)
+        art.paste(original.crop((64,40,80,48)),(64,48))
+        for x,y in ((64,64),(64,80),(128,80),(136,112)):
             mark(x,y,down)
         for x,y in ((64,96),(72,96),(64,112)):
             mark(x,y,side)
-        for x,y in ([(72,36),(64,48),(72,48),(72,128)] if classic else [(144,80)]):
+        for x,y in ([(48,48),(64,48),(72,48),(72,128)] if classic else [(144,96)]):
             mark(x,y,up)
     elif ref.startswith('weapons'):
         art.paste(art.crop((48,0,104,16)),(52,0))
