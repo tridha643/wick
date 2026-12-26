@@ -23,10 +23,14 @@ def picture(sprites,tiles):
 def drawings():
     "every pose in every outfit as it was drawn, front to back, in the same terms"
     os.chdir(DRAW); sys.path.insert(0,DRAW); from wardrobe import F,CX,GY,SHELL,dressed,parts; import fit,numpy as np
-    FIT=json.load(open('hero_fit.json')); PAL=[int(q) for q in re.search(r'HERO_PALETTES: \[u8; 4\] = \[([\d, ]+)\]',ART)[1].split(',')]; out={}
+    import blade_moves,wardrobe
+    wardrobe.AIRBORNE+=tuple(n for n in blade_moves.POSES if '_air_' in n or n.endswith('_down'))
+    FIT=json.load(open('hero_fit.json')) | json.load(open('blade_fit.json')); PAL=[int(q) for q in re.search(r'HERO_PALETTES: \[u8; 4\] = \[([\d, ]+)\]',ART)[1].split(',')]; out={}
     for n in FRAMES:
         for o,name in enumerate(OUT):
-            body,(head,hx,hy)=dressed(n,name,FIT[n].get(name,(0,1.)),fit.room_of(FIT[n]['spots'])); c={}
+            room=fit.room_of(FIT[n]['spots'])
+            body,(head,hx,hy)=dressed(n,name,FIT[n].get(name,(0,1.)),room); c={}
+            if n in blade_moves.POSES: body=np.where(room,body,0)
             for k,a,x,y,_ in parts(n,None):
                 if k=='body': a,x,y=body,-CX,-GY
                 elif k=='head': a,x,y=head,hx,hy
