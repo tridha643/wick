@@ -1,6 +1,6 @@
 """Everything of the UI as bytes and tables: what export_ui writes and verify_ui reads back."""
 from ui_screens import *
-import ui_signs as SG, ui_screens as SC, combos as CB
+import ui_signs as SG, ui_screens as SC, combos as CB, ui_menus as MN
 from hero import columns
 def enc(a):
     """8x8 tiles, left to right then down, two bits a pixel."""
@@ -40,6 +40,9 @@ B['ui_flares'] = b''.join(spr(flare(n, f)) for n in range(5) for f in range(3))
 B['ui_names'] = b''.join(spr(np.pad(a, ((0, 0), (0, 64 - a.shape[1])))) for _, a in NAMES_); B['ui_name_wide'] = bytes(a.shape[1] // 8 for _, a in NAMES_); B['ui_name_marks'] = b''.join(spr(a) for a in MARKS_)
 B['ui_times'] = b''.join(spr(times(n)) for n in range(2, 10)); B['ui_tiny'] = b''.join(spr(a) for a in TINIES); B['ui_full'] = b''.join(spr(full(f)) for f in range(4)); B['ui_empty'] = b''.join(spr(empty(f)) for f in range(5))
 B['ui_glint'] = b''.join(spr(glint(f)) for f in range(3)); B['ui_marks'] = spr(bracket()) + spr(here_flame(0)) + spr(here_flame(1))
+# ---- the menu pages ----
+for k, v in MN.MENU_ART.items(): B['ui_' + k] = b''.join(map(enc, v))
+for k, v in MN.MENU_SPRITES.items(): B['ui_' + k] = b''.join(map(spr, v))
 # ---- combos ----
 STAMPS = [CB.stamp_of(t) for t in CB.COMMON + CB.CHAIN] + [CB.signature(i) for i in range(8)]; rows_, at_ = b'', 0
 B['ui_stamp_names'] = b''.join(enc(a) for a in STAMPS)
