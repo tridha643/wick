@@ -2626,6 +2626,15 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.load("oam_i")
     p.cp(41)
     p.ret_if(.C)
+    p.hl("count_lines")
+    p.bank_of("count_lines")
+    p.jump("far")
+
+    contact(mut p)
+}
+
+pub fn lines(mut p: pepper.sm83.Asm) {
+    p.label("count_lines")
     // Beside a boss only what gives way of the stroke, and what's counted after it, may go. He'd lose whole parts where the
     // screen only drops a few of their lines.
     p.assign("arm_keeps","boss_phase")
@@ -2700,7 +2709,9 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.op([0xD6,4,0x5F])
     count_sprite(mut p)
     p.jump("arm_backwards")
+}
 
+fn contact(mut p: pepper.sm83.Asm) {
     // Query on the actor before shove changes its state. A crowd can contain both
     // backs and fronts, or both the tip and the shaft of one stroke.
     p.label("arm_contact")

@@ -8300,13 +8300,15 @@ priv fn boss_hook(mut p: pepper.sm83.Asm, field: str) {
     p.call("boss_routine")
 }
 
-priv fn emit_bosses(mut p: pepper.sm83.Asm) {
+priv fn emit_boss_routine(mut p: pepper.sm83.Asm) {
     p.label("boss_routine")
     p.op([0x2A, 0x66, 0x6F, 0xB4])
     p.ret_if(.Z)
     p.load("bk_bank")
     p.jump("far")
+}
 
+priv fn emit_boss_begin(mut p: pepper.sm83.Asm) {
     // The doors have shut. Its row, its health and its bar, then its own start.
     p.label("boss_begin")
     zero(mut p, "arrival")
@@ -8343,7 +8345,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.call("music_start")
     boss_hook(mut p, "bk_start")
     p.ret()
+}
 
+priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.label("boss_update")
     p.call("bg_work")
     p.load("boss_phase")
@@ -8397,7 +8401,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.ret_if(.Z)
     zero(mut p, "bar_late")
-    p.jump("draw_bar")
+    p.hl("draw_bar")
+    p.bank_of("draw_bar")
+    p.jump("far")
 
     p.label("settle_parts")
     p.set("m_i", ACTOR_SLOTS * 16)
@@ -8676,7 +8682,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     zero(mut p, "boss_phase split")
     call_far(mut p, "boss_over")
     p.ret()
+}
 
+priv fn emit_bar(mut p: pepper.sm83.Asm) {
     // What's left of it along the top edge, in 160 steps.
     p.label("draw_bar")
     p.load("boss_hp")
@@ -11516,7 +11524,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.load("run_kind")
         p.cp(pepper.knight_run.CROSSING)
-        p.when(.Z) { p => p.call("bow_altar") }
+        p.when(.Z) { p => call_far(mut p, "bow_altar") }
     }
     p.call("arm_lines")
     p.jump("hide_rest")
@@ -12715,6 +12723,7 @@ pub fn program() -> pepper.sm83.Asm {
     // Pixel steps per frame and lifetime for each of a burst's sparks.
     p.data("spark_table", [0xFD, 0xFE, 9, 3, 0xFE, 10, 0xFE, 1, 11, 2, 0xFD, 8])
     emit_sprite_parts(mut p)
+    emit_boss_routine(mut p)
     p.place("code_end", p.rom.len())
 
     // Home.
@@ -12872,11 +12881,9 @@ pub fn program() -> pepper.sm83.Asm {
     }
     pepper.knight_creatures.tables(mut p)
     emit_creature_table(mut p)
-    emit_boss_table(mut p)
     emit_actors(mut p)
     pepper.knight_arms.fight(mut p)
     pepper.knight_bow.fight(mut p)
-    pepper.knight_bow.altar(mut p)
     emit_throws(mut p)
     emit_bosses(mut p)
     emit_camera(mut p)
@@ -12888,6 +12895,12 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(mine)
     emit_behaviours(mut p)
     pepper.knight_arms.floor(mut p)
+    // Keep work done on entry or with time to spare out of the fight bank.
+    pepper.knight_bow.altar(mut p)
+    emit_boss_table(mut p)
+    emit_boss_begin(mut p)
+    emit_bar(mut p)
+    pepper.knight_arms.lines(mut p)
     p.label("behaviours_end")
     let theirs = next_bank(mut p)
     p.bank(theirs)

@@ -2907,7 +2907,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     ring(mut p, "bow_ripple")
 }
 
-/// The Crossing's first room, with the creatures' bank: the bow on the wall, its cups, and the moment it wakes.
+/// The Crossing's first room: the bow on the wall, its cups, and the moment it wakes.
 pub fn altar(mut p: pepper.sm83.Asm) {
     p.data("bow_cups", CUPS)
     code(mut p, "
