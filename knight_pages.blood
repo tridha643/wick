@@ -1614,13 +1614,12 @@ fn chart(mut p: pepper.sm83.Asm) {
     p.load("run_flare")
     p.cp(flares.len().to_u8())
     p.when(.C) { p =>
-        text(mut p,0,2,1,"                    ")
         for i in 0..flares.len() {
             p.load("run_flare")
             p.cp(i.to_u8())
-            p.when(.Z) { p => text(mut p,2,2,4,flares[i]) }
+            p.when(.Z) { p => text(mut p,5,16,4,flares[i]) }
         }
-        word(mut p,0x11,pos(15,2))
+        word(mut p,0x11,pos(17,16))
         p.load("run_flare_time")
         p.op([6,0,14,4,0x3D])
         p.label("pg_flare_seconds")
