@@ -156,7 +156,7 @@ What he holds on the left, what lies there on the right, the same rows on both s
 | Bank | purse at (14, 1), four digits to column 18 | `ui_signs_small` 2 |
 | Shards | (1, 1) to (4, 1) | `ui_shards` |
 
-- Bought at least once: in colour. Not yet: grey (3). The cost is grey when the bank is too small, and gone when it's full.
+- Show affordable and fully bought upgrades in colour. Grey (3) means he cannot buy it now. Filled steps show what he owns. Repaint every slot after a purchase. Hide the cost at the last step.
 - Shards only once he has found one.
 - **Tiles:** 18 for the cupboard, 30 for the steps. 4 palettes, 4 sprites.
 
