@@ -33,7 +33,8 @@ cd "$repo/work/engine/tools"
 export ROM="$WORK/build/wick-knight"
 ./py yard.py boss 1                   # the boss of area 1 in a plain room: yard.png and its busiest frame
 ./py yard.py hopper                   # one creature, by its row's name, _ for spaces
-./py proofs.py                        # everything, about 5 seconds
+./py proofs.py                        # everything, about 15 seconds
+./py spots.py                         # after moving anything in a room without a `*`: some minutes
 ```
 `yard.py` keeps the hero still and unhurt. For more, copy a proof from `proofs.py`: `boss_fight_from_door_to_door`, `boss_slam_can_be_clashed`, `hopper_arcs_over_and_lands`, `a_creature_may_refuse_a_blow`. Every attack needs one that shows its warning came first.
 
@@ -316,7 +317,9 @@ The drain's mouth and the Snuffer's cloak are too big for sprites. They're backg
 | `part_hit` | the rig's part number: `part_id(boss, "head")` |
 
 ### What the engine does
-Three lines of health along the top edge, white flash when hit, the half-way moment, and the end: a 24-frame freeze, a white flash, 60 frames at a third of the speed, puffs for 150 frames, its throws and creatures gone, then doors, wax, weapon and the area's song. It never comes back in that run.
+Three lines of health along the top edge, white flash when hit, the half-way moment, and the end: a 24-frame freeze, a white flash, 60 frames at a third of the speed, puffs for 150 frames, its throws and creatures gone, then doors, wax and weapon. It never comes back in that run.
+
+**Music:** a room with a boss never plays the area's song. It's quiet from the moment he comes in, the row's `song` starts as the doors shut, and after the win it's quiet again until he leaves the room. That holds after dying, loading and coming back too. `area_song` sees to it, so call that and never `music_start` with an area's number.
 
 ### The whole husk's `think`, cut short
 ```
@@ -376,7 +379,7 @@ Creature { letter: 'b', name: "bell", think: "think_bell", struck: "struck_bell"
 - `think_bell` counts byte 0 down.
 - To stun an actor: state (byte 6) = 0 if it's below 4, open (byte 15) = frames, and its `own` byte 13 = 0 so it drops out of a leap. Actors are 12 of 16 bytes at `actors`; byte 0 is the kind. Kinds from 1 up to, but not including, `kind_of("smoke")` are creatures that fight.
 - Its picture is painted into the background by `knight_rooms.blood`, so it costs no sprites. Something that moves needs a `look`.
-- `remembered: true` gives it a flag in the save, in `m_flag`. The **lever**, right after the bell, is the example of one that works once.
+- `remembered: true` gives it a bit of the room's `run_state`, in `m_flag`, at most four of them a room. `call "flag_at"` with A = `m_flag` gives HL = the byte, A = the bit. It lasts until the run ends. The **lever**, right after the bell, is the example of one that works once.
 - Still pictures come from `knight_toys.blood`: name one in `toys()` in `knight_rooms.blood` and it's a piece every area can stamp. There's room for the ones that don't move, not for their animations: those need streaming, which isn't written yet.
 
 Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x80 rock, 0x81 breakable, 0x82 slick, 0x83 lamp gate, 0x84 web that needs Flare, 0x85 shut door, 0x86 lever gate. From 0x80 up they're solid. `call "clear_cell"` with C = the cell's number empties it and redraws the wall. At most 15 a frame. `call "tear"` does it for a whole patch of web.
@@ -388,11 +391,33 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 ## 9. Rooms and the run
 - Room letters are in the headers of `knight_rooms.blood` and `knight_pool.blood`. All of them work, except that the old candle `N` stands there unseen until it has a picture and something to say.
 - A creature's letter works in every room once `creatures()` has a row with it. Until then the rooms and waves leave it out.
-- Room numbers: 0-4 the opening, 5-11 the test yard, then `pool()` in its own order from 12. `poolview.py OUT.png 'the sump' 'the sump~'` draws rooms as the console holds them, `~` turned round.
-- **Restarts:** until the first Great Lamp is lit, dying starts the room again at the door, with everything kept.
+- Room numbers: 0-96 are `pool()` in its own order, and the last five of those, 92-96, are the opening. Then the test yard: 97 the husk's, 98 stands and holes, 99-103 a boss yard for areas 1 to 5. `poolview.py OUT.png 'the sump' 'the sump~'` draws rooms as the console holds them, `~` turned round.
+- **Dying:** in the opening the room starts again at the door, with everything kept. Anywhere else `run_die` ends the run at once, and the next candle wakes where `run_arrive` says.
 - Rooms turn round when `run_flip` is 1: cells, picture, creatures, waves and the boss. A boss must work from both sides, so use `boss_x` and `room_right`, not fixed numbers.
-- Doors: a doorway is open when `run_exits` for its side leads somewhere and `run_locks` for it is 0. Sides are 0 left, 1 right, 2 up, 3 down. Call `call_far "set_doors"` after changing either. A fight shuts all of them.
-- The engine already calls the run by RUN.md's names and registers: `run_go`, `run_depart`, `run_claim`, `run_health`, `run_power`, `run_save`, `run_load`, `run_tick`. A stand-in answers until `knight_run.blood` is wired in. Then health and damage are counted in quarters; write yours in plain hits, and the engine converts them.
+- Doors: a doorway is open when `run_exits` for its side leads somewhere and `run_locks` for it is 0. Sides are 0 left, 1 right, 2 up, 3 down. Call `call_far "set_doors"` after changing either. A fight shuts all of them. An area's first door has shut behind him, so its cells are rock again and he still comes in through it.
+- **Health and damage count in quarters** of a flame, or of a plain hit. Rows are written in plain hits, and the engine turns them into quarters as a creature or a boss appears (`run_hits`, more in later areas) and as a weapon is taken in hand (`run_power`, more for its level). `m_hits`, `boss_hp`, `w_damage` and `e_damage` hold quarters. So does any number you compare with those in code: a plain hit is 8, a thrown body 16, a burn 4. `run_pain` is what a touch costs him.
+
+### The run
+`knight_run` is wired in. RUN.md has every entry point, its registers and its variables. How to call one:
+- **Every `run_` routine leaves bank 1 in place.** Code in bank 1 may `p.call("run_x")`. Anywhere else use `pepper.knight.ask_run(mut p, "x")`, which puts your bank back: HL is lost on the way in, and A, B, C, D, E and the flags pass both ways. `banks.py` finds mistakes. `run_tick` is safe from anywhere.
+- Reading its variables needs no call.
+
+| The engine calls | When |
+|---|---|
+| `load`, `new_game`, `save` | power on; a new game; after every door, rest, gift and lamp |
+| `go` | at every doorway, in the dark |
+| `tick` | every frame, but not while he rests |
+| `health` `power` | a creature appears; a weapon is taken in hand |
+| `hurt`, `earn` | he's hit; a drop of wax arrives |
+| `drop` | a tough one dies outside an ambush |
+| `clear` `boss` `light` | nobody is left; a boss is gone; a Great Lamp catches |
+| `claim` `take` | he takes what's on a stand; a weapon that lies about |
+| `smoke` `die` `win` | the smoke is beaten; he dies outside the opening; the Hall's lamp catches |
+
+`kill score drop_flare take_flare` are the power file's to call and `buy quote upgrade forge temper map dress set_night percent open_prize` the pages'. See STEPB.md.
+
+### Rewards
+`lay_out` fills a room's stands from `run_reward` and `run_offer`: after loading a room with nothing to win, when a fight is won, and after every claim or page. What hasn't changed stays as it was, and what has gone leaves a puff. **Call it whenever you change an offer.** Weapons lie there themselves. Everything else is a `gift`, which wears an icon from `ui_slots`. Up takes a weapon, ability, shard or wax there and then, and opens a page for the rest. A fight or ambush room without a `*` pays on two spots that `Room.spots` picks, and `spots.py` proves he can get to them.
 
 ## Hooks for other files
 `HOOKS` in `knight.blood` sends 13 moments (a blow, a kill, a move, a page, a swing...) to a routine in your own bank. What each gives is in STEPB.md. `BLOW_`, `MOVE_` and `PAGE_` numbers sit just above it. `more` byte 6, `M_WHY`, says what stunned a creature: 5 a bell, 6 a wall.
@@ -400,10 +425,10 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 ## 10. Memory
 | Where | What |
 |---|---|
-| C100-C318 | variables. Room up to C3FB |
+| C100-C2F8 | variables. Room up to C3FB |
 | C400 | actors, 12 of 16 bytes. C4C0 parts, 8 of 8 |
 | C500-C7FF | redraw queue, the pause page's top rows, boss health, sparks, wax, shots, picture queue, cells |
-| **C800-C9FF** | kept for `knight_run` (not DB00, that's in use) |
+| **C800-C9FF** | `knight_run`. C800-C8A4 is what the battery keeps, with `masks` and `glow` |
 | **CA00-CA0F** | kept for the modifiers |
 | CA10-CAFF, CF00-CFFF | free. Ask before you use it |
 | **CD00-CEFF** | the boss rig, boss fights only |

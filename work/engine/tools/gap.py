@@ -3,7 +3,7 @@ from klib import *
 from multiprocessing import Pool
 def tryit(a):
     n,late,haste=a
-    g=G(boot=150); g.goto(4,60,176); g.clear(); g.w('waves',0); g.w('ambush',0); g.w('exit_left',255)
+    g=G(boot=150); g.goto(96,60,176,exits=(255,0,0,0)); g.clear(); g.w('waves',0); g.w('ambush',0)
     for x in range(16):
         for y in range(1,12): g.w('cells',0,y*16+x)
         for y in(12,13): g.w('cells',0x80 if x<5 or x>=5+n else 0,y*16+x)

@@ -3,10 +3,10 @@ First: from how far away, and with how short a press, does a run and a jump get 
 Then the table in MOVEMENT.md: how high, how long and how far each press goes from a run on level floor."""
 from klib import *
 from multiprocessing import Pool
-LAST=4
+LAST=96
 def bench(rows,left=False,**k):
     "a bare room of 16 cells by 14, with rock (or what a letter says) from `rows`: {row: text}. `left` turns it round"
-    g=G(boot=150); g.goto(LAST,40,176); g.clear(); g.w('waves',0); g.w('ambush',0); g.w('run_exits',255); g.w('run_exits',255,1)
+    g=G(boot=150); g.goto(LAST,40,176,exits=(255,255,0,0)); g.clear(); g.w('waves',0); g.w('ambush',0)
     kinds={'#':0x80,'-':1,'^':2,'v':3,'.':0}
     for y in range(1,14):
         row=rows.get(y,'#'*16 if y>=12 else '.'*16); row=row[::-1] if left else row

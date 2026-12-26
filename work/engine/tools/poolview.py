@@ -4,7 +4,7 @@ import re,sys,os
 def names():
     t=open(os.path.dirname(ROOT)+'/../knight_pool.blood').read()
     return re.findall(r'^\s+room\(\w+, \w+, "([^"]+)"',t,re.M)
-FIRST=12
+FIRST=0
 def number(n): return FIRST+names().index(n)
 def full(g):
     m=g.p.memory; w,h=m[SYM['room_w']]*2,m[SYM['room_h']]*2; im=Image.new('RGB',(w*8,h*8)); px=im.load()
@@ -24,8 +24,7 @@ def full(g):
 if __name__=='__main__':
     ims=[]; g=G()
     for n in sys.argv[2:]:
-        if n.endswith('~'): g.w('flip_next',1); g.step(1)
-        g.goto(number(n.rstrip('~'))); ims.append(full(g))
+        g.goto(number(n.rstrip('~')),flip=n.endswith('~')); ims.append(full(g))
     H=max(i.height for i in ims); out=Image.new('RGB',(sum(i.width+8 for i in ims),H),'white'); x=0
     for i in ims: out.paste(i,(x,0)); x+=i.width+8
     out.resize((out.width*3//2,out.height*3//2),0).save(sys.argv[1])

@@ -2,7 +2,7 @@ from klib import *
 import sys
 # how many scanlines each part of the busiest frame takes. usage: prof.py [labels...]
 L=sys.argv[1:] or ['after_vblank','player','shots_update','actors_update','waves_update','beads_update','camera','status','draw_sprites','wait_frame']
-g=G(boot=150); g.goto(4,100,176); g.clear(); g.w('masks',4); g.w('waves',0); g.w('ambush',0); g.step(2)
+g=G(boot=150); g.goto(96,100,176); g.clear(); g.w('masks',4); g.w('waves',0); g.w('ambush',0); g.step(2)
 cur=[]; rows=[]
 def hit(n):
     ly=g.p.memory[0xFF44]; 
