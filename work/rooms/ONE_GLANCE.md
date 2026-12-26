@@ -146,3 +146,17 @@ The Hall's side room still requires Flare in the run graph. Its entrance and pri
 The left column shows the first room at the start and the next two with only the Cistern shortcut available at the far end. The right column shows all four wins. In the middle row, the only change is the opening in the roof.
 
 ![The three Crossing rooms as their shortcuts appear](crossing.png)
+
+## Movement and exits
+
+Every fork fits the whole 160×144 screen. The ROM views below show Split Root, The Hub, The Siphon and Where the Path Splits in order. Both reward pictures are visible in both orientations. The engine proof also read all 48 boards for three pairs of rewards.
+
+![Four forks with both reward pictures, normal and mirrored](forks.png)
+
+The new wall grip caught three dash landings when the player held the direction all the way. Thorn Bed, Flooded Cellar and Dry Dock fell to 6 of 40 on the chord and 10 of 40 on a double tap. The doorway patch leaves the carving in place and gives the rock directly above the opening no grip for six rows, enough for a triple jump. It changes only the outer column. The ROM check found the expected collision at all 1,507 affected cells across 300 side openings.
+
+With the patch, all five dash crossings scored 34 of 40 with either input in either direction. The seven Wings climbs scored 40 of 40 on jumps alone and 39 or 40 of 40 with a double tap. These tests start near the takeoff, keep the original timing windows and remove combat.
+
+The careful solver samples the wall slide, release grace and forced first eight frames of a kick. It skips ambiguous jumps facing a lip and never relies on a ledge lift. The generous search allows a six-pixel bonus away from rock, jumps and dash restored on a grip with Cling, a slow slide or immediate release, and the existing dash, pogo, coyote time and ledge allowances. No new physical bypass appeared. Both air jumps together still substitute for Cling at The Overflow, Drowned Stair, Hollow over Hollow, Bark Chimney, Dry Pipes, Inside the Trunk and Heart of the Tower. A side door itself still requires its move in the run.
+
+After clearing the guardians in the emulator, walking toward each exit granted the intended move in all eight shrine layouts without an action button. These were direct room tests. The engine also tested 40 jumping approaches to the Rootwell gift. The checks cover geometry, sampled inputs and run state. They do not prove combat or a full run on every seed. The earlier playthrough recordings predate these layouts.
