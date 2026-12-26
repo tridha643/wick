@@ -5,16 +5,16 @@ Handoff snapshot from 2026-12-26. Where a note says `docs/` or `wick-knight/*.md
 | Part | Folder | State at the move | Next | Model |
 |---|---|---|---|---|
 | Engine, joining | `work/engine` | **B1 done and rechecked by the lead**: the run, all 97 rooms, saves, five bosses, damage in quarters, quiet boss rooms. 78 of 78 proofs | playtest bugs, then join creatures, weapons, music, pages and power, one commit each | Opus 5.6 |
-| Boss proofs, whole run by script | `work/bosses-*`, `work/playthrough` | bosses not yet reproven on the wired run in quarters | port their tests; a bot that plays from new game to ending | Astra |
-| Art | `work/art` | finished and installed: effects, emblems, title, death, dawn, credits, mirror, Crossing. **Outfits await design approval** (`art/outfits.png`) | full outfit frame sets once approved | Opus 5.6 |
+| Boss proofs, whole run by script | `work/bosses-*`, `work/playthrough` | bosses reproven in the run in quarters: 64 of 64, rechecked by the lead with the new buttons and jump. Bot has played Rootwell through the worm | a bot that plays from new game to ending | Astra |
+| Art | `work/art` | finished and installed: effects, emblems, title, death, dawn, credits, mirror, Crossing, **the new jump**. Outfits await design approval (`art/outfits.png`) | jump polish, one mood sample for the title | Opus 5.6 |
 | Creatures | `work/creatures` | finished: all 38 fights cleared, 25/25 answers. File, engine patch and lever patch go in together. Over its time budget in 14 of 182,933 calls (breaking walls and webs) | engine worker joins it; fights end in under 20 s, so try one more wave when balancing | Astra |
 | Worm, bell, drain, rig | `work/bosses-early` | finished, in the game, rechecked by the lead: 32 of 32 boss proofs | set `WHOLE` to 4 when damage moves to quarters, recheck times with real weapons | Opus 5.6 |
 | Moth, Snuffer, ending | `work/bosses-late` | finished, in the game, rechecked by the lead: 32 of 32 proofs. Snuffer is 2 lines over his time budget, no dropped frames | `HIT` to 4 when damage moves to quarters, page after the credits | Opus 5.6 |
-| Pages | `work/pages` | started again on the wired engine | new art, purchase power-cut proof | Astra |
+| Pages | `work/pages` | all pages drawn and proven on the engine branch (85 engine proofs, power cuts, 50 restores a page). Not yet in main | a layout pass: more air, less text. Then the lead joins `engine.patch` | Astra |
 | Power, points, combos | `work/power` | started again on the wired engine | real-input proofs for every combo | Astra |
 | 16 weapons | `work/weapons` | finished and rechecked by the lead: all 16 suites, 69/69 engine proofs, nobody vanishes in crowds. File and engine patch go in together | engine worker joins it after B1, then reprofile | Astra |
 | Music | `work/music` | finished and approved: all 19 songs, Hall gap fixed and measured | joined together with the effects | Astra |
-| Rooms | `tools`, `knight_pool.blood`, `work/rooms` | finished for the double jump: 97 rooms, 186 orientations, solved afresh by the lead | a seeded playthrough after joining | Astra |
+| Rooms | `tools`, `knight_pool.blood`, `work/rooms` | 97 rooms fitted to the double jump, now being refitted: the second jump is as strong as the first, so about 14 locks can be skipped | all six areas proven again | Astra |
 | Playtest | `work/playtest`, `emulator` | new | find bugs with sloppy, human input | Astra |
 | Sound effects | `work/effects` | 14 core sounds and a before/after fight, pending comparison | blind test with Neon, then all sounds once approved | Astra |
 
