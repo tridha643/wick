@@ -1,5 +1,7 @@
 """From the repo root, run ~/.wick-py/bin/python work/bosses-easier/measure.py [worm ...].
-ROM=/path/to/build/wick-knight selects an older build. TRIES=10, JOBS=2, GEAR=pin,needles,match,spark.
+ROM=/path/to/build/wick-knight selects an older build. TRIES=10, JOBS=2, GEAR=pin,needles,match,spark,solo.
+Pin uses Spark for distant targets. Solo waits another 15–20 frames after the Pin’s
+12-frame interval and only slashes. Spark holds fire and slashes when out of glow.
 Each trial walks into the real arena, then plays on buttons alone. 60 frames per second.
 Ground reach is geometric, from somewhere on the main floor with a first stroke (also up)
 or a straight Spark, ignoring ammo. Drawing contact uses each pose's ink bounds, independent
@@ -23,7 +25,7 @@ sounds = re.findall(r'"(.*?)"', re.sub("//.*", "", world))
 warnings = set(
     "worm_burst worm_sweep thorn_rain bell_swing bell_slam call_flies arm_sweep arm_slam inhale moth_dive dust wings_push cap_slam clap mimic".split()
 )
-gear = dict(pin=0, needles=1, match=2, spark=0)
+gear = dict(pin=0, needles=1, match=2, spark=0, solo=0)
 # Exclude chains and particle effects. The Snuffer's cloak is a background.
 counts = dict(worm=8, bell=4, drain=10, moth=5, snuffer=5)
 
@@ -131,7 +133,7 @@ class Player:
         face = ("right",) if dx > 0 else ("left",)
         up = dy < -20 and abs(dx) < 19
         aim = ("up",) if up else ()
-        reach = dict(needles=21, pin=26, match=38, spark=26)[self.weapon]
+        reach = dict(needles=21, pin=26, match=38, spark=26, solo=26)[self.weapon]
         if (
             self.weapon in ("spark", "pin")
             and glow
@@ -148,7 +150,7 @@ class Player:
         if abs(dx) > (10 if dy < -20 else reach):
             return face
         if t >= self.next:
-            self.next = t + self.rng.randint(19, 32)
+            self.next = t + (12 + self.rng.randint(15, 20) if self.weapon == "solo" else self.rng.randint(19, 32))
             if dy < -49:
                 self.jump = t + 1
                 self.next = t + 15
@@ -291,14 +293,16 @@ def main():
         strip.save(os.environ["FILM"])
         return
     tries = int(os.getenv("TRIES", "10"))
-    weapons = os.getenv("GEAR", "pin,needles,match,spark").split(",")
+    weapons = os.getenv("GEAR", "pin,needles,match,spark,solo").split(",")
     with Pool(min(2, int(os.getenv("JOBS", "2")))) as pool:
         print("boss gear style n reach% gapF dead/touch swings seconds(win) damage wins drops hpLeftQ", flush=True)
         for boss in sys.argv[1:] or ROOM:
             for weapon in weapons:
-                styles = os.getenv("STYLE", "first,seen" if boss == "worm" and weapon == "pin" else "seen")
+                styles = os.getenv(
+                    "STYLE", "first,seen" if boss == "worm" and weapon in ("pin", "solo") else "seen"
+                )
                 for style in styles.split(","):
-                    n = tries if weapon == "pin" else min(tries, int(os.getenv("EXTRA", "2")))
+                    n = tries if weapon in ("pin", "solo") else min(tries, int(os.getenv("EXTRA", "2")))
                     rows = pool.map(trial, [(boss, weapon, style, i) for i in range(n)], chunksize=1)
                     if os.getenv("DETAIL"):
                         print(rows)
