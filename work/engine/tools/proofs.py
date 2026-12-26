@@ -23,13 +23,13 @@ def first_slash_on_press_frame():
     # exact: count logic frames from the press being read to the swing
     for d in range(6):
         g=arena(); g.step(d); log=[]
-        def h(_): log.append((g.p.memory[SYM['press']]&0x20,g.p.memory[SYM['cut']]))
-        g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x20,g.p.memory[SYM['cut']])),None)
-        g.hold('b'); g.step(4); first=[c for k,c in log if k][0]; eq(first,1,'swing on the frame B is read')
+        def h(_): log.append((g.p.memory[SYM['press']]&0x10,g.p.memory[SYM['cut']]))
+        g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x10,g.p.memory[SYM['cut']])),None)
+        g.hold('b'); g.step(4); first=[c for k,c in log if k][0]; eq(first,1,'swing on the frame A is read')
 @proof
 def roll_starts_on_press_and_cancels_slash():
     g=arena(); log=[]
-    g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x10,g.p.memory[SYM['roll_time']],g.p.memory[SYM['cut']])),None)
+    g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x20,g.p.memory[SYM['roll_time']],g.p.memory[SYM['cut']])),None)
     g.press('b',n=2); g.step(1); n=g.r('cut_next'); g.hold('down','a','right'); g.step(3)
     eq([ (r,c) for k,r,c in log if k][0],(24-1,0),'rolling, slash gone'); eq(g.r('cut_next'),n,'chain place kept')
 @proof
@@ -626,7 +626,7 @@ def rewards_stand_where_the_room_says():
 def down_and_b_waits_only_when_it_could_heal():
     def go(masks,glow,hold):
         g=arena(); g.w('masks',masks); g.w('glow',glow); g.step(2); log=[]
-        g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x20,g.p.memory[SYM['cut']],g.p.memory[SYM['kindle']])),None)
+        g.p.hook_register(BANK['camera'],SYM['camera'],lambda c: log.append((g.p.memory[SYM['keys']]&0x10,g.p.memory[SYM['cut']],g.p.memory[SYM['kindle']])),None)
         g.hold('down','b'); g.step(hold); g.hold(); g.step(12); i=next(i for i,l in enumerate(log) if l[0]); return log[i:]
     l=go(3,9,3); eq([x[1] for x in l[:4]],[0,0,0,1],'a tap cuts on the frame it ends'); eq(max(x[2] for x in l),0)
     l=go(3,9,40); eq(max(x[1] for x in l),0,'a hold never cuts'); print('   heal starts on frame',next(i for i,x in enumerate(l) if x[2])+1)

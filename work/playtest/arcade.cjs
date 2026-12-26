@@ -70,8 +70,8 @@ async function test(browser) {
   check('loops after blur', await run('framesAt().loops'), 0);
   await run('go.click()');
   check('resume', await run('framesAt().keys'), 0);
-  await k.down('x'); await k.down('Space'); await k.up('x');
-  check('space held', await run('framesAt().keys'), 16);
+  await k.down('z'); await k.down('Space'); await k.up('z');
+  check('space held', await run('framesAt().keys'), 32);
   await k.up('Space');
   await k.down('Enter');
   await run("framesAt(); mute.click(); mute.focus()");
