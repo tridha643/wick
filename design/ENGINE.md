@@ -453,4 +453,4 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 | DE80-DEFF | extra sprites. DF00 up: free |
 
 ## 11. Time
-A frame is 154 lines, 228 machine cycles each. The picture has to be ready before it ends. The packed ambush (hero, six creatures, four shots, eight wax) takes 129 in `proofs.py speed`, and up to 137 with another weapon in hand (`arms.py speed`). The proof fails at 150.
+A frame is 154 lines, 228 machine cycles each. The picture has to be ready before it ends. The packed ambush (hero, six creatures, four shots, eight wax) takes 132 in `proofs.py speed`, and up to 138 with another weapon in hand (`arms.py speed`). The proof fails at 150.
