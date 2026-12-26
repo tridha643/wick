@@ -49,7 +49,7 @@ const HEAVY: u8 = WEAK | pepper.knight.HEAVY
 pub fn creatures() -> Vec<pepper.knight.Creature> {
     [
         pepper.knight.Creature {
-            letter: 'h', name: "hopper", hits: 4, wax: 1, think: "think_hopper", art: 'h',
+            letter: 'h', name: "hopper", hits: 5, wax: 1, think: "think_hopper", art: 'h',
             body: pepper.knight.Body { x: 1, w: 14, y: 4, h: 11 }, traits: WEAK, tired: 30, rest: 50,
         },
         pepper.knight.Creature {
@@ -69,11 +69,11 @@ pub fn creatures() -> Vec<pepper.knight.Creature> {
             body: pepper.knight.Body { x: 1, w: 14, y: 2, h: 13 }, traits: WEAK, rush: 16, tired: 30, rest: 80,
         },
         pepper.knight.Creature {
-            letter: 'k', name: "shield bearer", hits: 6, wax: 1, think: "think_shield", struck: "struck_shield", art: 'k',
+            letter: 'k', name: "shield bearer", hits: 3, wax: 1, think: "think_shield", struck: "struck_shield", art: 'k',
             body: pepper.knight.Body { x: 1, w: 14, y: 2, h: 13 }, traits: WEAK, rush: 14, tired: 40, rest: 60,
         },
         pepper.knight.Creature {
-            letter: 'K', name: "tough shield bearer", hits: 18, wax: 8, think: "think_shield", struck: "struck_shield", art: 'K',
+            letter: 'K', name: "tough shield bearer", hits: 16, wax: 8, think: "think_shield", struck: "struck_shield", art: 'K',
             colour: pepper.knight.GRAND, body: pepper.knight.Body { x: 0, w: 16, y: 0xFC, h: 19 }, traits: HEAVY, rush: 14, tired: 50, rest: 50,
             drops: "Match spear",
         },
@@ -87,11 +87,11 @@ pub fn creatures() -> Vec<pepper.knight.Creature> {
             body: pepper.knight.Body { x: 2, w: 12, y: 2, h: 12 }, traits: HOVERS, rush: 34, tired: 40, rest: 60,
         },
         pepper.knight.Creature {
-            letter: 'd', name: "diver", hits: 4, wax: 1, think: "think_diver", art: 'd',
+            letter: 'd', name: "diver", hits: 5, wax: 1, think: "think_diver", art: 'd',
             body: pepper.knight.Body { x: 2, w: 12, y: 0, h: 15 }, traits: HOVERS, rush: 60, tired: 56, rest: 40,
         },
         pepper.knight.Creature {
-            letter: 'e', name: "lunger", hits: 4, wax: 1, think: "think_lunger", struck: "struck_lunger", art: 'e',
+            letter: 'e', name: "lunger", hits: 5, wax: 1, think: "think_lunger", struck: "struck_lunger", art: 'e',
             body: pepper.knight.Body { x: 1, w: 14, y: 5, h: 10 }, traits: WEAK, tired: 36, rest: 40,
         },
         pepper.knight.Creature {
@@ -99,24 +99,24 @@ pub fn creatures() -> Vec<pepper.knight.Creature> {
             body: pepper.knight.Body { x: 2, w: 12, y: 3, h: 12 }, pace: 0, traits: WEAK, rush: 90, tired: 22, rest: 24,
         },
         pepper.knight.Creature {
-            letter: 'P', name: "tough dropper", hits: 16, wax: 8, think: "think_dropper", spawn: "spawn_dropper", struck: "struck_dropper", art: 'P',
+            letter: 'P', name: "tough dropper", hits: 12, wax: 8, think: "think_dropper", spawn: "spawn_dropper", struck: "struck_dropper", art: 'P',
             colour: pepper.knight.GRAND, body: pepper.knight.Body { x: 1, w: 14, y: 1, h: 14 }, pace: 0, traits: HEAVY, rush: 90, tired: 40, rest: 20,
             drops: "Twin needles",
         },
         pepper.knight.Creature {
-            letter: 'a', name: "acolyte", hits: 6, wax: 1, think: "think_acolyte", struck: "struck_acolyte", art: 'a',
+            letter: 'a', name: "acolyte", hits: 3, wax: 1, think: "think_acolyte", struck: "struck_acolyte", art: 'a',
             body: pepper.knight.Body { x: 2, w: 12, y: 0xFA, h: 21 }, traits: WEAK, rush: 14, tired: 40, rest: 60,
         },
         pepper.knight.Creature {
-            letter: 'A', name: "tough acolyte", hits: 18, wax: 8, think: "think_acolyte", struck: "struck_acolyte", art: 'A', colour: pepper.knight.GRAND,
+            letter: 'A', name: "tough acolyte", hits: 10, wax: 8, think: "think_acolyte", struck: "struck_acolyte", art: 'A', colour: pepper.knight.GRAND,
             body: pepper.knight.Body { x: 1, w: 14, y: 0xF8, h: 23 }, traits: HEAVY, rush: 16, tired: 44, rest: 50, drops: "Scatter",
         },
         pepper.knight.Creature {
-            letter: 'q', name: "gunner", hits: 4, wax: 1, think: "think_gunner", struck: "struck_gunner", art: 'q',
+            letter: 'q', name: "gunner", hits: 3, wax: 1, think: "think_gunner", struck: "struck_gunner", art: 'q',
             body: pepper.knight.Body { x: 2, w: 12, y: 0xFC, h: 19 }, traits: WEAK, rush: 36, tired: 76, rest: 40,
         },
         pepper.knight.Creature {
-            letter: 'R', name: "ringer", hits: 24, wax: 8, think: "think_ringer", art: 'R', colour: pepper.knight.GRAND,
+            letter: 'R', name: "ringer", hits: 16, wax: 8, think: "think_ringer", art: 'R', colour: pepper.knight.GRAND,
             body: pepper.knight.Body { x: 1, w: 14, y: 0xF6, h: 25 }, pace: 3, traits: HEAVY, rush: 22, tired: 50, rest: 50, drops: "Scatter",
         },
         // It isn't alive: no glow, no wax, and no fight waits for it. Its letter goes two cells above the floor.
@@ -323,7 +323,7 @@ priv fn spitter(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ, "next_state")
     rush_starts(mut p)
     p.when(.Z) { p =>
-        // A ball takes 40 frames to come back to its own height, 52 to one 40 pixels higher.
+        // A shallow lob crosses the blade at chest height so an early return still hits. Keep the high arc uphill.
         p.call("face_hero")
         p.call("gap")
         p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x4F])
@@ -331,7 +331,7 @@ priv fn spitter(mut p: pepper.sm83.Asm) {
         p.add(24)
         p.cp_var("m_y")
         p.op([0x79])
-        p.when_else(.C, { p => p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x1E, 0xC0]) }, { p => p.op([0xCB, 0x3F, 0x1E, 0xD8]) })
+        p.when_else(.C, { p => p.op([0xCB, 0x3F, 0xCB, 0x3F, 0x1E, 0xC0]) }, { p => p.op([0x1E, 0xE2]) })
         p.op([0x81, 0x57])
         p.load("m_dir")
         p.test_a()
@@ -340,7 +340,7 @@ priv fn spitter(mut p: pepper.sm83.Asm) {
         p.add(4)
         p.op([0x47])
         p.load("m_y")
-        p.sub(6)
+        p.add(1)
         p.op([0x4F])
         p.a(pepper.knight.GLOB)
         p.call("throw")
@@ -494,15 +494,6 @@ priv fn shield(mut p: pepper.sm83.Asm) {
     p.jump("beast_walk")
 
     p.label("struck_shield")
-    // Open, or its shield is down.
-    p.load("m_open")
-    p.op([0x47])
-    p.load("m_state")
-    p.op([0xB0])
-    p.when(.NZ) { p =>
-        p.a(1)
-        p.ret()
-    }
     p.op([0x7B, 0xB7])
     p.when(.Z) { p =>
         // From above or below there's no shield.
@@ -519,6 +510,15 @@ priv fn shield(mut p: pepper.sm83.Asm) {
         // From behind it bites twice as deep.
         p.op([0x7B, 0xB7])
         p.when(.Z) { p => p.set("cut_crit", 1) }
+        p.a(1)
+        p.ret()
+    }
+    // Open, or its shield is down.
+    p.load("m_open")
+    p.op([0x47])
+    p.load("m_state")
+    p.op([0xB0])
+    p.when(.NZ) { p =>
         p.a(1)
         p.ret()
     }
@@ -619,7 +619,7 @@ priv fn diver(mut p: pepper.sm83.Asm) {
         p.add(44)
         p.cp_var("py")
         p.ret_if(.C)
-        p.call("beast_turn")
+        p.call("may_attack")
         p.ret_if(.NC)
         p.jump("diver_drops")
     }
@@ -631,15 +631,21 @@ priv fn diver(mut p: pepper.sm83.Asm) {
         p.call("beast_open")
         p.when(.C) { p => p.inc("m_y") }
     }, { p =>
-        // Up to the ceiling, or 72 above him.
+        // Follow him back down the staircase too. Above the camera it can never see him to start its dive.
         p.load("py")
         p.sub(72)
         p.when(.C) { p => p.op([0xAF]) }
         p.cp_var("m_y")
-        p.when(.C) { p =>
-            p.a(0xFF)
-            p.call("beast_open")
-            p.when(.C) { p => p.dec("m_y") }
+        p.when(.NZ) { p =>
+            p.when_else(.C, { p =>
+                p.a(0xFF)
+                p.call("beast_open")
+                p.when(.C) { p => p.dec("m_y") }
+            }, { p =>
+                p.a(16)
+                p.call("beast_open")
+                p.when(.C) { p => p.inc("m_y") }
+            })
         }
     })
     p.call("gap")
@@ -866,8 +872,14 @@ priv fn dropper(mut p: pepper.sm83.Asm) {
             p.jump_if(.NC, "dropper_climbs")
         }
     }
+    p.label("dropper_runs")
     calm(mut p, 16, 40)
-    p.when(.C) { p => spring(mut p, 18, "dropper") }
+    p.when(.C) { p =>
+        p.load("k_traits")
+        p.and(pepper.knight.HEAVY)
+        p.when(.NZ) { p => spring(mut p, TOUGH_CROUCH, "dropper") }
+        spring(mut p, 18, "dropper")
+    }
     p.jump("beast_walk")
 
     // Finds something above to tie its thread to.
@@ -890,6 +902,11 @@ priv fn dropper(mut p: pepper.sm83.Asm) {
     }
     p.add(16)
     p.op([0xE6, 0xF0, 0x4F])
+    // In a low tunnel it can't get high enough to drop. Keep running instead of retying at floor level.
+    p.load("m_y")
+    p.op([0x91])
+    p.cp(30)
+    p.jump_if(.C, "dropper_runs")
     p.jump("dropper_hangs")
 
     p.label("dropper_waits")

@@ -1,5 +1,8 @@
-cd $(dirname $0); PY=$(cat ../wick-run/py.path); for i in 0 1 2 3 4; do $PY soak.py $i 5 "$@" > soak$i.txt 2>&1 & done; wait; cat soak?.txt > soak.txt
-grep -c : soak.txt; grep IDLE soak.txt | sed 's|. slow.*||;s|:.*IDLE|: IDLE|' ; grep LOST soak.txt | sed 's/|.*//' ; grep Trace -A8 soak.txt | head -20
+set -eu
+cd "$(dirname "$0")"
+bash par.sh soak 4 "$@" > soak.txt
+grep -c ':.*| slow' soak.txt
+if grep -E 'LOST|IDLE' soak.txt; then exit 1; fi
 python3 - <<'P'
 import re,collections
 w=collections.defaultdict(list)

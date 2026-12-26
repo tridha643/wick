@@ -1,13 +1,13 @@
-"""dodge.py part parts : every attack against a candle that only stands, only rolls once or only jumps once, at every moment"""
+"""dodge.py part parts : every attack against a candle that only stands, only rolls once or only jumps once, at three-frame intervals"""
 from lab import *
 import itertools
 part,parts=int(sys.argv[1]),int(sys.argv[2]); only=sys.argv[3:]
 AIR=dict(wisp=-34,lit_wisp=-34,diver=-72,dropper=-64,tough_dropper=-64,fly=-40,needle_fly=-40)
-WHO='crawler brute needle_fly hopper tough_hopper charger tough_charger spitter shield_bearer tough_shield_bearer wisp lit_wisp diver lunger dropper tough_dropper acolyte tough_acolyte gunner ringer'.split()
+WHO='crawler brute fly needle_fly hopper tough_hopper charger tough_charger spitter shield_bearer tough_shield_bearer wisp lit_wisp diver lunger dropper tough_dropper acolyte tough_acolyte gunner ringer'.split()
 FAR=dict(charger=(40,70,95),tough_charger=(40,70,95),spitter=(40,60,90),gunner=(40,60,100),ringer=(24,45,75),hopper=(28,45,65),tough_hopper=(28,45,65),diver=(4,30),dropper=(4,30),tough_dropper=(4,30))
 def save(g): b=io.BytesIO(); g.p.save_state(b); return b.getvalue()
 def load(g,s): g.p.load_state(io.BytesIO(s)); [g.p.button_release(k) for k in ('left','right','up','down','a','b')]; g.held=set(); g.q=[]
-SHOTS=[SYM['throws']+i*8 for i in range(8)]
+SHOTS=[SYM['throws']+i*16 for i in range(8)]
 def flying(g): return any(g.p.memory[a] for a in SHOTS)
 def trial(g,s,kind,at,way,life):
     "the health lost, and how long it went on"
@@ -43,21 +43,23 @@ for n,side in [(n,s) for n in (only or WHO) for s in(1,-1)][part::parts]:
         for w in range(400):
             g.w('inv',9); g.w('px',110) if w%8==0 else 0; g.step(1)
             if g.a(0,'state')==1: break
-        else: print(n,d*side,'NEVER'); continue
+        else: raise AssertionError((n,d*side,'never attacked'))
         g.w('inv',0); g.step(1); life=g.r('masks'); 
         for second in (0,1):
             s=save(g); 
             # how long from here to the first frame that can hurt
-            warn=1
+            warn=int(not second)
             while g.p.memory[0xC400+F['state']]==1 and not flying(g): g.p.tick(1,False); warn+=1
             hurt,when=trial(g,s,None,0,None,life); res=[]; end=min(when if hurt else warn+40,110)
             for kind,way in (('roll',1),('roll',-1),('jump',None),('jump',1),('jump',-1)):
                 ok=[not trial(g,s,kind,at,way,life)[0] for at in range(0,end,3)]; res.append((kind+{None:'',1:'>',-1:'<'}[way],)+spans(ok,3))
             print(f"{n} {d*side:4} {'2nd' if second else '1st'} warn {warn} still {'hurt at %d'%when if hurt else 'safe'} | "+' '.join(f'{a}:{b}f({c}-{e})' for a,b,c,e in res if b),flush=True)
-            if n not in('tough_charger','tough_shield_bearer','needle_fly'): break
+            heavy=n.startswith('tough') or n in ('needle_fly','brute','ringer')
+            assert warn >= (24 if heavy else 18) and any(r[1] for r in res), (n,d*side,warn,res)
+            if second or n not in('tough_charger','tough_shield_bearer','needle_fly'): break
             # past the first with a roll in the middle of its best moment, and on to the second
             rolls=[r for r in res if 'roll' in r[0] and r[1]]
-            if not rolls: print(n,d*side,'no roll'); break
+            assert rolls, (n,d*side,'no roll')
             way,_,c,e=max(rolls,key=lambda r:r[1]); at=(c+e)//2; load(g,s); left=False
             for f in range(260):
                 if f==at: g.hold('right' if '>' in way else 'left','a','down')
@@ -65,5 +67,5 @@ for n,side in [(n,s) for n in (only or WHO) for s in(1,-1)][part::parts]:
                 g.p.tick(1,False); st=g.p.memory[0xC400+F['state']]
                 if st!=1: left=True
                 if left and st==1: break
-            else: print(n,d*side,'no second'); break
-            if g.p.memory[SYM['masks']]!=life: print(n,d*side,'hurt on the way'); break
+            else: raise AssertionError((n,d*side,'no second'))
+            assert g.p.memory[SYM['masks']]==life, (n,d*side,'hurt on the way')
