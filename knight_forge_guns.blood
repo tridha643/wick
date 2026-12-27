@@ -327,65 +327,6 @@ fn pool(mut p: pepper.sm83.Asm) {
             ld [hl],a
             ret
 
-        forge_lakes:
-            ld hl,shots
-        .next:
-            ld a,[hl]
-            or a
-            jp z,.skip
-            ld a,l
-            or 7
-            ld l,a
-            bit 5,[hl]
-            jp z,.skip
-            ld a,l
-            sub 6
-            ld l,a
-            ld a,[hl+]
-            ld b,a
-            ld c,[hl]
-            push hl
-            call to_screen
-            ld a,[gun_age]
-            and 4
-            add 82
-            ld d,a
-            ld e,11
-            ld a,b
-            sub 8
-            ld b,a
-            push bc
-            push de
-            call dot
-            pop de
-            pop bc
-            ld a,b
-            add 8
-            ld b,a
-            inc d
-            inc d
-            push bc
-            push de
-            call dot
-            pop de
-            pop bc
-            ld a,b
-            add 8
-            ld b,a
-            dec d
-            dec d
-            ld e,43
-            call dot
-            pop hl
-            ret
-        .skip:
-            ld a,l
-            and 248
-            add 8
-            ld l,a
-            cp 176
-            jp c,.next
-            ret
     ")
 }
 
@@ -524,23 +465,46 @@ const BANK: str = """
 ........ ........ ........ ........
 """
 
+// Low flames use only the upper eight lines. Each tile is a whole
+// flame above a continuous bed of molten wax.
+// The six pictures used only by the ordinary Gob blast. Keep the
+// projectile, trail and hit drawings in their original slots.
 const POOL: str = """
-........ ........ ........ ........
-........ ........ ........ ........
-........ .....1.. ........ ........
-........ ....12.. ........ ..1.....
-........ ....12.. .......1 .12.....
-......1. ...1221. .....112 .12..1..
-.....12. ..12321. .....122 122..21.
-.....121 1.123321 ....1233 1231121.
-....1232 21123332 ....1233 23322321
-..112333 32233332 ..112333 33333332
-..123333 33333333 .1223333 33333333
-.1233333 33333333 12333333 33333333
-12222222 22222222 12222222 22222222
-11111111 11111111 .1111111 11111111
-........ ........ ........ ........
-........ ........ ........ ........
+.....1.. ..1111.. ...1.... ........ ..1231..
+....12.. ..1221.. ..12.... ..1..... ..12321.
+....121. ..121... ..121.1. ..21.... .123321.
+..11221. 1.1321.. .123212. ..121..1 .123321.
+..123321 21233211 .133321. ..121.12 .123321.
+.1233332 33333332 12333321 ..121.21 .123321.
+12333333 33323333 23333333 1.122121 ..13321.
+12222222 22222222 22222222 21123321 ..1331..
+........ ........ ........ 12133321 ..1331..
+........ ........ ........ 12333321 ..13321.
+........ ........ ........ .1233321 .123321.
+........ ........ ........ .1233321 .123321.
+........ ........ ........ ..123321 .123321.
+........ ........ ........ ..123321 12333221
+........ ........ ........ ..123321 23333332
+........ ........ ........ ..123321 23333332
+"""
+
+const COALS: str = """
+........
+........
+........
+........
+........
+...11...
+11222211
+22222222
+........
+........
+........
+........
+........
+........
+........
+........
 """
 
 const LANCE: str = """
@@ -601,6 +565,13 @@ const JET: str = """
 """
 
 pub fn art(mut p: pepper.sm83.Asm, g: u64, first: u64) {
+    if g==2 {
+        for i in 0..9*32u64 { p.op([p.rom[first+i]]) }
+        pepper.knight_forge_fx.tiles(mut p,POOL)
+        for i in 14*32u64..17*32u64 { p.op([p.rom[first+i]]) }
+        pepper.knight_forge_fx.tiles(mut p,COALS)
+        return
+    }
     let art = [BANK,POOL,LANCE,RING,JET][g-1]
     pepper.knight_forge_fx.tiles(mut p,art)
     let n = (art.trim().split("\n")[0].len()+1)/9

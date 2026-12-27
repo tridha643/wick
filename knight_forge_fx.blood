@@ -2,6 +2,30 @@
 /// transfers. A forged gun gets different drawings in the very same places.
 namespace pepper.knight_forge_fx
 
+// Z for a Quake or Pool impact. Keep the critical star and loose
+// sparks above the floor, including the frames after the crest passes.
+pub fn floor_hit(mut p: pepper.sm83.Asm) {
+    p.label("forge_floor_hit")
+    p.load("wound_by")
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.when(.Z) { p =>
+        p.load("run_ember_level")
+        p.and(pepper.knight_forge.MOVE)
+        p.cp(pepper.knight_forge.MOVE)
+        p.ret()
+    }
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.ret_if(.NZ)
+    p.load("run_blade_level")
+    p.cp(pepper.knight_forge.MOVE)
+    p.ret_if(.C)
+    p.load("arm_arc")
+    p.cp(90)
+    p.ret_if(.Z)
+    p.cp(96)
+    p.ret()
+}
+
 pub fn sheet(mut p: pepper.sm83.Asm, name: str) {
     p.load("run_ember_level")
     p.and(pepper.knight_forge.MOVE)
@@ -37,23 +61,25 @@ const WAVE: str = """
 ....2333 33333221 ........ ....2221 ........
 """
 
+// A pillar is one full sprite across. Keep the wide stone foot, column
+// and two lengths of tapered tip in separate, adjoining 16-line bands.
 const QUAKE: str = """
-.....123 3332.... ........ ........ ........
-.1...123 33321... ........ ........ ...11...
-.21.1233 33321... ........ ..1..... ..1221..
-.1211233 333321.. ........ .12..... ..1331..
-.1232333 333321.. ........ .121.... ...11...
-..123333 3333321. ........ .1321... ........
-..123333 3333321. ........ ..1321.. ........
-..123333 3333321. ....1... ..1231.. ........
-.1233333 33333321 ....21.. ..12321. .111....
-.1233332 23333321 ....12.. ..12321. 12221...
-12333221 13333321 .....21. .1233321 123331..
-12332211 12333321 .....121 .1233321 112321..
-23321112 21233321 ...1.123 23333321 .1121...
-33211123 32123332 ...21123 33333321 ..11....
-32112333 33213333 ....2123 33333321 ........
-21123333 33321333 ....1233 33333321 ........
+.123321. ..1221.. ...11... ........ ........
+.123321. ..12321. ...12... ........ ...11...
+.123321. .123321. ..121... ........ ..1221..
+1233321. .123321. ..121... ........ ..1331..
+12333321 .123321. ..122... ........ ...11...
+12333321 .123321. ..1221.. ........ ........
+12333321 .123321. ...121.. ........ ........
+12333321 .123321. ...121.. ........ ........
+12333321 .123321. ...1221. ....1... .111....
+12333321 .123321. .1.1221. ....21.. 12221...
+12333321 1233321. .211231. ...121.. 123331..
+23333332 12333321 .122321. ...121.. 112321..
+23322332 12333321 .123321. .1.121.. .1121...
+23211232 .123321. .123321. .212321. ..11....
+32122123 .123321. .123321. .122321. ........
+21233212 .123321. .123321. .123321. ........
 """
 
 // Two jointed horizontal pieces, a diagonal and a vertical stroke.
@@ -141,6 +167,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     crests(mut p)
     links(mut p)
     lumps(mut p)
+    lakes(mut p)
     p.label("forge_fx_end")
     assert p.banks.get_cloned("forge_fx_end")==p.banks.get_cloned("forge_marks_0")
 }
@@ -307,32 +334,22 @@ fn crests(mut p: pepper.sm83.Asm) {
 
             p.label("quake_${side}_$age")
             let heat: u8 = if age<=2 { 10 } else { 11 }
-            let rise = if age<3 { 5*t } else if age==10 { 8i64 } else { 33-(t-6)*(t-6) }
-            // The tall leading lip and its molten centre survive on a full line.
-            spot(mut p,-4,0,120,heat+flip)
-            if age>=3 && age<=9 {
-                spot(mut p,-4,-rise-16,124,heat+flip)
-                spot(mut p,-4,-rise,120,heat+flip)
+            spot(mut p,-4,0,118,heat+flip)
+            if age>=3 && age<=8 {
+                spot(mut p,-4,-16,120,heat+flip)
+                spot(mut p,-4,-32,if age==3 || age==8 { 124 } else { 122 },heat+flip)
             } else {
-                spot(mut p,-4,-rise,124,heat+flip)
+                spot(mut p,-4,-16,if age==1 || age==10 { 124 } else { 122 },heat+flip)
             }
             p.op([128])
             p.label("debris_${side}_$age")
-            spot(mut p,-4-dir*8,0,118,heat+flip)
-            if age>=3 && age<=9 {
-                spot(mut p,-4-dir*8,-rise-16,122,heat+flip)
-                spot(mut p,-4-dir*8,-rise,118,heat+flip)
-            } else {
-                spot(mut p,-4-dir*8,-rise,122,heat+flip)
-            }
             p.op([127])
             if age<=2 {
-                spot(mut p,-4-dir*8,-13,pepper.knight_art.sprite("star"),2)
-                spot(mut p,-4-dir*16,-13,pepper.knight_art.sprite("star")+2,2)
+                spot(mut p,-4-dir*8,-18,pepper.knight_art.sprite("star"),2)
+                spot(mut p,-4-dir*16,-18,pepper.knight_art.sprite("star")+2,2)
             } else {
-                spot(mut p,-4-dir*12,0,pepper.knight_art.sprite("plume"),3+flip+64)
-                spot(mut p,-4-dir*16,t*(t-11)-15,126,12+flip)
-                spot(mut p,-4-dir*24,(t-4)*(t-10)-22,126,11+flip+64)
+                spot(mut p,-4-dir*12,t*(t-11)-15,126,12+flip)
+                spot(mut p,-4-dir*21,(t-4)*(t-10)-22,126,11+flip+64)
             }
             p.op([128])
         }
@@ -429,4 +446,126 @@ fn lumps(mut p: pepper.sm83.Asm) {
     }
     p.label("forge_drop_lists")
     for n in 4..16u64 { point(mut p,"forge_drop_$n") }
+}
+
+// A,C = Gob position. Its centre trips the blast. Until then, stop the
+// bottom of the 16px picture on the floor without moving the shot itself.
+pub fn gob_height(mut p: pepper.sm83.Asm) {
+    p.label("forge_gob_height")
+    p.op([0x47])
+    p.load("run_ember_level")
+    p.and(pepper.knight_forge.MOVE)
+    p.op([0x79])
+    p.ret_if(.Z)
+    p.op([0x78])
+    p.add(3)
+    p.store("qx")
+    p.op([0x79])
+    p.add(15)
+    p.call("probe_row")
+    p.cp(128)
+    p.op([0x79])
+    p.ret_if(.C)
+    p.and(240)
+    p.ret()
+}
+
+// Draw a single grounded splash instead of stacking the old eight-piece
+// burst on the pool. Track the floor below the shot even on a body hit.
+fn lakes(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        forge_lakes:
+            ld hl,shots
+        .next:
+            ld a,[hl]
+            or a
+            jp z,.skip
+            ld d,a
+            ld a,l
+            or 7
+            ld l,a
+            bit 7,[hl]
+            jp nz,.found
+        .skip:
+            ld a,l
+            and 248
+            add 8
+            ld l,a
+            cp 176
+            jp c,.next
+            ret
+        .found:
+            ld a,[hl]
+            and 32
+            ld e,a
+            ld a,l
+            sub 6
+            ld l,a
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            ld a,e
+            or a
+            jp nz,.pool
+            ld a,b
+            add 3
+            ld [qx],a
+            ld a,c
+            add 7
+            and 240
+        .row:
+            ld c,a
+            call probe_row
+            cp 128
+            jp nc,.splash
+            cp ${pepper.knight_rooms.WATER}
+            ret z
+            ld a,c
+            add 16
+            jp nc,.row
+            ret
+        .splash:
+            ld a,d
+            add 6
+            jp .draw
+        .pool:
+            ld a,c
+            add 12
+            ld c,a
+            ld a,d
+            cp 7
+            jp c,.embers
+            and 4
+            jp .draw
+        .embers:
+            srl a
+            add 1
+        .draw:
+            ld d,a
+            call to_screen
+            ld a,d
+            ld hl,forge_pool_frames
+            call forge_picture
+            ld a,[oam_i]
+            ld [arm_extras],a
+            ret
+    ")
+    for phase in 0..11u64 {
+        p.label("forge_pool_$phase")
+        let left: u8 = if phase>=1 && phase<=3 { 116 } else if phase==4 { 104 } else { 100 }
+        let mid: u8 = if phase==1 || phase==2 { 116 } else { 102 }
+        let heat: u8 = if phase==10 { 10 } else { 11 }
+        spot(mut p,0,-8,mid,if phase==4 { heat+32 } else { heat })
+        if phase!=1 {
+            spot(mut p,-8,-8,left,heat)
+            spot(mut p,8,-8,left,heat+32)
+        }
+        if phase>=7 {
+            spot(mut p,0,-24,if phase==7 { 106 } else { 108 },heat)
+            if phase>=8 { spot(mut p,0,-40,106,heat) }
+        }
+        p.op([128])
+    }
+    p.label("forge_pool_frames")
+    for phase in 0..11u64 { point(mut p,"forge_pool_$phase") }
 }

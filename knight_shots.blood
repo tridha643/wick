@@ -752,6 +752,10 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.set("fx_kind", HIT)
     p.jump("add_fx")
     p.label("gun_blast")
+    // The forged Gob draws the splash and its pool from the shot itself.
+    p.load("run_ember_level")
+    p.and(pepper.knight_forge.MOVE)
+    p.ret_if(.NZ)
     p.op([0x2A])
     p.store("fx_x")
     p.op([0x7E])
@@ -988,6 +992,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     listed(mut p)
     p.ret()
+    pepper.knight_forge_fx.gob_height(mut p)
     p.label("gun_end")
 }
 
@@ -1195,6 +1200,11 @@ fn shot(mut p: pepper.sm83.Asm, i: u64, mode: u8, tail: bool) {
     if !tail {
         // `gun_spot` without the call, as six of these may come at the end of a full frame.
         p.load_at("shots", at + 2)
+        if mode == FALLS {
+            p.op([0x4F])
+            p.load_at("shots", at + 1)
+            p.call("forge_gob_height")
+        }
         on_screen(mut p, done, "cam_y", 16, 159)
         p.op([0x4F])
         p.load_at("shots", at + 1)

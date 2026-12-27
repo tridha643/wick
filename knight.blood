@@ -3940,6 +3940,9 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.add(4)
     p.store("qx")
     p.assign("qy", "fx_y")
+    // Start the falling chip high enough to stop at the floor.
+    p.call("forge_floor_hit")
+    p.when(.Z) { p => p.load("qy"); p.sub(8); p.store("qy") }
     p.label("ladder_sparks")
     p.call("burst")
     p.dec("l_bursts")
@@ -11692,6 +11695,11 @@ priv fn emit_sprite_parts(mut p: pepper.sm83.Asm) {
 
     // Only criticals get one: 32 pixels a side, half of it mirrored.
     p.label("draw_big_star")
+    p.call("forge_floor_hit")
+    p.when(.Z) { p =>
+        p.op([0x11, 3, pepper.knight_art.sprite("star")])
+        p.jump("arm_pair")
+    }
     p.load("oam_i")
     p.cp(160)
     p.ret_if(.NC)
@@ -11717,6 +11725,7 @@ priv fn emit_sprite_parts(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 
+    pepper.knight_forge_fx.floor_hit(mut p)
     p.label("draw_sparks")
     p.op([0x11, 3, pepper.knight_art.sprite("spark")])
     for i in 0..SPARK_SLOTS {
