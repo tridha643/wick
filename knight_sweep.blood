@@ -5,6 +5,14 @@ namespace pepper.knight_sweep
 pub const FIRST: u8 = 200
 pub const BELL: u8 = FIRST + 7
 pub const RIM: u8 = BELL + 8
+const COMPACT: u8 = 23
+
+/// Carry only on the four pictures that can crack on both sides.
+pub fn spinning(mut p: pepper.sm83.Asm) {
+    p.load("arm_arc")
+    p.sub(FIRST + 1)
+    p.cp(4)
+}
 
 pub fn moves(mut p: pepper.sm83.Asm) {
     // Boxes from the cell corner. The spin cracks on both sides. The bell's
@@ -14,14 +22,6 @@ pub fn moves(mut p: pepper.sm83.Asm) {
     p.data("rim_box", [7,37,1,16])
     pepper.knight_run.code(mut p, "
         sweep_start:
-            ; A kill gives back the next air dash while this one is still going.
-            ld a,[dashed]
-            rrc a
-            ld [arm_skip],a
-            or a
-            jp z,.ready
-            clr dash_held
-        .ready:
             ld a,19
             ld [arm_tip],a
             ret
@@ -115,6 +115,20 @@ pub fn moves(mut p: pepper.sm83.Asm) {
             jp .quiet")
 }
 
+/// Sweeping back over a fresh cut does half damage. The hammer also
+/// stuns into its own critical, so halve its base once more on the return.
+pub fn repeat(mut p: pepper.sm83.Asm) {
+    p.load("arm_arc")
+    p.cp(FIRST)
+    p.op([0x78])
+    p.ret_if(.C)
+    p.load("blade")
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.op([0x78])
+    p.when(.Z) { p => p.op([0xCB,0x3F]) }
+    p.op([0xCB,0x3F,0xC9])
+}
+
 pub fn shove(mut p: pepper.sm83.Asm) {
     // The bell leaves time to land the next, now critical swing.
     pepper.knight_run.code(mut p, "
@@ -162,7 +176,8 @@ pub fn pose(mut p: pepper.sm83.Asm) {
     pepper.knight_run.code(mut p, "get sweep_poses
         ret")
     p.label("sweep_poses")
-    for q in pictures() { p.op([pepper.knight_hero.animation_id(q.pose)]) }
+    let all = pictures()
+    for i in 0..COMPACT.to_u64() { p.op([pepper.knight_hero.animation_id(all[i].pose)]) }
 }
 
 /// Each column of eight pixels is a sprite, in priority order, from the
@@ -173,6 +188,7 @@ fn byte(n: i64) -> u8 { ((n + 256) % 256).to_u8() }
 pub fn tiles(mut p: pepper.sm83.Asm) {
     while p.rom.len() % 16 != 0 { p.op([0]) }
     let all = pictures()
+    assert all.len() == COMPACT.to_u64() + 4
     for i in 0..all.len() {
         let q = all[i]
         let px = pepper.art.pixels(q.art)
@@ -183,17 +199,6 @@ pub fn tiles(mut p: pepper.sm83.Asm) {
             for y in [0u64,8] { p.op(pepper.art.tile(px,wide,n*8,y)) }
         }
     }
-}
-
-pub fn rows(mut p: pepper.sm83.Asm) {
-    let all = pictures()
-    p.label("sweep_rows")
-    for i in 0..all.len() {
-        let name = "sweep_tiles$i"
-        p.addr((p.banks.get_cloned(name) ?? 0).to_u8(),name,0)
-        p.addr(all[i].spots.len().to_u8(),"sweep_list$i",0)
-        p.op([0,0])
-    }
     for i in 0..all.len() {
         p.label("sweep_list$i")
         let tile: u8 = 0
@@ -202,16 +207,39 @@ pub fn rows(mut p: pepper.sm83.Asm) {
             tile += 2
         }
     }
+    // Rows share the held bank with their tiles and lists. Keep their addresses
+    // between the other strokes and the fists for the picture cache.
+    p.label("sweep_rows")
+    for i in 0..all.len() {
+        let name = "sweep_tiles$i"
+        p.addr((p.banks.get_cloned(name) ?? 0).to_u8(),name,0)
+        p.addr(all[i].spots.len().to_u8(),"sweep_list$i",0)
+        p.op([0,0])
+    }
+    p.label("sweep_rows_end")
     pepper.knight_run.code(mut p, "
         sweep_draw:
             ld a,[cut_face]
             call face_by
-            ld a,[oam_i]
-            add 8
-            ld [arm_gives],a
             ld a,[arm_arc]
             sub $FIRST
-            ld l,a
+            ld b,a
+            ld c,8
+            dec a
+            cp 4
+            jp nc,.row
+            ld a,[arm_count]
+            cp 2
+            jp c,.row
+            ld a,b
+            add ${COMPACT - 1}
+            ld b,a
+            ld c,12
+        .row:
+            ld a,[oam_i]
+            add c
+            ld [arm_gives],a
+            ld l,b
             ld h,0
             add hl,hl
             add hl,hl
@@ -637,6 +665,79 @@ fn pictures() -> Vec<Picture> {
             2222331. ........ ...23332 ........ ........ ........ ........
             1122331. ........ ...2332. ........ ........ ........ ........
             ..11331. ........ ..23332. ........ ........ ........ ........
+            """ },
+        // In a crowd the near half and its tip fit in three sprites.
+        Picture { pose: "sweep_whip_a2", spots: [(-24, -20, 4), (-16, -20, 4), (-8, -20, 4)], art: """
+            .....2.. ......11 22223333
+            .....3.. ...11222 23332222
+            ....232. ..122233 32222222
+            ....232. 12223322 2222....
+            ....2321 23322222 2.......
+            ...23332 333222.. ........
+            ...23332 3322.... ........
+            ..223332 22...... ........
+            33333333 33332... ........
+            ..233332 22222222 22222222
+            ...33332 33333333 33333333
+            ...23332 33333333 33333333
+            ....3321 22222233 33332222
+            ....232. 11111111 33311111
+            .....3.. ........ 333.....
+            .....2.. ........ .3......
+            """ },
+        Picture { pose: "sweep_whip_a1", spots: [(3, -19, 4), (11, -19, 4), (19, -19, 4)], art: """
+            22222111 11...... ..3.....
+            33333222 22211... .232....
+            22223333 3322221. .232....
+            22222222 22332222 1232....
+            ....2222 22222333 23332...
+            ........ ..222333 23332...
+            ........ .....222 233322..
+            ........ ...23333 33333333
+            ........ ....1222 233332..
+            ........ 12222333 23333...
+            22222222 23333333 23332...
+            33333333 33333332 1233....
+            33333333 33322211 .232....
+            22222333 221111.. ..3.....
+            11111333 11...... ..2.....
+            ......3. ........ ........
+            """ },
+        Picture { pose: "sweep_whip_b2", spots: [(3, -23, 4), (11, -23, 4), (19, -23, 4)], art: """
+            ..111111 11...... .232....
+            11222222 2211111. .232....
+            22233333 33222221 1232....
+            33332222 33332333 23332...
+            22222222 22222333 23332...
+            222..... .2222222 233322..
+            ........ ...23333 33333333
+            ........ .....122 233332..
+            ........ ...12233 23333...
+            ........ .1222333 23332...
+            ......12 22333333 2233....
+            .1222233 33333321 .232....
+            22333333 3332211. ..3.....
+            33333333 22211... ..2.....
+            33322333 11...... ........
+            2221113. ........ ........
+            """ },
+        Picture { pose: "sweep_whip_c1", spots: [(-24, -18, 4), (-16, -18, 4), (-8, -18, 4)], art: """
+            .....3.. ......11 11111111
+            ....232. ..111122 22222222
+            ....232. 11222233 33333333
+            ....2321 23323332 22222222
+            ...23332 33322222 22222222
+            ...23332 3332222. ........
+            ..223332 222..... ........
+            33333333 33332... ........
+            ..233332 2221.... ........
+            ...33332 3332221. ........
+            ...23332 33333332 22221...
+            ....3321 23333333 33332222
+            ....232. 11222333 33333333
+            .....3.. ...11222 33333333
+            .....2.. ......11 33322222
+            ........ ........ .3..1111
             """ },
     ]
 }

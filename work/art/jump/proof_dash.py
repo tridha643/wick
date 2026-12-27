@@ -50,7 +50,9 @@ def everything_comes_out_of_any_frame():
             for name,keys,done in (('jump',[way(s)+('a',)]*4,lambda q:not q['ground'] and q['vy']>127),('slash',[way(s)+('b',)]*4,lambda q:q['cut']),('roll',[way(s)+('down','a')]*4,lambda q:q['roll_time'])):
                 g,o,d=dash(s,held,keys); n=next((i for i,q in enumerate(o[held:]) if done(q)),99); late[name]=max(late.get(name,0),n); assert n<=1,(s,held,name,n)
                 if name=='jump': assert any(q['leaping']==1 and q['speed']>=50 for q in o[held:]),(s,held,o[-1])
-                if name=='slash': assert not o[-1]['dash_time'] and not o[-1]['dash_long'] and sum(d[held+n:held+4])>=2,(held,d)
+                if name=='slash':
+                    _,plain,steps=dash(s,held,[way(s)]*4)
+                    assert d==steps and [q['dash_time'] for q in o]==[q['dash_time'] for q in plain],(held,d,steps)
             for first in (2,4):
                 for gap in (1,3,5):
                     g,o,d=dash(s,held,[way(1-s)]*first+[()]*gap+[way(1-s)]*10); b=o[held:]; n=next((i for i,q in enumerate(b) if q['dash_time'] and q['dash_dir']!=s),99); late['dash back']=max(late.get('dash back',0),n-first-gap)

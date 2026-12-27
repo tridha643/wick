@@ -32,14 +32,19 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 **Showing it:** the weapon's icon in the status bar pulses white while its critical is ready, so nobody has to count or guess. A critical always looks and sounds the same: creature flashes white, one big star, 2 extra freeze frames, and a bright ting over the weapon's own hit sound.
 **Level:** I to V, by the area it was found in. Higher levels hit harder. Shown beside the type.
 
-**The dash strike:** the attack button during a dash is a move of its own, in place of the next stroke of the chain and never the last one. It lasts as long as the dash, whatever its length, and goes exactly as far as the dash alone. A roll still cancels it. A blade without one slashes as before.
+**The dash strike:** the attack button during a dash is a move of its own, in place of the next stroke of the chain and never the last one. It lasts as long as the dash, whatever its length, and goes exactly as far as the dash alone. A roll still cancels it. Aimed cuts still end the dash.
 
 | Blade | Out of a dash |
 |---|---|
+| Pin | a straight thrust through the whole line for a quarter more than a slash. A recent roll still doubles it |
+| Scissors | the blades snap shut behind him. A creature he passes takes a quick backstab (three quarters of a slash, doubled), even through a shield |
+| Fishhook | he catches light creatures and pulls them along, leaving them in front of him for the critical upswing |
 | Match spear | he drives the burning match ahead of him like a lance. Ordinary creatures ride along on it and end up together in front of the next thrust; heavy ones are run through. The floor behind him burns |
 | Thorn whip | spins in a ring, hitting once on either side. The outer third on both sides is critical |
 | Bell hammer | scrapes behind him, then slams on the last step. A 29-frame stun leaves time for a critical swing |
 | Snuffer's cap | sweeps low, snuffing light creatures with at most two ordinary hits left. The usual under-half rule still applies |
+
+On a target cut in the last 30 frames, the whip and cap dash strikes deal half damage and the hammer slam deals a quarter before its critical. A normal follow-up still hits at full strength.
 
 ## What each gun looks like
 Looks only: `knight_shots.blood` reads the shots and never changes them. The art is in `work/art/draw/guns.py`. Every gun kicks in its own way, and only one gun's sprites are in video memory at a time.

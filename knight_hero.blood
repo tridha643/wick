@@ -13732,6 +13732,8 @@ fn animations() -> Vec<Animation> {
         Animation { name: "aim_needle", mood: "spit", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("fire_2", 2), ("fire_1", 10), ("quick_2", 6), ("fire_1", 8)] },
         Animation { name: "aim_halo", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("fire_2", 3), ("quick_2", 2), ("fire_1", 12)] },
         Animation { name: "aim_jet", mood: "streak", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("fire_1", 6), ("fire_2", 6)] },
+        Animation { name: "cast_dash", mood: "streak", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("hook_a1", 2), ("pin_c1", 2)] },
+        Animation { name: "haul", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("hook_a2", 3), ("hook_a3", 3)] },
         // The seven blades', drawn by work/art/draw/blade_moves.py, to the end.
         Animation { name: "pin_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("pin_a1", 3), ("pin_a2", 9)] },
         Animation { name: "pin_air_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("pin_air_a", 12)] },

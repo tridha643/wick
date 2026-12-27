@@ -47,6 +47,48 @@ def bench(i,d=0):
   else:g.hold('b')
   g.step()
  return lost[0]/Q/10
+
+def dash_bench(i,d):
+ # As in bench(), hit a replenished brute 24 pixels away for 600 LCD frames.
+ # Reverse as soon as the move allows. Reset spacing only between passes,
+ # keeping hit stop, stun, dash cooldown and the target's last hit intact.
+ g=equip(i,d)
+ g.goto(GREAT_HALL,120-24*(1-2*d),176)
+ g.clear();g.w('waves',0);g.w('layout',1);g.step(5)
+ g.put(0,BRUTE,120,176,240,1-d);g.step(2)
+ lost=0
+ def count(_):
+  nonlocal lost
+  at=0xC400+F['hits']
+  lost+=240-g.p.memory[at]
+  g.p.memory[at]=240
+ register(g,BANK['camera'],SYM['camera'],count,None)
+ t=0;passes=set()
+ for f in range(600):
+  if g.r('dash_time'):t=-1
+  elif t<0 and not g.r('stop') and (not g.r('cut') or g.r('arm_arc')>=197):
+   d=1-d;t=0;g.w('px',120-24*(1-2*d))
+  if t>=0:t+=1
+  for k,v in dict(x=120,state=0,dir=1-d,rest=200,knock=0).items():g.a(0,k,v)
+  g.w('inv',200);g.w('glow',9)
+  side='left' if d else 'right'
+  g.hold(*([side] if t in (1,3,4) else [])+(['a'] if t==4 else []));g.step()
+  if g.r('cut'):
+   assert g.r('arm_arc')>=130,(i,f,g.r('arm_arc'))
+   if g.r('dash_time'):passes.add(g.r('dash_n'))
+ check_hooks()
+ assert len(passes)>=10,(i,len(passes))
+ g.p.stop(save=False)
+ return lost/Q/10
+
+def dash_damage(blades):
+ for i in blades:
+  dash=[dash_bench(i,d) for d in (0,1)]
+  chain=[bench(i,d) for d in (0,1)]
+  check_hooks()
+  print('blade',i,'dash DPS',dash,'chain',chain,flush=True)
+  assert all(0<dash[d]<chain[d] for d in (0,1)),(i,dash,chain)
+
 def lines(g):
  # What didn't fit is after the end, where it only shows on lines with room.
  rows=[g.m(0xc000+j) for j in range(0,g.r('arm_ends'),4) if g.m(0xc000+j)]

@@ -48,9 +48,8 @@ def held():
 def others():
     for i in (0,3,4,5,6,7):
         g,l=dash(i,3); k=next(j for j,r in enumerate(l) if r['cut'])
-        if i in (5,6,7): assert l[k]['dash_time'] and l[k]['arm_arc']>=200,(i,l[k])
-        else: assert l[k]['dash_time']==0 and l[k]['arm_arc']<120,(i,l[k])
-    print('   the boss blades keep dashing and the other three slash out of it')
+        assert l[k]['dash_time'] and l[k]['arm_arc']>=197,(i,l[k])
+    print('   all six keep dashing through the strike')
 
 @proof
 def threads():

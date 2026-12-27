@@ -5464,9 +5464,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.load("ground")
         p.op([0xB0])
         p.jump_if(.NZ, "dashing")
-        // A sweep that killed in the air has already won the next dash.
+        // A strike that killed in the air has already won the next dash.
         p.load("arm_arc")
-        p.cp(pepper.knight_sweep.FIRST)
+        p.cp(pepper.knight_blades.PIERCE)
         p.when(.NC) { p =>
             p.load("cut")
             p.test_a()
@@ -5704,9 +5704,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("ground")
     p.op([0xEE, 1])
     p.store("dashed")
-    // A second dash leaves a sweep behind, even while its blade is settling.
+    // A second dash leaves a strike behind, even while its blade is settling.
     p.load("arm_arc")
-    p.cp(pepper.knight_sweep.FIRST)
+    p.cp(pepper.knight_blades.PIERCE)
     p.when(.NC) { p => zero(mut p, "cut") }
     p.set("dash_time", DASH_FRAMES)
     p.set("dash_rest", DASH_FRAMES + DASH_REST)
@@ -6349,7 +6349,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     }
     arm(mut p, "arm_active")
     p.load("arm_arc")
-    p.cp(pepper.knight_sweep.FIRST)
+    p.cp(pepper.knight_blades.PIERCE)
     p.when(.NC) { p => p.load("hit_on"); p.test_a(); p.ret_if(.Z) }
 
     // What the pin meets in the walls, once a swing.
@@ -7241,8 +7241,16 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.op([0xB0])
     p.ret_if(.NZ)
     p.call("overlaps_body")
-    p.jump_if(.C, "hurt")
-    p.ret()
+    p.ret_if(.NC)
+    // The open scissors pass through a body before they snap behind him.
+    p.load("arm_arc")
+    p.cp(pepper.knight_blades.SNIP)
+    p.when(.Z) { p =>
+        p.load("dash_time")
+        p.test_a()
+        p.when(.NZ) { p => p.load("cut"); p.test_a(); p.ret_if(.NZ) }
+    }
+    p.jump("hurt")
 
     // `.C` when nobody else is hurt on this frame: someone has been, and it's late. From then on they all wait.
     p.label("is_full")
@@ -7751,6 +7759,29 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.op([0x37])
     p.ret()
 
+    // Both creatures and boss parts use the last slash on this target. Keep C (boss critical).
+    p.label("blade_damage")
+    p.load("heavy")
+    p.test_a()
+    p.load("w_damage")
+    p.when(.NZ) { p => p.load("w_heavy") }
+    pepper.knight_blades.damage(mut p)
+    p.op([0x47])
+    p.load("m_i")
+    p.cp(ACTOR_SLOTS * 16)
+    p.when(.NZ) { p =>
+        p.load("k_traits")
+        p.and(ALIVE)
+        p.op([0x78])
+        p.ret_if(.Z)
+    }
+    more(mut p, M_SLASHED)
+    p.op([0x7E,0x36,SLASHED])
+    p.cp(SLASHED - 30)
+    p.op([0x78])
+    p.ret_if(.C)
+    pepper.knight_sweep.repeat(mut p)
+
     // The blade met this actor. A swing meets each actor once.
     p.label("strike")
     p.load("cut_id")
@@ -7767,7 +7798,11 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.assign("blow", "cut_aim")
     p.assign("fx_x", "m_x")
     p.assign("fx_y", "m_y")
-    p.assign("m_knock_dir", "cut_face")
+    p.load("arm_arc")
+    p.cp(pepper.knight_blades.SNIP)
+    p.load("cut_face")
+    p.when(.Z) { p => p.load("m_dir") }
+    p.store("m_knock_dir")
     p.op([0x1E, 0])
     p.call("ask_struck")
     p.cp(2)
@@ -7776,7 +7811,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         // Refused: it rings, and the candle is pushed back, or up.
         p.load("arm_arc")
-        p.cp(pepper.knight_sweep.FIRST)
+        p.cp(pepper.knight_blades.PIERCE)
         p.jump_if(.NC, "strike_rings")
         p.load("cut_aim")
         p.cp(AIM_DOWN)
@@ -7791,7 +7826,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.jump("ladder")
     }
     p.load("arm_arc")
-    p.cp(pepper.knight_sweep.FIRST)
+    p.cp(pepper.knight_blades.PIERCE)
     p.jump_if(.NC, "no_recoil")
     p.load("cut_aim")
     p.cp(AIM_DOWN)
@@ -7818,7 +7853,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
 
     p.call("arm_contact")
     p.load("arm_arc")
-    p.cp(pepper.knight_sweep.FIRST)
+    p.cp(pepper.knight_blades.PIERCE)
     p.jump_if(.NC, "skip_hang")
     // A cut that lands in the air holds the candle up, unless it's still rising.
     p.load("cut_aim")
@@ -7848,8 +7883,6 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.load("streak")
         p.op([0x3C])
         p.when(.NZ) { p => p.store("streak") }
-        more(mut p, M_SLASHED)
-        p.op([0x36, SLASHED])
         call_far(mut p, "th_shove")
         p.call("arm_shove")
     }
@@ -7862,10 +7895,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     }
     p.assign("wound_by", "blade")
     p.assign("crit", "cut_crit")
-    p.load("heavy")
-    p.test_a()
-    p.load("w_damage")
-    p.when(.NZ) { p => p.load("w_heavy") }
+    p.call("blade_damage")
 
     // Takes A off the actor's hits, or twice that when `crit` is set. `wound_by` is the weapon, for its sound.
     p.label("wound")
@@ -8676,7 +8706,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.and(PART_SOFT)
     p.jump_if(.Z, "part_rings")
     p.load("arm_arc")
-    p.cp(pepper.knight_sweep.FIRST)
+    p.cp(pepper.knight_blades.PIERCE)
     p.jump_if(.NC, "skip_boss_hang")
     p.load("ground")
     p.op([0x47])
@@ -8697,15 +8727,10 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.load("streak")
     p.op([0x3C])
     p.when(.NZ) { p => p.store("streak") }
-    more(mut p, M_SLASHED)
-    p.op([0x36, SLASHED])
     p.call("arm_contact")
     p.load("cut_crit")
     p.op([0x4F])
-    p.load("heavy")
-    p.test_a()
-    p.load("w_damage")
-    p.when(.NZ) { p => p.load("w_heavy") }
+    p.call("blade_damage")
     p.op([0x47, 0x1E, 0])
     p.jump("tell_boss")
 

@@ -194,46 +194,39 @@ def drawings():
     eq(seen,set(range(200,223)))
     print('   23 pictures, all fit beside him and his flame')
 
-def rate(blade,d):
-    # One stationary brute as in bench(). Let every dash, hit stop and
-    # recovery play out. Reset the distance between passes, never the timers.
-    g=yard(blade,d)
-    g.put(0,BRUTE,ledge.side(84,d),176,240,1-d)
-    g.step(2)
-    lost=[0]
-    def count(_):
-        a=0xc400+F['hits']
-        lost[0]+=240-g.p.memory[a]
-        g.p.memory[a]=240
-    register(g,BANK['camera'],SYM['camera'],count,None)
-    keys=[]
-    passes=set()
-    for _ in range(600):
-        g.w('inv',100)
-        g.w('glow',9)
-        for k,v in dict(x=ledge.side(84,d),state=0,dir=1-d,rest=200,knock=0).items():g.a(0,k,v)
-        if not (keys or g.r('dash_rest') or g.r('cut') or g.r('stop')):
-            g.w('px',ledge.side(60,d))
-            keys=tap(d,2,frames=9)
-        g.hold(*(keys.pop(0) if keys else ()))
-        g.step()
-        if g.r('cut') and g.r('dash_time'):passes.add(g.r('dash_n'))
-    check_hooks()
-    assert len(passes)>=10,(blade,len(passes))
-    return lost[0]/Q/10
+def ring():
+    # On every frame of the spin, including hit stop, the entire compact
+    # arc must be among the first ten sprites on each of its scanlines.
+    for d in (0,1):
+        for count in (2,3,6):
+            g=yard(WHIP,d)
+            for j,x in enumerate((46,105,132,85,95,120)[:count]):
+                g.put(j,CRAWLER,ledge.side(x,d),176,24,1-d,rest=250)
+                if count==6: g.a(j,"open",60)
+            g.step(6)
+            seen=set()
+            for keys in tap(d):
+                g.hold(*keys)
+                g.step()
+                arc=g.r('arm_arc')
+                if not g.r('cut') or not 201<=arc<=204: continue
+                seen.add((arc,bool(g.r('stop'))))
+                o=g.p.memory[0xc000:0xc000+g.r('oam_i')]
+                ring=[k for k in range(0,len(o),4) if o[k] and 218<=o[k+2]<240]
+                eq([o[k+2] for k in ring],[218,220,222],(arc,d,count))
+                for k in ring:
+                    for y in range(o[k]-16,o[k]):
+                        assert sum(t-16<=y<t for t in o[:k:4])<10,(arc,d,count,y)
+            assert any(frozen for _,frozen in seen)
+            eq({arc for arc,_ in seen},set(range(201,205)))
+            g.p.stop(save=False)
+    print('   both ways through two, three and six, the whole half-ring stays in front')
 
 def damage():
-    for b in (1,2,FISTS,*BLADES_HERE):
-        chain=[bench(b,d) for d in (0,1)]
-        dash=[rate(b,d) for d in (0,1)]
-        print('   blade',b,'chain',chain,'dash',dash,flush=True)
-        check_hooks()
-        if b in BLADES_HERE:
-            assert all(0 < dash[d] < chain[d] for d in (0,1)),(b,dash,chain)
-
+    dash_damage((1,2,FISTS,*BLADES_HERE))
 
 if __name__=='__main__':
-    for f in (distance,cancel,contacts,boss,air_kills,drawings,crowded,damage):
+    for f in (distance,cancel,contacts,boss,air_kills,drawings,crowded,ring,damage):
         if len(sys.argv)<2 or f.__name__ in sys.argv:
             f()
             print('ok ',f.__name__,flush=True)
