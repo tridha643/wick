@@ -3903,7 +3903,7 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             jp z,rx_no
             ld hl,run_found
             call rx_in_set
-            jp z,.drops
+            jp z,rx_drops
             ; After that, one time in four.
             call rx_kill_dice
             call rx_random
@@ -3911,7 +3911,7 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             call rx_random
             and 3
             jp nz,rx_no
-        .drops:
+        rx_drops:
             ld a,d
             ld hl,run_found
             call rx_add_to_set
@@ -3921,7 +3921,7 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             scf
             ret
 
-        ; The area's boss is dead. Pays its wax and answers like `run_drop`.
+        ; The area's boss is dead. Pays its wax and answers like `run_drop`, but the weapon always falls.
         rx_boss:
             call rx_record_light
             ld a,$CLEARED
@@ -3942,7 +3942,15 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             ld a,[run_area]
             dec a
             get run_boss_weapons
-            jp rx_drop
+            ; Every win pays, unless he already holds it.
+            ld d,a
+            ld hl,blade
+            cp [hl]
+            jp z,rx_no
+            ld hl,ember
+            cp [hl]
+            jp z,rx_no
+            jp rx_drops
 
         ; A boss victory opens the shortcut even if the candle never goes near the lamp.
         rx_light:
