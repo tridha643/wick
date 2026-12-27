@@ -677,7 +677,8 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     // DASH_OUT frames after. `dash_held`: the second tap is still down. `leaping`: in the air by a jump out of one. `flow`:
     // faster than he runs, and slowing. `veered`: just turned out of one into another. `slip`: turned round, and still sliding
     // the way he was going. `braking`: the first tap back out of a dash, waiting for the second.
-    p.vars("dash_long dash_held dash_dir dash_out dash_n leaping flow veered slip braking")
+    // A kill can refund `dashed` while the current dash is still in the air.
+    p.vars("dash_long dash_held dash_dir dash_out dash_n dash_air leaping flow veered slip braking")
     // `grip` counts the frames he has slid down a wall, from 1, and `wall_dir` is its side. `pulled`: just lifted onto a ledge.
     p.vars("grip wall_grace wall_dir kick_time pulled")
     p.vars("cut cut_id cut_aim cut_face cut_step cut_next heavy step_in haste chain_wait stop_used glow_used cut_spent hit_on hit_x hit_w hit_y hit_h body_x body_w body_y body_h")
@@ -5448,23 +5449,11 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.NZ) { p =>
         // One begun on the ground ends where the ground does.
-        p.load("dashed")
+        p.load("dash_air")
         p.op([0x47])
         p.load("ground")
         p.op([0xB0])
         p.jump_if(.NZ, "dashing")
-        // A strike that killed in the air has already won the next dash.
-        p.load("arm_arc")
-        p.cp(pepper.knight_blades.PIERCE)
-        p.when(.NC) { p =>
-            p.load("cut")
-            p.test_a()
-            p.when(.NZ) { p =>
-                p.load("arm_skip")
-                p.and(128)
-                p.jump_if(.NZ, "dashing")
-            }
-        }
         p.call("dash_ends")
     }
 
@@ -5587,7 +5576,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("dash_time")
     p.cp(DASH_FRAMES - DASH_HELD)
     p.when(.Z) { p =>
-        p.load("dashed")
+        p.load("dash_air")
         p.op([0x3D])
         p.hl("dash_held")
         p.op([0xA6])
@@ -5693,6 +5682,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("ground")
     p.op([0xEE, 1])
     p.store("dashed")
+    p.store("dash_air")
     // A second dash leaves a strike behind, even while its blade is settling.
     p.load("arm_arc")
     p.cp(pepper.knight_blades.PIERCE)
@@ -6222,7 +6212,7 @@ priv fn arm(mut p: pepper.sm83.Asm, name: str) {
 priv fn emit_combat(mut p: pepper.sm83.Asm) {
     // A blow ends the dash. On the ground he slides on with it.
     p.label("cut_dash")
-    p.load("dashed")
+    p.load("dash_air")
     p.op([0x3D])
     p.hl("dash_time")
     p.op([0xA6])
@@ -11135,7 +11125,7 @@ priv fn emit_pick(mut p: pepper.sm83.Asm) {
     p.load("dash_time")
     p.test_a()
     p.when(.NZ) { p =>
-        p.load("dashed")
+        p.load("dash_air")
         p.test_a()
         show_if(mut p, .NZ, "dash")
         p.load("dash_long")

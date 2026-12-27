@@ -1068,15 +1068,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     }
     p.label("arm_lunges")
     p.cp(pepper.knight_blades.PIERCE)
-    p.when(.NC) { p =>
-        p.set("arm_mark",CUT_MARK | MARK_LEVEL)
-        // Keep the air dash running even when a kill gives him the next one.
-        p.load("dashed")
-        p.op([0xCB,0x0F])
-        p.store("arm_skip")
-        p.when(.NZ) { p => p.set("dash_held",0) }
-    }
+    p.when(.NC) { p => p.set("arm_mark",CUT_MARK | MARK_LEVEL) }
     p.a(0)
+    p.store("arm_skip")
     p.store("arm_delay")
     p.store("step_in")
     // It never spends the last stroke of a chain, only comes before it.

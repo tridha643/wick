@@ -132,17 +132,20 @@ def boss():
     print('   one hit to the husk, no execution')
 
 def air_kills():
-    for blade in BLADES_HERE:
+    for blade in sorted(BLADES):
         for d in (0,1):
             g=yard(blade,d)
-            play(g,[('up',)]*10+[()]*2)
-            g.put(0,FLY,ledge.side(110,d),142,8,1-d)
+            play(g,[('up',)]*14+[()])
+            g.put(0,FLY,ledge.side(95,d),g.r('py'),1,1-d)
             g.a(0,'open',60)
-            o=play(g,tap(d,2,frames=47))
-            last=next(r for r in o if r['cut']==3)
+            o=play(g,tap(d,1,hold=28,frames=40))
+            last=next(r for r in o if r['dash_n'] and not r['dash_time'])
             eq(last['px'],ledge.side(102,d),(blade,d,last))
-            assert not g.r('dashed') and not g.r('hang')
+            assert not g.r('dashed') and not g.r('hang') and not g.r('ground')
             assert not g.a(0,'kind') or g.a(0,'state') in (5,6)
+            play(g,tap(1-d,None,frames=8))
+            assert g.r('dash_n') == 2 and g.r('dash_time') and not g.r('ground')
+            g.p.stop(False)
     print('   a mid-air kill restores the next dash without shortening this one')
 
 def crowded():

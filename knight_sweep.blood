@@ -1,5 +1,5 @@
 /// Strikes with the three bosses' blades. arm_arc names the drawing, arm_skip counts
-/// from the press with bit 7 set in the air. Both stop with the hero in a freeze. No movement of our own.
+/// from the press. Both stop with the hero in a freeze. No movement of our own.
 namespace pepper.knight_sweep
 
 pub const FIRST: u8 = 200
@@ -46,7 +46,7 @@ pub fn moves(mut p: pepper.sm83.Asm) {
             cp ${pepper.knight_weapons.HAMMER}
             jp z,.drag
             ld a,b
-            and 127
+            or a
             jp z,.quiet
             dec a
             srl a

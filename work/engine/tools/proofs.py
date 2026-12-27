@@ -1255,7 +1255,7 @@ def the_lift_goes_only_where_he_can_stand():
             for vy,below in ((0,3),(-20,9)): eq(lift(rows,left,vy,below),(False,4),f'{why}, left {left}, speed {vy}')
         eq(lift({},left,20,3,stagger=16)[0],False,'staggered')
         # in a dash too, over a little less, and nowhere else
-        dash=dict(dash_time=12,dashed=1,**dict.fromkeys(('dir','face','dash_dir'),int(left))); eq([lift({},left,0,below,**dash)[0] for below in (3,6)],[True,True],'in a dash')
+        dash=dict(dash_time=12,dashed=1,dash_air=1,**dict.fromkeys(('dir','face','dash_dir'),int(left))); eq([lift({},left,0,below,**dash)[0] for below in (3,6)],[True,True],'in a dash')
         for rows in ({9:'........^^^^^^^^'},{8:'........########'}): eq(lift(rows,left,0,3,**dash),(False,4),'nor there in a dash')
 @proof
 def nothing_moves_until_he_does():
