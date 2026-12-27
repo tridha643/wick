@@ -12017,6 +12017,27 @@ fn guns() -> Vec<Part> {
     out
 }
 
+// Keep the crown of the swing over Quake, with the bell first in line.
+// Both pictures are cropped above the hands and brought in to the brace.
+fn quake(arc: str) -> Part {
+    let q = stroke(2, 0, arc, -16, -48, [(5,-14),(13,-14),(-16,-54),(-8,-50),(0,-52),(8,-48),(16,-46),(21,-38)])
+    let tip = part(STEEL, "22333333
+                          22333333
+                          .2233333
+                          .2233333
+                          ..223333
+                          ...22333
+                          .....233
+                          .......3", 21, -30, [])
+    let bell = part(STEEL, pepper.knight_forge_fx.BELL, 5, -14, [])
+    for i in 0..q.px.len() {
+        let y = (i/q.w).to_i64()-48
+        let x = (i%q.w).to_i64()-16
+        if y >= -30 { q.px.items.set(i,if y < -22 { at(tip,x,y) } else { at(bell,x,y) }) }
+    }
+    q
+}
+
 fn arcs() -> Vec<Part> {
     [
         stroke(6, 1, PIN_FIRST_1, -10, -40, [(14, -16), (6, -16), (22, -16), (-2, -16), (22, -32), (14, -32), (14, -48), (6, -48), (-2, -48), (30, -16), (-10, -40)]),
@@ -12266,6 +12287,9 @@ fn arcs() -> Vec<Part> {
         stroke(7, 0, CAP_DOWN_4, -14, -11, [(0, 5), (8, 7), (-8, 7), (0, 21), (-8, 22), (8, 23), (0, -11), (16, 6), (-16, 6)]),
         stroke(6, 0, CAP_DOWN_5, -15, -11, [(0, 5), (8, 5), (-8, 10), (0, 21), (0, -11), (8, 21), (-16, 5), (16, 5)]),
         stroke(6, 0, CAP_DOWN_6, -13, -11, [(0, 5), (8, 3), (0, -11), (-8, 8), (8, 18), (0, 21), (-16, 0), (16, 0)]),
+        quake(HAMMER_FIRST_5),
+        quake(HAMMER_FIRST_6),
+        stroke(2, 0, pepper.knight_forge_fx.BELL, 5, -14, [(5,-14),(13,-14)]),
     ]
 }
 

@@ -617,6 +617,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_pose")
+    pepper.knight_forge_fx.slam(mut p)
     p.load("cut")
     p.op([0x3D,0x47])
     // After eight frames of it, a run or a fall may have taken him out of the pose that holds the blade.

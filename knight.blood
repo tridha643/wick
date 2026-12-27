@@ -10572,6 +10572,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.call("kick_step")
         p.call("animate")
+        pepper.knight_forge_fx.brace(mut p)
         pepper.knight_wax.pose(mut p)
     }
     p.call("flame_step")

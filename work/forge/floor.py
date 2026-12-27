@@ -3,10 +3,10 @@
 from blows import BRUTE, armed
 
 FLOOR = 96
+GOLD = {(200, 144, 48), (248, 232, 136)}
 FIRE = {
     # The bright hammer arc crosses the tip for one frame.
-    (200, 144, 48),
-    (248, 232, 136),
+    *GOLD,
     (248, 248, 192),
     (248, 152, 24),
     (152, 56, 8),
@@ -16,9 +16,9 @@ FIRE = {
 }
 
 
-def check(weapon, finisher=False, landing=False):
+def check(weapon, finisher=False, landing=False, face=0):
     quake = weapon == 6
-    g = armed(weapon, True)
+    g = armed(weapon, True, face)
     px = 72 if quake else 46
     g.w("px", px)
     for i, dx in enumerate((-58, 58) if quake else (-28, 91 if landing else 33)):
@@ -32,6 +32,8 @@ def check(weapon, finisher=False, landing=False):
     errors = set()
     seen = set()
     flames = set()
+    bell = set()
+    hold = 28 if finisher else 22
     for t in range(60):
         if t == 0:
             g.hold("a" if quake else "b")
@@ -47,6 +49,8 @@ def check(weapon, finisher=False, landing=False):
         pool = g.r("shots", 1) + 4
         # The game is already at the next VBlank when step returns.
         oam = g.p.memory[0xFE00:0xFEA0]
+        feet = g.r("feet_x") - 8
+        cut = g.r("cut")
         g.step()
         im = g.p.screen.image.convert("RGB")
         if any(
@@ -55,6 +59,14 @@ def check(weapon, finisher=False, landing=False):
             for x in range(160)
         ):
             errors.add((t, "fire under floor"))
+        if quake and 8 <= cut <= hold:
+            # Count the bell itself on the LCD, including hit freeze and
+            # the hold after the pillars die. The upper arc can't reach here.
+            bell.add(cut)
+            left = feet - 21 if face else feet + 5
+            head = im.crop((left, FLOOR - 12, left + 16, FLOOR))
+            if sum(n for n, colour in head.getcolors() if colour in GOLD) < 90:
+                errors.add((t, "missing bell"))
         if quake and 3 <= age <= 8:
             centres = [west, east]
             height = 40 if age in (3, 8) else 48
@@ -88,12 +100,15 @@ def check(weapon, finisher=False, landing=False):
                     errors.add((t, x, "short pool"))
     g.p.stop(False)
     assert len(seen) == (6 if quake else 38), seen
+    if quake:
+        assert len(bell) == hold - 7, bell
     if not quake and len(flames) < 2:
         errors.add((0, "still"))
     print(
         weapon,
         finisher,
         landing,
+        face,
         len(seen),
         "ages",
         len(errors),
@@ -105,4 +120,7 @@ def check(weapon, finisher=False, landing=False):
 
 
 if __name__ == "__main__":
-    assert all([check(6), check(6, True), check(10), check(10, landing=True)])
+    assert all(
+        [check(6, heavy, face=face) for face in (0, 1) for heavy in (False, True)]
+        + [check(10), check(10, landing=True)]
+    )

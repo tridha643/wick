@@ -82,6 +82,64 @@ const QUAKE: str = """
 21233212 .123321. .123321. .123321. ........
 """
 
+// Two brutes and two pillars take six places. Brace in the narrow
+// two-sprite stance so both halves of the bell fit beside his boots.
+pub fn brace(mut p: pepper.sm83.Asm) {
+    let id = pepper.knight_hero.frame_id("settle")
+    p.load("forge_age")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("anim_now")
+        p.cp(pepper.knight_hero.animation_id("hammer_a"))
+        p.when(.NZ) { p => p.cp(pepper.knight_hero.animation_id("hammer_c")) }
+        p.when(.Z) { p =>
+            p.load("anim_shown")
+            p.cp((id & 255).to_u8())
+            p.when(.NZ) { p =>
+                p.op([0x16,(id >> 8).to_u8(),0x3E,(id & 255).to_u8()])
+                p.call("hero_pose")
+            }
+        }
+    }
+}
+
+// Only Quake braces during a hammer stroke. Its pose stays through
+// the hold, after the last pillar sets forge_age back to zero.
+pub fn slam(mut p: pepper.sm83.Asm) {
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p =>
+        p.load("anim_shown")
+        p.cp((pepper.knight_hero.frame_id("settle") & 255).to_u8())
+        p.when(.Z) { p =>
+            p.load("forge_age")
+            p.op([0x3D])
+            p.cp(3)
+            p.when(.C) { p => p.a(247); p.jump("arm_shown") }
+            p.cp(6)
+            p.a(248)
+            p.when(.NC) { p => p.a(249) }
+            p.jump("arm_shown")
+        }
+    }
+}
+
+pub const BELL: str = """
+.11.............
+13311.....11....
+1223311..12311..
+.11223311233221.
+...1122323322221
+.....12233212221
+.....12333222221
+....112332222221
+...1211322222221
+..13222111222221
+..13332222111221
+...1133322222111
+.....11133322221
+........11133321
+"""
+
 // Two jointed horizontal pieces, a diagonal and a vertical stroke.
 const LINK: str = """
 ........ ........ ........ ...122..
@@ -278,23 +336,6 @@ fn crests(mut p: pepper.sm83.Asm) {
             p.call("forge_picture")
         }
     }
-    p.load("blade")
-    p.test_a()
-    p.ret_if(.Z)
-    for side in 0..2u8 {
-        p.load(if side==0 { "forge_east" } else { "forge_west" })
-        p.test_a()
-        p.when(.NZ) { p =>
-            p.op([0x47])
-            p.load("forge_y")
-            p.op([0x4F])
-            p.call("to_screen")
-            p.hl("debris_lists$side")
-            p.load("forge_age")
-            p.op([0x3D])
-            p.call("forge_picture")
-        }
-    }
     p.ret()
     for side in 0..2u8 {
         let dir = if side==0 { 1i64 } else { -1i64 }
@@ -342,18 +383,8 @@ fn crests(mut p: pepper.sm83.Asm) {
                 spot(mut p,-4,-16,if age==1 || age==10 { 124 } else { 122 },heat+flip)
             }
             p.op([128])
-            p.label("debris_${side}_$age")
-            p.op([127])
-            if age<=2 {
-                spot(mut p,-4-dir*8,-18,pepper.knight_art.sprite("star"),2)
-                spot(mut p,-4-dir*16,-18,pepper.knight_art.sprite("star")+2,2)
-            } else {
-                spot(mut p,-4-dir*12,t*(t-11)-15,126,12+flip)
-                spot(mut p,-4-dir*21,(t-4)*(t-10)-22,126,11+flip+64)
-            }
-            p.op([128])
         }
-        for name in ["wave","quake","debris"] {
+        for name in ["wave","quake"] {
             p.label("${name}_lists$side")
             for age in 1..11u64 { point(mut p,"${name}_${side}_$age") }
         }
