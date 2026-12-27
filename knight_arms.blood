@@ -222,7 +222,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
             near: box(4,48,40,48), far: box(4,48,40,48), moves: looks("hammer"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
-            id: pepper.knight_weapons.CAP, name: "Snuffer's cap", says: "SNUFFS THE WEAK", crit: "arm_ready",
+            id: pepper.knight_weapons.CAP, name: "Snuffer's cap", says: "KILL WEAK, NO HEAL", crit: "arm_ready",
             damage: 3, heavy: 4, every: 17, pause: 21, knock: 3, shove: 5,
             near: box(9,38,26,37), far: box(16,40,24,40), moves: looks("cap"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },

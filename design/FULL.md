@@ -217,7 +217,7 @@ In the second distinct area, the first kill in each room drops White heat until 
 | Bright | its hits give glow half again as often; for embers, every third shot is free |
 | Keen | its critical is easier: longer window or wider zone, by weapon |
 | Echo | a critical strikes again 12 frames later for half |
-| Brittle | double damage, but one lost health point can't be won back |
+| Brittle | double damage, but slashes can’t relight lost health |
 Tempers stay with the weapon if you drop it, and go with it to your smoke.
 
 **Forge moves.** Once on an ordinary run, the forge offers a weapon's own move. Even seeds put it at the second rest and odd seeds at the third, counted from the Crossing. This gives either route a chance to learn the move before the Hall. The seed fixes the rest even if you close the page or reload. Fork forges always deal tempers.
@@ -232,10 +232,10 @@ Choose either hand. Its **+** card replaces the second temper. The cabinet still
 | Wax mines | BURSTS INTO THREE | Three lumps fly left, up and right to catch creatures beyond the blast. |
 | Scatter | BANK OFF WALLS | Each pellet ricochets once off stone. |
 | Gob | LEAVE A HOT POOL | After the splash, a pool burns newcomers. Each new pool replaces the last. |
-| Long needle | THREAD THE WALL | The needle sticks in stone. Shoot again to send it back into the first creature it meets. |
+| Long needle | FIRE AGAIN TO REEL | The needle sticks in stone. Shoot again to send it back into the first creature it meets. |
 | Halo | TWO RINGS | One ring orbits close while the other sweeps out and back. |
 | Drain jet | FORK THE STREAM | A second stream shoots diagonally up above the first. |
-| Moth swarm | ORBIT THEN DIVE | Four moths whirl around you. Release fire to send them diving together. |
+| Moth swarm | RELEASE TO DIVE | Four moths whirl around you. Release fire to send them diving together. |
 | Twin needles | STITCH BOTH SIDES | Each stab also sews a creature behind you into the final pull. |
 | Match spear | PLANT A FUSE | Each thrust leaves a burning match. The third lights them all. |
 | Scissors | CUT ON THE RETURN | The blades fly open past the target and snip shut on the way back. |

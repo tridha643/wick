@@ -20,7 +20,7 @@ Get as close to Dead Cells' loop, combat and animation as this hardware allows. 
 
 **Roll input:** Down+B on the ground rolls the way you face, or the way you hold. On a one-way ledge, Down+B alone drops through and Down+direction+B rolls. The roll ends at running speed when you leave the ground, so it adds nothing to a jump's reach. Collision box while rolling: 10x14 (same width as standing, so a roll never starts or ends inside a wall); he stays tucked until there is headroom.
 **Rootwell's ability is now the air dash** (Down+direction+B in the air), since the roll is there from the start. It has no invincibility.
-**Oils, first set:** kill rush lasts twice as long; every fifth kill fills the glow; the first hit in each room costs nothing; finishers heal one; shots pierce once; rolling through a creature hurts it; smouldering lasts twice as long; wax drops double but so does the damage you take; once per run, survive a killing blow.
+**Oils, first set:** kill rush lasts twice as long; every fifth kill fills the glow; the first hit in each room costs nothing; finishers heal one; shots pierce once; rolling through a creature hurts it; smouldering lasts twice as long; Greed (`2X WAX, HURT 2X`) doubles wax drops and the damage you take; once per run, survive a killing blow.
 
 Numbers from https://deadcells.wiki.gg/wiki/Mechanics and https://deadcells.wiki.gg/wiki/Mutations. Left out: the parry shield (our clash does that job), the dive attack (our down slash does), skills, curses and stat scrolls.
 

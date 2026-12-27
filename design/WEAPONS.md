@@ -16,7 +16,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Fishhook | HOOK, THEN HIT | critical on a creature you just dragged in |
 | Thorn whip | HIT WITH THE TIP | critical in the last third of its reach |
 | Bell hammer | HIT THE STUNNED | critical on anything knocked open; the slam stuns |
-| Snuffer's cap | SNUFFS THE WEAK | kills anything under half health, bosses excepted; you can't heal |
+| Snuffer's cap | KILL WEAK, NO HEAL | kills anything under half health, bosses excepted; you can't heal |
 
 | Ember | Card line | Meaning |
 |---|---|---|

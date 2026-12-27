@@ -65,11 +65,11 @@ def check():
         (8, "FORK", "JUMPS TO ONE MORE"),
         (9, "BANK", "BANK OFF WALLS"),
         (10, "POOL", "LEAVE A HOT POOL"),
-        (11, "REEL", "THREAD THE WALL"),
+        (11, "REEL", "FIRE AGAIN TO REEL"),
         (12, "SPLIT", "BURSTS INTO THREE"),
         (13, "TWIN", "TWO RINGS"),
         (14, "FORK", "FORK THE STREAM"),
-        (15, "DIVE", "ORBIT THEN DIVE"),
+        (15, "DIVE", "RELEASE TO DIVE"),
         (17, "RISE", "PUNCH THEM SKYWARD"),
     ):
         for third, bits, level in ((False, 0, 1), (True, 1, 3), (True, 5, 5)):

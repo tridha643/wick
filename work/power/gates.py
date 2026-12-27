@@ -70,13 +70,13 @@ def enter(area, choice=255):
         assert equipment(g) == (gear, oils) and g.r('glow') == g.r('run_glow_max')
         assert g.r('run_area') == area and g.r('power_pop') != 7
         if area == 5:
-            for key in ('start', 'right', 'right'):
+            for key in ('start', 'right', 'a'):
                 tap(g, key, 14)
-            for i, (name, effect) in enumerate([('THICK SKIN', 'IGNORE FIRST HIT'), ('HOT ROLL', 'ROLLING BURNS THEM')]):
+            for i, (name, effect) in enumerate([('THICK SKIN', 'BLOCK 1 HIT A ROOM'), ('HOT ROLL', 'ROLL HURTS FOES')]):
                 if i:
                     tap(g, 'down', 14)
                 assert page(g) == OILS and read(g, 'pg_item') == 16+oils[i]
-                assert (line(g, 14).strip(), line(g, 16).strip()) == (name, effect)
+                assert (line(g, 12).strip(), line(g, 14).strip()) == (name, effect)
                 pictures[name.title()] = g.p.screen.image.copy()
     g.p.stop(False)
 

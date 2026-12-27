@@ -19,11 +19,11 @@ pub const MOVES: [(u8,str,str,str); 17] = [
     (pepper.knight_weapons.SPARK_EMBER,"FORK","JUMPS TO ONE MORE","SPARK"),
     (pepper.knight_weapons.SCATTER_EMBER,"BANK","BANK OFF WALLS","SCATTER"),
     (pepper.knight_weapons.GOB_EMBER,"POOL","LEAVE A HOT POOL","GOB"),
-    (pepper.knight_weapons.NEEDLE_EMBER,"REEL","THREAD THE WALL","NEEDLE"),
+    (pepper.knight_weapons.NEEDLE_EMBER,"REEL","FIRE AGAIN TO REEL","NEEDLE"),
     (pepper.knight_weapons.MINES,"SPLIT","BURSTS INTO THREE","MINES"),
     (pepper.knight_weapons.HALO_EMBER,"TWIN","TWO RINGS","HALO"),
     (pepper.knight_weapons.JET_EMBER,"FORK","FORK THE STREAM","JET"),
-    (pepper.knight_weapons.MOTHS,"DIVE","ORBIT THEN DIVE","MOTHS"),
+    (pepper.knight_weapons.MOTHS,"DIVE","RELEASE TO DIVE","MOTHS"),
 ]
 
 /// Run bank. Keep the ordinary deal and RNG unchanged, including the cabinet card.

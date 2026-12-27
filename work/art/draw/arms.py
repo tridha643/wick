@@ -7,8 +7,8 @@ from fighter import sweep, ARCS as PIN_ARCS, GUNS
 import rig
 BLADES = ['Pin', 'Twin needles', 'Match spear', 'Scissors', 'Fishhook', 'Thorn whip', 'Bell hammer', "Snuffer's cap"]
 EMBERS = ['Spark', 'Scatter', 'Gob', 'Long needle', 'Wax mines', 'Halo', 'Drain jet', 'Moth swarm']
-SAYS = ['RIGHT AFTER A ROLL', '8 HITS IN A ROW', '3RD THRUST IGNITES', 'STAB THEM BEHIND', 'HOOK, THEN HIT', 'HIT WITH THE TIP', 'HIT THE STUNNED', 'SNUFFS THE WEAK',
-        'SLASH, THEN SHOOT', 'POINT BLANK', 'DROP IT ON HEADS', 'LINE UP TWO', 'LURE THEM OVER IT', 'SWAT A SHOT FIRST', 'PIN TO A WALL', 'DURING A KILL RUSH']
+SAYS = ['RIGHT AFTER A ROLL', '8 HITS IN A ROW', '3RD THRUST IGNITES', 'STAB THEM BEHIND', 'HOOK, THEN HIT', 'HIT WITH THE TIP', 'HIT THE STUNNED', 'KILL WEAK, NO HEAL',
+        'SLASH, THEN SHOOT', 'POINT BLANK', 'DROP IT ON HEADS', 'LINE UP TWO', 'SLASH THE MINE', 'SWAT A SHOT FIRST', 'PIN TO A WALL', 'DURING A KILL RUSH']
 # What the held STEEL palette becomes with each blade in hand: ink, body, light.
 TINTS = [STEEL, [(2, 2, 5), (14, 22, 29), (31, 31, 31)], [(5, 2, 1), (31, 15, 2), (31, 28, 14)], [(2, 2, 5), (21, 21, 23), (31, 31, 31)], [(2, 3, 5), (13, 19, 22), (28, 31, 31)],
          [(1, 4, 2), (10, 21, 8), (29, 31, 23)], [(5, 3, 1), (25, 18, 6), (31, 29, 17)], [(3, 1, 5), (14, 12, 20), (30, 29, 31)]]
