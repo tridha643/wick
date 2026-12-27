@@ -4214,6 +4214,17 @@ fn films(mut p: pepper.sm83.Asm) {
 
     p.label("pg_film_close")
     p.call("pg_black")
+    // Only the mirror returns to the room behind the painting. Otherwise
+    // keep the black background, restore sprites in black and let the next
+    // room's fade bring both palettes back together.
+    p.load("pg_id")
+    p.cp(MIRROR)
+    p.when(.NZ) { p =>
+        clear(mut p,"pg_first shade_bg shade_obj shade_to")
+        p.hl("pg_objects")
+        p.op([1,64,0])
+        p.call("memzero")
+    }
     for i in 0..4u64 {
         p.call("pg_wait")
         p.io(0x70,3)

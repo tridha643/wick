@@ -237,6 +237,26 @@ def tap(g, key, frames=7):
     g.step(frames)
 
 
+def through_black(g, key, frames, hold=2):
+    """Check each LCD frame from confirmation to the first new picture."""
+    source = page(g)
+    g.p.button(key,delay=hold)
+    if hold>2:
+        g.step(hold-1)
+        assert read(g,'pg_hold')==hold-1
+    # +1 and +2 still show the page. Check every RGB pixel until the
+    # first fade step, or the first frame of credits or the room behind the mirror.
+    first = {TITLE:22,DEATH:23,CREDITS:24,ENDING:9,MIRROR:9}[source]
+    for t in range(1,first+1):
+        g.step()
+        lit = g.p.screen.image.convert('RGB').getbbox()
+        assert bool(lit)==(t<=2 or t==first), (source,t,lit)
+    if source in (TITLE,DEATH,CREDITS):
+        assert read(g,'room')==read(g,'run_room') and not read(g,'send_map')
+        assert read(g,'shade_to')==3 and read(g,'shade_bg')==read(g,'shade_obj')==1
+    g.step(frames-first)
+
+
 def shot(g, expected, name=None):
     assert page(g) == expected, (page(g), expected, g.t)
     if name and expected is not None and __name__=='__main__':
@@ -300,6 +320,8 @@ def instrument(g):
             g.closed += 1
             counts[read(g,'pg_id')] += 1
             stacks.append(sp-next((i for i in range(0xffbc,sp) if m[i]!=0xda),sp))
+            if read(g,'pg_id') in (TITLE,DEATH,CREDITS):
+                before['colors'] = bytes(128)
             for key, data in video(g).items():
                 if before[key] != data:
                     bad = [(hex(i),x,y) for i,(x,y) in enumerate(zip(before[key],data)) if x!=y]
@@ -525,7 +547,7 @@ def repeat(g, expected, keys, n=50):
                 else:
                     tap(g,key,18)
             shot(g,expected)
-            tap(g,close if expected!=CREDITS else 'start',12)
+            through_black(g,close if expected!=CREDITS else 'start',28)
         else:
             ordinary(g,keys,expected,close)
         shot(g,None)
@@ -609,7 +631,7 @@ def fight():
     finish(g)
     for _ in range(50):
         g = title()
-        tap(g,'start',20)
+        through_black(g,'start',28)
         assert g.closed == 1
         finish(g)
 
@@ -639,12 +661,12 @@ def check_ending():
            + 2 + read(g,'run_nights')*3)
     assert f'{pct}%' in line(g,14), (pct,line(g,14))
     print(line(g,12),line(g,14),line(g,16))
-    tap(g,'a',16)
+    through_black(g,'a',16)
     shot(g,CREDITS,'Credits')
     for i,word in enumerate(('EVERY LAMP BURNS','MADE IN BLOOD','FOR THE','GAME BOY COLOR')):
         centered_text(g,7+2*i,word)
     centered_text(g,15,'PRESS START')
-    tap(g,'start',120)
+    through_black(g,'start',120)
     assert g.r('run_area') == 0 and g.r('boss_phase') == 0
     finish(g)
 
@@ -683,7 +705,7 @@ def check_death():
     g.step(13)
     shot(g,DEATH,'Death')
     assert line(g,16)[1:18].strip()=='LIGHT CANDLE 2' and line(g,12).split()==['FELL','TO','CRAWLER']
-    tap(g,'a',28)
+    through_black(g,'a',28)
     x = g.r('px')
     g.hold('left')
     while g.t-start<120 and g.r('px')>=x:
@@ -1355,7 +1377,7 @@ def menus():
         tap(g,key)
         assert read(g,'pg_choice')==want
     assert read(g,'layout') == 1
-    tap(g,'a',60)
+    through_black(g,'a',60)
     assert g.r('run_area') == 1 and g.r('layout') == 1
     finish(g)
     for key,result in [('down',2),('up',3)]:
@@ -1373,10 +1395,8 @@ def menus():
         g.p.button_release('a')
         g.step(5)
         assert not read(g,'pg_hold') and ram(g)==save
-        g.p.button('a',delay=60)
-        g.step(60)
+        through_black(g,'a',61,hold=60)
         assert page(g) is None and read(g,'pg_result') == result
-        g.step(60)
         assert g.r('layout')==0 and g.r('room')==92
         finish(g)
 
@@ -1399,7 +1419,7 @@ def hints():
     title_match(g,'title_3.png',123)
     tap(g,'up')
     assert read(g,'pg_choice')==1
-    tap(g,'a',60)
+    through_black(g,'a',60)
     tap(g,'start')
     turn(g,'right')
     turn(g,'a')
