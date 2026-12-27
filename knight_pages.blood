@@ -889,7 +889,7 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
 
 // Weapon order, then the five flares, the shelf and the first stars. No button is implicit in the wording.
 const TIPS: [str; 23] = [
-    "ROLL THEN STAB","EIGHT HITS UNHURT","THIRD HIT BURNS","STAB FROM BEHIND",
+    "ROLL THEN STAB","EIGHT CLEAN HITS","THIRD HIT BURNS","STAB FROM BEHIND",
     "HOOK THEN HIT","HIT WITH THE TIP","HIT THE STUNNED","FINISH WEAK FOES",
     "SLASH THEN SHOOT","SHOOT UP CLOSE","DROP ON HEADS","LINE UP TWO",
     "SLASH THE MINE","SWAT THEN SHOOT","PIN TO A WALL","OPEN IN KILL RUSH",
