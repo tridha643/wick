@@ -224,8 +224,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.cp(pepper.knight_weapons.MINES)
         p.when(.NZ) { p => p.cp(pepper.knight_weapons.MOTHS) }
         p.when_else(.Z, { p =>
-            p.de("wax_tiles")
-            p.select_bank("wax_tiles")
+            pepper.knight_forge_fx.sheet(mut p,"wax_tiles")
         }, { p =>
             p.addr(0x11, "arc_data", pepper.knight_arms.SHOT_TILES)
             p.select_bank("arc_data")
@@ -234,9 +233,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     }, { p =>
         p.op([0x3D, 0x4F, 0x87, 0x81, 0x80, 0x6F, 0x26, 0])
         times_192(mut p)
-        p.de("gun_tiles")
+        pepper.knight_forge_fx.sheet(mut p,"gun_tiles")
         p.op([0x19])
-        p.select_bank("gun_tiles")
     })
     p.op([0x7C, 0xE0, 0x51, 0x7D, 0xE0, 0x52])
     // Where to, B thirds on.
@@ -785,7 +783,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     for part in ["trail", "heads"] {
         // The shots themselves, one sprite each as ever.
-        if part == "heads" { p.label("gun_heads"); pepper.knight_forge.arc(mut p) }
+        if part == "heads" { p.label("gun_heads") }
         p.load("gun_n")
         p.op([0x4F, 0x87])
         p.hl("gun_looks")

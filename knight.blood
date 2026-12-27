@@ -11820,6 +11820,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.load("forge_age")
         p.test_a()
         p.addr(0xC4, "forge_draw", 0)
+        p.load("forge_arc")
+        p.test_a()
+        p.when(.NZ) { p => call_far(mut p, "forge_link") }
         p.assign("arm_extras", "oam_i")
         p.call("draw_shots")
         // Any more would make this frame late. The effects hold for one.
@@ -11840,6 +11843,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.load("forge_age")
         p.test_a()
         p.addr(0xC4, "forge_draw", 0)
+        p.load("forge_arc")
+        p.test_a()
+        p.when(.NZ) { p => call_far(mut p, "forge_link") }
         p.call("draw_shots")
         p.call("draw_fx")
         p.call("boss_lines")
@@ -12182,9 +12188,6 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     // The candle's own shots.
     p.label("draw_cut")
     p.label("draw_shots")
-    p.load("forge_age")
-    p.test_a()
-    p.addr(0xC4, "forge_trail", 0)
     pepper.knight_shots.ours(mut p)
     p.when(.NZ) { p =>
         p.load("shots_n")
@@ -13416,6 +13419,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_throw.emit(mut p)
     p.label("throw_end")
     pepper.knight_pages.data(mut p, next_bank(mut p))
+    p.bank(next_bank(mut p))
+    pepper.knight_forge_fx.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

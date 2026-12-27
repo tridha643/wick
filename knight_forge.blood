@@ -214,7 +214,6 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     ")
     fork(mut p)
     drops(mut p)
-    crests(mut p)
 }
 
 pub fn fight(mut p: pepper.sm83.Asm) {
@@ -269,126 +268,12 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             cp c
             ret
     ")
-    // Only the two bright edges go before the loose pieces of a stroke.
-    // With an actor on each side those are the last two places on a line.
     p.label("forge_draw")
-    p.load("blade")
-    p.test_a()
-    p.jump_if(.NZ,"forge_quake")
-    p.load("forge_east")
-    p.test_a()
-    p.op([0x1E,12])
-    p.when(.Z) { p => p.load("forge_west"); p.op([0x1E,44]) }
-    p.test_a()
-    p.ret_if(.Z)
-    p.sub(4)
-    p.op([0x47,0xC5,0xD5])
-    p.load("forge_y")
-    p.sub(17)
-    p.op([0x4F,0x16,122])
-    p.call("to_screen")
-    p.call("dot")
-    p.op([0xD1,0xC1,0xCB,0xF3])
-    p.load("forge_y")
-    p.op([0x3D,0x4F,0x16,122])
-    p.call("to_screen")
-    p.jump("dot")
-    p.label("forge_quake")
-    for side in 0..2u8 {
-        p.load(if side==0 { "forge_east" } else { "forge_west" })
-        p.test_a()
-        p.when(.NZ) { p =>
-            p.sub(4)
-            p.op([0x47])
-            p.load("forge_y")
-            p.op([0x4F,0x16,122,0x1E,11+side*32])
-            // White at impact, then the gold of the hammer.
-            p.load("forge_age")
-            p.cp(3)
-            p.when(.C) { p => p.op([0x1D]) }
-            p.call("to_screen")
-            p.call("dot")
-        }
-    }
-    p.ret()
-
-    p.label("forge_trail")
-    for side in 0..2u8 {
-        p.load(if side==0 { "forge_east" } else { "forge_west" })
-        p.test_a()
-        p.when(.NZ) { p =>
-            if side==0 { p.sub(12) } else { p.add(4) }
-            p.op([0x47])
-            p.load("blade")
-            p.test_a()
-            p.when_else(.Z,{ p =>
-                p.op([0xC5])
-                p.load("forge_y")
-                p.sub(17)
-                p.op([0x4F,0x16,124,0x1E,12+side*32])
-                p.call("to_screen")
-                p.call("dot")
-                p.op([0xC1])
-                p.load("forge_y")
-                p.op([0x3D,0x4F,0x16,124,0x1E,76+side*32])
-            },{ p =>
-                p.load("forge_y")
-                p.op([0x4F,0x16,124,0x1E,11+side*32])
-            })
-            p.call("to_screen")
-            p.call("dot")
-        }
-    }
-    p.ret()
+    p.hl("forge_crest")
+    p.bank_of("forge_crest")
+    p.jump("far")
     spark_hit(mut p)
     split_hit(mut p)
-}
-
-// Replace just the two breaking-up mark sprites in the equipped sheet.
-// The cut stays whole until it goes away. No additional transfer in VBlank.
-const CRESTS: str = """
-1....... .2...... ........ ........
-21...... ..2..... ........ ......2.
-321..... ...21... .....1.. .....13.
-1321.... ....31.. .....21. .....12.
-.1321... .....31. ....132. .....1..
-.12321.. 1.....32 ....232. .2......
-..1231.. .1....13 ...1332. .31.....
-..12321. ..2....1 ...1321. .21...21
-...2331. ...21... ..12321. ..1...32
-..12332. ....1.1. ..23321. .....123
-...12321 .....1.. .123332. 11...233
-.1122331 ...1.... .2333221 .2112233
-..122331 .1..1122 12333221 11222333
-..122332 ..112222 23332211 12233333
-.1122332 11223332 33222111 22333333
-11223332 22333332 22211111 11122222
-"""
-
-fn crests(mut p: pepper.sm83.Asm) {
-    let at = pepper.knight_rooms.place(p,"weapon_marks")
-    while p.rom.len()%16!=0 { p.op([0]) }
-    let rows = CRESTS.trim().split("\n")
-    for blade in [0u64,6] {
-        p.label("forge_marks_$blade")
-        for tile in 0..5u64 {
-            if tile!=2 && tile!=3 {
-                for k in 0..32u64 { p.op([p.rom[at+blade*160+tile*32+k]]) }
-                continue
-            }
-            for row in rows {
-                let lo = 0u8
-                let hi = 0u8
-                for x in 0..8u64 {
-                    let c = row.byte((blade/3+tile-2)*9+x)
-                    let v = if c=='.' { 0u8 } else { c-'0' }
-                    lo = lo<<1 | (v&1)
-                    hi = hi<<1 | (v>>1)
-                }
-                p.op([lo,hi])
-            }
-        }
-    }
 }
 
 pub fn send(mut p: pepper.sm83.Asm) {
@@ -509,23 +394,27 @@ fn fork(mut p: pepper.sm83.Asm) {
             inc l
             inc l
             inc l
+            ld a,b
+            ld [forge_arc_x],a
+            ld a,c
+            ld [forge_arc_y],a
             ld a,d
             add 2
             sra a
             sra a
             ld [hl+],a
-            add a
-            add b
-            ld [forge_arc_x],a
+            sra a
+            add 7
+            ld [forge_arc_dx],a
             ld a,e
             add 2
             sra a
             sra a
             ld [hl],a
-            add a
-            add c
-            ld [forge_arc_y],a
-            ld a,6
+            sra a
+            add 5
+            ld [forge_arc_dy],a
+            ld a,5
             ld [forge_arc],a
             ret
         .next:
@@ -587,47 +476,7 @@ fn split_hit(mut p: pepper.sm83.Asm) {
 
 fn drops(mut p: pepper.sm83.Asm) {
     p.label("forge_drops")
-    p.op([0x87,0x5F,0x16,0])
-    p.hl("forge_drop_lists")
-    p.op([0x19,0x2A,0x66,0x6F])
-    p.jump("wax_list")
-    for n in 4..16u64 {
-        p.label("forge_drop_$n")
-        let t = if n<7 { 9i64 } else { 16-n.to_i64() }
-        let x = t*5+t/3
-        let y = t*(t-10)-4+t
-        for point in [(-x,y),(x,y),(0,-t*5-t/3)] {
-            let tile: u8 = if n==7 { 106 } else if n<7 { 110 } else { 108 }
-            let ink: u8 = if n==7 || n==14 { 10 } else { 11 }
-            p.op([((point.0+256)%256).to_u8(),((point.1+256)%256).to_u8(),tile,ink])
-        }
-        p.op([128])
-    }
-    p.label("forge_drop_lists")
-    for n in 4..16u64 {
-        let at = p.labels.get_cloned("forge_drop_$n") ?? 0
-        p.op([(at & 255).to_u8(),(at >> 8).to_u8()])
-    }
-}
-
-// A brief blue-white fork over the golden bolt on its second flight.
-pub fn arc(mut p: pepper.sm83.Asm) {
-    p.load("forge_arc")
-    p.test_a()
-    p.when(.NZ) { p =>
-        for i in 0..2u8 {
-            p.load("forge_arc_x")
-            p.add(if i==0 { 252 } else { 4 })
-            p.op([0x47])
-            p.load("forge_arc_y")
-            p.add(if i==0 { 244 } else { 240 })
-            p.op([0x4F])
-            p.load("forge_arc")
-            p.and(2)
-            p.add(88)
-            p.op([0x57,0x1E,10+32*i])
-            p.call("to_screen")
-            p.call("dot")
-        }
-    }
+    p.hl("forge_lumps")
+    p.bank_of("forge_lumps")
+    p.jump("far")
 }

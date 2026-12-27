@@ -1,0 +1,421 @@
+/// The moving pictures of forge moves. The normal sheet still goes in three
+/// transfers. A forged gun gets different drawings in the very same places.
+namespace pepper.knight_forge_fx
+
+pub fn sheet(mut p: pepper.sm83.Asm, name: str) {
+    p.load("run_ember_level")
+    p.and(pepper.knight_forge.MOVE)
+    p.when_else(.NZ,{ p =>
+        p.de("forge_$name")
+        p.select_bank("forge_$name")
+    },{ p =>
+        p.de(name)
+        p.select_bank(name)
+    })
+}
+
+const WAVE: str = """
+.....232 21...... ........ ........ ........
+.....233 221..... ........ ........ ........
+.....233 3221.... ........ ........ ......11
+......23 33221... ........ ........ ....1122
+......23 33221... ........ ........ ..122233
+......23 333221.. ........ ........ 12233...
+......23 333221.. 21...... ........ 11......
+......23 3333221. ..221... ........ ........
+......23 3333221. ....2221 ........ ........
+......23 3333221. .....232 21...... ........
+......23 3333221. .......2 3221.... ........
+.....233 33333221 ........ 23221... .......2
+.....233 33333221 ........ .23221.. ....1223
+.....233 33333221 ........ ..23221. 12233333
+....2333 33333221 ........ ...23221 ..11222.
+....2333 33333221 ........ ....2221 ........
+"""
+
+const QUAKE: str = """
+.....123 3332.... ........ ........ ........
+.1...123 33321... ........ ........ ...11...
+.21.1233 33321... ........ ..1..... ..1221..
+.1211233 333321.. ........ .12..... ..1331..
+.1232333 333321.. ........ .121.... ...11...
+..123333 3333321. ........ .1321... ........
+..123333 3333321. ........ ..1321.. ........
+..123333 3333321. ....1... ..1231.. ........
+.1233333 33333321 ....21.. ..12321. .111....
+.1233332 23333321 ....12.. ..12321. 12221...
+12333221 13333321 .....21. .1233321 123331..
+12332211 12333321 .....121 .1233321 112321..
+23321112 21233321 ...1.123 23333321 .1121...
+33211123 32123332 ...21123 33333321 ..11....
+32112333 33213333 ....2123 33333321 ........
+21123333 33321333 ....1233 33333321 ........
+"""
+
+// Two jointed horizontal pieces, a diagonal and a vertical stroke.
+const LINK: str = """
+........ ........ ........ ...122..
+........ ........ ........ ..12321.
+........ ........ ........ .123321.
+........ ..11.... ........ 123321..
+.....111 .12211.. ......11 12331...
+...11222 12332211 .....122 .1233211
+..123333 23333322 ....1233 ..123332
+11233332 33323333 ...12333 ...12332
+22333321 33212233 ..123332 ..123321
+3333221. 221.1122 .1233321 .123321.
+33221... 11....11 1233321. .12331..
+2211.... ........ 233321.. .123321.
+11...... ........ 33321... ..123321
+........ ........ 3321.... ..123321
+........ ........ 221..... ...12321
+........ ........ 11...... ...1221.
+"""
+
+const SPLIT: str = """
+........ .......3 ........ ........
+....2... ...3...3 .....111 ........
+...232.. ...33.33 ...11222 ...11111
+...33... .2.33333 ..123333 ..122222
+..12321. ..333333 .1233322 .1233111
+.1233321 ..233333 .133321. .1321...
+12333332 23333333 123321.. 1231....
+13333332 33333333 12331... 1231....
+13333332 33333333 12331... 1231....
+12333321 .2333333 123321.. 1231....
+.123321. ..333333 .133321. .1321...
+..1221.. .2333333 .1233322 .1233111
+...11... .3..3333 ..123333 ..122222
+........ ....33.3 ...11222 ...11111
+........ ...3...3 .....111 ........
+........ .......3 ........ ........
+"""
+
+fn tiles(mut p: pepper.sm83.Asm, art: str) {
+    let rows = art.trim().split("\n")
+    assert rows.len()==16
+    for n in 0..(rows[0].len()+1)/9 {
+        for row in rows {
+            assert row.len()==rows[0].len()
+            let lo = 0u8
+            let hi = 0u8
+            for x in 0..8u64 {
+                let c = row.byte(n*9+x)
+                let v = if c=='.' { 0u8 } else { c-'0' }
+                lo = lo<<1 | (v&1)
+                hi = hi<<1 | (v>>1)
+            }
+            p.op([lo,hi])
+        }
+    }
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    p.place("forge_arc_dx",0xDF40)
+    p.place("forge_arc_dy",0xDF41)
+    p.label("forge_marks_0")
+    tiles(mut p,WAVE)
+    p.label("forge_marks_6")
+    tiles(mut p,QUAKE)
+    let guns = pepper.knight_rooms.place(p,"gun_tiles")
+    let wax = pepper.knight_rooms.place(p,"wax_tiles")
+    p.label("forge_gun_tiles")
+    for i in 0..6*32u64 { p.op([p.rom[guns+i]]) }
+    tiles(mut p,LINK)
+    for i in 10*32u64..6*576u64 { p.op([p.rom[guns+i]]) }
+    p.label("forge_wax_tiles")
+    for i in 0..14*32u64 { p.op([p.rom[wax+i]]) }
+    tiles(mut p,SPLIT)
+    draw(mut p)
+    crests(mut p)
+    links(mut p)
+    lumps(mut p)
+    p.label("forge_fx_end")
+    assert p.banks.get_cloned("forge_fx_end")==p.banks.get_cloned("forge_marks_0")
+}
+
+fn spot(mut p: pepper.sm83.Asm,x: i64,y: i64,tile: u8,ink: u8) {
+    p.op([((x+256)%256).to_u8(),((y+256)%256).to_u8(),tile,ink])
+}
+
+fn point(mut p: pepper.sm83.Asm, name: str) {
+    let at = p.labels.get_cloned(name) ?? 0
+    assert at!=0
+    p.op([(at&255).to_u8(),(at>>8).to_u8()])
+}
+
+// B,C = centre on screen, A = picture number. Put the solid edge first,
+// then the longer wake only when the line has room for it.
+fn draw(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p, "
+        forge_picture:
+            add a
+            ld e,a
+            ld d,0
+            rl d
+            add hl,de
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+        .next:
+            ld a,[hl+]
+            cp 128
+            ret z
+            cp 127
+            jp z,.wake
+            add b
+            add 8
+            ld e,a
+            dec a
+            cp 167
+            jp nc,.skip
+            ld a,[hl+]
+            add c
+            add 16
+            ld d,a
+            dec a
+            cp 159
+            jp nc,.skip2
+            push hl
+            ld a,[oam_i]
+            cp 160
+            jp nc,.full
+            ld l,a
+            ld h,192
+            ld [hl],d
+            inc l
+            ld [hl],e
+            inc l
+            pop de
+            ld a,[de]
+            ld [hl+],a
+            inc de
+            ld a,[de]
+            ld [hl+],a
+            ld a,l
+            ld [oam_i],a
+            inc de
+            ld h,d
+            ld l,e
+            jp .next
+        .full:
+            pop hl
+            ret
+        .skip:
+            inc hl
+        .skip2:
+            inc hl
+            inc hl
+            jp .next
+        .wake:
+            ld a,[arm_count]
+            cp 3
+            ret nc
+            ld a,[oam_i]
+            cp 128
+            ret nc
+    ")
+    p.op([0xF0,0x44,0xFE,105])
+    p.jump_if(.C,"forge_picture.next")
+    p.ret()
+}
+
+fn crests(mut p: pepper.sm83.Asm) {
+    p.label("forge_crest")
+    // Each front has its own collision with walls and gaps.
+    for side in 0..2u8 {
+        p.load(if side==0 { "forge_east" } else { "forge_west" })
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x47])
+            p.load("forge_y")
+            p.op([0x4F])
+            p.call("to_screen")
+            p.load("blade")
+            p.test_a()
+            p.hl("wave_lists$side")
+            p.when(.NZ) { p => p.hl("quake_lists$side") }
+            p.load("forge_age")
+            p.op([0x3D])
+            p.call("forge_picture")
+        }
+    }
+    p.load("blade")
+    p.test_a()
+    p.ret_if(.Z)
+    for side in 0..2u8 {
+        p.load(if side==0 { "forge_east" } else { "forge_west" })
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x47])
+            p.load("forge_y")
+            p.op([0x4F])
+            p.call("to_screen")
+            p.hl("debris_lists$side")
+            p.load("forge_age")
+            p.op([0x3D])
+            p.call("forge_picture")
+        }
+    }
+    p.ret()
+    for side in 0..2u8 {
+        let dir = if side==0 { 1i64 } else { -1i64 }
+        let flip = side*32
+        for age in 1..11u64 {
+            let t = age.to_i64()
+            p.label("wave_${side}_$age")
+            let centre = -9i64
+            let ink: u8 = if age==1 || age==10 { 10 } else { 12 }
+            for i in 0..2u8 {
+                let y = if i==0 { centre-16 } else { centre }
+                let dy = if i==0 { -1i64 } else { 1i64 }
+                let attr = ink+flip+i*64
+                spot(mut p,dir*1-4,y,120,attr)
+                spot(mut p,dir*(-7)-4,y,118,attr)
+                if age>=2 {
+                    let reach = if age==2 { 12i64 } else { 16i64 }
+                    spot(mut p,-4-dir*7,y+dy*reach,124,attr)
+                    spot(mut p,-4-dir*15,y+dy*reach,122,attr)
+                }
+            }
+            p.op([127])
+            if age>=9 {
+                for i in 0..2u8 {
+                    spot(mut p,-8+i.to_i64()*8,centre-8,pepper.knight_art.sprite("star")+i*2,2)
+                }
+                for i in [-1i64,1] {
+                    spot(mut p,-4+dir*(t-7)*4,centre-8+i*(t-8)*6,pepper.knight_art.sprite("glint"),2)
+                    spot(mut p,-4-dir*(t-7)*5,centre-8+i*(t-6)*4,pepper.knight_art.sprite("plume_b"),4)
+                }
+            } else if age>=3 {
+                spot(mut p,-4-dir*15,centre-16,126,12+flip)
+                spot(mut p,-4-dir*15,centre,126,76+flip)
+                spot(mut p,-4-dir*20,centre-8,pepper.knight_art.sprite("glint"),4)
+            }
+            p.op([128])
+
+            p.label("quake_${side}_$age")
+            let heat: u8 = if age<=2 { 10 } else { 11 }
+            let rise = if age<3 { 5*t } else if age==10 { 8i64 } else { 33-(t-6)*(t-6) }
+            // The tall leading lip and its molten centre survive on a full line.
+            spot(mut p,-4,0,120,heat+flip)
+            if age>=3 && age<=9 {
+                spot(mut p,-4,-rise-16,124,heat+flip)
+                spot(mut p,-4,-rise,120,heat+flip)
+            } else {
+                spot(mut p,-4,-rise,124,heat+flip)
+            }
+            p.op([128])
+            p.label("debris_${side}_$age")
+            spot(mut p,-4-dir*8,0,118,heat+flip)
+            if age>=3 && age<=9 {
+                spot(mut p,-4-dir*8,-rise-16,122,heat+flip)
+                spot(mut p,-4-dir*8,-rise,118,heat+flip)
+            } else {
+                spot(mut p,-4-dir*8,-rise,122,heat+flip)
+            }
+            p.op([127])
+            if age<=2 {
+                spot(mut p,-4-dir*8,-13,pepper.knight_art.sprite("star"),2)
+                spot(mut p,-4-dir*16,-13,pepper.knight_art.sprite("star")+2,2)
+            } else {
+                spot(mut p,-4-dir*12,0,pepper.knight_art.sprite("plume"),3+flip+64)
+                spot(mut p,-4-dir*16,t*(t-11)-15,126,12+flip)
+                spot(mut p,-4-dir*24,(t-4)*(t-10)-22,126,11+flip+64)
+            }
+            p.op([128])
+        }
+        for name in ["wave","quake","debris"] {
+            p.label("${name}_lists$side")
+            for age in 1..11u64 { point(mut p,"${name}_${side}_$age") }
+        }
+    }
+}
+
+fn links(mut p: pepper.sm83.Asm) {
+    p.label("forge_link")
+    p.load("forge_arc_x")
+    p.add(6)
+    p.op([0x47])
+    p.load("forge_arc_y")
+    p.sub(22)
+    p.op([0x4F])
+    p.call("to_screen")
+    p.load("forge_arc_dy")
+    p.op([0x57,0x87,0x87,0x87,0x87,0x92])
+    p.add_var("forge_arc_dx")
+    p.hl("forge_links")
+    p.jump("forge_picture")
+    // Endpoints are rounded to a half sprite each way. A raised spine
+    // clears the bodies that have already taken places on their line.
+    for j in 0..11u64 {
+        for i in 0..15u64 {
+            p.label("link_${j}_$i")
+            let x = i.to_i64()-7
+            let y = j.to_i64()-5
+            let dx = if x<0 { -x } else { x }
+            let dy = if y<0 { -y } else { y }
+            let n = if dx>dy { dx } else { dy }
+            for k in 0..n.to_u64() {
+                let a = k.to_i64()
+                let u = x*8*a/n
+                let v = y*8*a/n
+                let du = x*8*(a+1)/n-u
+                let dv = y*8*(a+1)/n-v
+                if dx>=dy {
+                    let mirrored: u8 = if du*dv>0 { 32 } else { 0 }
+                    let tile: u8 = if dv>3 || dv < -3 { 98 } else if k%2==0 { 94 } else { 96 }
+                    spot(mut p,u+du/2,v+dv/2-12,tile,12+mirrored)
+                } else {
+                    spot(mut p,u+du/2,v+dv/2-10,100,12)
+                }
+            }
+            for q in [0i64,1] {
+                spot(mut p,x*8*q,y*8*q-11,pepper.knight_art.sprite("glint"),2)
+                spot(mut p,x*8*q,y*8*q-2,100,10)
+                spot(mut p,x*8*q,y*8*q+12,100,10)
+            }
+            p.op([128])
+        }
+    }
+    p.label("forge_links")
+    for j in 0..11u64 { for i in 0..15u64 { point(mut p,"link_${j}_$i") } }
+}
+
+fn lumps(mut p: pepper.sm83.Asm) {
+    p.label("forge_lumps")
+    p.op([0x78,0xD6,4,0x57])
+    p.load("wax_x")
+    p.op([0x47])
+    p.load("wax_y")
+    p.op([0x4F,0x7A])
+    p.hl("forge_drop_lists")
+    p.jump("forge_picture")
+    for n in 4..16u64 {
+        p.label("forge_drop_$n")
+        let t = if n<7 { 9i64 } else { 16-n.to_i64() }
+        let x = t*5+t/3
+        let y = t*(t-10)-4+t
+        let points = [(-x,y),(x,y),(0,-x)]
+        for q in points {
+            let ink: u8 = if n==7 || n==14 { 10 } else { 11 }
+            if n>7 {
+                spot(mut p,q.0,q.1,110,ink)
+            } else {
+                let tile: u8 = if n==7 { 112 } else if n==6 { 114 } else { 116 }
+                spot(mut p,q.0-4,q.1,tile,ink)
+                spot(mut p,q.0+4,q.1,tile,ink+32)
+            }
+        }
+        if n>7 {
+            p.op([127])
+            let tail = (t-1)*(t-10)-4
+            spot(mut p,-x+7,tail,104,11)
+            spot(mut p,x-7,tail,104,43)
+            spot(mut p,0,-x+9,pepper.knight_art.sprite("plume"),3)
+        }
+        p.op([128])
+    }
+    p.label("forge_drop_lists")
+    for n in 4..16u64 { point(mut p,"forge_drop_$n") }
+}
