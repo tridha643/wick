@@ -6,7 +6,13 @@ here = pathlib.Path(__file__).parent
 build = here.parent / "build"
 pack = lambda path: base64.b64encode(path.read_bytes()).decode()
 # `jump` is the button the space bar presses. Wickfall is the bigger build under the old id, so best scores stay.
-games = [{"id": name, "name": title, "jump": jump, "rom": pack(build / f"{rom}.gbc")}
+# What each button does, for thumbs. `dash` adds a button that double-taps a direction.
+touch = {
+    "wick-knight": {"A": "slash", "B": "jump", "dash": True,
+                    "how": "Hold A to shoot. Down + B rolls. Up picks things up. Hold down + A to heal. Push into a wall and press B to kick off it."},
+    "wickfall": {"A": "jump", "B": "gift", "how": "A jumps, and shoots down when you're in the air. B takes a gift at a camp."},
+}
+games = [{"id": name, "touch": touch.get(name, {}), "name": title, "jump": jump, "rom": pack(build / f"{rom}.gbc")}
          for name, rom, title, jump in [("wick-knight", "wick-knight", "Wick", "B"), ("wickfall", "wickfall-more", "Wickfall", "A"),
                                         ("pepper-pop", "pepper-pop", "Pepper Pop", "A")]]
 engine = (
