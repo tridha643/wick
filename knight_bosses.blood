@@ -613,11 +613,9 @@ const LOWER: u8 = 6
 // Collision still uses the original throw, as on every other frame.
 pub fn wave_picture(mut p: pepper.sm83.Asm) {
     p.label("throw_to_screen")
-    p.load("boss")
-    p.cp(3) // husk, worm, bell
-    p.jump_if(.NZ, "to_screen")
-    p.call("bell_impact")
-    p.jump_if(.NZ, "to_screen")
+    p.load("list_end")
+    p.test_a()
+    p.jump_if(.Z, "to_screen")
     p.op([0x14, 0x14, 0xCB, 0xA3, 0xCB, 0x6B])
     p.when(.Z) { p => p.op([0x78, 0xC6, 8, 0x47]) }
     p.jump("to_screen")
@@ -1077,28 +1075,38 @@ priv fn bell(mut p: pepper.sm83.Asm) {
         // C less a quarter of it.
         p.op([0x1E, 9, 0x79, 0xCB, 0x2F, 0xCB, 0x2F, 0x57, 0x79, 0x92, 0x4F])
     }
-    p.op([0x78, 0xD6, 4])
-    p.store("rig_dx")
+    // All the links share the same colour and ceiling. Write them straight into the back list.
+    p.op([0x78, 0xD6, 4, 0x47])
     p.load_at("rig_parts", 3)
     p.op([0x93, 0x3D, 0x57])
-    p.label("bell_chain")
-    // D = how far down, C = how far each goes to the side. Nothing above the picture or in the ceiling.
-    p.load("rig_dx")
-    p.op([0x81])
-    p.store("rig_dx")
-    p.op([0x47])
     p.load("cam_y")
-    p.op([0xD6, 14])
-    p.when(.C) { p => p.op([0xAF]) }
+    p.sub(22)
+    p.when(.C) { p => p.a(0) }
+    p.add(8) // last hidden y: max(8, cam_y - 14)
+    p.store("rig_dy")
+    p.load("boss_flash")
+    p.cp(3)
+    p.a(pepper.knight.COLD)
+    p.when(.NC) { p => p.a(2) }
+    p.store("rig_hue")
+    p.load("back_n")
+    p.add(0xA0)
+    p.ret_if(.Z)
+    p.op([0x6F, 0x26, 0xDE])
+    // BC = x and drift, DE = y and rise. A full back list ends at DEFF.
+    p.label("bell_chain")
+    p.load("rig_dy")
     p.op([0xBA])
-    p.ret_if(.NC)
-    p.op([0x7A])
-    p.cp(9)
-    p.ret_if(.C)
-    p.op([0xC5, 0xD5, 0x4A, 0x16, pepper.knight_rig.tile(3, 42), 0x1E, pepper.knight.COLD])
-    p.call("boss_back")
-    p.op([0xD1, 0xC1, 0x7A, 0x93, 0x57])
+    p.jump_if(.NC, "bell_chain_end")
+    p.op([0x78, 0x81, 0x47, 0x22, 0x7A, 0x22, 0x36, pepper.knight_rig.tile(3, 42), 0x2C])
+    p.load("rig_hue")
+    p.op([0x77, 0x2C])
+    p.jump_if(.Z, "bell_chain_end")
+    p.op([0x7A, 0x93, 0x57])
     p.jump_if(.NC, "bell_chain")
+    p.label("bell_chain_end")
+    p.op([0x7D, 0xD6, 0xA0])
+    p.store("back_n")
     p.ret()
 }
 
