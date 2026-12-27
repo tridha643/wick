@@ -134,6 +134,8 @@ const FOUR: u8 = 0x1E
 const HANDS: u8 = pepper.knight_art.HERO_TILES[0]
 
 pub fn memory(mut p: pepper.sm83.Asm) {
+    // Between the sprites and the fists: one nibble per step along the beam, up to 21 steps.
+    p.place("bow_edges", 0xC0A0)
     // Past the last of `vars`. `pepper.knight.program` checks that they stay apart.
     let at: u64 = 0xC3C0
     for name in "bow_base bow_draw bow_count bow_pose bow_aim bow_flash bow_fan bow_dash bow_next bow_sheet bow_have bow_paint bow_sun bow_way bow_row bow_col bow_full bow_len bow_x bow_w bow_y bow_h bow_done bow_hue bow_turn bow_cell bow_art bow_i bow_attr bow_step bow_sent bow_clock bow_seen bow_rite bow_ax bow_ay bow_side bow_ring bow_gust bow_kind".split(" ") {
@@ -1041,7 +1043,7 @@ fn show(mut p: pepper.sm83.Asm) {
             ld e,l
             push hl
             push bc
-            call bow_dot
+            call bow_ring_half
             pop bc
             pop hl
             ld a,h
@@ -1053,7 +1055,7 @@ fn show(mut p: pepper.sm83.Asm) {
             or 0x20
             ld e,a
             ld d,${SHEET + 20}
-            jp bow_dot
+            jp bow_ring_half
         .great:
             cp $GREAT
             jp nz,.wide
@@ -1067,7 +1069,7 @@ fn show(mut p: pepper.sm83.Asm) {
             ld e,l
             push hl
             push bc
-            call bow_dot
+            call bow_ring_half
             pop bc
             pop hl
             ld a,c
@@ -1077,7 +1079,7 @@ fn show(mut p: pepper.sm83.Asm) {
             or 0x40
             ld e,a
             ld d,${SHEET + 22}
-            jp bow_dot
+            jp bow_ring_half
         .wide:
             ld a,c
             sub 8
@@ -1086,6 +1088,25 @@ fn show(mut p: pepper.sm83.Asm) {
             sub d
             ld h,a
             jp .halves
+
+        ; The halo's two halves can drift into different cells. Test each by its centre.
+        bow_ring_half:
+            ld a,[cam_x]
+            add b
+            add 4
+            swap a
+            and 15
+            ld l,a
+            ld a,[cam_y]
+            add c
+            add 8
+            and 0xF0
+            or l
+            ld l,a
+            ld h,0xC7
+            bit 7,[hl]
+            ret nz
+            jp bow_dot
 
         ; HL = the burst's life: a star, then two arcs that fly apart.
         bow_show_burst:
@@ -1456,6 +1477,45 @@ fn ray(mut p: pepper.sm83.Asm) {
             ld a,[hl]
             cp $SOLID
             jp nc,.walked
+            ; Of three tiles across, one edge shares the middle's cell. Test the other against the
+            ; next cell, keeping the result for the blank: bit 0 hides the near edge, bit 1 the far.
+            ld a,[bow_way]
+            cp $UP
+            jp nc,.vertical
+            ld b,16
+            ld a,e
+            jp .edge
+        .vertical:
+            ld b,1
+            ld a,d
+        .edge:
+            and 1
+            ld a,l
+            jp nz,.far
+            sub b
+            ld b,1
+            jp .check
+        .far:
+            add b
+            ld b,2
+        .check:
+            ld l,a
+            bit 7,[hl]
+            jp nz,.hidden
+            ld b,0
+        .hidden:
+            ld a,c
+            srl a
+            ld hl,bow_edges
+            add l
+            ld l,a
+            bit 0,c
+            ld a,b
+            jp z,.save
+            swap a
+            or [hl]
+        .save:
+            ld [hl],a
             inc c
             ld a,[bow_way]
             cp $LEFT
@@ -2093,62 +2153,76 @@ fn send(mut p: pepper.sm83.Asm) {
             ld l,a
             ld de,32
         .laid:
-            push hl
-            ld a,[bow_cell]
-            push af
             ld a,[bow_done]
         .tiles:
-            push af
+            push bc
+            ld c,a
+            push hl
+            srl a
+            ld hl,bow_edges
+            add l
+            ld l,a
+            ld a,[hl]
+            bit 0,c
+            jp z,.even
+            swap a
+        .even:
+            ld b,a
+            pop hl
+            push hl
+            ld a,c
             cp 2
             jp c,.first
             and 1
             add 2
         .first:
             add $BEAM
+            bit 0,b
+            jp nz,.middle
             ld [hl],a
+        .middle:
             add hl,de
             add 4
             ld [hl],a
             add hl,de
             ; Its two edges are never the same.
+            bit 1,b
+            jp nz,.colours
             sub 4
             cp ${BEAM + 2}
             jp c,.far
             xor 1
         .far:
             ld [hl],a
-            add hl,bc
-            ld a,[bow_cell]
-            dec a
-            ld [bow_cell],a
-            jp z,.told
-            pop af
-            inc a
-            jp .tiles
-        .told:
-            pop af
-            inc a
-            ld [bow_done],a
-            pop af
-            ld [bow_cell],a
+        .colours:
             pop hl
             ld a,1
             ld [0xFF4F],a
-        .colours:
             ld a,[bow_hue]
+            bit 0,b
+            jp nz,.centre
             ld [hl],a
+        .centre:
             add hl,de
             ld [hl],a
             add hl,de
+            bit 1,b
+            jp nz,.next
             ld a,[bow_turn]
             ld [hl],a
-            add hl,bc
-            ld a,[bow_cell]
-            dec a
-            ld [bow_cell],a
-            jp nz,.colours
+        .next:
             xor a
             ld [0xFF4F],a
+            ld a,c
+            pop bc
+            add hl,bc
+            inc a
+            push hl
+            ld hl,bow_cell
+            dec [hl]
+            pop hl
+            jp nz,.tiles
+            ld [bow_done],a
             ret
         ; D = the colours of its near edge and middle, E = what turns them into the far edge's. Keeps A.
         .hues:

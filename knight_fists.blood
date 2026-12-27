@@ -108,7 +108,7 @@ pub fn tint() -> Vec<u8> { [0, 0, 0x28, 0x0C, 0x7F, 0x0D, 0x7F, 0x3F] }
 pub fn memory(mut p: pepper.sm83.Asm) {
     // Between the sprite list and the variables.
     let at: u64 = 0xC0B0
-    for name in "fi_move fi_on fi_age fi_down fi_felt fi_lead fi_ring fi_kind fi_col fi_row fi_up fi_paint fi_n fi_stage fi_flip fi_way fi_back fi_bx fi_by fi_stroke fi_sx fi_quad fi_i fi_any fi_want fi_half fi_thin fi_first fi_sp fi_sp_2".split(" ") {
+    for name in "fi_move fi_on fi_age fi_down fi_felt fi_lead fi_ring fi_kind fi_col fi_row fi_up fi_paint fi_n fi_stage fi_flip fi_way fi_back fi_bx fi_by fi_stroke fi_sx fi_quad fi_i fi_any fi_want fi_visible fi_thin fi_first fi_sp fi_sp_2".split(" ") {
         p.place(name, at)
         at += 1
     }
@@ -275,28 +275,25 @@ fn pieces(kind: u64) -> Vec<(u64, u64)> {
     out
 }
 
-/// Its tiles for each stage: those over air, then the same over rock.
+/// Its tiles for each stage, with the room showing through in colour zero.
 fn emit_ring(mut p: pepper.sm83.Asm, kind: u64) {
     let wide = side(kind)
     let used = pieces(kind)
-    assert used.len() * 2 <= 34
+    assert used.len() <= 34
     p.label("fists_ring$kind")
     let arts = [pepper.art.pixels(s) for s in stages(kind)]
     for art in arts {
-        for rock in [false, true] {
-            for piece in used {
-                for v in 0..8u64 {
-                    let low: u8 = 0
-                    let high: u8 = 0
-                    for u in 0..8u64 {
-                        let c = art[(piece.1 * 8 + v) * wide + piece.0 * 8 + u]
-                        // The wall is colour 0 of the palette, and the rock colour 2.
-                        let ink: u8 = if c == 0 { if rock { 2 } else { 0 } } else if c == 1 { 1 } else { 3 }
-                        low = low << 1 | ink & 1
-                        high = high << 1 | ink >> 1
-                    }
-                    p.op([low, high])
+        for piece in used {
+            for v in 0..8u64 {
+                let low: u8 = 0
+                let high: u8 = 0
+                for u in 0..8u64 {
+                    let c = art[(piece.1 * 8 + v) * wide + piece.0 * 8 + u]
+                    let ink: u8 = if c < 2 { c } else { 3 }
+                    low = low << 1 | ink & 1
+                    high = high << 1 | ink >> 1
                 }
+                p.op([low, high])
             }
         }
     }
@@ -1608,15 +1605,9 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             or [hl]
             jp nz,.never
             ld [fi_n],a
+            ld [fi_visible],a
             ld a,3
             ld [fi_quad],a
-            ld a,[fi_kind]
-            or a
-            ld a,${pieces(0).len()}
-            jp z,.half
-            ld a,${pieces(1).len()}
-        .half:
-            ld [fi_half],a
             scf
             ret
         .never:
@@ -1688,19 +1679,14 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             jp z,.skip
             sub 4
             ld h,a
-            ; Only wall and rock without a mark on it. The ring goes behind the edge of a floor, and what hangs, stands or
-            ; flows there stays.
+            ; Keep the same footprint for palette cleanup, even when rock hides the whole ring.
+            ; Only plain backdrop makes it into the list sent to the screen.
             ld a,[hl]
-            ld b,0
-            cp 116
-            jp c,.free
             cp 128
-            jp nz,.skip
-            ld a,[fi_half]
-            ld b,a
-        .free:
+            jp z,.covered
+            cp 116
+            jp nc,.skip
             ld a,[fi_i]
-            add b
             add $FIRST_TILE
             ld b,a
             ld a,d
@@ -1712,7 +1698,7 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             sub 0x38
             ld d,a
             ld e,l
-            ld a,[fi_n]
+            ld a,[fi_visible]
             ld l,a
             ld h,0
             add hl,hl
@@ -1731,6 +1717,9 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             ld [hl],c
             ld a,1
             ld [0xFF70],a
+            ld hl,fi_visible
+            inc [hl]
+        .covered:
             ld hl,fi_n
             inc [hl]
         .skip:
@@ -1760,12 +1749,12 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             ld a,[fi_kind]
             or a
             ld hl,fists_ring0
-            ld de,${pieces(0).len() * 32}
-            ld b,${pieces(0).len() * 2 - 1}
+            ld de,${pieces(0).len() * 16}
+            ld b,${pieces(0).len() - 1}
             jp z,.stage
             ld hl,fists_ring1
-            ld de,${pieces(1).len() * 32}
-            ld b,${pieces(1).len() * 2 - 1}
+            ld de,${pieces(1).len() * 16}
+            ld b,${pieces(1).len() - 1}
         .stage:
             ld a,c
             or a
@@ -1797,24 +1786,6 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             ld [0xFF69],a
             ld a,${HEAT[3]}
             ld [0xFF69],a
-            ; Its rock is the rock all round it, whatever light that's in.
-            ld bc,0xFF69
-            ld a,18
-            ld [0xFF68],a
-            ld a,[bc]
-            ld d,a
-            ld a,${shine + 4}
-            ld [0xFF68],a
-            ld a,d
-            ld [bc],a
-            ld a,19
-            ld [0xFF68],a
-            ld a,[bc]
-            ld d,a
-            ld a,${shine + 5}
-            ld [0xFF68],a
-            ld a,d
-            ld [bc],a
             ld a,[fi_paint]
             or a
             ret z
@@ -1845,7 +1816,7 @@ fn ring_code(mut p: pepper.sm83.Asm) {
 
         ; Straight through the list with the stack pointer: eight cycles a cell. HL = the place in the run for this many.
         fists_paint:
-            ld a,[fi_n]
+            ld a,[fi_visible]
             ld c,a
             ld a,$most
             sub c

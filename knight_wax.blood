@@ -521,7 +521,9 @@ fn paint(mut p: pepper.sm83.Asm, art: str) {
 fn byte(n: i64) -> u8 { ((n+256)%256).to_u8() }
 
 fn spot(mut p: pepper.sm83.Asm, x: i64, y: i64, i: u8, colour: u8) {
-    p.op([byte(x),byte(y),82+2*i,colour])
+    // Mark just the blast, leaving live mines, the pool, trails and moths alone.
+    let clip: u8 = if i >= 6 && i <= 9 || i == 12 || i == 13 { 128 } else { 0 }
+    p.op([byte(x),byte(y),82+2*i+clip,colour])
 }
 
 fn pictures(mut p: pepper.sm83.Asm) {
@@ -620,7 +622,10 @@ fn pictures(mut p: pepper.sm83.Asm) {
             p.store("wax_y")
             p.op([0xC1,0x78])
         }
-        p.op([0x3D,0x5F,0x87,0x83,0x3C,0x5F,0x16,0])
+        // The last three frames have only the pool. Two bytes per remaining picture.
+        p.op([0xD6,4])
+        p.ret_if(.C)
+        p.op([0x87,0x5F,0x16,0])
         p.hl("wax_rings")
         p.op([0x19,0x2A,0x66,0x6F])
         p.jump("wax_list")
@@ -655,10 +660,19 @@ fn pictures(mut p: pepper.sm83.Asm) {
     p.load("wax_y")
     p.op([0x81,0xC6,16,0x4F,0x3D,0xFE,159])
     p.jump_if(.NC,"wax_skip")
+    // BC are sprite coordinates. Test the centre in room pixels (B-4, C-8) before taking a sprite.
+    p.op([0x23,0xCB,0x7E,0x2B])
+    p.when(.NZ) { p =>
+        p.load("cam_x")
+        p.op([0x80,0xD6,4,0xCB,0x37,0xE6,15,0x5F])
+        p.load("cam_y")
+        p.op([0x81,0xD6,8,0xE6,240,0xB3,0x5F,0x16,0xC7,0x1A,0x87])
+        p.jump_if(.C,"wax_skip")
+    }
     p.load("oam_i")
     p.cp(160)
     p.ret_if(.NC)
-    p.op([0x5F,0x16,0xC0,0x79,0x12,0x1C,0x78,0x12,0x1C,0x23,0x2A,0x12,0x1C,0x2A,0x12,0x1C,0x7B])
+    p.op([0x5F,0x16,0xC0,0x79,0x12,0x1C,0x78,0x12,0x1C,0x23,0x2A,0xE6,127,0x12,0x1C,0x2A,0x12,0x1C,0x7B])
     p.store("oam_i")
     p.jump("wax_list")
     p.label("wax_skip")
@@ -692,9 +706,7 @@ fn pictures(mut p: pepper.sm83.Asm) {
         p.op([128])
     }
 
-    p.label("wax_rings")
-    for n in 0..16u64 { p.addr(0x00,"wax_ring$n",0) }
-    for n in 0..16u64 {
+    for n in 3..16u64 {
         p.label("wax_ring$n")
         let r = [0i64,0,0,0,0,0,0,0,30,29,27,25,22,18,14,10][n]
         if n >= 12 {
@@ -729,6 +741,11 @@ fn pictures(mut p: pepper.sm83.Asm) {
             }
         }
         p.op([128])
+    }
+    p.label("wax_rings")
+    for n in 3..16u64 {
+        let at = p.labels.get_cloned("wax_ring$n") ?? 0
+        p.op([(at & 255).to_u8(),(at >> 8).to_u8()])
     }
     while p.rom.len()%16 != 0 { p.op([0]) }
     p.label("wax_tiles")
