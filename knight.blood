@@ -11879,6 +11879,10 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     })
     p.call("draw_fists")
     call_far(mut p, "match_floor")
+    // The ring can spend the remaining effect time in a packed ambush.
+    p.op([0xF0, 0x44])
+    p.cp(EFFECTS_BY)
+    p.jump_if(.NC, "drawn_all")
     // A gun's flash and hits go before the sparks, and the words before both.
     p.load("gun_busy")
     p.test_a()

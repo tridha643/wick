@@ -59,6 +59,7 @@ def strikes(w, d, air=False):
     active = [r for r in log if r[0] & 128]
     assert active and (not air or not active[0][1]), (w, d, air, active[:1])
     if air:
+        assert any(not r[1] and min(r[3:5]) < 200 for r in log), (w, d, log[:12])
         return
     first = next((r for r in log if r[3] < 200), None)
     assert first and log[-1][4] < 200, (w, d, first, log[-1])
