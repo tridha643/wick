@@ -6,9 +6,9 @@ here = pathlib.Path(__file__).parent
 build = here.parent / "build"
 pack = lambda path: base64.b64encode(path.read_bytes()).decode()
 # `jump` is the button the space bar presses. Wickfall is the bigger build under the old id, so best scores stay.
-# What each button does, for thumbs.
+# What each button does, for thumbs. `dash` marks a game where a double tap on the pad dashes.
 touch = {
-    "wick-knight": {"A": "slash", "B": "jump",
+    "wick-knight": {"A": "slash", "B": "jump", "dash": True,
                     "how": "Tap left or right twice to dash. Hold A to shoot. Down + B rolls. Up picks up. Hold down + A to heal. B kicks off walls."},
     "wickfall": {"A": "jump", "B": "gift", "how": "A jumps, and shoots down when you're in the air. B takes a gift at a camp."},
 }

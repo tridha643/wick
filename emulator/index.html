@@ -361,7 +361,7 @@ function press(name, down, source = 'pad') {
   if (now) core['_set_joyp_' + name](now.e, inputs.size && !lifted.has(name) ? 1 : 0);
 }
 function release() {
-  lifted.clear();
+  lifted.clear(); lastTap = null; // also ends a double tap still being passed on
   for (const [name, inputs] of held) { inputs.clear(); press(name, false); }
   document.querySelectorAll('[data-k].down').forEach(b => b.classList.remove('down'));
   aim(0, 0);
@@ -387,20 +387,22 @@ for (const b of document.querySelectorAll('[data-k]')) {
     b.classList.remove('down');
   };
 }
-/** Wick dashes on two taps within 14 frames. A thumb is slower than a key, so its second tap is passed on as a quick pair. */
-let lastTap = { side: '', at: 0 };
-async function tapSide(side, at) {
-  const gap = side === lastTap.side ? at - lastTap.at : Infinity;
-  lastTap = { side, at };
-  if (!side || gap < 180 || gap > 330) return; // the game sees a quicker pair by itself
-  lastTap.side = '';
+/** Wick dashes on two taps within 14 frames. A thumb is slower than a key, so a pair just outside that is passed on as a quick one. */
+let lastTap = null;
+async function tapSide(side) {
+  const tap = { side, at: core._emulator_get_ticks_f64(now.e) / 70224 }; // in frames
+  const gap = lastTap?.side === side ? tap.at - lastTap.at : 0;
+  lastTap = tap;
+  if (!side || gap < 13 || gap > 20) return; // the game sees a quicker pair by itself, and letting go would cut its dash short
+  tap.side = '';
   for (const down of [true, false, true]) {
-    if (running) advanceTo(performance.now());
+    advanceTo(performance.now());
     if (down) lifted.delete(side); else lifted.add(side);
     press(side, true, 'tap');
     await wait(34); // two frames, so the game sees each change
+    if (lastTap !== tap) break;
   }
-  press(side, false, 'tap');
+  lifted.delete(side); press(side, false, 'tap');
 }
 function aim(x, y) {
   press('left', x < 0); press('right', x > 0); press('up', y < 0); press('down', y > 0);
@@ -415,7 +417,7 @@ const steer = v => {
 $('cross').onpointerdown = v => {
   if (!running) return;
   v.preventDefault(); $('cross').setPointerCapture(v.pointerId); steer(v);
-  tapSide(['left', 'right'].find(side => held.get(side).has('pad')), v.timeStamp);
+  if (now.game.touch?.dash) tapSide(['left', 'right'].find(side => held.get(side).has('pad')));
 };
 $('cross').onpointermove = v => { if (running && $('cross').hasPointerCapture(v.pointerId)) steer(v); };
 $('cross').onpointerup = $('cross').onpointercancel = $('cross').onlostpointercapture = () => aim(0, 0);
