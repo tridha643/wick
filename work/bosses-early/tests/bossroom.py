@@ -58,7 +58,15 @@ def check_bar_colours(g, hero):
     if g.boss == 'snuffer':
         assert {3, 1, 0} <= lamps, lamps
 
-def combo_sprites(g, hero, part_of):
+def say_triple(g):
+    """Show the first combo's name the way pw_word does, for a boss who rarely stands still for three hits."""
+    m = g.p.memory
+    wide, low, high, split = m[BANK['pw_words'], SYM['pw_words']:SYM['pw_words']+4]
+    for name, value in dict(pw_badge=0, pw_wide=wide, pw_src=low, pw_src_hi=high, pw_split=split, pw_follow=1,
+                            pw_draw_at=g.c('frame'), pw_life=60, power_pop=3, pw_ink=15, pw_dirty=BANK['pw_text0']).items():
+        g.w(name, value)
+
+def combo_sprites(g, hero, part_of, say_at=None):
     """Count what each part asked for, including sprites dropped from a full OAM and frames of hit stop."""
     from collections import Counter
     m = g.p.memory
@@ -67,6 +75,8 @@ def combo_sprites(g, hero, part_of):
     longest = shown = 0
     for frame in range(3000):
         hero.frame()
+        if frame == say_at:
+            say_triple(g)
         g.step()
         if first is not None and frame-first > 60:
             break
