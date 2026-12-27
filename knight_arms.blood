@@ -1668,8 +1668,8 @@ fn needles(mut p: pepper.sm83.Asm) {
     p.set("shake_by",2)
     p.ret()
 
-    // Behind the creatures: a stitch over each on a thread, and the thread from his hands to the farthest, and how long it holds.
-    // It lies above their heads, for the lines below are full already.
+    pepper.knight_smith.stitches(mut p)
+    // Behind the creatures, count down each stitch and draw the ordinary thread or tight pull.
     p.label("needles_threads")
     p.load("shake")
     p.cp(BURST_SHAKE/2)
@@ -1741,6 +1741,11 @@ fn needles(mut p: pepper.sm83.Asm) {
     p.load("oam_i")
     p.cp(THREADS_BY)
     p.ret_if(.NC)
+    // The forged slack cord was drawn in front of the bodies. Leave
+    // the countdown and pull here, on the original clock.
+    p.load("run_blade_level")
+    p.cp(pepper.knight_forge.MOVE)
+    p.when(.NC) { p => p.load("pull"); p.test_a(); p.ret_if(.Z) }
     p.load("far_off")
     p.sub(18)
     p.ret_if(.C)
@@ -1816,6 +1821,9 @@ fn marks(mut p: pepper.sm83.Asm) {
     // In a crowd the cuts come behind the creatures. `arm_count` is the last picture's, so let two cuts yield too:
     // their four sprites can hide a new arrival behind the stroke before the crowd gets its turn.
     p.label("draw_marks")
+    p.load("sewn")
+    p.test_a()
+    p.addr(0xC4,"sew_front",0)
     p.assign("marks_from","oam_i")
     p.store("marks_to")
     p.a(0)

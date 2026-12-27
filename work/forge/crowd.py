@@ -95,6 +95,37 @@ def dash(w, face):
     return frames
 
 
+def stitch(face):
+    # Reverse the front two and put the rear crawler between their slots.
+    g = pack(1, face, (49, -40, 26))
+    frames = 0
+    for t in range(26):
+        g.hold(*(["a"] if t in (0, 12) else []))
+        resting = not g.r("cut") and g.r("sewn") == 3
+        x = [g.a(i, "x") + 8 - g.r("cam_x") for i in range(3)]
+        y = g.a(0, "y") + 8 - g.r("cam_y")
+        g.step()
+        if not resting:
+            continue
+        frames += 1
+        im = g.p.screen.image.convert("RGB")
+        # Two bright strands cross the bodies, with a knot at each end
+        # and another on the creature caught behind the candle.
+        ink = INK[1][:2]
+        a, b = sorted((x[0], x[2]))
+        for row in (y, y + 1):
+            assert all(im.getpixel((u, row)) in ink for u in range(a + 4, b - 4)), (
+                face, t, row
+            )
+        for u in x:
+            knot = im.crop((u - 4, y - 6, u + 4, y + 1))
+            assert sum(n for n, c in knot.getcolors() if c in ink) >= 20, (face, t, u)
+    g.p.stop(False)
+    assert frames >= 10, (face, frames)
+    return frames
+
+
 if __name__ == "__main__":
     for w in INK:
         print(w, sum(dash(w, d) for d in (0, 1)), "dash frames", flush=True)
+    print(sum(stitch(d) for d in (0, 1)), "stitch frames")

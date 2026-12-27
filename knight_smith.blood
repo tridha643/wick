@@ -1579,3 +1579,132 @@ fn drawings() -> Vec<(u64,str)> {
             """),
     ]
 }
+
+/// During the pause after a stab, put the knots over the creatures' chests.
+/// Keep a separate neighbour on each side, regardless of actor order.
+/// Both scratch pairs are recomputed before the next pull.
+pub fn stitches(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p, "
+        sew_front:
+            ld a,[run_blade_level]
+            cp 128
+            ret c
+            ld a,[blade]
+            cp 1
+            ret nz
+            ld a,[cut]
+            ld hl,pull
+            or [hl]
+            ret nz
+            ; Leave time for the actors if the LCD is already halfway down.
+            ld a,[65348]
+            cp 80
+            ret nc
+            ld a,[boss_phase]
+            or a
+            jp z,.pack
+            ld a,[boss_sewn]
+            or a
+            ret z
+            ld a,[boss_x]
+            ld b,a
+            ld a,[boss_y]
+            ld c,a
+            jp .knot
+        .pack:
+            clr far_x
+            clr x_low
+            ld de,50176
+            ld hl,arm_drag
+        .each:
+            ld a,[hl+]
+            or a
+            jp z,.next
+            ld a,[de]
+            or a
+            jp z,.next
+            push hl
+            push de
+            inc e
+            ld a,[de]
+            ld b,a
+            inc e
+            ld a,[de]
+            ld c,a
+            call .knot
+            ld a,[feet_x]
+            cp b
+            ld hl,far_x
+            jp c,.side
+            ld hl,x_low
+        .side:
+            ld a,[hl]
+            ld d,a
+            ld a,b
+            ld [hl+],a
+            ld a,[hl]
+            ld [hl],c
+            call .join
+            pop de
+            pop hl
+        .next:
+            ld a,e
+            add 16
+            ld e,a
+            cp 192
+            jp nz,.each
+            ret
+        .knot:
+            call to_screen
+            ld a,b
+            add 12
+            ld b,a
+            ld a,c
+            add 9
+            ld c,a
+            ld a,[frame]
+            and 4
+            srl a
+            add 118
+            ld d,a
+            ld a,[thread_look]
+            ld e,a
+            jp needles_dot
+        .join:
+            sub c
+            add 2
+            cp 5
+            ret nc
+            ld a,d
+            or a
+            ret z
+            sub b
+            ld h,b
+            jp nc,.gap
+            cpl
+            inc a
+            ld h,d
+        .gap:
+            cp 9
+            ret c
+            cp 25
+            ret nc
+            ld l,a
+            ld a,c
+            add 14
+            ld c,a
+            ld a,l
+            ld d,122
+            cp 17
+            jp c,.one
+            ld a,h
+            add 8
+            ld b,a
+            call needles_dot
+        .one:
+            ld a,l
+            add h
+            sub 8
+            ld b,a
+            jp needles_dot")
+}
