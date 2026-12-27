@@ -28,6 +28,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Halo | SWAT A SHOT FIRST | critical for 3 seconds after it swats a shot |
 | Drain jet | PIN TO A WALL | critical on a creature pushed against a wall |
 | Moth swarm | DURING A KILL RUSH | three moths fan out and each bites up to two different creatures. They circle you until something comes close. Bites are critical during a kill rush and never freeze or shake the fight |
+| Dawn bow | NEVER RUNS OUT | every fifth arrow is a sun arrow, or let go in the flash to loose one at once. Aim it straight up and a beat later light rains down. It hits each enemy in sight once for two arrows, even behind rock, and pins small ones. Keep shooting while it falls |
 
 **Showing it:** the weapon's icon in the status bar pulses white while its critical is ready, so nobody has to count or guess. A critical always looks and sounds the same: creature flashes white, one big star, 2 extra freeze frames, and a bright ting over the weapon's own hit sound.
 **Level:** I to VII. Both weapons in hand go up a level at every new area, and the forge adds one to whichever he picks. A found one is a level better than his would be by then. Each level adds a quarter of a new weapon's damage. Shown beside the type.
@@ -57,6 +58,7 @@ Looks only: `knight_shots.blood` reads the shots and never changes them. The art
 | Long needle | a thin cross | a white needle with a glint running down it | a tall thin gleam, while the needle goes on through |
 | Halo | an arc that spreads | a ring that turns over, its near edge bright | rings out like a bell and breaks into arcs |
 | Drain jet | a hot tap that spits | a wave of fire, swelling as it leaves | flames climb the body and lift off |
+| Dawn bow | a flash on the draw | a sun arrow cuts a white beam to the first rock. Fired up, it calls down six pillars of light, widest over enemies | each landing throws up gold splinters and leaves a glowing arrow in the floor that fades |
 
 **When the screen is full**, creatures come first, then the shot, then the hit and the muzzle, then trails. With one creature about, the hit goes in front of it for its first frames.
 **To check a change:** `work/weapons/guns_same.py OLD NEW --still` plays two builds with the same buttons and compares all memory but the looks. Without `--still` the clock is real, and a hit in a full frame may land one frame later. `guns_seen.py` measures how much light each gun puts on the screen.

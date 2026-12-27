@@ -1,0 +1,749 @@
+/// The answer to a sun arrow fired straight up. Its columns land on
+/// different ticks, but share one bow shot and its once-per-target mask.
+namespace pepper.knight_bow_rain
+
+const FIRST: u8 = 19
+const COUNT: u64 = 6
+const CELLS: u64 = 36
+pub const SHOT_PAGE: u8 = 0xDB
+const LIST: u64 = 0xDB70
+
+pub fn memory(mut p: pepper.sm83.Asm) {
+    p.place("sky_age",0xC5E5)
+    p.place("sky_ready",0xC5E6)
+    p.place("sky_hit",0xC5E7)
+    p.place("sky_wait",0xC5E8)
+    p.place("sky_cut",0xC5E9)
+
+    // DB00-0F holds the current actor. Its creature and boss rows
+    // occupy DB20-50. The three arrays keep one byte per column.
+    p.place("sky_shot",0xDB10)
+    p.place("sky_count",0xDB55)
+    p.place("sky_i",0xDB56)
+    p.place("sky_wide",0xDB57)
+    p.place("sky_floor",0xDB58)
+    p.place("sky_sp",0xDB5E)
+    p.place("sky_sp2",0xDB5F)
+    p.place("sky_phase",0xDB60)
+    p.place("sky_column",0xDB61)
+    p.place("sky_y",0xDB62)
+    p.place("sky_limit",0xDB63)
+    p.place("sky_x",0xDB64)
+    p.place("sky_top",0xDB6A)
+    p.place("sky_list",LIST)
+    assert 0xDB64 + COUNT * 2 == LIST
+    assert LIST + CELLS * 4 == 0xDC00
+}
+
+fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
+
+pub fn sounds(mut p: pepper.sm83.Asm) {
+    pepper.knight_sfx.effect(mut p,"sky_rise",4,[
+        (3,0,0x52,642),(3,0,0x62,886),(3,0,0x72,1250),(3,0,0x62,1710),(2,0,0x42,2240)
+    ],[])
+    for i in 0..COUNT {
+        pepper.knight_sfx.effect(mut p,"sky_fall$i",5,[
+            (1,2,0xA1,310-i*21),(2,2,0x91,150-i*10)
+        ],[(1,0x91,0x24),(2,0x81,0x54+i.to_u8())])
+    }
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        sky_loose:
+            ld a,[sky_age]
+            ld hl,sky_wait
+            or [hl]
+            ret nz
+            inc a
+            ld [sky_age],a
+            ; At least a second between volleys including the sun stops.
+            ld a,56
+            ld [sky_wait],a
+            ret
+
+        sky_tick:
+            ld hl,sky_wait
+            ld a,[hl]
+            or a
+            jp z,.time
+            dec [hl]
+        .time:
+            ld a,[sky_age]
+            or a
+            ret z
+            ld b,a
+            clr sky_hit
+            ld hl,sky_due
+            ld a,[sky_ready]
+            or [hl]
+            ret nz
+            ld a,b
+            cp $FIRST
+            jp nc,.next
+            inc a
+            ld [sky_age],a
+            cp 6
+            jp z,sky_whistle
+            cp $FIRST
+            ret nz
+            xor a
+            ld [sky_count],a
+            ld [sky_i],a
+            ld [sky_shot+5],a
+            ld [sky_shot+6],a
+            ld [sky_shot+7],a
+            inc a
+            ld [sky_hit],a
+            ld [sky_ready],a
+            ld a,10
+            ld [sky_shot+4],a
+            ld a,7
+            ld [shake],a
+            ret
+        .next:
+            cp ${FIRST+16}
+            jp nc,sky_finished
+            ld hl,sky_age
+            inc [hl]
+            ld a,1
+            ld [sky_ready],a
+            ld a,[hl]
+            sub $FIRST
+            cp ${COUNT*2}
+            ret nc
+            srl a
+            ret c
+            ld [sky_i],a
+            ld a,1
+            ld [sky_hit],a
+            ret
+        sky_cancel:
+            ld a,[sky_age]
+            or a
+            ret z
+            cp $FIRST
+            jp c,sky_reset
+            ; Restore every planted arrow when he puts the bow down.
+            ld a,2
+            ld [send_map],a
+        sky_finished:
+            ld a,1
+            ld [palette_dirty],a
+        sky_reset:
+            xor a
+            ld [sky_age],a
+            ld [sky_ready],a
+            ld [sky_hit],a
+            ld [sky_due],a
+            ret
+
+        sky_whistle:
+            ld hl,fx_sky_rise
+            jp sky_sound
+        sky_thud:
+            ld a,[sky_i]
+            add a
+            at sky_notes
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+        sky_sound:
+            ld a,[bank_now]
+            ld c,a
+            jp fx_call
+
+        ; The ordinary body test already excludes carried and flying
+        ; corpses. Count only living foes and vulnerable boss parts.
+        sky_visible:
+            ; The last column also hits any foes beyond the sixth.
+            ld a,[sky_i]
+            cp ${COUNT-1}
+            jp z,.eligible
+            ld hl,sky_count
+            cp [hl]
+            jp z,.eligible
+            or a
+            ret
+        .eligible:
+            ld a,[m_i]
+            cp 192
+            jp z,.boss
+            ld a,[k_traits]
+            and ${pepper.knight.ALIVE}
+            ret z
+            jp .view
+        .boss:
+            ld a,[part_does]
+            and ${pepper.knight.PART_SOFT}
+            ret z
+        .view:
+            ld a,[m_x]
+            ld hl,cam_x
+            sub [hl]
+            add 15
+            cp 175
+            ret nc
+            ld a,[m_y]
+            ld hl,cam_y
+            sub [hl]
+            add 15
+            cp 159
+            ret
+
+        ; Called only once the mask bit has been won, including on a
+        ; deferred hit. Use the part centre for a large boss.
+        sky_landed:
+            ld a,[sky_count]
+            cp $COUNT
+            ret nc
+            ld c,a
+            ld a,[k_body_w]
+            srl a
+            ld hl,m_x
+            add [hl]
+            ld hl,k_body_x
+            add [hl]
+            sub 4
+            jp nc,.left
+            xor a
+        .left:
+            call bow_tile
+            cp 30
+            jp c,.centre
+            dec a
+        .centre:
+            ld b,a
+            ld a,c
+            at sky_x
+            ld [hl],b
+            ld a,[m_y]
+            add 6
+            call bow_tile
+            ld [sky_y],a
+            ld hl,sky_count
+            inc [hl]
+            ret
+    ")
+    p.label("sky_notes")
+    for i in 0..COUNT {
+        let at = p.labels.get_cloned("fx_sky_fall$i") ?? 0
+        assert at != 0
+        p.op([(at & 255).to_u8(), (at >> 8).to_u8()])
+    }
+    schedule(mut p)
+    column(mut p)
+    send(mut p)
+    tiles(mut p)
+}
+
+// Leave movement, the trigger and the original sun freeze alone. A new
+// pillar every other tick, three ticks to plant, then fade them together.
+fn schedule(mut p: pepper.sm83.Asm) {
+    let beats: Vec<u8> = []
+    for t in 0..17u64 {
+        let beat: u8 = 0
+        for i in 0..COUNT {
+            if t == i*2 { beat = 16 + i.to_u8() }
+            if t == i*2+3 { beat = 32 + i.to_u8() }
+        }
+        if t == 14 { beat = 48 }
+        if t == 16 { beat = 64 }
+        beats.push(beat)
+    }
+    p.data("sky_beats",beats)
+    p.data("sky_spread",[8,3,17,12,1,19,5,14,10,6,15,2,18,7,11,4,9,13,16])
+    code(mut p,"
+        sky_draw:
+            call lines_gone
+            cp 109
+            ret nc
+            ld a,[owing]
+            ld hl,part_late
+            or [hl]
+            ret nz
+            ld a,[fi_up]
+            ld hl,fi_tiles
+            or [hl]
+            ret nz
+            clr sky_ready
+            ld a,[sky_age]
+            sub $FIRST
+            get sky_beats
+            or a
+            ret z
+            ld b,a
+            and 15
+            ld [sky_i],a
+            ld a,b
+            swap a
+            and 15
+            ld [sky_phase],a
+            cp 1
+            jp nz,.place
+            call sky_thud
+            call sky_pick
+            call sky_limits
+        .place:
+            ld de,sky_list
+        .position:
+            ld a,[sky_i]
+            get sky_x
+            ld [sky_column],a
+            ld a,[sky_i]
+            get sky_top
+            and 128
+            ld [sky_wide],a
+            ld a,[sky_i]
+            get sky_floor
+            call bow_line
+            ld a,[sky_column]
+            add l
+            ld l,a
+            ld a,[sky_phase]
+            cp 3
+            jp nc,.fade
+            ; Two fragments on each side of the impact.
+            push hl
+            dec l
+            ld bc,0x5526
+            call sky_piece
+            call sky_above
+            ld b,84
+            call sky_piece
+            pop hl
+            push hl
+            inc l
+            ld a,[sky_wide]
+            or a
+            jp z,.right
+            inc l
+        .right:
+            ld bc,0x5506
+            call sky_piece
+            call sky_above
+            ld b,84
+            call sky_piece
+            pop hl
+            ld a,[sky_phase]
+            cp 2
+            jp z,.planted
+            ld bc,0x5306
+            call sky_store
+            ld a,[sky_wide]
+            or a
+            jp z,.beam
+            inc l
+            call sky_store
+            dec l
+            jp .beam
+        .planted:
+            ld bc,0x5806
+            call sky_arrow
+            ld a,[sky_wide]
+            or a
+            jp z,.beam
+            push hl
+            inc l
+            call sky_back
+            ld bc,32
+            add hl,bc
+            call sky_back
+            add hl,bc
+            call sky_back
+            pop hl
+            jp .beam
+        .fade:
+            cp 4
+            jp z,.gone
+            ld bc,0x5B06
+            call sky_arrow
+            jp .next
+        .gone:
+            call sky_back
+            call sky_above
+            call sky_back
+            call sky_above
+            call sky_back
+        .next:
+            ld hl,sky_i
+            inc [hl]
+            ld a,[hl]
+            cp $COUNT
+            jp c,.position
+            jp .done
+        .beam:
+            push hl
+            ld a,[sky_i]
+            get sky_top
+            and 127
+            ld b,a
+            ld a,[sky_i]
+            get sky_floor
+            sub b
+            ld b,a
+            pop hl
+            ld a,[sky_phase]
+            cp 2
+            jp z,.remove
+            ld a,b
+            or a
+            jp z,.done
+        .light:
+            call sky_above
+            push bc
+            ld a,[sky_wide]
+            or a
+            jp nz,.pair
+            ld bc,0x5206
+            call sky_store
+            jp .on
+        .pair:
+            ld bc,0x5C06
+            call sky_store
+            inc l
+            ld c,38
+            call sky_store
+            dec l
+        .on:
+            pop bc
+            dec b
+            jp nz,.light
+            jp .done
+        .remove:
+            ld a,b
+            sub 2
+            jp c,.done
+            jp z,.done
+            ld b,a
+        .restore:
+            call sky_above
+            call sky_back
+            ld a,[sky_wide]
+            or a
+            jp z,.one
+            inc l
+            call sky_back
+            dec l
+        .one:
+            dec b
+            jp nz,.restore
+        .done:
+            ld a,e
+            sub ${LIST & 255}
+            srl a
+            srl a
+            ld [sky_due],a
+            ret
+
+        sky_arrow:
+            ld a,[sky_i]
+            and 1
+            jp z,.lean
+            ld c,38
+        .lean:
+            call sky_store
+            call sky_above
+            dec b
+            call sky_store
+            call sky_above
+            dec b
+            jp sky_store
+
+        sky_piece:
+            ld a,[sky_phase]
+            cp 1
+            jp nz,sky_back
+        sky_store:
+            ld a,l
+            ld [de],a
+            inc e
+            ld a,h
+            ld [de],a
+            inc e
+            ld a,b
+            ld [de],a
+            inc e
+            ld a,c
+            ld [de],a
+            inc e
+            ret
+        sky_back:
+            ld a,l
+            ld [de],a
+            inc e
+            ld a,h
+            ld [de],a
+            inc e
+            add 56
+            ld h,a
+            ld a,[hl]
+            ld [de],a
+            inc e
+            ld a,h
+            add 4
+            ld h,a
+            ld a,[hl]
+            ld [de],a
+            inc e
+            ld a,h
+            sub 60
+            ld h,a
+            ret
+        sky_above:
+            ld a,l
+            sub 32
+            ld l,a
+            ret nc
+            dec h
+            ret
+    ")
+}
+
+// Aim the spare columns into gaps in the crowd. A second pass permits
+// a two-tile interval in a packed room.
+fn column(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        sky_pick:
+            ld a,[sky_count]
+            ld hl,sky_i
+            cp [hl]
+            ld a,1
+            jp nz,.chosen
+            clr sky_wide
+            ld a,3
+            ld [sky_limit],a
+        .pass:
+            ld de,sky_spread
+            ld c,19
+        .candidate:
+            ld a,[cam_x]
+            srl a
+            srl a
+            srl a
+            ld b,a
+            ld a,[de]
+            add b
+            cp 31
+            jp nc,.other
+            ld b,a
+            ld a,[sky_i]
+            or a
+            jp z,.take
+            push bc
+            ld c,a
+            ld hl,sky_x
+        .foe:
+            ld a,[hl+]
+            sub b
+            jp nc,.abs
+            cpl
+            inc a
+        .abs:
+            push hl
+            ld hl,sky_limit
+            cp [hl]
+            pop hl
+            jp c,.close
+            dec c
+            jp nz,.foe
+            pop bc
+            jp .take
+        .close:
+            pop bc
+        .other:
+            inc de
+            dec c
+            jp nz,.candidate
+            ld hl,sky_limit
+            dec [hl]
+            jp nz,.pass
+        .take:
+            ld a,[sky_i]
+            at sky_x
+            ld [hl],b
+            ld a,[py]
+            call bow_tile
+            ld [sky_y],a
+            ld hl,sky_count
+            inc [hl]
+            ret
+        .chosen:
+            ld [sky_wide],a
+            ret
+
+        ; Search away from the target, so a low ceiling over it cuts
+        ; the light short without sheltering the target from the hit.
+        sky_limits:
+            ld a,[sky_i]
+            get sky_x
+            srl a
+            ld c,a
+            ld a,[cam_y]
+            srl a
+            srl a
+            srl a
+            ld b,a
+            add 17
+            cp 32
+            jp c,.bound
+            ld a,31
+        .bound:
+            ld [sky_limit],a
+            ld a,[sky_y]
+            cp b
+            jp nc,.above
+            ld a,b
+        .above:
+            ld hl,sky_limit
+            cp [hl]
+            jp c,.inside
+            ld a,[hl]
+        .inside:
+            ld d,a
+            ld e,a
+        .up:
+            ld a,d
+            cp b
+            jp z,.top
+            dec a
+            call .cell
+            bit 7,[hl]
+            jp nz,.top
+            dec d
+            jp .up
+        .top:
+            ld a,[sky_limit]
+            ld b,a
+        .down:
+            ld a,e
+            cp b
+            jp nc,.floor
+            inc a
+            call .cell
+            bit 7,[hl]
+            jp nz,.floor
+            ld a,[hl]
+            cp ${pepper.knight_rooms.LEDGE}
+            jp z,.floor
+            inc e
+            jp .down
+        .floor:
+            ld a,e
+            cp 2
+            jp nc,.save
+            ld e,2
+        .save:
+            ld a,[sky_wide]
+            or a
+            jp z,.thin
+            ld a,e
+            sub d
+            cp 16
+            jp c,.wide
+            ld a,e
+            sub 15
+            ld d,a
+        .wide:
+            ld a,d
+            or 128
+            ld d,a
+        .thin:
+            ld a,[sky_i]
+            at sky_top
+            ld [hl],d
+            ld a,[sky_i]
+            at sky_floor
+            ld [hl],e
+            ret
+        .cell:
+            add a
+            add a
+            add a
+            and 240
+            or c
+            ld l,a
+            ld h,199
+            ret
+    ")
+}
+
+fn send(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        sky_send:
+            ld a,[0xFF44]
+            cp 148
+            ret nc
+            ld a,[sky_age]
+            cp $FIRST
+            jp nz,.hot
+            ld hl,sky_art
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,21
+            ld [0xFF53],a
+            ld a,32
+            ld [0xFF54],a
+            ld a,10
+            ld [0xFF55],a
+        .hot:
+            ld a,178
+            ld [0xFF68],a
+    ")
+    for c in [0xFDu8,0x09,0x5F,0x23,0xFF,0x7F] { p.io(0x69,c) }
+    code(mut p,"
+            ld hl,sky_tiles
+            call sky_blit
+            ld a,1
+            ld [0xFF4F],a
+            ld hl,sky_attrs
+            call sky_blit
+            xor a
+            ld [0xFF4F],a
+            ld [sky_due],a
+            ret
+        sky_blit:
+            ld a,[sky_due]
+            ld c,a
+            ld a,$CELLS
+            sub c
+            ld c,a
+            ld b,0
+            add hl,bc
+            add hl,bc
+            add hl,bc
+    ")
+    // The same two pops per map cell as the ring of the Wax fists.
+    p.op([0xF3])
+    p.addr(0x08,"sky_sp",0)
+    p.addr(0x31,"sky_list",0)
+    p.op([0xE9])
+    for lane in [("sky_tiles",0x73u8),("sky_attrs",0x72)] {
+        p.label(lane.0)
+        for _ in 0..CELLS { p.op([0xE1,0xD1,lane.1]) }
+        p.load("sky_sp")
+        p.op([0x6F])
+        p.load("sky_sp2")
+        p.op([0x67,0xF9,0xFB,0xC9])
+    }
+}
+
+// Pillar, impact, mirrored splinters, fletching, shaft and point, then ash.
+fn tiles(mut p: pepper.sm83.Asm) {
+    let px = pepper.art.pixels("""
+        12333321 12333321 ....1... 333221.. 2....2.. ..33.... ...33... 1....1.. ..11.... ...11... .1223333
+        12333321 22333322 ....12.. 333321.. 32..23.. ..33.... ...33... 11..11.. ..11.... ...11... .1233333
+        12333321 23333332 ...12... 3333321. 232232.. ..33.... ...33... .1111... ..11.... ...11... .1233333
+        12333321 33333333 ...22... 3333332. 133331.. ...33... ....33.. .1221... ...11... ....11.. .1233333
+        12333321 33333333 1.132... 33333321 .2332... ...33... ....33.. ..22.... ...11... ....11.. .1233333
+        12333321 33333333 21131.12 33332211 .1331... ...33... ....33.. ..11.... ...11... ....11.. .1233333
+        12333321 33333332 32231123 332211.. ..33.... ...33... ...1331. ..11.... ...11... ....22.. .1233333
+        12333321 22233222 33321233 2211.... ..33.... ...33... ..123321 ..11.... ...11... ...1221. .1223333
+    """)
+    assert px.len() == 704
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("sky_art")
+    for x in 0..11u64 { p.op(pepper.art.tile(px,88,x*8,0)) }
+}

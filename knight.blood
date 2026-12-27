@@ -1396,10 +1396,10 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.NZ, "send_tiles_quarter")
 
-    // The bow's sheet or beam, or a ring, which waits for the rows of the last one. One test for all: this is a frame's last line.
-    p.load("bow_sheet")
-    p.hl("bow_paint")
-    p.op([0xB6, 0x2E, pepper.knight_fists.TILES_LOW, 0xB6])
+    // A single test for three adjacent bow flags and the fists. Another
+    // test on idle frames costs the last line in a crowded room.
+    p.hl("bow_sheet")
+    p.op([0x2A, 0xB6, 0x2C, 0xB6, 0x2E, pepper.knight_fists.TILES_LOW, 0xB6])
     p.when(.NZ) { p =>
         p.load("bow_sheet")
         p.hl("bow_paint")
@@ -1412,8 +1412,15 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
         p.load("send_rows")
         p.test_a()
         p.when(.Z) { p =>
-            p.hl("fists_send")
-            p.bank_of("fists_send")
+            p.load("fi_tiles")
+            p.test_a()
+            p.when_else(.NZ, { p =>
+                p.hl("fists_send")
+                p.bank_of("fists_send")
+            }, { p =>
+                p.hl("sky_send")
+                p.bank_of("sky_send")
+            })
             p.jump("far")
         }
     }
@@ -1907,7 +1914,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     }
     p.op([0xAF])
     for i in 0..FX_SLOTS { p.store("fx$i") }
-    zero(mut p, "bow_sun bow_paint bow_ray bow_sent bow_clock bow_rite bow_ring0 bow_ring1 bow_ring2 bow_gust bow_hush bow_perch")
+    zero(mut p, "sky_age sky_ready sky_due sky_hit sky_wait bow_sun bow_paint bow_ray bow_sent bow_clock bow_rite bow_ring0 bow_ring1 bow_ring2 bow_gust bow_hush bow_perch")
     p.hl("sparks")
     p.op([0x01, 0xB0, 0])
     p.call("memzero")
@@ -6725,7 +6732,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.label("shots_update")
     p.tick_down("forge_arc")
     pepper.knight_wax.update(mut p)
-    zero(mut p, "shots_n")
+    p.assign("shots_n", "sky_hit")
     p.hl("shots")
     p.op([0x0E, SHOT_SLOTS])
     p.label("shots_loop")
@@ -12750,6 +12757,7 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
 
     // The world dims around the candle, the flame goes out, and the smoke keeps the wax.
     p.label("die")
+    call_far(mut p, "sky_cancel")
     zero(mut p, "lost inv stop pin_flash retry")
     p.call("music_stop")
     // In the first rooms, dying only starts the room again. Anywhere else the run is over there and then, so pulling the
@@ -13376,6 +13384,7 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(2)
     pepper.knight_sfx.data(mut p)
     pepper.knight_sfx_world.data(mut p)
+    pepper.knight_bow_rain.sounds(mut p)
     p.bank(3)
     p.label("area_palettes")
     for a in art { p.op(pepper.knight_art.area_palettes(a)) }

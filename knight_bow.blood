@@ -138,7 +138,7 @@ pub fn memory(mut p: pepper.sm83.Asm) {
     p.place("bow_edges", 0xC0A0)
     // Past the last of `vars`. `pepper.knight.program` checks that they stay apart.
     let at: u64 = 0xC3C0
-    for name in "bow_base bow_draw bow_count bow_pose bow_aim bow_flash bow_fan bow_dash bow_next bow_sheet bow_have bow_paint bow_sun bow_way bow_row bow_col bow_full bow_len bow_x bow_w bow_y bow_h bow_done bow_hue bow_turn bow_cell bow_art bow_i bow_attr bow_step bow_sent bow_clock bow_seen bow_rite bow_ax bow_ay bow_side bow_ring bow_gust bow_kind".split(" ") {
+    for name in "bow_base bow_draw bow_count bow_pose bow_aim bow_flash bow_fan bow_dash bow_next bow_sheet sky_due bow_paint bow_sun bow_way bow_row bow_col bow_full bow_len bow_x bow_w bow_y bow_h bow_done bow_hue bow_turn bow_cell bow_art bow_i bow_attr bow_step bow_sent bow_clock bow_seen bow_rite bow_ax bow_ay bow_side bow_ring bow_gust bow_kind".split(" ") {
         p.place(name, at)
         at += 1
     }
@@ -148,6 +148,8 @@ pub fn memory(mut p: pepper.sm83.Asm) {
     for i in 0..RINGS { p.place("bow_ring$i", 0xC3F0 + i * 4) }
     p.place("bow_hush", 0xC3FC)
     p.place("bow_perch", 0xC3FD)
+    p.place("bow_have", 0xC3FE)
+    pepper.knight_bow_rain.memory(mut p)
 }
 
 fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
@@ -193,6 +195,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     ray(mut p)
     send(mut p)
     show(mut p)
+    pepper.knight_bow_rain.data(mut p)
 }
 
 /// Picking it up or putting it down, and what every frame with it does.
@@ -221,6 +224,7 @@ fn ready(mut p: pepper.sm83.Asm) {
             ld [bow_gust],a
             ret
         .other:
+            call sky_cancel
             ld a,[bow_have]
             or a
             ret z
@@ -232,6 +236,7 @@ fn ready(mut p: pepper.sm83.Asm) {
         ; Each frame he is up and about, before the trigger is asked.
         bow_tick:
             call bow_ray_step
+            call sky_tick
             ld a,[ember]
             cp $BOW
             ret nz
@@ -754,6 +759,9 @@ fn show(mut p: pepper.sm83.Asm) {
     code(mut p, "
         ; Everything of the bow's that flies. In place of the ordinary shots.
         bow_show:
+            ld a,[sky_ready]
+            or a
+            call nz,sky_draw
             ld a,[bow_sun]
             or a
             call nz,bow_show_sun
@@ -1419,7 +1427,10 @@ fn ray(mut p: pepper.sm83.Asm) {
         .way:
             ld [bow_way],a
             cp $UP
-            jp nc,.stands
+            jp c,.level
+            call z,sky_loose
+            jp .stands
+        .level:
             ; Lying: the middle row of tiles is the bow's, and the first column just in front of it.
             ld a,[py]
             dec a
@@ -1991,6 +2002,19 @@ fn send(mut p: pepper.sm83.Asm) {
             ld [0xFF55],a
             ret
         .beam:
+            ; Fast draws can overlap a falling volley. Between growth
+            ; and thinning only the beam texture would change this tick.
+            ld a,[sky_due]
+            or a
+            jp z,.normal
+            ld a,[bow_sun]
+            cp $RAY_THIN
+            jp nc,.normal
+            ld a,[bow_done]
+            ld hl,bow_len
+            cp [hl]
+            jp z,sky_send
+        .normal:
             clr bow_paint
             ; Its pictures for this frame.
             ld a,[bow_sun]
@@ -2640,6 +2664,17 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     code(mut p, "
         ; In place of the rest of `meet_shots`: B and C, D and E = the corners a shot can have and touch.
         bow_meet:
+            ld a,[sky_hit]
+            or a
+            jp z,bow_normal
+    ")
+    pepper.knight.call_far(mut p,"sky_visible")
+    code(mut p,"
+            jp nc,bow_normal
+            ld hl,sky_shot
+            call bow_lands
+            ret z
+        bow_normal:
             ld a,[bow_ray]
             or a
             jp z,.arrows
@@ -2813,6 +2848,8 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             ld a,[bow_base]
             ld b,a
             ld a,h
+            cp ${pepper.knight_bow_rain.SHOT_PAGE}
+            jp z,bow_downpour
             cp $RAY_PAGE
             jp z,.sun
             ld a,l
@@ -2860,6 +2897,42 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             pop bc
             scf
             jp shot_direction
+
+        bow_downpour:
+    ")
+    pepper.knight.call_far(mut p,"sky_landed")
+    code(mut p,"
+            ld hl,sky_shot+3
+            ld a,[bow_base]
+            add a
+            ld [e_damage],a
+            ; A falling arrow can land in the middle of a swing. Give
+            ; it the bow's quiet hit, then resume the swing on this tick.
+            ld a,[cut]
+            ld [sky_cut],a
+            xor a
+            ld [cut],a
+            ld [arm_second],a
+            ld [e_knock],a
+            pop de
+            pop bc
+            call shot_direction
+            ld a,[sky_cut]
+            ld [cut],a
+            ret z
+            push af
+            ld a,[m_i]
+            cp $ALL_SLOTS
+            jp z,.done
+            ld a,[k_traits]
+            and ${pepper.knight.HEAVY}
+            jp nz,.done
+            clr m_knock
+            ld a,16
+            ld [m_open],a
+        .done:
+            pop af
+            ret
 
         ; An arrow doesn't stop where it hits: the ring opens again. The burst comes when it has gone by, for whoever stands
         ; beside and not for those it went through. One burst at a time.
