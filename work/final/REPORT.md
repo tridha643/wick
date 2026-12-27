@@ -16,7 +16,7 @@ work/final/record build/wick-knight.gbc
 work/final/check --points 14 --replay work/final/replays/pin.keys.gz
 ```
 
-The standalone recorder writes all five tapes in a new directory or one supplied as its second argument. Append tape names after the directory to record just those runs. Use matching symbols and sources. It starts at the waits below and retries a missed manoeuvre, death, wrong loadout or duplicate seed five frames later, up to 16 attempts. The full gate records the three original blades. Supply tapes with repeated `--replay` flags for other routes.
+The recorder writes all five tapes. Pass an output directory and optional tape names to select runs. Use matching symbols and sources. Each retry adds five frames to the title wait, up to 16 attempts per tape. The full gate records the three original blades. Supply other routes with repeated `--replay` flags.
 
 To check all five against an existing build with two workers, run
 
@@ -35,23 +35,25 @@ Each boss gets 20 attempts, ten per orientation. The fixture sets up a boss aren
 
 Hits per attempt count damaging events across wins and losses, before healing. Relighting masks can bring the count above six. Unanswered swings cross a visible boss part's bounds without damage or a parry. These are controller results. Human difficulty may differ.
 
-## Campaigns on 784ea7e
+## Campaigns on b328e11
 
-Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `39098410475b7bdf03eabc1c289a951f208d7dc041d0c81f8335db3b9cc4c914`.
+Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `d60112b26636fd0741c6c70c832803fafa40d39215479ba4ee36247698d3a729`.
 
-| Tape | Blade | Night | Wait | Seed | Tries | Frames to Crossing | Discarded deaths by room |
+| Tape | Blade | Night | Wait | Seed | Tries | Frames to Crossing | First death on old tape |
 | --- | --- | --- | ---: | --- | ---: | ---: | --- |
-| pin | Pin alone | Normal | 90 | 84cd | 1 | 46,582 | None |
-| whip | Thorn whip | Normal | 121 | 87cd | 5 | 46,533 | None |
-| hammer | Bell hammer | Normal | 101 | c4cd | 2 | 43,109 | None |
-| night1 | Pin alone | Colder 1 | 192 | d4cd | 16 | 56,060 | 27 × 1, 61 × 3, 79 × 2 |
+| pin | Pin alone | Normal | 90 | 84cd | 3 | 47,318 | 66, Moth |
+| whip | Thorn whip | Normal | 121 | 87cd | 2 | 46,600 | 61, tough dropper |
+| hammer | Bell hammer | Normal | 101 | c4cd | 3 | 43,438 | 66, terrain |
+| night1 | Pin alone | Colder 1 | 192 | d4cd | 2 | 54,015 | 62, dropper |
 | forge | Pin + Wave | Normal | 132 | 85cd | 1 | 43,028 | None |
 
-All five wins took 58 visits with zero deaths. Tries include the initial search for title waits. The Pin made 1,305 swings and triggered 33 automatic finishers on Normal. The Worm and Bell dropped the whip and hammer, used for 790 and 445 swings. A on the first Crossing map selected night 1 before any win. After victory, a cold Continue let A cycle from 1 to 2, Normal and back to 1. At the third rest the player forged Wave and later cast it 17 times against the Snuffer.
+Tries include the old tape. The Moth changed attacks on Pin, the air dash continued after a kill on night 1, and whip and hammer entered room 61 a frame later. Two retries stopped early. Pin swapped weapons in 44 and hammer backtracked in 45.
 
-## Checks on this build
+All five wins took 58 visits with zero deaths. The Pin made 1,343 swings and triggered 30 automatic finishers on Normal. The whip and hammer made 822 and 443 swings. A on the first Crossing map selected night 1 before any win. After victory, a cold Continue let A cycle from 1 to 2, Normal and back to 1. Wave was forged at the third rest and cast 17 times against the Snuffer.
 
-Points 1 and 5 run separately. The five replays covered 235,312 frames without a soft lock or missed combat update. No creature, boss part, hero or held weapon disappeared for more than two successive pictures.
+## Checks
+
+The five replays covered 234,399 frames without a soft lock or missed combat update. No creature, boss part, hero or held weapon disappeared for more than two successive pictures. Point 4 and both old ROM hashes were checked on b328e11. Other results below are from 784ea7e.
 
 | Point | Evidence |
 | --- | --- |
@@ -61,10 +63,10 @@ Points 1 and 5 run separately. The five replays covered 235,312 frames without a
 | 6. Bosses | All 20 checks passed across both orientations, covering warnings, on-screen threats, scripted wins and wins using openings alone. |
 | 7. Old games | Both SHA-256 hashes matched. Wickfall matched all 73,000 frames on eight tapes. |
 
-The replay checks each saved battery from a cold boot, presses Continue and compares state, room and map. From each won battery, five branches take the shortcuts, die, restart, move left and reboot again.
+Every cold Continue checks state, room and map. From each won battery, five branches take shortcuts, die, restart, move left and reboot.
 
 Accepted exceptions
 - Lamp saves took one extra LCD frame and the Moth’s death took one or two. Neither interrupted a fight.
-- In room 82 the two background lamp flames give way to the fight. The longest loss was 17 frames on the whip tape (43,087–43,103).
+- In room 82 the two background lamp flames give way to the fight. The longest loss was 17 frames on the whip tape (43,587–43,603).
 
-As in the speed test, repeated pictures during post-kill slow motion count once. For example, the Worm held one picture across LCD frames 8,495–8,497 on the Pin tape. Hit stop still counts every frame.
+Repeated pictures during post-kill slow motion count once. Hit stop counts every frame.

@@ -15,6 +15,22 @@ LIMIT = 16
 STARTS = {"pin": (0, 90), "whip": (5, 121), "hammer": (6, 101), "night1": (0, 192), "forge": (0, 132)}
 
 
+class BladeRun(Replay):
+    def step(self, keys="", count=1):
+        # Up near a dropped weapon in Dry Fountain swaps blades mid-fight.
+        if "u" in keys and self.visited and self.r("room") == 44 and self.page() is None:
+            x, y = self.pos()
+            if any(abs(wx - x) < 24 and abs(wy - y) < 24 for _, wx, wy, *_ in self.actors(K["weapon"])):
+                keys = keys.replace("u", "")
+        super().step(keys, count)
+
+    def room(self):
+        # Move away from the door before climbing Drowned Stair.
+        if self.r("room") == 45 and self.r("px") > self.r("room_right") // 2:
+            self.step("l", 12)
+        super().room()
+
+
 class Smith(Replay):
     def exit(self, side=None):
         # Stop at the anvil after choosing oil, on the seed's move deal.
@@ -39,7 +55,7 @@ def record(folder, name, claims):
     deaths = Counter()
     dest = folder / (name + ".keys.gz")
     for attempt in range(1, LIMIT + 1):
-        g = Smith() if name == "forge" else Replay()
+        g = {"forge": Smith, "pin": BladeRun, "hammer": BladeRun}.get(name, Replay)()
         g.preferred_blade = blade
         try:
             g.opening(start)
