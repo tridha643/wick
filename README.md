@@ -4,11 +4,13 @@ You're a candle in a black suit. Fight through the dark, light the four Great La
 
 Wick is an action roguelike for Game Boy Color and the ModRetro Chromatic, written in [Blood](https://github.com/anomalyco/blood).
 
+**[Play Wick in your browser](https://claude.ai/artifact/JMrwJPhh7PwDxRJy7JY4kQ)**, on a computer or a phone. It's free, and there's nothing to install.
+
 ![Wick slashes through a swarm above a bell](art/shot-full-view.png)
 
 ## Play
 
-Open `build/wick-knight.gbc` in a Game Boy Color emulator, or open `build/arcade.html` in a browser and choose Wick. Build both below.
+Open the [play page](https://claude.ai/artifact/JMrwJPhh7PwDxRJy7JY4kQ) and choose Wick. To play on your own hardware or emulator, build `build/wick-knight.gbc` below.
 
 | Action | Default buttons | Keyboard |
 | :--- | :--- | :--- |
