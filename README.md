@@ -2,7 +2,7 @@
 
 You're a candle in a black suit. Fight through the dark, light the four Great Lamps and hunt down the Snuffer. Land slashes to build glow, then spend it on shots or healing. Your flame shows how much health you have left.
 
-Wick is an **unfinished action roguelike** for Game Boy Color and the ModRetro Chromatic, written in [Blood](https://github.com/anomalyco/blood).
+Wick is an action roguelike for Game Boy Color and the ModRetro Chromatic, written in [Blood](https://github.com/anomalyco/blood).
 
 ![Wick slashes through a swarm above a bell](art/shot-full-view.png)
 

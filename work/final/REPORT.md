@@ -32,31 +32,31 @@ Each boss gets 20 attempts, ten per orientation. The fixture sets up a boss aren
 
 Hits per attempt count damaging events across wins and losses, before healing. Relighting masks can bring the count above six. Unanswered swings cross a visible boss part's bounds without damage or a parry. These are controller results. Human difficulty may differ.
 
-## Rehearsal on 99268d0
+## Final run on b4673b8
 
-Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `b351d15271b5d413ac3b272733dcf6df0dc834806ffe5910c56c7a11c5e6fbee`.
+Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `086aab15f8af800825cd668219f6e935bf7ae5b529241b81a876adf27d484fcb`.
 
-The full gate passed all seven points in 952 seconds with three emulator workers, including the build, recording and independent replays. No reproducible game fault surfaced. The initial bank-fit test timed out at 30 seconds on the shared host. It now has a 180-second limit. All 72 Blood tests passed.
+The full gate passed all seven points in 574 seconds with five emulator workers, including the build, recording and independent replays.
 
 | Point | Evidence |
 | --- | --- |
-| 1. Contents | Three wins, all areas and abilities, nine blades, nine guns including Moth swarm and Dawn Bow, nine oils, six mirror choices and 18 pages. Passed 137 engine, 30 bow, 16 fists and 42 throw proofs. |
-| 2. Reachability | 100 rooms, 192 orientations, plus 96 orientations with the reward positions read from the ROM. |
+| 1. Contents | Three wins, all areas and abilities, nine blades, nine guns including Moth swarm and Dawn Bow, nine oils, six mirror choices and 18 pages. Passed 137 engine and 30 bow proofs, the fists and throw proofs, 72 Blood tests and 2,557 bank calls. |
+| 2. Reachability | 100 rooms, 192 orientations, plus the reward positions read from the ROM for 96 rooms and their mirrors. |
 | 3. Generation | 10,000 seeds, 50,000 bosses, 40,000 forks, 60,000 side visits and at least two distinct offers per area. All 26,240 PyBoy comparison calls agreed. |
-| 4. Saves and restarts | 253 cold boots over 176 campaign visits. Another 26 boots on the five death routes. Control returned in 91 frames in each area. The separate fixture covered 56 doors, 57 boots and 712 interrupted save prefixes and boundaries. |
-| 5. Speed | Zero dropped updates over 155,592 measured frames. Longest sprite loss was two frames. The busiest rooms selected were 4, 22, 37, 53 and 78. No combat gaps in the winning tapes. |
-| 6. Bosses | 28 scripted wins, 20 using openings alone. No missing warnings. The shortest warning was 26 frames. The Worm's openings lasted 90 frames, up to nine seconds apart. |
+| 4. Saves and restarts | 252 cold boots over 174 campaign visits. Another 26 boots on the five death routes. Control returned within 91 frames in each area. The separate fixture covered 56 doors, 57 boots and 712 interrupted save prefixes and boundaries. |
+| 5. Speed | Zero dropped updates over 653,400 measured frames, covering 4,225 moments in every room with a fight. Longest sprite loss was two frames. No combat gaps in the winning tapes. |
+| 6. Bosses | Every boss beaten, and beaten again using openings alone. No missing warnings. |
 | 7. Old games | Both expected SHA-256 hashes matched. Wickfall matched all 73,000 frames on eight tapes. |
 
-| Blade | Title wait | Seed | Attempts | Frames through return to Crossing | Visits | Worm fight | Worm hits taken |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
-| Pin alone | 90 | 85cd | 1 | 46,757 | 58 | 1,903 frames | 0 |
-| Thorn whip | 91 | 34cd | 1 | 45,968 | 60 | 2,244 frames | 0 |
-| Bell hammer | 98 | 33cd | 1 | 45,581 | 58 | 2,660 frames | 0 |
+| Blade | Title wait | Seed | Attempts | Frames through return to Crossing | Visits |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Pin alone | 93 | 84cd | 2 | 45,096 | 58 |
+| Thorn whip | 97 | 85cd | 3 | 45,943 | 58 |
+| Bell hammer | 116 | 15cd | 7 | 43,810 | 58 |
 
-All three started with the Pin. The whip and hammer came from their bosses. The Pin tape used the Pin for all 1,317 swings and never fired a gun by input. The game automatically fires on a finisher, which happened 41 times. The other tapes logged 719 whip swings and 393 hammer swings.
+All three started with the Pin. The whip and hammer came from their bosses. The Pin tape used the Pin for all 1,253 swings and never fired a gun by input. The game fires by itself on a finisher, which happened 26 times. The other tapes logged 771 whip swings and 449 hammer swings.
 
-None of these three routes died. While choosing routes, start 92 died on spikes in Clock Teeth (20) and start 95 died to a hopper in Drowned Stair (45). Start 93 won with the hammer but repeated the Pin seed. The earlier player missed the wings in Dry Fountain (44) by walking into the stone above them. The player now drops through the nearby shelf first. The controller reads game state, so these results say little about human difficulty.
+None of the winning routes died. Discarded attempts died five times in room 80 and twice in room 20. The controller reads game state, so these results say little about human difficulty.
 
 ## What the checks cover
 
