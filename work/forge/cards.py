@@ -17,12 +17,12 @@ from pages import (
     visit,
     weapon,
 )
-from proofs import LAMP, LAMPS, SMOKE, WEAPON, G, beat, die, node_of, ram, rootwell
+from proofs import BLADES, LAMP, LAMPS, SMOKE, WEAPON, G, beat, die, node_of, ram, rootwell
 
 
 def deal(w, third=False, bits=0, level=1):
     g = rest()
-    hand = "blade" if w < 8 else "ember"
+    hand = "blade" if w in BLADES else "ember"
     g.w(hand, w)
     g.w("run_step", 2)
     g.w("run_seed", 2)
@@ -31,7 +31,7 @@ def deal(w, third=False, bits=0, level=1):
     g.w(f"run_{hand}_level", level)
     g.w("marks_due", 1)
     visit(g, 3)
-    if w >= 8:
+    if w not in BLADES:
         turn(g, "right")
     tap(g, "a")
     shot(g, TEMPER)
@@ -40,9 +40,9 @@ def deal(w, third=False, bits=0, level=1):
 
 def check():
     for w, name in (
-        (0, "WAVE"),
-        (6, "QUAKE"),
-        (8, "FORK"),
+        (0, "WAVE"), (1, "SEW"), (2, "FUSE"), (3, "SNIP"), (4, "PAIR"), (5, "BRIAR"),
+        (6, "QUAKE"), (7, "TOSS"), (17, "RISE"), (8, "FORK"),
+
         (9, "BANK"),
         (10, "POOL"),
         (11, "REEL"),
@@ -61,7 +61,7 @@ def check():
             alignment(g, TEMPER, name)
             tap(g, "a", 16)
             shot(g, None)
-            key = "run_blade" if w < 8 else "run_ember"
+            key = "run_blade" if w in BLADES else "run_ember"
             assert g.r(key + "_level") == 128 + min(5, level + 1)
             assert g.r(key + "_temper") == bits and not g.r("run_forge_open")
             image = ram(g)
@@ -87,7 +87,7 @@ def check():
         finish(g)
     assert max(stacks) <= 24
     print(
-        "All ten cards, third choice, two occupied pips, no doubles, bow excluded, reboot, stack",
+        "All move cards, third choice, two occupied pips, no doubles, bow excluded, reboot, stack",
         max(stacks),
     )
 

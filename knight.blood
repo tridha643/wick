@@ -10519,6 +10519,9 @@ priv fn emit_pictures(mut p: pepper.sm83.Asm) {
 /// What his hands hold, beside its tables. `arm_pose` comes here when no stroke is in view.
 priv fn emit_held(mut p: pepper.sm83.Asm) {
     p.label("draw_held")
+    p.load("forge_age")
+    p.cp(128)
+    p.ret_if(.NC)
     p.load("arm_flash")
     p.test_a()
     p.when(.NZ) { p =>
@@ -10591,6 +10594,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.store_at("body", 14)
     p.load("gun_aim")
     p.store_at("body", 15)
+    pepper.knight_smith.draw(mut p)
     call_far(mut p, "arm_pose")
     p.assign("arm_body", "oam_i")
     p.load("boss_phase")
@@ -11849,6 +11853,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.op([0xF0, 0x44])
         p.cp(EFFECTS_BY)
         p.jump_if(.NC, "drawn_all")
+        // Leave room for the end of a frame with a second blade on it.
+        p.cp(EFFECTS_BY - 6)
+        p.when(.NC) { p => p.load("forge_age"); p.cp(128); p.jump_if(.NC, "drawn_all") }
         p.call("draw_back")
         p.call("draw_fx")
         p.load("kick_left")
@@ -12110,7 +12117,8 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.jump_if(.NZ, "draw_others_loop")
     p.load("arm_count")
     p.cp(3)
-    p.ret_if(.C)
+    // A second blade takes as many places as another creature.
+    p.when(.C) { p => p.load("forge_age"); p.cp(128); p.ret_if(.C) }
     p.load("boss_phase")
     p.test_a()
     p.ret_if(.NZ)
@@ -13443,6 +13451,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_forge_fx.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_forge_guns.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_smith.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

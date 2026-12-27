@@ -236,17 +236,12 @@ Choose either hand. Its **+** card replaces the second temper. The cabinet still
 | Halo | TWO RINGS | One ring orbits close while the other sweeps out and back. |
 | Drain jet | FORK THE STREAM | A second stream shoots diagonally up above the first. |
 | Moth swarm | ORBIT THEN DIVE | Four moths whirl around you. Release fire to send them diving together. |
-
-The other seven blade moves are designs for the next pass.
-
-| Weapon | Card line | What changes |
-|---|---|---|
 | Twin needles | STITCH BOTH SIDES | Each stab also sews a creature behind you into the final pull. |
 | Match spear | PLANT A FUSE | Each thrust leaves a burning match. The third lights them all. |
 | Scissors | CUT ON THE RETURN | The blades fly open past the target and snip shut on the way back. |
 | Fishhook | REEL IN A PAIR | A second hook catches the next creature in line. |
 | Thorn whip | THORNS GROW UP | A thicket springs straight up from the tip. |
-| Snuffer's cap | TOSS THE CAP | The cap spins ahead, then falls to snuff the first creature under it. |
+| Snuffer's cap | TOSS THE CAP | The cap spins ahead, then falls to snuff creatures under it. |
 | Wax fists | PUNCH THEM SKYWARD | The last punch scoops the pack up into the air. |
 
 **Fork signs.** Start with weapon or wax. Oil, forge and chandler join as you progress. Each fork offers two different rewards.

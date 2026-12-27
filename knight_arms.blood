@@ -309,7 +309,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.store("marks_due")
         p.op([0xAF])
         for i in 0..12u64 { p.store_at("arm_drag",i) }
-        for name in ["pull","burst_age","sewn","boss_sewn"] { p.store(name) }
+        for name in ["pull","burst_age","sewn","boss_sewn","forge_age","fuse_one","fuse_two"] { p.store(name) }
         p.ret()
     }
     p.sub(pepper.knight_weapons.SPARK_EMBER)
@@ -503,7 +503,26 @@ fn draw_strokes(mut p: pepper.sm83.Asm) {
     p.label("arm_picture")
     p.addr(0x01,"pictures",12)
     p.set("p_tile",pepper.knight_art.HERO_TILES[2])
-    p.call("show_picture")
+    p.call("read_picture")
+    // In a late ambush arm_yields would erase the tail immediately. Only draw the firm edge.
+    let whole = p.fresh()
+    p.op([0xF0,0x44])
+    p.cp(YIELDS_BY)
+    p.jump_if(.C,whole)
+    p.load("arm_count")
+    p.cp(3)
+    p.jump_if(.C,whole)
+    p.load("run_blade_level")
+    p.cp(128)
+    p.jump_if(.C,whole)
+    p.load("arm_arc")
+    p.cp(LUNGE_ROWS)
+    p.jump_if(.NC,whole)
+    p.op([0x78])
+    p.cp(3)
+    p.when(.NC) { p => p.op([0x06,2]) }
+    p.label(whole)
+    p.call("picture_from")
     // Kicks use the same tiles.
     p.set("kick_left",0)
     p.ret()
@@ -2465,6 +2484,11 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.ret_if(.Z)
+    // The second blade is above the crowded line. Keep its whole edge ahead of the bodies.
+    p.load("forge_age")
+    p.cp(128)
+    p.load("smith_keep")
+    p.jump_if(.NC,"arm_remainder")
     p.load("throws_n")
     p.test_a()
     p.load("pw_front")
@@ -2489,6 +2513,7 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
             p.when(.NC) { p => p.op([0x79]) }
         }
     }
+    p.label("arm_remainder")
     p.op([0x4F])
     p.load("arm_body")
     p.op([0x91])
@@ -2528,15 +2553,22 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.op([0x95,0x47])
     p.call("match_moves")
     p.op([0xC1,0x21,0x30,0xCF])
-    // B bytes from HL to DE, four at a time.
+    // B bytes from HL to DE. A second edge often fills OAM. Copy four sprites
+    // per loop, entering partway for the first group. B counts bytes minus one.
     p.label("match_moves")
     p.op([0x78,0xB7])
     p.ret_if(.Z)
-    let on = p.fresh()
-    p.label(on)
-    for _ in 0..4u64 { p.op([0x2A,0x12,0x1C]) }
-    p.op([0x78,0xD6,4,0x47])
-    p.jump_if(.NZ,on)
+    p.op([0x05,0x78,0xE6,12])
+    p.jump_if(.Z,"move_last_1")
+    p.cp(8)
+    p.jump_if(.C,"move_last_2")
+    p.jump_if(.Z,"move_last_3")
+    for n in 0..4u64 {
+        p.label("move_last_${4-n}")
+        for _ in 0..4u64 { p.op([0x2A,0x12,0x1C]) }
+    }
+    p.op([0x78,0xD6,16,0x47])
+    p.jump_if(.NC,"move_last_4")
     p.ret()
 }
 
@@ -2548,6 +2580,10 @@ pub fn floor(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.Z) { p =>
+        p.load("fuse_one")
+        p.hl("fuse_two")
+        p.op([0xB6])
+        p.when(.NZ) { p => pepper.knight.call_far(mut p,"smith_flames") }
         p.load("shake")
         p.cp(BLAST_SHAKE/2)
         p.when(.Z) { p => p.set("shake_by",1) }
@@ -2714,6 +2750,9 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     // two-line bands, conservatively rounding outwards. In a full ambush the PPU
     // already enforces the same first-ten rule. Never delay VBlank to repeat it.
     p.label("arm_lines")
+    p.load("forge_age")
+    p.cp(128)
+    p.ret_if(.NC)
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.ret_if(.Z)

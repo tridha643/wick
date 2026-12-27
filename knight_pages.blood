@@ -2771,7 +2771,7 @@ fn choices(mut p: pepper.sm83.Asm) {
     p.ret_if(.NZ)
     p.load("pg_temp")
     p.cp(25)
-    p.ret_if(.NC)
+    p.when(.NC) { p => p.cp(EXTRA_WORDS); p.ret_if(.C) }
     p.set("pg_color",VALUE)
     p.ret()
     p.label("pg_deal")
@@ -2790,8 +2790,10 @@ fn choices(mut p: pepper.sm83.Asm) {
     p.load("pg_item")
     p.jump_if(.C,"pg_offer_line")
     text(mut p,15,12,LABEL,"MOVE")
+    // The fists are word 42 on the shelf but still weapon 17 in the forge table.
     p.load("pg_item")
-
+    p.cp(EXTRA_WORDS)
+    p.when(.NC) { p => p.sub(EXTRA_WORDS-RACK.to_u8()) }
     p.de("forge_words")
     p.call("pg_index_word")
     word(mut p,0x11,FRAME_A)

@@ -749,6 +749,16 @@ fn moves(mut p: pepper.sm83.Asm) {
             ld [m_knock],a
             ret
         .throws:
+            ld a,[run_blade_level]
+            bit 7,a
+            jp z,.plain_throw
+            ld a,[k_traits]
+            and $HEAVY
+            ret nz
+            clr m_knock
+            ld b,12
+            jp .up
+        .plain_throw:
             ld b,${128 + HOPS}
         .lifts:
             ld a,[k_traits]
@@ -1103,6 +1113,7 @@ fn looks(mut p: pepper.sm83.Asm) {
             jp z,.quiet
             clr kick_left
         .quiet:
+            call .rise
             ld a,b
             push af
             call .front
@@ -1110,14 +1121,49 @@ fn looks(mut p: pepper.sm83.Asm) {
             ; Both halves of the great fist go in front.
             cp $HALVES
             jp c,.flip
-            ld a,[fi_back]
             ld de,0
+            call .rise
+            ld a,[fi_back]
             call fists_palm
             ld a,255
             ld [fi_back],a
         .flip:
             ld a,[p_flip]
             ld [fi_flip],a
+            ret
+
+        ; Both halves of the great fist follow the pack up, leaving room for feet on a crowded line.
+        .rise:
+            ld a,[forge_age]
+            cp 130
+            jp nc,.scoop
+            ; Keep the first jab after a launch up at the height of a falling body.
+            ld a,[fi_any]
+            or a
+            ret z
+            ld a,[fi_move]
+            or a
+            ret nz
+            ld a,[run_blade_level]
+            bit 7,a
+            ret z
+            ld a,e
+            sub 6
+            ld e,a
+            ret
+        .scoop:
+            sub 129
+            cp 5
+            jp c,.lifting
+            cpl
+            add 11
+        .lifting:
+            add a
+            add a
+            cpl
+            inc a
+            add e
+            ld e,a
             ret
 
         ; A = the frame of its move to show.
@@ -1275,6 +1321,9 @@ fn looks(mut p: pepper.sm83.Asm) {
         .stands:
             ld a,[fi_flip]
             ld [p_flip],a
+            ld a,[forge_age]
+            bit 7,a
+            jp nz,fists_other
             ld a,[fi_stroke]
             cp 255
             jp z,fists_other

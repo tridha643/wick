@@ -1,11 +1,11 @@
 """Real pickup, swing, single target and pack. All at level I, 60 LCD frames/sec."""
 
-from arms import BANK, BRUTE, SYM, WEAPON, F, Q, arena
+from arms import BANK, BLADES, BRUTE, SYM, WEAPON, F, Q, arena
 
 
 def armed(weapon, forged, face=0):
     g = arena(x=72)
-    hand = "blade" if weapon < 8 else "ember"
+    hand = "blade" if weapon in BLADES else "ember"
     g.put(0, WEAPON, 72, 80, weapon)
     g.q.append((0xDD02, 129 if forged else 1))
     g.step(3)
@@ -42,7 +42,7 @@ def swing(weapon, forged, face=0):
         g.w("chain_wait", 24)
         g.w("cut_next", 2)
     g.step()
-    g.hold("a" if weapon < 8 else "b")
+    g.hold("a" if weapon in BLADES else "b")
     for f in range(36):
         if f == 3:
             g.hold()
@@ -85,7 +85,7 @@ def bench(weapon, forged, offsets, real=False):
             }.items():
                 if not real or k != "state":
                     g.a(i, k, v)
-        if weapon < 8:
+        if weapon in BLADES:
             g.hold("a") if not f % 2 else g.hold()
         else:
             g.hold("b") if weapon != 15 or f % 12 < 4 else g.hold()

@@ -6,7 +6,14 @@ pub const MOVE: u8 = 128
 pub const LEVEL: u8 = 127
 pub const CARD: u8 = 8
 
-pub const MOVES: [(u8,str,str,str); 10] = [
+pub const MOVES: [(u8,str,str,str); 17] = [
+    (pepper.knight_weapons.NEEDLES,"SEW","STITCH BOTH SIDES","NEEDLES"),
+    (pepper.knight_weapons.MATCH,"FUSE","PLANT A FUSE","MATCH"),
+    (pepper.knight_weapons.SCISSORS,"SNIP","CUT ON THE RETURN","SHEARS"),
+    (pepper.knight_weapons.HOOK,"PAIR","REEL IN A PAIR","HOOK"),
+    (pepper.knight_weapons.WHIP,"BRIAR","THORNS GROW UP","WHIP"),
+    (pepper.knight_weapons.CAP,"TOSS","TOSS THE CAP","CAP"),
+    (pepper.knight_fists.FISTS,"RISE","PUNCH THEM SKYWARD","FISTS"),
     (pepper.knight_weapons.PIN,"WAVE","LAST CUT FLIES","PIN"),
     (pepper.knight_weapons.HAMMER,"QUAKE","SLAM BOTH WAYS","HAMMER"),
     (pepper.knight_weapons.SPARK_EMBER,"FORK","JUMPS TO ONE MORE","SPARK"),
@@ -105,8 +112,10 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.place("forge_arc",0xC0FC)
     p.place("forge_arc_x",0xC0FD)
     p.place("forge_arc_y",0xC0FE)
+    p.label("forge_swing")
+    pepper.knight_smith.swing(mut p)
     pepper.knight_run.code(mut p, "
-        forge_swing:
+        forge_ground:
             ld a,[cut]
             or a
             jp z,.done
@@ -226,6 +235,8 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     // Test only creatures and boss parts. No remote parries, mine bats or toy activations.
     pepper.knight_run.code(mut p, "
         forge_front:
+            bit 7,a
+            jp nz,smith_front
             ld a,[hit_on]
             or a
             call nz,overlaps_hit
@@ -274,7 +285,10 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             cp c
             ret
     ")
+    pepper.knight_smith.front(mut p)
     p.label("forge_draw")
+    p.cp(128)
+    p.ret_if(.NC)
     p.hl("forge_crest")
     p.bank_of("forge_crest")
     p.jump("far")
