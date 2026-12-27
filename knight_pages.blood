@@ -1914,19 +1914,18 @@ fn inputs(mut p: pepper.sm83.Asm) {
     p.jump("pg_redraw")
 
     p.data("pg_stocks",[1,2,4,8,16])
-    // A cycles only the nights already won, and only before leaving the Crossing.
+    // Ask the run for the next night. At the coldest available one, wrap to Normal.
     p.label("pg_night")
     p.load("run_area")
     p.test_a()
     p.jump_if(.NZ,"pg_idle")
-    p.load("run_nights")
-    p.test_a()
-    p.jump_if(.Z,"pg_idle")
     p.load("run_night")
-    p.cp_var("run_nights")
-    p.when_else(.C,{ p => p.op([0x3C]) },{ p => p.a(0) })
+    p.op([0x3C])
     p.call("pg_set_night")
-    p.jump_if(.NC,"pg_idle")
+    p.when(.NC) { p =>
+        p.a(0)
+        p.call("pg_set_night")
+    }
     p.call("pg_save")
     sound(mut p,"choose")
     p.jump("pg_redraw")
@@ -2500,21 +2499,17 @@ fn chart(mut p: pepper.sm83.Asm) {
     p.load("run_area")
     p.test_a()
     p.when(.Z) { p =>
-        p.load("run_nights")
+        copy(mut p,"ui_keys",0,PICS+68*16,1)
+        p.a(196)
+        cell(mut p,RIGHT,12,2)
+        p.load("run_night")
         p.test_a()
-        p.when(.NZ) { p =>
-            copy(mut p,"ui_keys",0,PICS+68*16,1)
-            p.a(196)
-            cell(mut p,RIGHT,12,2)
+        p.when_else(.Z,{ p => text(mut p,LEFT,12,1,"NORMAL NIGHT") },{ p =>
+            text(mut p,LEFT,12,1,"COLDER NIGHT")
             p.load("run_night")
-            p.test_a()
-            p.when_else(.Z,{ p => text(mut p,LEFT,12,1,"NORMAL NIGHT") },{ p =>
-                text(mut p,LEFT,12,1,"COLDER NIGHT")
-                p.load("run_night")
-                p.add(1)
-                cell(mut p,14,12,1)
-            })
-        }
+            p.add(1)
+            cell(mut p,14,12,1)
+        })
     }
     let areas = ["crossing","rootwell","belfry","cistern","mothwood","the_hall"]
     for i in 0..areas.len() {

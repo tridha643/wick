@@ -741,6 +741,11 @@ def maps():
         art_match(g,'map_crossing.png',(0,104,160,144))
         assert line(g,16)[9:19]=='BANK _0060' and line(g,14)[15:19]=='0000'
         assert not line(g,5)[3*count:].strip()
+        assert 'NORMAL NIGHT' in line(g,12) and not read(g,'run_nights')
+        tap(g,'a')
+        assert 'COLDER NIGHT 1' in line(g,12) and read(g,'run_night')==1
+        tap(g,'a')
+        assert 'NORMAL NIGHT' in line(g,12) and not read(g,'run_night')
         tap(g,'b')
         finish(g)
     for area in range(1,6):

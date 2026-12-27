@@ -21,7 +21,7 @@ Glow ties it together: slashes earn it, shots and healing spend it. So the way o
 3. After either, the way to **Mothwood** (Flare) opens. Its main path needs only the air dash.
 4. The **entrance to Snuffer's Hall** appears after all four area bosses fall. Each victory lights that area’s Great Lamp automatically. Lamps stay lit between runs. If one is still dark, the rest room after Mothwood offers the missing area instead, so a superb first run can still go all the way.
 5. Each victory also opens a shortcut to that area from the Crossing.
-6. Beating the Snuffer rolls the ending and unlocks **Colder nights** 1 to 3: tougher creatures in earlier areas, less healing, better weapons. Beat the coldest available night to open the next. Press A on the Crossing map to cycle through unlocked nights.
+6. Start on Normal. Press A on the Crossing map to cycle through available nights. **Colder night 1** is available from the first run. Colder nights bring tougher creatures, less healing and better weapons. Beat the Snuffer on night 1 to open night 2 and on night 2 to open night 3. Every win rolls the ending.
 So a normal player needs several runs, and every run leaves something behind: a lamp, an ability, a weapon in the pool or banked wax.
 
 ## A run is a chain of nodes

@@ -4108,10 +4108,15 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
             ld a,[run_area]
             or a
             jp nz,rx_no
+            ; Normal and the first Colder night are always available.
+            ld a,b
+            cp 2
+            jp c,.set
             ld a,[run_nights]
             cp b
             jp c,rx_no
             ld a,b
+        .set:
             ld [run_night],a
             call rx_look
             scf
@@ -4260,7 +4265,7 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             ld a,e
             jp rx_pay.split
 
-        ; The Snuffer is out. Opens the next Colder night, banks the purse, and from now on everything has been met.
+        ; The Snuffer is out. Banks the purse and from now on everything has been met.
         rx_win:
             ; Dawn replaces the normal boss payout. Bank the wax and unlock the cap for future runs.
             ld a,$WAX_BOSS
@@ -4277,12 +4282,15 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             dec [hl]
         .won:
             ld a,[run_night]
+            ; Keep the victory credit for Normal, even though night 1
+            ; is free. Beating night 1 first must lead straight to 2.
             ld hl,run_nights
             cp [hl]
-            jp nz,.opened
+            jp c,.opened
             cp 3
-            jp z,.opened
-            inc [hl]
+            jp nc,.opened
+            inc a
+            ld [hl],a
         .opened:
             ; The Hall has no rest room, so its points are paid for here.
             call rx_exchange
@@ -4482,7 +4490,7 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
             inc b
             inc b
         .nights:
-            ; Three for each Colder night opened.
+            ; Three for each step won, including Normal.
             ld a,[run_nights]
             ld c,a
             add a
