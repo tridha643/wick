@@ -41,14 +41,17 @@ const CHARRED: u8 = 200
 const MATCH_ARCS: u8 = 30
 const MATCH_FRAMES: u8 = 24
 
-/// A strike out of a dash. It lasts as long as the dash does, however long that is, and then four frames more. `row` is
-/// the first of its four pictures in `weapon_arcs`: two while he's driven along, two for the stop. `begins` runs once.
+/// A strike out of a dash. `row` is its first picture in `weapon_arcs` or the blade's own table.
+/// `begins` runs once. The dash clock decides when the stroke ends and the follow-through begins.
 /// It takes the place of the next stroke in the chain, never the last one. A blade that isn't here slashes as ever.
 struct Lunge { blade: u8, row: u8, begins: str }
-const LUNGES: [Lunge; 3] = [
+const LUNGES: [Lunge; 6] = [
     Lunge { blade: pepper.knight_weapons.MATCH, row: LUNGE_ROWS, begins: "match_charges" },
     Lunge { blade: pepper.knight_weapons.NEEDLES, row: NEEDLE_LUNGE, begins: "needles_charge" },
     Lunge { blade: pepper.knight_fists.FISTS, row: 134, begins: "fists_leaps" },
+    Lunge { blade: pepper.knight_weapons.WHIP, row: pepper.knight_sweep.FIRST, begins: "sweep_start" },
+    Lunge { blade: pepper.knight_weapons.HAMMER, row: pepper.knight_sweep.BELL, begins: "sweep_start" },
+    Lunge { blade: pepper.knight_weapons.CAP, row: pepper.knight_sweep.RIM, begins: "sweep_start" },
 ]
 /// The first row of `weapon_arcs` that is part of a lunge, and the first after the last.
 const LUNGE_ROWS: u8 = 130
@@ -448,6 +451,7 @@ pub fn strokes(mut p: pepper.sm83.Asm) {
     let first = p.rom.len()
     pepper.knight_weapons.stroke_tables(mut p)
     colours(mut p, first, pepper.knight_rooms.place(p,"weapon_arcs"))
+    pepper.knight_sweep.rows(mut p)
     p.label("strokes_end")
     // Kicks, flashes and strokes take turns at one place in `pictures`, which knows a row by its address alone, whatever its bank.
     // The fists' come after them all.
@@ -567,7 +571,15 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     }
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
-    p.jump_if(.NC,"draw_lunge")
+    p.when(.NC) { p =>
+        p.cp(pepper.knight_sweep.FIRST)
+        p.jump_if(.C,"draw_lunge")
+        p.load("cut")
+        p.cp(6)
+        p.jump_if(.NC,"draw_held")
+        pepper.knight.call_far(mut p,"sweep_draw")
+        p.ret()
+    }
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_pose")
@@ -745,6 +757,8 @@ pub fn lunge_pose(mut p: pepper.sm83.Asm) {
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
     p.jump_if(.C,none)
+    p.cp(pepper.knight_sweep.FIRST)
+    p.when(.NC) { p => pepper.knight_sweep.pose(mut p) }
     p.cp(NEEDLE_LUNGE)
     p.when_else(.Z,{ p => driven(mut p,"needles_dash","needles_skid") },{ p => driven(mut p,"lunge","brace") })
     p.label(none)
@@ -928,6 +942,7 @@ pub fn combat(mut p: pepper.sm83.Asm) {
         }
     }
 
+    pepper.knight_sweep.moves(mut p)
     // C blade, B step. Resolve once. The air pair launches without a windup.
     p.label("arms_start")
     p.load("arm_arc")
@@ -1010,6 +1025,8 @@ pub fn combat(mut p: pepper.sm83.Asm) {
         p.op([row])
     }
     p.label("arm_lunges")
+    p.cp(pepper.knight_sweep.FIRST)
+    p.when(.NC) { p => p.set("arm_mark",CUT_MARK | MARK_LEVEL) }
     p.a(0)
     p.store("arm_delay")
     p.store("step_in")
@@ -1070,6 +1087,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
             }
         }
     }
+    p.load("arm_arc")
+    p.cp(pepper.knight_sweep.FIRST)
+    p.jump_if(.NC,"sweep_active")
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_active"); p.ret() }
@@ -1097,7 +1117,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     })
     p.op([0x69,0x26,0,0x29,0x29])
     p.de("arm_bounds")
-    p.op([0x19,0x46,0x23,0x4E,0x23])
+    p.op([0x19])
+    p.label("arms_bounds")
+    p.op([0x46,0x23,0x4E,0x23])
     p.load("cut_face")
     p.test_a()
     p.when(.NZ) { p => p.op([0x3E,16,0x90,0x91,0x47]) }
@@ -2714,6 +2736,8 @@ pub fn lines(mut p: pepper.sm83.Asm) {
 fn contact(mut p: pepper.sm83.Asm) {
     // Query on the actor before shove changes its state. A crowd can contain both
     // backs and fronts, or both the tip and the shaft of one stroke.
+    pepper.knight_sweep.shove(mut p)
+    pepper.knight_sweep.scoop(mut p)
     p.label("arm_contact")
     p.load("blade")
     p.cp(pepper.knight_weapons.NEEDLES)
@@ -2729,7 +2753,14 @@ fn contact(mut p: pepper.sm83.Asm) {
     p.ret_if(.NZ)
     p.load("cut_crit")
     p.test_a()
-    p.ret_if(.Z)
+    p.when(.Z) { p =>
+        p.load("arm_arc")
+        p.cp(pepper.knight_sweep.FIRST)
+        p.ret_if(.C)
+        p.call("sweep_weak")
+        p.ret_if(.Z)
+        p.store("cut_crit")
+    }
     p.set("m_hits",1)
     p.ret()
 
@@ -2860,6 +2891,9 @@ fn contact(mut p: pepper.sm83.Asm) {
     // Light creatures are reeled in only as far as the second stroke. Tough ones
     // stay put, stunned. A follow-up spends only this target's mark.
     p.label("arm_shove")
+    p.load("arm_arc")
+    p.cp(pepper.knight_sweep.FIRST)
+    p.jump_if(.NC,"sweep_shove")
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_shove")

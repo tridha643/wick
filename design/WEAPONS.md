@@ -37,6 +37,9 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Blade | Out of a dash |
 |---|---|
 | Match spear | he drives the burning match ahead of him like a lance. Ordinary creatures ride along on it and end up together in front of the next thrust; heavy ones are run through. The floor behind him burns |
+| Thorn whip | spins in a ring, hitting once on either side. The outer third on both sides is critical |
+| Bell hammer | scrapes behind him, then slams on the last step. A 29-frame stun leaves time for a critical swing |
+| Snuffer's cap | sweeps low, snuffing light creatures with at most two ordinary hits left. The usual under-half rule still applies |
 
 ## What each gun looks like
 Looks only: `knight_shots.blood` reads the shots and never changes them. The art is in `work/art/draw/guns.py`. Every gun kicks in its own way, and only one gun's sprites are in video memory at a time.
