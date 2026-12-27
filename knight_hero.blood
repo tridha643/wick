@@ -13718,10 +13718,10 @@ fn animations() -> Vec<Animation> {
         Animation { name: "lunge", mood: "streak", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("thrust_2", 3), ("thrust_3", 3)] },
         Animation { name: "brace", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("skid_1", 3), ("skid_2", 3), ("settle", 8)] },
         // The wax fists'. `MOVES` in work/art/draw/wax_fists.py keeps time with these.
-        Animation { name: "fist_left", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("quick_3", 2), ("thrust_2", 6), ("quick_4", 8)] },
+        Animation { name: "fist_left", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("quick_3", 2), ("through", 6), ("quick_4", 8)] },
         Animation { name: "fist_right", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("settle", 2), ("thrust_2", 3), ("thrust_3", 3), ("quick_4", 8)] },
         Animation { name: "fist_big", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("thrust_1", 8), ("thrust_2", 6), ("thrust_3", 4), ("quick_4", 10)] },
-        Animation { name: "fist_up", mood: "rise", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("coil", 2), ("up_1", 3), ("up_2", 9)] },
+        Animation { name: "fist_up", mood: "rise", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("coil", 2), ("up_1", 12)] },
         Animation { name: "fist_down", mood: "plunge", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("air_a1", 2), ("down_2", 12)] },
         Animation { name: "fist_floor", mood: "splash", loops: false, arc: NONE, strike: 0, kick: 15, steps: [("slam_3", 10)] },
         Animation { name: "fist_rocket", mood: "streak", loops: true, arc: NONE, strike: 0, kick: NONE, steps: [("dash_3", 2), ("dash_4", 2)] },

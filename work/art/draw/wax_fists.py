@@ -129,7 +129,7 @@ def wire(p, x0, x1, y, k):
 def wake(p, x, y, n, k):
     """Streaks behind a flying fist."""
     for i, (dy, l) in enumerate(((-9, 22), (8, 26), (-5, 12), (5, 15))[:n]):
-        p.streak(int(x - 10 - l + (k * 5 + i * 3) % 7), int(x - 10), int(y + dy), 3 if i % 2 == k % 2 else 2)
+        p.streak(max(9, int(x - 10 - l + (k * 5 + i * 3) % 7)), int(x - 10), int(y + dy), 3 if i % 2 == k % 2 else 2)
     return p
 
 def big(k):
@@ -138,25 +138,25 @@ def big(k):
     if k < 2:
         sweep(p, 2, -21, 40, (-97, -84)[k], (2, 2)[k], (18, 9)[k], ry=22, streaks=0); q = huge(Pic(), 36 + k, -14).wood; m = q > 0; p.fire[m] = 0
         m &= X < 24 + k; p.wood[m] = q[m]
-    else: sweep(p, 2, -21, 40, -70, 10, 4, ry=22, streaks=0); arm(p, 33, LOW, 0, 2)
+    else: sweep(p, 2, -21, 40, -70, 10, 4, ry=22, streaks=0); arm(p, 33, -11, 0, 2)
     return p
 STROKES = {
     'LEFT_1': lambda: arm(sweep(Pic(), 6, -20, 28, 140, -4, 9, ry=20, streaks=0), 28, HIGH, 0, 1),
     'LEFT_2': lambda: arm(sweep(Pic(), 6, -20, 28, 80, -4, 5, ry=20, streaks=0), 28, HIGH, 0, 1),
-    'RIGHT_1': lambda: arm(sweep(Pic(), 5, -14, 30, -84, -18, 9, ry=24, streaks=0), 28, LOW, 0, 1),
-    'RIGHT_2': lambda: arm(sweep(Pic(), 5, -14, 30, -62, -18, 5, ry=24, streaks=0), 28, LOW, 0, 1),
+    'RIGHT_1': lambda: arm(sweep(Pic(), 5, -14, 30, -84, -18, 9, ry=24, streaks=0), 28, -10, 0, 1),
+    'RIGHT_2': lambda: arm(sweep(Pic(), 5, -14, 30, -62, -18, 5, ry=24, streaks=0), 28, -10, 0, 1),
     'BIG_1': lambda: big(0), 'BIG_2': lambda: big(1), 'BIG_3': lambda: big(2),
     'UP_1': lambda: arm(sweep(Pic(), -2, -19, 25, 52, -72, 11, ry=36, streaks=0), 7, -44, -90, 2),
     'UP_2': lambda: arm(sweep(Pic(), -2, -24, 25, 10, -72, 5, ry=28, streaks=0), 7, -44, -90, 2),
     'UP_3': lambda: arm(Pic(), 7, -40, -90, 1),
-    'DOWN_1': lambda: arm(sweep(Pic(), -3, -14, 22, -105, 62, 8, ry=22), 4, 4, 90, 1),
+    'DOWN_1': lambda: arm(sweep(Pic(), -3, -14, 22, -105, 62, 8, ry=22), 4, 0, 90, 1),
     'FALL_1': lambda: fall(0), 'FALL_2': lambda: fall(1),
-    'WIRE_1': lambda: wake(wire(Pic(), 12, 30, -11, 0), 42, -11, 4, 0), 'WIRE_2': lambda: wake(wire(Pic(), 12, 30, -11, 1), 42, -11, 4, 1),
-    'WIND_1': lambda: arm(Pic(), -20, HIGH, 180, 1), 'WIND_2': lambda: arm(Pic(), -26, HIGH, 180, 2),
+    'WIRE_1': lambda: wake(wire(Pic(), 12, 35, -11, 0), 42, -11, 4, 0), 'WIRE_2': lambda: wake(wire(Pic(), 12, 35, -11, 1), 42, -11, 4, 1),
+    'WIND_1': lambda: arm(Pic(), -18, -11, 180, 1), 'WIND_2': lambda: arm(Pic(), -23, -11, 180, 2),
 }
 def fall(k):
     """The dive: he and the fist come down so fast that the air burns round it."""
-    p = arm(Pic(), 4, 4, 90, 1); s = 1 if k else -1
+    p = arm(Pic(), 4, 0, 90, 1); s = 1 if k else -1
     for x0, x1, r in ((-6, -9, 2.6), (14, 17, 2.6)): p.tongue(x0, 2, x1 + s, -26 - 4 * k, r, s)
     p.streak(-3, -2, -30 - k, 2); p.streak(10, 11, -34 + 3 * k, 2); return p
 
@@ -165,27 +165,30 @@ RINGS = [   # the big one, five stages; then the hooks' small one, four. All of 
     [ring(8.5, 8, None, 0, 5, size=16), ring(11.5, 4, (7, 16), .5, 1.8, size=16), ring(13, 2, (10, 16), 0, 0, size=16), ring(14, 1.8, None, 0, 0, 8, size=16)]]
 
 # ---- every moment of every punch: how long, his pose, the stroke, the fist in front, the one behind, his lean ----
-# A line shows ten sprites. He has two or three on each, a creature up to four and a fist three, so his two fists never
-# share a line: LOW is beside his legs, HIGH beside his head.
+# Keep the cuff over the wrist. During a straight punch the other hand folds under his chest.
 LOW, HIGH = -7, -25
+RECOVER = (('F0', 20, -14), ('B135', -3, -8))
 MOVES = {
-    'left':  [(2, 'quick_3', None, ('F135', -14, LOW), ('B0', 13, HIGH), -1), (3, 'thrust_2', 'LEFT_1', ('H0', 28, HIGH), ('B180', -13, LOW), 2), (3, 'thrust_3', 'LEFT_2', ('F0', 28, HIGH), ('B180', -13, LOW), 2), (8, 'quick_4', None, ('F0', 20, HIGH), ('B135', -12, LOW), 0)],
-    'right': [(2, 'settle', None, ('F180', -16, HIGH), ('B0', 14, LOW), -1), (3, 'thrust_2', 'RIGHT_1', ('H0', 28, LOW), ('B180', -14, HIGH), 2), (3, 'thrust_2', 'RIGHT_2', ('F0', 28, LOW), ('B180', -14, HIGH), 2), (8, 'quick_4', None, ('F0', 20, LOW), ('B180', -13, HIGH), 0)],
-    'big':   [(3, 'thrust_1', 'WIND_1', ('F180', -20, HIGH), ('B0', 18, LOW), -1), (5, 'thrust_1', 'WIND_2', ('H180', -26, HIGH), ('B0', 19, LOW), -3), (3, 'thrust_2', 'BIG_1', ('HUGE_A1', 0, 0), ('HUGE_B1', 0, 0), 3), (3, 'thrust_2', 'BIG_2', ('HUGE_A2', 0, 0), ('HUGE_B2', 0, 0), 3), (4, 'thrust_3', 'BIG_3', ('F0', 33, LOW), ('B180', -15, HIGH), 2), (10, 'quick_4', None, ('F0', 21, LOW), ('B180', -13, HIGH), 0)],
-    'up':    [(2, 'coil', None, ('H45', 12, LOW), ('B225', -13, HIGH), 0), (3, 'up_1', 'UP_1', ('H270', 7, -44), ('B135', -13, LOW), 0), (3, 'up_2', 'UP_2', ('F270', 7, -44), ('B135', -13, LOW), 0), (6, 'up_2', 'UP_3', ('F270', 7, -40), ('B135', -13, LOW), 0)],
-    'down':  [(2, 'air_a1', None, ('H270', 13, -29), ('B225', -12, -25), 0), (2, 'down_2', 'DOWN_1', ('H90', 4, 4), ('B225', -12, -27), 0), (2, 'down_2', 'FALL_1', ('H90', 4, 4), ('B270', -11, -28), 0), (2, 'down_2', 'FALL_2', ('H90', 4, 4), ('B270', -11, -29), 0), (10, 'slam_3', None, ('H90', 13, LOW), ('B225', -14, HIGH), 0)],
-    'rocket': [(2, 'dash_3', 'WIRE_1', ('H0', 42, -11), ('B180', -17, -12), 0), (2, 'dash_4', 'WIRE_2', ('H0', 42, -11), ('B180', -17, -12), 0), (3, 'skid_1', None, ('H0', 25, LOW), ('B180', -15, HIGH), 0), (4, 'skid_2', None, ('F0', 21, LOW), ('B180', -13, HIGH), 0)],
+    'left':  [(2, 'quick_3', None, ('F135', -3, LOW), ('B0', 21, -15), -1), (3, 'through', 'LEFT_1', ('H0', 28, HIGH), ('B180', -7, -10), 2), (3, 'through', 'LEFT_2', ('F0', 28, HIGH), ('B180', -7, -10), 2), (8, 'quick_4', None, *RECOVER, 0)],
+    'right': [(2, 'settle', None, ('F180', -7, -11), ('B0', 13, -10), -1), (3, 'thrust_2', 'RIGHT_1', ('H0', 28, -10), ('B180', -5, LOW), 2), (3, 'thrust_3', 'RIGHT_2', ('F0', 28, -10), ('B180', -6, LOW), 2), (8, 'quick_4', None, *RECOVER, 0)],
+    'big':   [(3, 'thrust_1', 'WIND_1', ('F180', -18, -11), ('B0', 15, -21), -1), (5, 'thrust_1', 'WIND_2', ('H180', -23, -11), ('B0', 16, -21), -3), (3, 'thrust_2', 'BIG_1', ('HUGE_A1', 0, 0), ('HUGE_B1', 0, 0), 3), (3, 'thrust_2', 'BIG_2', ('HUGE_A2', 0, 0), ('HUGE_B2', 0, 0), 3), (4, 'thrust_3', 'BIG_3', ('F0', 33, -11), ('B180', -6, LOW), 2), (10, 'quick_4', None, *RECOVER, 0)],
+    'up':    [(2, 'coil', None, ('H45', 15, LOW), ('B180', -14, -11), 0), (3, 'up_1', 'UP_1', ('H270', 7, -44), ('B135', -9, LOW), 0), (3, 'up_1', 'UP_2', ('F270', 7, -44), ('B135', -9, LOW), 0), (6, 'up_1', 'UP_3', ('F270', 7, -40), ('B135', -9, LOW), 0)],
+    'down':  [(2, 'air_a1', None, ('H270', 15, -21), ('B135', -9, LOW), 0), (2, 'down_2', 'DOWN_1', ('H90', 4, 0), ('B225', -10, -24), 0), (2, 'down_2', 'FALL_1', ('H90', 4, 0), ('B225', -10, -24), 0), (2, 'down_2', 'FALL_2', ('H90', 4, 0), ('B225', -10, -24), 0), (10, 'slam_3', None, ('H90', 13, LOW), ('B180', -12, -9), 0)],
+    'rocket': [(2, 'dash_3', 'WIRE_1', ('H0', 42, -11), ('B180', -10, -11), 0), (2, 'dash_4', 'WIRE_2', ('H0', 42, -11), ('B180', -10, -11), 0), (3, 'skid_1', None, ('H0', 16, -16), ('B180', -20, -10), 0), (3, 'skid_2', None, ('F0', 17, -14), ('B180', -18, -9), 0), (1, 'settle', None, ('F0', 13, -11), ('B180', -7, -9), 0)],
 }
 # Poses whose hands say too little. The rest hold each fist a little further out than the hand.
 BOB = [(0, 1), (1, 0), (2, 1), (1, 2)]       # standing, they rise with his breath, the far one a little later
 HOLDS = {**{('idle_%d' % (k + 1),): (('F90', 13, LOW - a), ('B90', -13, LOW - b)) for k, (a, b) in enumerate(BOB)},
          ('tie_1', 'tie_2', 'tie_3', 'cuff_1', 'cuff_2'): (('F270', 14, -13), ('B90', -13, LOW)),      # he has a look at one of them
          ('melt_4',): (('F90', 15, LOW), ('B90', -15, LOW)), ('melt_5', 'melt_6'): (('F90', 16, LOW), ('B90', -16, LOW))}
-# With a creature about he puts one up on his shoulder.
-GUARD = [(('F90', 13, LOW - a), ('B225', -9, HIGH - b)) for a, b in BOB]
-# Running, the near one swings past his legs and the far one stays behind his shoulders.
-for k, (f, b) in enumerate([(('F0', 15, LOW), -14), (('F0', 10, LOW), -12), (('F90', 0, LOW), -10), (('F180', -9, LOW), -8), (('F180', -13, LOW), -7), (('F180', -9, LOW), -8), (('F90', 0, LOW), -10), (('F0', 10, LOW), -12)]):
-    HOLDS[('run_%d' % (k + 1), 'run_fire_%d' % (k + 1))] = (f, ('B180', b, HIGH - k % 2))
+# Long recoveries may outlast the last cel, with the same arms still out.
+HOLDS[('quick_4',)] = RECOVER
+HOLDS[('settle',)] = (('F0', 13, -11), ('B180', -7, -9))
+# With a creature about he brings the far fist up to his side.
+GUARD = [(('F90', 13, LOW - a), ('B180', -11, -11 - b)) for a, b in BOB]
+# The hands trade places on the run. The one further forward holds the upper glove.
+for k, (x, y, b) in enumerate([(20, -15, -6), (20, -14, -4), (18, -11, 0), (17, -15, 0), (18, -15, -1), (18, -14, 1), (18, -11, 0), (20, -16, -5)]):
+    HOLDS[('run_%d' % (k + 1), 'run_fire_%d' % (k + 1))] = (('F0', x, y), ('B180', b, -9))
 def round_him(name, count, cy, first, r=13):
     """Turning over, his fists go round him, always across from each other."""
     for k in range(count):
@@ -230,7 +233,13 @@ def pictures():
     for k in (0, 1):
         q = huge(Pic(), 36 + k, -14).wood; q[X < 24 + k] = 0
         for i, y in enumerate((-25, -9)): out['HUGE_%s%d' % ('AB'[i], k + 1)] = (q, none, [(24 + k + 8 * j, y) for j in (2, 1, 0)], [])
-    for n, f in STROKES.items(): out[n] = sort(f())
+    for n, f in STROKES.items():
+        p = f()
+        if n.startswith('WIRE'):
+            # At full stretch the hand ends at x=17 and the cuff starts at 33. Only two sprites
+            # may fit behind him on that line. Keep the whole link in those first two.
+            out[n] = (p.wood, p.fire, [], [(25, -20), (17, -20), (9, -20), (33, -14), (24, -3), (16, -3), (8, -3)])
+        else: out[n] = sort(p)
     return out
 
 # ---- into knight_fists.blood ----

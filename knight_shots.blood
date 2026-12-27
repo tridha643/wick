@@ -297,7 +297,12 @@ pub fn step(mut p: pepper.sm83.Asm) {
     p.cp_var("gun_seen")
     p.when_else(.NZ, { p =>
         p.store("gun_seen")
-        p.assign("gun_aimed", "gun_aim")
+        // The shot's facing in bit 7, its aim in the low bits.
+        p.load("face")
+        p.op([0x0F])
+        p.hl("gun_aim")
+        p.op([0xB6])
+        p.store("gun_aimed")
         p.set("gun_new", 1)
         p.set("gun_awake", AWAKE)
         p.a(0)
@@ -358,6 +363,17 @@ pub fn stance(mut p: pepper.sm83.Asm) {
     }
 }
 
+/// While the shot is still on screen in his hands, the buttons can only aim the next one.
+pub fn aim(mut p: pepper.sm83.Asm) {
+    p.load("gun_age")
+    p.cp(FOLLOWS)
+    p.load("gun_aim")
+    p.when(.C) { p =>
+        p.load("gun_aimed")
+        p.and(3)
+    }
+}
+
 /// Standing still he sees a shot through, though the button is up already. Returns with the animation in A, or goes on.
 pub fn follows(mut p: pepper.sm83.Asm) {
     p.load("want_gun")
@@ -376,7 +392,12 @@ pub fn follows(mut p: pepper.sm83.Asm) {
                     ours(mut p)
                     p.jump_if(.Z, others)
                     p.load("gun_aimed")
-                    p.test_a()
+                    p.and(3)
+                    p.cp(2)
+                    p.a(pepper.knight_hero.animation_id("fire_down"))
+                    p.ret_if(.Z)
+                    p.load("gun_aimed")
+                    p.and(1)
                     p.a(pepper.knight_hero.animation_id("fire_up"))
                     p.ret_if(.NZ)
                     stance(mut p)
@@ -417,6 +438,22 @@ pub fn carry(mut p: pepper.sm83.Asm) {
         p.store_at("body", 13)
         p.label(none)
     }
+    // Only a gun pose can keep him turned. A slash or a roll takes over at once.
+    p.load_at("body", 10)
+    p.and(0xE0)
+    p.cp(32)
+    p.when(.Z) { p =>
+        p.load("gun_age")
+        p.cp(FOLLOWS)
+        p.when(.C) { p =>
+            p.load("gun_aimed")
+            p.and(3)
+            p.store_at("body", 15)
+            p.load("gun_aimed")
+            p.and(128)
+            p.store_at("body", 14)
+        }
+    }
     armed(mut p)
     p.when(.NZ) { p =>
         p.load("gun_age")
@@ -430,7 +467,7 @@ pub fn carry(mut p: pepper.sm83.Asm) {
             p.load_at("body", 10)
             p.and(31)
             p.when_else(.Z, { p =>
-                p.load("face")
+                p.load_at("body", 14)
                 p.test_a()
                 p.op([0x79])
                 p.when(.Z) { p => p.op([0x2F, 0x3C]) }
@@ -793,7 +830,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.op([0x47])
     drawing(mut p)
     p.op([0x87, 0x87, 0xB3, 0xF5])
-    p.load("face")
+    p.load_at("body", 14)
     p.call("face_by")
     p.load_at("body", 8)
     p.op([0x57])
@@ -1811,25 +1848,25 @@ fn looks() -> Vec<Look> {
             ],
             held: [GOB_HELD_RIGHT, GOB_HELD_UP, GOB_HELD_DOWN], held_at: "11122333444400005566000000000000", holds: [
                 Spot { x: 0, y: -6, at: [(0, -6), (8, -6)] },
-                Spot { x: 3, y: -9, at: [(3, -9), (11, -9)] },
-                Spot { x: 2, y: -8, at: [(2, -8), (10, -6)] },
-                Spot { x: 0, y: -7, at: [(0, -7), (8, -6)] },
+                Spot { x: -2, y: -8, at: [(-2, -8), (6, -6)] },
+                Spot { x: -1, y: -7, at: [(-1, -7), (7, -6)] },
+                Spot { x: -1, y: -7, at: [(-1, -7), (7, -6)] },
                 Spot { x: -1, y: -6, at: [(-1, -6), (7, -6)] },
                 Spot { x: -1, y: -5, at: [(-1, -6), (7, -6)] },
                 Spot { x: -2, y: -4, at: [(-2, -6), (6, -6)] },
                 Spot { x: 0, y: -6, at: [(0, -6), (8, -6)] },
                 Spot { x: -8, y: -9, at: [(-8, -9)] },
-                Spot { x: -5, y: -9, at: [(-5, -9)] },
-                Spot { x: -6, y: -9, at: [(-6, -9)] },
-                Spot { x: -8, y: -9, at: [(-8, -9)] },
+                Spot { x: -10, y: -9, at: [(-10, -9)] },
+                Spot { x: -9, y: -9, at: [(-9, -9)] },
+                Spot { x: -9, y: -9, at: [(-9, -9)] },
                 Spot { x: -9, y: -9, at: [(-9, -9)] },
                 Spot { x: -9, y: -9, at: [(-9, -9)] },
                 Spot { x: -10, y: -9, at: [(-10, -9)] },
                 Spot { x: -8, y: -9, at: [(-8, -9)] },
                 Spot { x: -3, y: 0, at: [(-3, 0)] },
-                Spot { x: -3, y: 3, at: [(-3, 0)] },
-                Spot { x: -3, y: 2, at: [(-3, 0)] },
-                Spot { x: -3, y: 0, at: [(-3, 0)] },
+                Spot { x: -3, y: -2, at: [(-3, -2)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
+                Spot { x: -3, y: -1, at: [(-3, -1)] },
                 Spot { x: -3, y: -1, at: [(-3, -1)] },
                 Spot { x: -3, y: -1, at: [(-3, -1)] },
                 Spot { x: -3, y: -2, at: [(-3, -2)] },
@@ -1897,25 +1934,25 @@ fn looks() -> Vec<Look> {
             ],
             held: [HALO_HELD_RIGHT, HALO_HELD_UP, HALO_HELD_DOWN], held_at: "11223334444444456600000000000000", holds: [
                 Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
-                Spot { x: 4, y: -8, at: [(4, -7), (12, -8)] },
-                Spot { x: 3, y: -7, at: [(3, -7), (11, -7)] },
-                Spot { x: 1, y: -7, at: [(1, -7), (9, -7)] },
+                Spot { x: -2, y: -8, at: [(-2, -7), (6, -8)] },
+                Spot { x: -1, y: -7, at: [(-1, -7), (7, -7)] },
+                Spot { x: -1, y: -7, at: [(-1, -7), (7, -7)] },
                 Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
                 Spot { x: -1, y: -7, at: [(-1, -7), (7, -7)] },
                 Spot { x: -2, y: -6, at: [(-2, -7), (6, -7)] },
                 Spot { x: 0, y: -7, at: [(0, -7), (8, -7)] },
                 Spot { x: -9, y: -8, at: [(-9, -17), (-8, -1)] },
-                Spot { x: -5, y: -8, at: [(-5, -17), (-4, -1)] },
-                Spot { x: -6, y: -8, at: [(-6, -17), (-5, -1)] },
-                Spot { x: -8, y: -8, at: [(-8, -17), (-7, -1)] },
+                Spot { x: -11, y: -8, at: [(-11, -17), (-10, -1)] },
+                Spot { x: -10, y: -8, at: [(-10, -17), (-9, -1)] },
+                Spot { x: -10, y: -8, at: [(-10, -17), (-9, -1)] },
                 Spot { x: -9, y: -8, at: [(-9, -17), (-8, -1)] },
                 Spot { x: -10, y: -8, at: [(-10, -17), (-9, -1)] },
                 Spot { x: -11, y: -8, at: [(-11, -17), (-10, -1)] },
                 Spot { x: -9, y: -8, at: [(-9, -17), (-8, -1)] },
                 Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
-                Spot { x: -3, y: 4, at: [(-3, 0), (5, 4)] },
-                Spot { x: -3, y: 3, at: [(-3, 0), (5, 3)] },
-                Spot { x: -3, y: 1, at: [(-3, 0), (5, 1)] },
+                Spot { x: -3, y: -2, at: [(-3, -2), (5, -2)] },
+                Spot { x: -3, y: -1, at: [(-3, -1), (5, -1)] },
+                Spot { x: -3, y: -1, at: [(-3, -1), (5, -1)] },
                 Spot { x: -3, y: 0, at: [(-3, 0), (5, 0)] },
                 Spot { x: -3, y: -1, at: [(-3, -1), (5, 0)] },
                 Spot { x: -3, y: -2, at: [(-3, -2), (5, 0)] },

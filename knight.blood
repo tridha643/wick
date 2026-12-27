@@ -10205,7 +10205,7 @@ priv fn emit_pictures(mut p: pepper.sm83.Asm) {
     p.and(2)
     p.store("p_paint")
     p.set("p_tile", pepper.knight_art.HERO_TILES[BODY])
-    p.load("face")
+    p.load_at("body", 14)
     p.call("face_by")
     p.addr(0x21, "body", 3)
     p.op([0x2A, 0x5F, 0xCB, 0x37, 0xE6, 0x0F])
@@ -10319,7 +10319,7 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
         p.and(4)
         p.when(.Z) { p => p.set("p_paint", 2) }
     }
-    p.load("face")
+    p.load_at("body", 14)
     p.call("face_by")
     p.call("bow_held")
     p.ret_if(.C)
@@ -10378,6 +10378,12 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.add(32)
     p.store("feet_y")
 
+    // The last two bytes of the pose are the neck, used only when building the tables.
+    // At draw time they hold his facing and aim, independent of the next shot.
+    p.load("face")
+    p.store_at("body", 14)
+    p.load("gun_aim")
+    p.store_at("body", 15)
     call_far(mut p, "arm_pose")
     p.assign("arm_body", "oam_i")
     p.load("boss_phase")
@@ -10410,7 +10416,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.op([0xB6])
     p.and(2)
     p.store("p_paint")
-    p.load("face")
+    p.load_at("body", 14)
     p.call("face_by")
     p.load("body_at")
     p.op([0x6F])
@@ -10994,7 +11000,7 @@ priv fn emit_pick(mut p: pepper.sm83.Asm) {
     p.load("want_gun")
     p.test_a()
     p.when(.NZ) { p =>
-        p.load("gun_aim")
+        pepper.knight_shots.aim(mut p)
         p.cp(AIM_UP)
         show_if(mut p, .Z, "fire_up")
         p.cp(AIM_DOWN)

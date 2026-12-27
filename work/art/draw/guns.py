@@ -311,8 +311,8 @@ def base():
     return out
 BASE = base()
 BACK = (0, 2, 2, 1, 0, 0, 1, 0)         # how far each drawing of an ordinary gun sits behind its place
-KICK = dict(scatter=(0, 4, 4, 3, 1, 0, 1, 0), needle=(0, 4, 3, 2, 1, 0, 1, 0), gob=(0, -3, -2, 0, 1, 1, 2, 0), halo=(0, -4, -3, -1, 0, 1, 2, 0), jet=(0, 1, 2, 1, 0, 0, 0, 0))
-LIFT = dict(spark=(0, 1, 1, 0, 0, 0, 0, 0), scatter=(0, 2, 3, 2, 0, 0, 0, 0), gob=(0, 3, 2, 1, 0, -1, -2, 0), needle=(0, 1, 1, 0, 0, 0, 0, 0), halo=(0, 1, 0, 0, 0, 0, -1, 0))
+KICK = dict(scatter=(0, 4, 4, 3, 1, 0, 1, 0), needle=(0, 4, 3, 2, 1, 0, 1, 0), gob=(0, 2, 1, 1, 1, 1, 2, 0), halo=(0, 2, 1, 1, 0, 1, 2, 0), jet=(0, 1, 2, 1, 0, 0, 0, 0))
+LIFT = dict(spark=(0, 1, 1, 0, 0, 0, 0, 0), scatter=(0, 2, 3, 2, 0, 0, 0, 0), gob=(0, 2, 1, 1, 0, -1, -2, 0), needle=(0, 1, 1, 0, 0, 0, 0, 0), halo=(0, 1, 0, 0, 0, 0, -1, 0))
 SHIFT = (0, -2, -2)                     # up and down he holds it nearer, in line with where the shots come from
 def swap(rows, *edits):
     a = rows.copy()
