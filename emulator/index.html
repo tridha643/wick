@@ -48,20 +48,20 @@ button:focus-visible,label:focus-within{outline:3px solid var(--red);outline-off
 #cross{width:132px;height:132px;position:relative;touch-action:none}
 #cross::before,#cross::after{content:"";position:absolute;background:var(--dark);border-radius:7px}#cross::before{inset:0 44px}#cross::after{inset:44px 0}
 #cross i{position:absolute;inset:0;z-index:1}#cross i::before{content:"";position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;border-radius:50%;background:#3b332f;transform:translate(calc(var(--x,0)*38px),calc(var(--y,0)*38px))}
-.ab{display:flex;gap:12px;transform:rotate(-20deg)}.right{display:grid;gap:14px}#dash{display:none}
+.ab{display:flex;gap:12px;transform:rotate(-20deg)}
 .ab button{flex:none;width:62px;height:62px;border-radius:50%;background:var(--red);color:#fff;font-weight:700;font-size:20px;box-shadow:0 4px 0 #951d18;touch-action:none}.ab button span{display:block;transform:rotate(20deg);line-height:1.1}.ab small{display:block;font-size:12px;font-weight:600}.ab small:empty{display:none}
 .ab .down{transform:translateY(3px);box-shadow:0 1px 0 #951d18}
 .mid{display:flex;justify-content:center;gap:16px;margin-top:20px}
 .mid button{min-height:44px;font-size:13px;font-weight:600;touch-action:none}.mid button::before{content:"";display:block;width:58px;height:13px;border-radius:7px;background:#8d8a86;margin:0 auto 4px}.mid .down::before{background:var(--dark)}
 #shut,.how{display:none}.how{color:inherit;font-size:14px;font-weight:400;margin:0}
-@media(pointer:coarse){#dash.has{display:block;justify-self:start;min-height:44px;padding:0 22px;border-radius:22px;background:var(--dark);color:#fff;font-weight:700;touch-action:none}#dash.down{background:#5a4d47}.keys{display:none}#cover.see .how{display:block}#cover.see #shut{display:block;min-height:44px;text-decoration:underline}}
+@media(pointer:coarse){.keys{display:none}#cover.see .how{display:block}#cover.see #shut{display:block;min-height:44px;text-decoration:underline}}
 @media(max-width:640px){main{grid-template-columns:minmax(0,1fr);gap:20px;padding:12px}#shelf{grid-template-columns:repeat(2,minmax(0,1fr))}.keys{display:none}h1{font-size:28px}
 body:not(.playing) #unit{display:none}.playing main{padding:0 0 12px}.playing #unit{order:-1;padding-top:8px}.playing #slot{display:none}.playing section:first-child{padding:0 12px}
 #shell{padding:10px 10px 16px;border-radius:14px 14px 44px 14px}#face{padding:8px 8px 14px}#pads{padding:0 8px}#cross{width:150px;height:150px}#cross::before{inset:0 50px}#cross::after{inset:50px 0}.ab button{width:70px;height:70px}.mid{margin-top:12px}
 .playing #screen{width:min(100%,calc((100dvh - 340px)*10/9));margin:auto}}
-@media(max-width:640px) and (max-height:620px){.tools{margin:6px 0}.tools button{min-height:38px}#cross{width:126px;height:126px}#cross::before{inset:0 42px}#cross::after{inset:42px 0}.right{gap:6px}#dash.has{min-height:38px}.ab button{width:62px;height:62px}.mid{margin:2px 90px 0 0}
+@media(max-width:640px) and (max-height:620px){.tools{margin:6px 0}.tools button{min-height:38px}#cross{width:126px;height:126px}#cross::before{inset:0 42px}#cross::after{inset:42px 0}.ab button{width:62px;height:62px}.mid{margin:2px 90px 0 0}
 .playing #screen{width:min(100%,calc((100dvh - 284px)*10/9))}}
-@container(max-width:300px){#cover{gap:4px;padding:6px}.how{font-size:11px;line-height:1.25}#go,#cover.see #shut{min-height:32px;font-size:14px}}
+@container(max-width:300px){#cover{gap:3px;padding:4px}.how{font-size:11px;line-height:1.2}#go,#cover.see #shut{min-height:32px;font-size:14px}}
 /* A phone on its side: the screen fills the height, with a thumb on each side. */
 @media(pointer:coarse) and (max-height:500px) and (orientation:landscape){body:not(.playing) main{grid-template-columns:minmax(0,1fr)}body:not(.playing) #unit{display:none}
 .playing{overflow:hidden}.playing section:first-child,.playing #slot{display:none}.playing #unit{position:fixed;inset:0;padding:0}
@@ -80,7 +80,7 @@ body:not(.playing) #unit{display:none}.playing main{padding:0 0 12px}.playing #u
 <section id="unit"><div id="slot"></div><div id="shell">
 <div id="face"><div id="screen" tabindex="0" aria-label="Game screen"><canvas id="c" width="160" height="144"></canvas><div id="cover"><span id="say">No cartridge</span><div id="bar" hidden><i></i></div><p class="how"></p><button id="go" hidden>Resume</button><button id="shut">Other games</button></div></div></div>
 <div class="tools"><button id="pause" disabled>Pause</button><button id="keep" disabled>Save spot</button><button id="back" disabled>Load spot</button><button id="mute" aria-pressed="false">Mute</button></div>
-<div id="pads"><div id="cross" role="group" aria-label="Direction pad"><i></i></div><div class="right"><button id="dash">Dash</button><div class="ab"><button data-k="B" aria-label="B"><span>B<small></small></span></button><button data-k="A" aria-label="A"><span>A<small></small></span></button></div></div></div>
+<div id="pads"><div id="cross" role="group" aria-label="Direction pad"><i></i></div><div class="right"><div class="ab"><button data-k="B" aria-label="B"><span>B<small></small></span></button><button data-k="A" aria-label="A"><span>A<small></small></span></button></div></div></div>
 <div class="mid"><button data-k="select">Select</button><button data-k="start">Start</button></div>
 </div></section>
 </main>
@@ -303,7 +303,6 @@ async function play(game) {
 function teach({ touch = {} }) {
   for (const k of ['A', 'B']) document.querySelector(`[data-k=${k}] small`).textContent = touch[k] ?? '';
   document.querySelector('.how').textContent = touch.how ?? '';
-  $('dash').classList.toggle('has', !!touch.dash);
 }
 function resume() {
   if (!now) return;
@@ -352,7 +351,7 @@ $('back').onclick = async () => {
 addEventListener('blur', pause); document.addEventListener('visibilitychange', () => document.hidden && pause());
 
 // ---- buttons ----
-const lifted = new Set(); // directions the Dash button lets go of between its two taps
+const lifted = new Set(); // directions let go of for a moment while a thumb still holds them
 const held = new Map(['up', 'down', 'left', 'right', 'A', 'B', 'start', 'select'].map(n => [n, new Set()]));
 function press(name, down, source = 'pad') {
   const inputs = held.get(name);
@@ -362,7 +361,7 @@ function press(name, down, source = 'pad') {
   if (now) core['_set_joyp_' + name](now.e, inputs.size && !lifted.has(name) ? 1 : 0);
 }
 function release() {
-  dashes++; tapping = false; lifted.clear(); $('dash').classList.remove('down');
+  lifted.clear();
   for (const [name, inputs] of held) { inputs.clear(); press(name, false); }
   document.querySelectorAll('[data-k].down').forEach(b => b.classList.remove('down'));
   aim(0, 0);
@@ -388,35 +387,22 @@ for (const b of document.querySelectorAll('[data-k]')) {
     b.classList.remove('down');
   };
 }
-let facing = 'right', dashes = 0, tapping = false;
-/** One press for a double tap towards where the thumb points, or last pointed. Holding it holds the direction. */
-async function dash() {
-  letGo();
-  const mine = ++dashes, side = facing;
-  tapping = true;
-  for (const down of [false, true, false, true]) {
+/** Wick dashes on two taps within 14 frames. A thumb is slower than a key, so its second tap is passed on as a quick pair. */
+let lastTap = { side: '', at: 0 };
+async function tapSide(side, at) {
+  const gap = side === lastTap.side ? at - lastTap.at : Infinity;
+  lastTap = { side, at };
+  if (!side || gap < 180 || gap > 330) return; // the game sees a quicker pair by itself
+  lastTap.side = '';
+  for (const down of [true, false, true]) {
+    if (running) advanceTo(performance.now());
     if (down) lifted.delete(side); else lifted.add(side);
-    press(side, down, 'dash');
+    press(side, true, 'tap');
     await wait(34); // two frames, so the game sees each change
-    if (mine !== dashes) return;
   }
-  tapping = false;
-  if (!$('dash').classList.contains('down')) letGo();
+  press(side, false, 'tap');
 }
-function letGo() {
-  lifted.clear();
-  for (const side of ['left', 'right']) press(side, false, 'dash');
-}
-$('dash').onpointerdown = v => {
-  if (!running) return;
-  v.preventDefault(); $('dash').setPointerCapture(v.pointerId); $('dash').classList.add('down'); dash();
-};
-$('dash').onpointerup = $('dash').onpointercancel = $('dash').onlostpointercapture = () => {
-  $('dash').classList.remove('down');
-  if (!tapping) letGo(); // a quick press still finishes both taps
-};
 function aim(x, y) {
-  if (x) facing = x < 0 ? 'left' : 'right';
   press('left', x < 0); press('right', x > 0); press('up', y < 0); press('down', y > 0);
   $('cross').style.setProperty('--x', x); $('cross').style.setProperty('--y', y);
 }
@@ -426,7 +412,11 @@ const steer = v => {
   // A thumb can slide between directions; diagonals need a clear push both ways.
   aim(reach > .1 && Math.abs(x) > reach * .4 ? Math.sign(x) : 0, reach > .1 && Math.abs(y) > reach * .4 ? Math.sign(y) : 0);
 };
-$('cross').onpointerdown = v => { if (running) { v.preventDefault(); $('cross').setPointerCapture(v.pointerId); steer(v); } };
+$('cross').onpointerdown = v => {
+  if (!running) return;
+  v.preventDefault(); $('cross').setPointerCapture(v.pointerId); steer(v);
+  tapSide(['left', 'right'].find(side => held.get(side).has('pad')), v.timeStamp);
+};
 $('cross').onpointermove = v => { if (running && $('cross').hasPointerCapture(v.pointerId)) steer(v); };
 $('cross').onpointerup = $('cross').onpointercancel = $('cross').onlostpointercapture = () => aim(0, 0);
 
