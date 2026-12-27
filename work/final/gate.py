@@ -66,7 +66,9 @@ engine = "work/engine/tools/"
 tapes = []
 for i, source in enumerate(args.replay or []):
     if ":" in source:
-        tape = work / f"replay-{i}.keys"
+        # Preserve the role name so a supplied Pin tape gets the same audit.
+        tape = work / f"replay-{i}" / Path(source.split(":", 1)[1]).name
+        tape.parent.mkdir()
         tape.write_bytes(subprocess.check_output(["git", "show", "--end-of-options", source], cwd=root))
     else:
         tape = Path(source).resolve()
@@ -87,6 +89,7 @@ def run(job):
                 if subprocess.run(bot, stdout=out, stderr=subprocess.STDOUT).returncode:
                     print("FAIL 14", role, "see", out.name, flush=True)
                     return points, name, False
+            print((logs / f"{role}.txt").read_text().strip(), flush=True)
             tape = logs / (role + ".keys.gz")
             print("replay", tape, hashlib.sha256(tape.read_bytes()).hexdigest(), flush=True)
             cmd.append(str(tape))

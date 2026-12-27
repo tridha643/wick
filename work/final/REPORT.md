@@ -16,9 +16,21 @@ work/final/record build/wick-knight.gbc
 work/final/check --points 14 --replay work/final/replays/pin.keys.gz
 ```
 
-The recorder needs the matching symbols and source checkout. It prints the output directory, or takes one as a second argument. The gate runs the same recorder independently for each blade, then replays the results from blank batteries. Each attempt starts at the title. A death or missed landing changes the title wait on the next attempt. The player reads game state and sends physical buttons. No rewinds, RAM edits or calls into game routines. The gate checks actual swings and gun use, boss visits, all four abilities, dawn and credits. Combat gaps on the replays fail point 5.
+The recorder needs the matching symbols and source checkout. It prints the output directory, or takes one as a second argument. The gate runs the same recorder independently for each blade, then replays the results from blank batteries.
+
+Each attempt starts at the title. Pin, whip and hammer start at waits of 90, 91 and 98 frames respectively. A death, missed manoeuvre, wrong loadout or already claimed seed advances the wait by three frames. Each role gets up to 16 attempts. The recorder prints and saves each winning seed, wait, attempt count and deaths alongside its tape. A failure exits nonzero.
+
+The player reads game state and sends physical buttons. No rewinds, RAM edits or calls into game routines. The gate checks actual swings and gun use, boss visits, all four abilities, dawn and credits. The Pin run also checks the held blade on every frame and at every equip. Holding any other blade or firing a gun manually disqualifies it. Automatic finishers are allowed. Combat gaps on the replays fail point 5.
 
 A supplied replay can be plain or gzipped, a path or `revision:path`. Repeat the flag for multiple tapes. Frame timing can change across builds, so use the bundled tapes only for the revision below.
+
+## Beginner boss trials
+
+Run `~/.wick-py/bin/python work/final/beginner.py` after building. Append one or more of `worm bell drain moth snuffer` to select fights. This separate measurement has no pass threshold.
+
+Each boss gets 20 attempts, ten per orientation. The fixture sets up a boss arena with six masks, the level-one Pin and no oils. From there the controller only presses buttons. It tracks boss drawings and warning sounds 20–25 frames late. It sometimes slashes a tile too early. It attempts a roll on half the cues, jumps on a quarter and ignores the rest. Each fight ends on victory, death or a 9,000-frame timeout.
+
+Hits per attempt count damaging events across wins and losses, before healing. Relighting masks can bring the count above six. Unanswered swings cross a visible boss part's bounds without damage or a parry. These are controller results. Human difficulty may differ.
 
 ## Rehearsal on 99268d0
 

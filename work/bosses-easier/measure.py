@@ -49,7 +49,7 @@ def pictures(boss):
 
 
 def start(boss, weapon, seed):
-    g = G(boot=0)
+    g = G(boot=0, ram=bytes(8192))
     m = g.p.memory
 
     def plain(_):
@@ -57,6 +57,8 @@ def start(boss, weapon, seed):
         m[SYM["blade"]] = gear[weapon]
         m[SYM["run_blade_level"]] = 1
         m[SYM["run_oils"] : SYM["run_oils"] + 3] = [255] * 3
+        # The gate has already cached oil effects by the time equip runs.
+        m[SYM["run_oil_mask"] : SYM["run_oil_mask"] + 2] = [0, 0]
 
     g.p.hook_register(BANK["equip"], SYM["equip"], plain, None)
     g.p.tick(90, False)
@@ -74,6 +76,7 @@ def start(boss, weapon, seed):
     assert g.r("blade") == gear[weapon] and g.r("w_damage") == [8, 4, 8][gear[weapon]]
     assert g.r("ember") == 8 and g.r("e_damage") == 8
     assert all(g.r("run_oils", i) == 255 for i in range(3))
+    g.p.hook_deregister(BANK["equip"], SYM["equip"])
     g.p.hook_deregister(0, SYM["after_vblank"])
     return g
 
@@ -159,10 +162,13 @@ class Player:
         return ()
 
 
-def trial(args, film=None):
+def trial(args, film=None, player=None):
     boss, weapon, style, seed = args
     g = start(boss, weapon, seed)
-    player = Player(boss, weapon, seed, style)
+    if player is None:
+        player = Player(boss, weapon, seed, style)
+    else:
+        player.setup(g)
     m = g.p.memory
 
     def v(key):

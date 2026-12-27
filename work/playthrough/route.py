@@ -43,7 +43,7 @@ STEPS = {
     70: [(5, 7), (8, 6), (13, 7)],
     72: [(5, 6), (10, 8)],
     73: [(4, 7), (7, 6), (10, 6)],
-    75: [(4, 6), (6, 4), (10, 4)],
+    75: [(2, 8), (4, 6), (6, 4), (10, 4)],
     76: [(3, 5), (6, 3), (10, 3), (12, 5)],
     78: [(5, 8), (5, 4), (10, 2)],
 }
@@ -324,10 +324,14 @@ class Route:
         self.log('lamp lit')
         if self.preferred_blade in (5, 6) and area == self.preferred_blade - 4:
             # The Worm and Bell leave their blades on the arena floor.
-            _, x, y, *_ = next(a for a in self.actors(k.WEAPON) if a[4] == self.preferred_blade)
+            drops = [a for a in self.actors(k.WEAPON) if a[4] == self.preferred_blade]
+            if not drops:
+                raise RouteMiss(("missed boss drop", self.preferred_blade, self.state()))
+            _, x, y, *_ = drops[0]
             self.move(x, y, False)
             self.play('6 u4 18')
-            assert r('blade') == self.preferred_blade, self.state()
+            if r('blade') != self.preferred_blade:
+                raise RouteMiss(("missed pickup", self.preferred_blade, self.state()))
             self.log('equipped', r('blade'))
         if area != 1:
             return

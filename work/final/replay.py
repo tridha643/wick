@@ -7,12 +7,13 @@ from pathlib import Path
 
 from battery import S, cold, layout, saved
 from klib import BANK
-from playthrough import Player
+from playthrough import Player, RouteMiss
 
 
 class Replay(Player):
     def __init__(self, *args):
         self.pages = set()
+        self.held_blades = set()
         self.blades = Counter()
         self.shots = Counter()
         self.seed = None
@@ -20,8 +21,12 @@ class Replay(Player):
 
     def boot(self, ram):
         super().boot(ram)
+        self.p.hook_register(BANK["equip"], S["equip"], self.equipped, None)
         for label in ("arm_start", "free_blast", "bow_add", "execute"):
             self.p.hook_register(BANK[label], S[label], self.attack, label)
+
+    def equipped(self, _):
+        self.held_blades.add(self.p.memory[S["blade"]])
 
     def attack(self, label):
         m = self.p.memory
@@ -40,11 +45,23 @@ class Replay(Player):
         assert self.r("run_wins") and self.r("abilities") == 15
         assert {15, 32, 48, 66, 82} <= set(self.visited), "missing boss"
         if blade is not None:
-            assert self.blades[blade] and not self.deaths
+            assert not self.deaths
+            if not self.blades[blade] or blade not in self.held_blades:
+                raise RouteMiss(("required blade unused", blade, self.held_blades))
             if blade == 0:
-                assert set(self.blades) == {0} and not (self.shots["free_blast"] or self.shots["bow_add"])
+                self.pin_only()
+
+    def pin_only(self):
+        if self.held_blades - {0} or self.blades.keys() - {0} or self.shots["free_blast"] or self.shots["bow_add"]:
+            raise RouteMiss(("Pin only", self.frames, self.held_blades, dict(self.shots)))
 
     def page(self):
+        # Player.step calls this after every LCD frame, including menus.
+        # The equip hook also catches a swap between two samples.
+        if self.visited:
+            self.equipped(None)
+            if self.preferred_blade == 0:
+                self.pin_only()
         page = super().page()
         if page is not None:
             self.pages.add(page)
@@ -106,7 +123,10 @@ def deaths(ram):
 
 
 def check(path, blade=None, restart=False):
+    if blade is None and path.name in ("pin.keys", "pin.keys.gz"):
+        blade = 0
     g = Replay()
+    g.preferred_blade = blade
     g.checks = Watch(g)
     try:
         tape = path.read_bytes()
