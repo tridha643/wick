@@ -10,8 +10,8 @@ const FLOOR: i64 = 160
 // The engine turns a boss's `hits` into quarters itself. The blows these files deal out by themselves are counted in HIT, a plain
 // hit of one.
 const HIT: u8 = 4
-const MOTH_HITS: u64 = 72
-const SNUFFER_HITS: u64 = 100
+const MOTH_HITS: u64 = 73
+const SNUFFER_HITS: u64 = 110
 
 // A permanent crescent at the end of his sheet. The hero's own stroke is streamed
 // only while he swings, and the same tile numbers in bank 1 hold words.

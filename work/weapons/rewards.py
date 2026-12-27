@@ -47,9 +47,26 @@ def victory(boss,flip=0):
     g.w('lit',30 if boss=='snuffer' else 0)
     h = getattr(player,boss.capitalize()+'Hero')(g)
     h.fight=True; h.plan=None; h.clash=False
+    most = g.r('boss_most') + 256*g.r('boss_most',1)
+    widths = set()
+    ending = set()
     for _ in range(11000):
         h.frame(); g.step()
         if g.c('boss_phase')!=2: break
+        # Sample a whole logic update. A stopped frame can defer the redraw,
+        # and the first 54 frames borrow the row for the name.
+        hp = g.r('boss_hp') + 256*g.r('boss_hp',1)
+        assert g.r('boss_low') == (2*hp<=most), (boss,hp,most)
+        if not g.r('pw_intro') and not g.r('bar_late'):
+            width = sum(min(8,g.r('boss_bar',j)-64) for j in range(20))
+            units = max(1,128*hp//most)
+            assert width==units+units//4, (boss,hp,width)
+            widths.add(width)
+        if boss=='snuffer' and g.r('snuf_end'):
+            if not ending: assert hp==most//16+most//32, (hp,most)
+            ending.add(g.r('snuf_end'))
+    assert min(widths)<80<max(widths)
+    if boss=='snuffer': assert {1,2,3}<=ending
     assert g.c('boss_phase')==3 and g.hp()==0 and g.c('masks'), (boss,g.info())
     g.hold()
     return g
