@@ -12,7 +12,7 @@
 /// `toy(name)` finds a move: `toy("bell_hit")`. `picture(name)` finds a picture.
 ///
 ///   bell, bell_hit        40x40, hung by its top middle. It rings on frame 3. For a hit from the right, mirror every frame.
-///   water                 one cell of surface, tiled sideways. Its tiles have priority: they hide the hero's legs. `water_deep` goes in any cell below.
+///   water                 one cell of surface, tiled sideways. The ripples stay behind the hero, even during a roll. `water_deep` goes in any cell below.
 ///   water_drains, _rises  the same cell emptying and filling. Drain from the top cell down. It ends as a wet floor.
 ///   hold, hold_catches    a 32x32 web that holds whoever walks in. It pulls tight while they struggle.
 ///   hold_burns, web_burns fire from the middle out, the second for a `%` cell. Then draw `back`.
@@ -3036,14 +3036,14 @@ fn pictures() -> Vec<Pic> {
         pic(6, false, BELL_1),
         pic(6, false, BELL_2),
         pic(6, false, BELL_3),
-        pic(2, true, WATER_1),
-        pic(2, true, WATER_2),
-        pic(2, true, WATER_3),
-        pic(2, true, WATER_4),
-        pic(2, true, WATER_DEEP),
-        pic(2, true, WATER_LOW_1),
-        pic(2, true, WATER_LOW_2),
-        pic(2, true, WATER_LOW_3),
+        pic(2, false, WATER_1),
+        pic(2, false, WATER_2),
+        pic(2, false, WATER_3),
+        pic(2, false, WATER_4),
+        pic(2, false, WATER_DEEP),
+        pic(2, false, WATER_LOW_1),
+        pic(2, false, WATER_LOW_2),
+        pic(2, false, WATER_LOW_3),
         pic(2, false, WATER_GONE),
         pic(2, true, HOLD),
         pic(2, true, HOLD_PULL_1),

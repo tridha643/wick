@@ -1740,9 +1740,8 @@ const TIDE_ROWS: u64 = 3
 /// Where in `D_WATER` the surface is, and the deep.
 const SURFACE: u64 = 0
 const DEPTHS: u64 = 2
-/// The colours of water in front of whoever stands in it, and of water behind him.
-const WET: u8 = 0x8A
-const WET_BEHIND: u8 = 0x0A
+/// Bank 1, palette 2. Keep the entire tide behind the candle, including rolls.
+const WET: u8 = 0x0A
 
 /// It rises in two steps once health is below half, and goes in two after the last blow.
 priv fn tides(mut p: pepper.sm83.Asm) {
@@ -1783,16 +1782,16 @@ priv fn tides(mut p: pepper.sm83.Asm) {
     }
     p.cp(2)
     p.when(.Z) { p =>
-        tide_row(mut p, 17, SURFACE, true)
-        tide_row(mut p, 18, DEPTHS, false)
+        tide_row(mut p, 17, SURFACE)
+        tide_row(mut p, 18, DEPTHS)
         p.a(26)
         p.store_at("boss_ram", D_WAIT)
         p.jump("drain_show_tide")
     }
     p.cp(3)
     p.when(.Z) { p =>
-        tide_row(mut p, 16, SURFACE, false)
-        tide_row(mut p, 17, DEPTHS, true)
+        tide_row(mut p, 16, SURFACE)
+        tide_row(mut p, 17, DEPTHS)
         pepper.knight_rig.say(mut p, "splash")
         p.jump("drain_show_tide")
     }
@@ -1849,19 +1848,16 @@ priv fn tide_rows(mut p: pepper.sm83.Asm, step: [u8]) {
 }
 
 /// Fills row `row` of the room with water, its two tiles in turn: the pools in row 18, wall to wall above that.
-/// `dips`: in front of him where he stands on a bank, and behind him over the pools, or he'd be under it altogether.
-priv fn tide_row(mut p: pepper.sm83.Asm, row: u64, which: u64, dips: bool) {
+priv fn tide_row(mut p: pepper.sm83.Asm, row: u64, which: u64) {
     p.load_at("boss_ram", D_WATER + which)
     p.op([0x57])
     p.load_at("boss_ram", D_WATER + which + 1)
     p.op([0x5F])
-    // First tile, how many pairs, and the colours.
-    let spans: Vec<(u64, u64, u8)> = if row == 18 { [(6, 4, WET), (18, 4, WET)] }
-        else if dips { [(2, 2, WET), (6, 4, WET_BEHIND), (14, 2, WET), (18, 4, WET_BEHIND), (26, 2, WET)] }
-        else { [(2, 14, WET_BEHIND)] }
+    // First tile and how many pairs to fill.
+    let spans: Vec<(u64, u64)> = if row == 18 { [(6, 4), (18, 4)] } else { [(2, 14)] }
     for s in spans {
         let at = 0xD000 + row * 32 + s.0
-        p.op([0x21, (at % 256).to_u8(), (at / 256).to_u8(), 0x06, s.1.to_u8(), 0x0E, s.2])
+        p.op([0x21, (at % 256).to_u8(), (at / 256).to_u8(), 0x06, s.1.to_u8(), 0x0E, WET])
         let next = p.fresh()
         p.label(next)
         for tile in [0x72u8, 0x73] { p.op([tile, 0xCB, 0xD4, 0x71, 0xCB, 0x94, 0x2C]) }
