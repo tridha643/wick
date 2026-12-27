@@ -175,6 +175,16 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     for i in 3..9u64 { knocked.push(land[i].clone()) }
     for i in 12..land.len() { knocked.push(land[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "knocked", knocked)
+    // Broken, it lies there for longer before it can fly.
+    let broken: Vec<pepper.knight_rig.Step> = fair_move(MOTH, "hurt", BODY)
+    broken.push(land[3].clone())
+    for i in 0..10u64 {
+        let s = land[4 + i % 2].clone()
+        s.frames = if i < 2 { 13 } else { 12 }
+        broken.push(s)
+    }
+    for i in 12..land.len() { broken.push(land[i].clone()) }
+    pepper.knight_rig.move_table(mut p, r, "broken", broken)
     // Half its health gone: great beats of its wings blow the room out.
     let gust = moth_move("gust")
     let out: Vec<pepper.knight_rig.Step> = []
@@ -205,10 +215,14 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     p.load("boss_low")
     p.op([0x47])
     p.load("late_stage")
-    p.op([0xB8])
+    p.op([0xA8, 0x47])
+    // Once it's up again, if it's lying there broken.
+    p.load("boss_broken")
+    p.op([0xB7, 0x3E, 0])
+    p.when(.Z) { p => p.op([0x78]) }
+    p.test_a()
     p.when_else(.NZ, { p =>
-        p.op([0x78])
-        p.store("late_stage")
+        p.assign("late_stage", "boss_low")
         p.set("late_fade", 1)
         p.set("late_fade_wait", 30)
         p.set("boss_state", ACTS)
@@ -227,6 +241,9 @@ priv fn moth(mut p: pepper.sm83.Asm) {
         p.test_a()
         p.when(.NZ) { p => p.call("moth_ended") }
     })
+    p.load("late_down")
+    p.test_a()
+    p.when(.NZ) { p => pepper.knight_rig.opens(mut p) }
     p.call("moth_cues")
     // Where its weapon falls: between the thorns.
     p.set("boss_y", (FLOOR - 16).to_u8())
@@ -664,18 +681,15 @@ priv fn moth_moves(mut p: pepper.sm83.Asm) {
     p.op([0xCB, 0x49])
     p.when(.NZ) { p =>
         // A slash met its dive: down it comes.
-        p.set("boss_state", ACTS)
-        p.op([0xAF])
-        p.store("late_twice")
-        p.store("late_down")
+        p.call("moth_drops")
         pepper.knight_rig.play(mut p, moth_rig(), "knocked")
         pepper.knight_rig.say(mut p, "stagger")
-        p.hl("parts")
-        p.op([0xAF, 0x06, 40])
-        p.label("moth_unhurts")
-        p.op([0x22, 0x05])
-        p.jump_if(.NZ, "moth_unhurts")
         p.ret()
+    }
+    pepper.knight_rig.breaks(mut p) { p =>
+        p.call("moth_drops")
+        p.set("boss_broken", pepper.knight.BREAK)
+        pepper.knight_rig.play(mut p, moth_rig(), "broken")
     }
     p.load("late_burn_ok")
     p.test_a()
@@ -687,10 +701,23 @@ priv fn moth_moves(mut p: pepper.sm83.Asm) {
         p.load("late_down")
         p.test_a()
         p.ret_if(.Z)
-        p.op([0xCB, 0x20])
+        pepper.knight_rig.twice(mut p)
         p.ret()
     }
     p.op([0x04, 0xCB, 0x38])
+    p.ret()
+
+    // Out of the air, and nothing of it hurts any more.
+    p.label("moth_drops")
+    p.set("boss_state", ACTS)
+    p.op([0xAF])
+    p.store("late_twice")
+    p.store("late_down")
+    p.hl("parts")
+    p.op([0x06, 40])
+    p.label("moth_unhurts")
+    p.op([0x22, 0x05])
+    p.jump_if(.NZ, "moth_unhurts")
     p.ret()
 }
 
@@ -1144,6 +1171,15 @@ priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
     }
     pepper.knight_rig.move_table(mut p, r, "slam", slam)
     pepper.knight_rig.move_table(mut p, r, "downed", some(slam, 7, slam.len()))
+    // Broken, he fumbles after his cap for longer.
+    let broken: Vec<pepper.knight_rig.Step> = []
+    for i in 0..10u64 {
+        let s = slam[7 + i % 2].clone()
+        s.frames = 15
+        broken.push(s)
+    }
+    for i in 13..slam.len() { broken.push(slam[i].clone()) }
+    pepper.knight_rig.move_table(mut p, r, "broken", broken)
     let slams = some(slam, 0, 7)
     slams.push(pepper.knight_rig.Step { pose: slam[1].pose, frames: 10, flags: pepper.knight_rig.AIM, cue: SLAMS_AGAIN, wall: slam[1].wall })
     slams.push(pepper.knight_rig.Step { pose: slam[2].pose, frames: 9, flags: pepper.knight_rig.AIM, wall: slam[1].wall })
@@ -1284,6 +1320,10 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
         p.load("rig_done")
         p.test_a()
         p.when(.NZ) { p => p.call("snuf_next") }
+        // His head is only ever bare when he can be hurt the most.
+        p.load("rig_soft")
+        p.and(1)
+        p.when(.NZ) { p => p.store("boss_open") }
     })
     p.load("rig_cue")
     p.test_a()
@@ -1657,6 +1697,26 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.say(mut p, "stagger")
         p.jump("snuf_untouchable")
     }
+    p.op([0xCB, 0x51])
+    p.when(.NZ) { p =>
+        // Not on his way under the floor, nor once the end has begun.
+        p.load("boss_state")
+        p.hl("snuf_end")
+        p.op([0xB6])
+        p.ret_if(.NZ)
+        p.store("snuf_reach")
+        p.load("rig_x_2")
+        p.store("rig_spot")
+        p.set("boss_broken", pepper.knight.BREAK)
+        pepper.knight_rig.play(mut p, snuffer_rig(), "broken")
+        p.jump("snuf_untouchable")
+    }
+    p.load("boss_broken")
+    p.test_a()
+    p.when(.NZ) { p =>
+        pepper.knight_rig.twice(mut p)
+        p.jump("snuf_landed")
+    }
     p.load("part_hit")
     p.cp(CLOAK.to_u8())
     p.when(.Z) { p =>
@@ -1678,7 +1738,7 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
         p.jump("snuf_not_dead")
     }
     p.test_a()
-    p.when(.Z) { p => p.op([0xCB, 0x20]) }
+    p.when(.Z) { p => pepper.knight_rig.twice(mut p) }
     p.cp(3)
     p.jump_if(.NZ, "snuf_landed")
     p.load("snuf_reach")
@@ -2116,6 +2176,7 @@ priv fn finale(mut p: pepper.sm83.Asm) {
     p.set("snuf_lamps", 0)
     p.op([0xAF])
     p.store("snuf_reach")
+    p.store("boss_broken")
     p.hl("throws")
     p.op([0x01, 128, 0])
     p.call("memzero")

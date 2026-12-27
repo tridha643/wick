@@ -104,6 +104,35 @@ fn tile(crowd: u8, n: u8) -> u8 {
 
 const COLOURS: [u8; 4] = [pepper.knight.PALE, pepper.knight.GRAND, pepper.knight.DANGER, pepper.knight.COLD]
 
+/// For a brain's `hit`: `down` is what it does when the blow breaks it, the length of `boss_broken` included. For as long as that
+/// lasts, any blow to any part of it is worth double and looks critical, and this ends the routine.
+fn breaks(mut p: pepper.sm83.Asm, down: (mut pepper.sm83.Asm) -> ()) {
+    p.op([0xCB, 0x51])
+    p.when(.NZ) { p =>
+        down(mut p)
+        p.ret()
+    }
+    p.load("boss_broken")
+    p.test_a()
+    p.when(.NZ) { p =>
+        twice(mut p)
+        p.ret()
+    }
+}
+
+/// B and C of a blow to a boss that lies open.
+fn twice(mut p: pepper.sm83.Asm) {
+    p.op([0xCB, 0xC1, 0xCB, 0x20])
+    p.when(.C) { p => p.op([0x06, 255]) }
+}
+
+/// Tells the engine, while a step has OPEN: stars, and a blink.
+fn opens(mut p: pepper.sm83.Asm) {
+    p.load("rig_flags")
+    p.and(OPEN)
+    p.when(.NZ) { p => p.store("boss_open") }
+}
+
 /// The rig's names, once however many bosses there are.
 fn rig_memory(mut p: pepper.sm83.Asm) {
     if (p.labels.get_cloned("rig_path") ?? 0) != 0 { return }

@@ -6,11 +6,12 @@ from collections import deque
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bosses-easier"))
-from measure import BANK, ROOM, SYM, rom, trial
+from measure import BANK, ROOM, SYM, levels, rom, trial
 
 
 class Beginner:
-    def __init__(self, seed):
+    def __init__(self, seed, level=1):
+        self.level = level
         self.rng = random.Random(seed)
         self.delay = self.rng.randint(20, 25)
         self.history = deque()
@@ -21,7 +22,7 @@ class Beginner:
         m = g.p.memory
         assert m[SYM["run_novice"]] and not m[SYM["power_roll"]]
         assert m[SYM["masks"]] == m[SYM["masks_max"]] == 6
-        assert m[SYM["blade"]] == 0 and m[SYM["run_blade_level"]] == 1
+        assert m[SYM["blade"]] == 0 and m[SYM["run_blade_level"]] == self.level
         assert not m[SYM["run_blade_temper"]] and m[SYM["run_flare"]] == 255
         assert not any(m[SYM["run_oil_mask"] : SYM["run_oil_mask"] + 2])
 
@@ -77,7 +78,7 @@ if __name__ == "__main__":
     for boss in sys.argv[1:] or ROOM:
         wins = hits = timeouts = unanswered = touches = swings = 0
         for seed in range(20):
-            player = Beginner(seed)
+            player = Beginner(seed, levels[boss])
             row = trial((boss, "solo", "beginner", seed), player=player)
             _, _, _, contacts, missed, cuts, frames, _, won, _, _ = row
             wins += won

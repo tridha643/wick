@@ -713,7 +713,9 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
         at += 1
     }
     p.vars("boss boss_phase boss_wait boss_flash boss_low boss_cut boss_x boss_y boss_dir boss_state")
-    for name in ["boss_hp", "boss_most"] { p.array(name, 2) }
+    // Broken for this many more frames, open to double damage in this one, and the bar's tile with the mark in it.
+    p.vars("boss_broken boss_open bar_mark")
+    for name in ["boss_hp", "boss_most", "break_at"] { p.array(name, 2) }
     p.vars("bx_pad bx_colours_bank bx_art bx_colours bx_colours_2 bx_first bx_set bx_pictures bx_dst bx_dst_2 bx_most bx_row bx_row_2")
     p.vars("worn_bg worn_obj")
     // Its background: where it is, the picture it shows, the one it should show next, and the one on its way.
@@ -2695,6 +2697,12 @@ pub const BLOW_FINISH: u8 = 7
 pub const BLOW_BURN: u8 = 8
 pub const BLOW_BACK: u8 = 9
 pub const BLOW_CLASH: u8 = 10
+/// What a boss's `hit` finds in C when it has been hit down to the mark on its bar: fall, and set `boss_broken` to BREAK.
+/// It takes double from every blow for that long. Leaving `boss_broken` at 0 puts it off until the next blow.
+pub const BREAKS: u8 = 4
+pub const BREAK: u8 = 150
+/// In `bar_mark`: work out where it goes the next time the bar is drawn.
+const NEW_MARK: u8 = 254
 /// Moves that count towards something besides the blows they land.
 pub const MOVE_THROUGH: u8 = 0
 pub const MOVE_BOUNCE: u8 = 1
@@ -8521,15 +8529,26 @@ priv fn emit_boss_routine(mut p: pepper.sm83.Asm) {
         p.ret_if(.C) // only the eyes and at most one gust are lit
         zero(mut p, "front_n")
         p.assign("back_n", "rig_draw")
+        p.call("open_stars")
         call_far(mut p, "moth_draw_all")
         p.ret()
     }
     zero(mut p, "front_n back_n")
+    p.call("open_stars")
     p.hl("bk_draw")
     p.label("boss_routine")
     p.op([0x2A, 0x66, 0x6F, 0xB4])
     p.ret_if(.Z)
     p.load("bk_bank")
+    p.jump("far")
+
+    // Before the boss draws itself: a list half taken up by its own weak spot has no room left for them.
+    p.label("open_stars")
+    p.load("boss_open")
+    p.test_a()
+    p.ret_if(.Z)
+    p.hl("boss_stars")
+    p.bank_of("boss_stars")
     p.jump("far")
 }
 
@@ -8562,9 +8581,10 @@ priv fn emit_boss_begin(mut p: pepper.sm83.Asm) {
     p.hl("boss_ram")
     p.op([0x01, 128, 0])
     p.call("memzero")
-    zero(mut p, "boss_flash boss_low boss_cut boss_state")
+    zero(mut p, "boss_flash boss_low boss_cut boss_state boss_broken")
     p.set("boss_phase", FIGHTING)
     p.set("split", 1)
+    p.call("mark_break")
     p.call("draw_bar")
     p.load("bk_song")
     p.call("music_start")
@@ -8584,7 +8604,20 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.load("boss_phase")
     p.cp(DYING)
     p.jump_if(.Z, "boss_dying")
+    p.load("boss_broken")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.store("boss_broken")
+        p.when(.Z) { p =>
+            // On its feet again. The next mark counts from here, so it always gets its turn.
+            call_far(mut p, "mark_break")
+            p.set("bar_late", 1)
+        }
+    }
+    p.assign("boss_open", "boss_broken")
     boss_hook(mut p, "bk_think")
+    p.call("open_stars")
     boss_hook(mut p, "bk_draw")
     more(mut p, M_SLASHED)
     p.op([0x7E, 0xB7])
@@ -8830,6 +8863,18 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.load_at("boss_hp", 1)
     p.op([0xB0])
     p.jump_if(.Z, "boss_falls")
+    p.load("boss_broken")
+    p.op([0x47])
+    // DE = health, against the mark.
+    p.load("boss_hp")
+    p.op([0x5F])
+    p.load_at("boss_hp", 1)
+    p.op([0x57])
+    p.load("break_at")
+    p.op([0x93])
+    p.load_at("break_at", 1)
+    p.op([0x9A, 0x3E, 0, 0x17, 0xB0])
+    p.when(.Z) { p => p.call("boss_breaks") }
     p.load("boss_low")
     p.test_a()
     p.ret_if(.NZ)
@@ -8848,6 +8893,19 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.set("shake", 20)
     p.jump("say_phase")
 
+    // Past the mark: down it goes, if it's anywhere it can fall. If not, the next blow asks again.
+    p.label("boss_breaks")
+    p.op([0x01, BREAKS, 0, 0x1E, 0])
+    boss_hook(mut p, "bk_hit")
+    p.load("boss_broken")
+    p.test_a()
+    p.ret_if(.Z)
+    p.set("stop", 14)
+    p.set("shake", 24)
+    p.set("white", 3)
+    p.a(sound_id("stagger"))
+    p.jump("say_world")
+
     // The last blow: a held frame, a white flash, slow motion, and everything it sent goes with it.
     p.label("boss_falls")
     p.call("finish_bar")
@@ -8855,6 +8913,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.call("tell_kill")
     // Retire the current part too. 'gone' stops the remaining shots and it can no longer hurt on contact.
     zero(mut p, "m_kind part_does burned")
+    zero(mut p, "boss_broken")
     p.set("boss_phase", DYING)
     p.set("boss_wait", DEATH_FRAMES)
     p.set("stop", 24)
@@ -8935,6 +8994,14 @@ priv fn emit_bar(mut p: pepper.sm83.Asm) {
         p.when(.Z) { p => p.op([0x0C]) }
     }
     p.op([0x79, 0xCB, 0x3F, 0xCB, 0x3F, 0x81, 0x4F])
+    p.load("bar_mark")
+    p.cp(NEW_MARK)
+    p.when(.Z) { p =>
+        // A quarter of the bar further down, or nowhere if that's past the end.
+        p.op([0x79, 0xD6, 40])
+        p.when_else(.C, { p => p.a(255) }, { p => for _ in 0..3u64 { p.op([0xCB, 0x3F]) } })
+        p.store("bar_mark")
+    }
     p.hl("boss_bar")
     p.op([0x06, 20])
     // The full tiles, the one it ends in, and the empty ones.
@@ -8951,12 +9018,31 @@ priv fn emit_bar(mut p: pepper.sm83.Asm) {
         p.op([0x22, 0x3E, pepper.knight_art.BOSS_BAR, 0x05])
         p.jump_if(.NZ, "bar_rest")
     }
-    // The middle one has a notch in it while it's full: that's where the boss changes.
-    p.load_at("boss_bar", 10)
+    // The mark: a gap in the bar until it's drained that far. That's where the boss breaks.
+    p.load("bar_mark")
+    p.cp(20)
+    p.ret_if(.NC)
+    p.op([0xC6, 0xC0, 0x6F, 0x26, 0xC5, 0x7E])
     p.cp(pepper.knight_art.BOSS_BAR + 8)
     p.ret_if(.NZ)
-    p.op([0x3C])
-    p.store_at("boss_bar", 10)
+    p.op([0x34])
+    p.ret()
+
+    // The next mark is a quarter of its whole health below what it has.
+    p.label("mark_break")
+    p.load("boss_most")
+    p.op([0x5F])
+    p.load_at("boss_most", 1)
+    p.op([0x57])
+    for _ in 0..2u64 { p.op([0xCB, 0x3A, 0xCB, 0x1B]) }
+    p.load("boss_hp")
+    p.op([0x93])
+    p.store("break_at")
+    p.load_at("boss_hp", 1)
+    p.op([0x9A])
+    p.store_at("break_at", 1)
+    p.when(.C) { p => zero(mut p, "break_at"); p.store_at("break_at", 1) }
+    p.set("bar_mark", NEW_MARK)
     p.ret()
 }
 

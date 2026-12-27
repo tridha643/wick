@@ -199,6 +199,16 @@ priv fn worm(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.Step { pose: FLOP, frames: 90, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
         pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
     ])
+    pepper.knight_rig.move_table(mut p, r, "broken", [
+        pepper.knight_rig.Step { pose: HURT, frames: 14, vy: -22, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_SCREAM },
+        pepper.knight_rig.Step { pose: FLOP, frames: 10, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
+        pepper.knight_rig.Step { pose: FLOP, frames: 50, vy: -9, flags: pepper.knight_rig.REACH, soft: HEAD },
+        pepper.knight_rig.Step { pose: GASP, frames: 12, vy: -11, flags: pepper.knight_rig.REACH, soft: HEAD },
+        pepper.knight_rig.Step { pose: FLOP, frames: 40, vy: -9, flags: pepper.knight_rig.REACH, soft: HEAD },
+        pepper.knight_rig.Step { pose: GASP, frames: 12, vy: -11, flags: pepper.knight_rig.REACH, soft: HEAD },
+        pepper.knight_rig.Step { pose: FLOP, frames: 12, vy: -9, flags: pepper.knight_rig.REACH, soft: HEAD },
+        pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
+    ])
     pepper.knight_rig.move_table(mut p, r, "rain", [
         pepper.knight_rig.Step { pose: DEEP, frames: 6, vy: 40, flags: pepper.knight_rig.REACH, cue: C_RUMBLE },
         worm_up(TALL, 26, -48, 0), worm_up(GULP, 34, -36, C_GULP),
@@ -237,6 +247,7 @@ priv fn worm(mut p: pepper.sm83.Asm) {
     p.load("rig_done")
     p.test_a()
     p.when(.NZ) { p => p.call("worm_choose") }
+    pepper.knight_rig.opens(mut p)
     p.call("worm_cue")
     // Where it comes apart, and where its weapon falls.
     p.load("rig_x_2")
@@ -429,15 +440,22 @@ priv fn worm(mut p: pepper.sm83.Asm) {
         p.ret()
     }
     p.set("rig_wince", 8)
+    pepper.knight_rig.breaks(mut p) { p =>
+        p.set("boss_state", W_CLASHED)
+        p.set("boss_broken", pepper.knight.BREAK)
+        pepper.knight_rig.play(mut p, r, "broken")
+    }
     p.load("part_hit")
     p.test_a()
     p.ret_if(.NZ)
-    // Head first in the rig. Add a quarter normally, or the full bonus after a sweep, without wrapping.
+    // Head first in the rig. Half as much again, or double after a sweep.
     p.load("rig_flags")
     p.and(pepper.knight_rig.OPEN)
-    p.op([0x78])
-    p.when(.Z) { p => p.op([0xCB, 0x3F, 0xCB, 0x3F]) }
-    p.op([0x80, 0x47])
+    p.when(.NZ) { p =>
+        pepper.knight_rig.twice(mut p)
+        p.ret()
+    }
+    p.op([0x78, 0xCB, 0x3F, 0x80, 0x47])
     p.when(.C) { p => p.op([0x06, 255]) }
     p.ret()
 
@@ -716,6 +734,9 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     let clashed: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: HIT, frames: 10, vy: AWAY, ay: 2, flags: pepper.knight_rig.REACH, cue: C_TOLLS }]
     for s in bell_tips(72, 72, 0) { clashed.push(s.clone()) }
     pepper.knight_rig.move_table(mut p, r, "clashed", clashed)
+    let broken: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: HIT, frames: 12, vy: AWAY, ay: 2, flags: pepper.knight_rig.REACH, soft: CLAPPER, cue: C_TOLLS }]
+    for s in bell_tips(pepper.knight.BREAK - 26, pepper.knight.BREAK - 26, 0) { broken.push(s.clone()) }
+    pepper.knight_rig.move_table(mut p, r, "broken", broken)
     pepper.knight_rig.move_table(mut p, r, "death", [
         pepper.knight_rig.Step { pose: CRACK, frames: 20, vy: HANGS, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, cue: C_CRACKS },
         pepper.knight_rig.Step { pose: GLARE, frames: 14, vy: HANGS, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE },
@@ -752,6 +773,7 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.load("rig_done")
     p.test_a()
     p.when(.NZ) { p => p.call("bell_choose") }
+    pepper.knight_rig.opens(mut p)
     p.call("bell_cue")
     // The second wave of a pair.
     p.load_at("boss_ram", B_WAVE)
@@ -1009,16 +1031,14 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.label("bell_hit")
     p.op([0xCB, 0x49])
     p.when(.NZ) { p =>
-        p.set("boss_state", B_CLASHED)
-        p.op([0xAF])
-        p.store_at("boss_ram", B_GOAL)
-        p.load("rig_x_2")
-        p.op([0x47])
-        p.load("px")
-        p.op([0xC6, 8, 0xB8, 0x3E, 0, 0x8F])
-        p.store("rig_face")
+        p.call("bell_felled")
         pepper.knight_rig.play(mut p, r, "clashed")
         p.ret()
+    }
+    pepper.knight_rig.breaks(mut p) { p =>
+        p.call("bell_felled")
+        p.set("boss_broken", pepper.knight.BREAK)
+        pepper.knight_rig.play(mut p, r, "broken")
     }
     p.load("part_hit")
     p.test_a()
@@ -1028,10 +1048,22 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     }
     p.load("rig_flags")
     p.and(pepper.knight_rig.OPEN)
-    p.when(.NZ) { p => p.op([0xCB, 0x20]) }
+    p.when(.NZ) { p => pepper.knight_rig.twice(mut p) }
     p.op([0x7A, 0xB7, 0x3E, 3])
     p.when(.NZ) { p => p.a(253) }
     p.store_at("rig_parts", 29)
+    p.ret()
+
+    // It stops where it is and tips towards the candle.
+    p.label("bell_felled")
+    p.set("boss_state", B_CLASHED)
+    p.op([0xAF])
+    p.store_at("boss_ram", B_GOAL)
+    p.load("rig_x_2")
+    p.op([0x47])
+    p.load("px")
+    p.op([0xC6, 8, 0xB8, 0x3E, 0, 0x8F])
+    p.store("rig_face")
     p.ret()
 
     p.label("bell_over")
@@ -1282,6 +1314,12 @@ priv fn drain(mut p: pepper.sm83.Asm) {
         for pose in [DP_OUT, DP_OUT_2] { out.push(pepper.knight_rig.Step { pose: pose, frames: 14, flags: pepper.knight_rig.OPEN, soft: DB_HEAD }) }
     }
     pepper.knight_rig.move_table(mut p, r, "stunned", out)
+    // Broken, the whole of it is dragged out for longer, with the mouth quiet behind it.
+    let broken: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: DP_YELP, frames: 10, flags: pepper.knight_rig.SHAKE, cue: DC_YELP, wall: 0, wall_low: 1 }]
+    for _ in 0..5u64 {
+        for pose in [DP_OUT, DP_OUT_2] { broken.push(pepper.knight_rig.Step { pose: pose, frames: 14, soft: DB_HEAD }) }
+    }
+    pepper.knight_rig.move_table(mut p, r, "broken", broken)
     // The mouth turns behind it: three pictures, 7 frames each.
     let breath: Vec<pepper.knight_rig.Step> = []
     for s in pepper.knight_rig.art_move(pepper.knight_boss_art.DRAIN, "inhale") { breath.push(s.clone()) }
@@ -1325,6 +1363,9 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     p.load("rig_done")
     p.test_a()
     p.when(.NZ) { p => p.call("drain_choose") }
+    p.load("boss_state")
+    p.cp(DS_STUNNED)
+    p.when(.Z) { p => p.store("boss_open") }
     p.call("drain_cue")
     p.call("drain_drag")
     p.call("drain_tide")
@@ -1644,10 +1685,15 @@ priv fn drain(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.play(mut p, r, "limp_shallow")
         p.ret()
     }
+    pepper.knight_rig.breaks(mut p) { p =>
+        p.call("drain_pulled")
+        p.set("boss_broken", pepper.knight.BREAK)
+        pepper.knight_rig.play(mut p, r, "broken")
+    }
     p.load("boss_state")
     p.cp(DS_STUNNED)
     p.when(.Z) { p =>
-        p.op([0xCB, 0x20])
+        pepper.knight_rig.twice(mut p)
         p.ret()
     }
     // Only a blow to the stuck hand pulls it loose.
@@ -1665,7 +1711,12 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     p.store_at("boss_ram", D_TAKEN)
     p.cp(YIELDS)
     p.ret_if(.C)
+    p.call("drain_pulled")
+    pepper.knight_rig.play(mut p, r, "stunned")
+    p.ret()
+
     // Out it comes, on the side it was pulled from.
+    p.label("drain_pulled")
     p.set("boss_state", DS_STUNNED)
     p.load("rig_spot")
     p.cp(MOUTH_X - 26)
@@ -1673,7 +1724,6 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     p.cp(MOUTH_X + 26)
     p.when(.NC) { p => p.a(MOUTH_X + 26) }
     p.store("rig_spot")
-    pepper.knight_rig.play(mut p, r, "stunned")
     p.ret()
 
     p.label("drain_over")

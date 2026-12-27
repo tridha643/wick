@@ -27,6 +27,8 @@ warnings = set(
 )
 gear = dict(pin=0, needles=1, match=2, spark=0, solo=0)
 # Exclude chains and particle effects. The Snuffer's cloak is a background.
+# LEVELS=1,3,4,5,6 fights each boss, in order, with weapons of that level. Level 1 without it.
+levels = dict(zip(ROOM, map(int, os.getenv("LEVELS", "1,1,1,1,1").split(","))))
 counts = dict(worm=8, bell=4, drain=10, moth=5, snuffer=5)
 
 
@@ -55,7 +57,7 @@ def start(boss, weapon, seed):
     def plain(_):
         # Later gates normally add an oil and raise the blade one level.
         m[SYM["blade"]] = gear[weapon]
-        m[SYM["run_blade_level"]] = 1
+        m[SYM["run_blade_level"]] = m[SYM["run_ember_level"]] = levels[boss]
         m[SYM["run_oils"] : SYM["run_oils"] + 3] = [255] * 3
         # The gate has already cached oil effects by the time equip runs.
         m[SYM["run_oil_mask"] : SYM["run_oil_mask"] + 2] = [0, 0]
@@ -73,8 +75,8 @@ def start(boss, weapon, seed):
     g.w("vy", 0)
     g.step(3)
     assert m[SYM["boss_phase"]] == 2
-    assert g.r("blade") == gear[weapon] and g.r("w_damage") == [8, 4, 8][gear[weapon]]
-    assert g.r("ember") == 8 and g.r("e_damage") == 8
+    assert g.r("blade") == gear[weapon] and g.r("w_damage") == [2, 1, 2][gear[weapon]] * (3 + levels[boss])
+    assert g.r("ember") == 8 and g.r("e_damage") == 2 * (3 + levels[boss])
     assert all(g.r("run_oils", i) == 255 for i in range(3))
     g.p.hook_deregister(BANK["equip"], SYM["equip"])
     g.p.hook_deregister(0, SYM["after_vblank"])
