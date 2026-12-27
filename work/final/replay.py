@@ -8,6 +8,16 @@ from pathlib import Path
 from battery import S, cold, layout, saved
 from klib import BANK
 from playthrough import Player, RouteMiss
+from speed import scan
+
+# Rig part starts and the upper bound, in the boss's own tile numbers.
+PARTS = {
+    15: (0, 16, 20, 24, 28, 32, 36, 40, 44),  # Worm
+    32: (0, 14, 26, 32, 42),                  # Bell
+    48: (0, 6, 20, 34, 40, 46),              # Drain
+    66: (0, 12, 26, 32, 40),                 # Moth
+    82: (0, 12, 24, 36, 48, 50, 56, 66, 78, 90),  # Snuffer
+}
 
 
 class Replay(Player):
@@ -16,6 +26,7 @@ class Replay(Player):
         self.held_blades = set()
         self.blades = Counter()
         self.shots = Counter()
+        self.final_blades = set()
         self.seed = None
         super().__init__(*args)
 
@@ -34,6 +45,8 @@ class Replay(Player):
             self.seed = self.word("run_seed")
         if label == "arm_start":
             self.blades[m[S["blade"]]] += 1
+            if m[S["room"]] == 82:
+                self.final_blades.add(m[S["blade"]])
         else:
             # A finisher fires automatically. Only the other paths are gun inputs.
             self.shots[label] += 1
@@ -43,10 +56,11 @@ class Replay(Player):
               "visits, swings", dict(self.blades), "shots", dict(self.shots), flush=True)
         assert {12, 14, 17} <= self.pages, ("missing title, dawn or credits", self.pages)
         assert self.r("run_wins") and self.r("abilities") == 15
+        assert self.r("room") == 84 and self.page() is None
         assert {15, 32, 48, 66, 82} <= set(self.visited), "missing boss"
         if blade is not None:
             assert not self.deaths
-            if not self.blades[blade] or blade not in self.held_blades:
+            if blade not in self.final_blades or blade not in self.held_blades:
                 raise RouteMiss(("required blade unused", blade, self.held_blades))
             if blade == 0:
                 self.pin_only()
@@ -65,6 +79,8 @@ class Replay(Player):
         page = super().page()
         if page is not None:
             self.pages.add(page)
+        if self.checks and self.visited and page is None:
+            self.checks.picture()
         return page
 
 
@@ -72,10 +88,92 @@ class Watch:
     def __init__(self, g):
         self.g = g
         self.copies = []
+        self.longest = self.waves = self.lamp = 0
+        self.nights = []
         self.attach()
 
     def attach(self):
+        self.missing = {}
+        self.shown = self.sampled = None
+        self.last = None
+        self.playing = False
         self.g.p.hook_register(BANK["rx_battery_off"], S["rx_battery_off"], Watch.capture, self)
+        for label in ("pg_night", "forge_ground.start", "after_scene", "page_open", "main_loop", "vblank"):
+            self.g.p.hook_register(BANK[label], S[label], self.event, label)
+
+    def event(self, label):
+        g = self.g
+        if label == "pg_night":
+            self.nights.append((g.r("room"), g.r("run_wins"), "a" in g.held))
+        elif label == "forge_ground.start":
+            self.waves += g.r("room") == 82
+        elif label in ("after_scene", "page_open"):
+            self.last = None
+        elif label == "main_loop":
+            self.playing = True
+        else:
+            # Track the blank that starts an update. Its end can move
+            # across PyBoy's tick boundary during hit stop.
+            if self.playing and self.last and g.frames > self.last + 1:
+                g.log("update gap", g.frames - self.last - 1)
+            self.last = g.frames if self.playing else None
+            self.playing = False
+
+    def group(self, t, f):
+        if t >= 240:
+            return "hero"
+        if 200 <= t < 212:
+            return "blade" if t < 206 else "gun"
+        room = self.g.r("room")
+        if room not in PARTS or not self.g.r("boss_phase"):
+            return t // 8 if t < 56 else None
+        # Undo knight_rig.tile: skip the shot tiles and the arena’s creature slots.
+        if 56 <= t < 78 or t >= 128:
+            return
+        n = t if t < 56 else t - 22
+        if room in (15, 32, 66):
+            if n < 24:
+                return n // 8
+            n -= 24
+        # The Bell and Snuffer alternate sheets. The Moth mirrors its wings.
+        if room == 32 and 44 <= n < 80:
+            n = n - 44 if n < 70 else n - 38
+        if room == 48 and n >= 56:
+            return "head"
+        if room == 66 and (12 <= n < 26 or 32 <= n < 40):
+            return ("wing", n >= 32, f & 32)
+        if room == 82:
+            if 50 <= n < 56:
+                # The two background lamps go last in the sprite list.
+                return "lamp"
+            if 24 <= n < 48:
+                n -= 24
+        starts = PARTS[room]
+        if n < starts[-1]:
+            return ("part", max(i for i in starts if i <= n))
+
+    def picture(self):
+        g = self.g
+        if self.sampled == g.frames:
+            return
+        self.sampled = g.frames
+        # The last hit holds the same picture for two or three LCD frames.
+        # As in speed.py, count it once. Hit stop still rotates sprites.
+        shown = bytes(g.p.memory[0xFE00:0xFEA0]) if g.r("slow") else None
+        if shown and shown == self.shown:
+            return
+        self.shown = shown
+        _, hidden = scan(g.p.memory, self.group)
+        self.missing = {i: self.missing.get(i, 0) + 1 for i in hidden}
+        for i, frames in self.missing.items():
+            if i == "lamp":
+                if frames > self.lamp:
+                    self.lamp = frames
+                    g.log("lamp flame hidden", frames)
+                continue
+            if frames > self.longest:
+                self.longest = frames
+                g.log("sprite loss", frames, "slot", i)
 
     def capture(self):
         m = self.g.p.memory
@@ -90,6 +188,7 @@ class Watch:
 
 
 def boots(g, continued=False):
+    print("longest sprite loss", g.checks.longest, "combat gaps", g.late, flush=True)
     copies = g.checks.copies
     route = [room for room, _ in groupby(t[3] for t in copies if t[3] == t[5])]
     expected = g.visited[1:] if continued else g.visited
@@ -113,6 +212,15 @@ def deaths(ram):
             assert g.r("room") == 84 and g.r("run_wins")
             g.gate(area)
             assert g.r("run_area") == area
+            if area == 3:
+                # In mirrored Overflow, waiting above the lungers is safe.
+                for _ in range(90):
+                    if g.r("py") >= 144:
+                        break
+                    if g.r("on_ledge"):
+                        g.play("db3 5")
+                    else:
+                        g.step(g.steer(80))
             if area == 5:
                 g.room()  # The Hall entrance is empty. Walk into the chase.
             g.die()
@@ -120,11 +228,13 @@ def deaths(ram):
         finally:
             g.p.stop(False)
         boots(g, continued=True)
+        assert g.checks.longest <= 2 and not g.late
 
 
 def check(path, blade=None, restart=False):
-    if blade is None and path.name in ("pin.keys", "pin.keys.gz"):
-        blade = 0
+    role = path.name.removesuffix(".gz").removesuffix(".keys")
+    if blade is None:
+        blade = {"pin": 0, "whip": 5, "hammer": 6, "forge": 0, "night1": 0}.get(role)
     g = Replay()
     g.preferred_blade = blade
     g.checks = Watch(g)
@@ -134,11 +244,18 @@ def check(path, blade=None, restart=False):
             tape = gzip.decompress(tape)
         g.play(tape.decode())
         g.win(blade)
+        if role == "night1":
+            assert g.checks.nights == [(84, 0, True)] and g.r("run_nights") == 2
+            print("first win unlocked night 2")
+        if role == "forge":
+            assert {7, 15} <= g.pages and g.checks.waves
+            print("Wave casts against the Snuffer", g.checks.waves)
     finally:
         g.p.stop(False)
     boots(g)
     if restart:
         deaths(g.checks.copies[-1][1])
+    assert g.checks.longest <= 2 and not g.late
     return g.seed
 
 
@@ -150,5 +267,5 @@ if __name__ == "__main__":
     parser.add_argument("--deaths", action="store_true")
     parser.add_argument("tapes", type=Path, nargs="+")
     args = parser.parse_args()
-    for i, path in enumerate(args.tapes):
-        check(path, args.blade, args.deaths and i == 0)
+    for path in args.tapes:
+        check(path, args.blade, args.deaths)

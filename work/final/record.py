@@ -6,13 +6,32 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from klib import ROOT
+from klib import K, REST, ROOT, SYM
 from playthrough import RouteMiss
 from replay import Replay
 
 # Distinct title waits on each retry. A changed build may deal a different map.
 LIMIT = 16
-STARTS = {"pin": (0, 90), "whip": (5, 91), "hammer": (6, 98)}
+STARTS = {"pin": (0, 90), "whip": (5, 121), "hammer": (6, 101), "night1": (0, 192), "forge": (0, 132)}
+
+
+class Smith(Replay):
+    def exit(self, side=None):
+        # Stop at the anvil after choosing oil, on the seed's move deal.
+        if self.r("run_kind") == REST and self.r("run_step") == 2 + (self.seed & 1):
+            for i in range(12):
+                at = 16 * i
+                if self.r("actors", at) == K["gift"] and self.p.memory[SYM["own"] + at + 2] == 3:
+                    self.move(self.r("actors", at + 1), self.r("actors", at + 2), False)
+                    break
+            self.play("6 u4 18")
+            assert self.page() == 7, self.state()
+            self.play("a3 18")
+            assert self.page() == 15 and self.p.memory[SYM["run_cards"] + 1] == 8
+            self.play("r3 12 a3 22")
+            assert self.page() is None and self.r("run_blade_level") & 128
+            self.log("forged Wave")
+        super().exit(side)
 
 
 def record(folder, name, claims):
@@ -20,15 +39,21 @@ def record(folder, name, claims):
     deaths = Counter()
     dest = folder / (name + ".keys.gz")
     for attempt in range(1, LIMIT + 1):
-        g = Replay()
+        g = Smith() if name == "forge" else Replay()
         g.preferred_blade = blade
         try:
             g.opening(start)
             claim = claims / f"seed-{g.seed:04x}.txt"
             if claim.exists():
                 raise RouteMiss("seed already won")
+            if name == "night1":
+                assert not g.r("run_wins") and not g.r("run_nights")
+                g.play("s2 18 a2 18 b2 18")
+                assert g.r("run_night") == 1
             g.campaign()
             g.win(blade)
+            if name == "night1":
+                assert g.r("run_nights") == 2
             # The gate can finish two roles at once. Only one may use this seed.
             try:
                 with claim.open("x") as out:

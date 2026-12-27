@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
-if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-    echo "usage: $0 build/wick-knight.gbc [output-directory]" >&2
+if [ "$#" -lt 1 ]; then
+    echo "usage: $0 build/wick-knight.gbc [output-directory [pin|whip|hammer|night1|forge ...]]" >&2
     exit 2
 fi
 here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -9,4 +9,6 @@ export WORK=$(dirname "$(dirname "$here")")
 export ROM=${1%.gbc} PYTHONPATH="$WORK/work/playthrough:$WORK/work/engine/tools:$WORK/tools"
 export OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 unset PYTHONOPTIMIZE POOL
-exec "${PY:-$HOME/.wick-py/bin/python}" "$here/record.py" "${2:-$(mktemp -d -t wick-wins-XXXXXXXX)}"
+shift
+if [ "$#" -eq 0 ]; then set -- "$(mktemp -d -t wick-wins-XXXXXXXX)"; fi
+exec "${PY:-$HOME/.wick-py/bin/python}" "$here/record.py" "$@"

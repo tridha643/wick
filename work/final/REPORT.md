@@ -16,13 +16,16 @@ work/final/record build/wick-knight.gbc
 work/final/check --points 14 --replay work/final/replays/pin.keys.gz
 ```
 
-The recorder needs the matching symbols and source checkout. It prints the output directory, or takes one as a second argument. The gate runs the same recorder independently for each blade, then replays the results from blank batteries.
+The standalone recorder writes all five tapes in a new directory or one supplied as its second argument. Append tape names after the directory to record just those runs. Use matching symbols and sources. It starts at the waits below and retries a missed manoeuvre, death, wrong loadout or duplicate seed five frames later, up to 16 attempts. The full gate records the three original blades. Supply tapes with repeated `--replay` flags for other routes.
 
-Each attempt starts at the title. Pin, whip and hammer start at waits of 90, 91 and 98 frames respectively. A death, missed manoeuvre, wrong loadout or already claimed seed advances the wait by three frames. Each role gets up to 16 attempts. The recorder prints and saves each winning seed, wait, attempt count and deaths alongside its tape. A failure exits nonzero.
+To check all five against an existing build with two workers, run
 
-The player reads game state and sends physical buttons. No rewinds, RAM edits or calls into game routines. The gate checks actual swings and gun use, boss visits, all four abilities, dawn and credits. The Pin run also checks the held blade on every frame and at every equip. Holding any other blade or firing a gun manually disqualifies it. Automatic finishers are allowed. Combat gaps on the replays fail point 5.
+```sh
+export WORK="$PWD" PYTHONPATH=work/playthrough:work/engine/tools:tools
+printf '%s\n' work/final/replays/*.keys.gz | xargs -n1 -P2 ~/.wick-py/bin/python work/final/replay.py --deaths
+```
 
-A supplied replay can be plain or gzipped, a path or `revision:path`. Repeat the flag for multiple tapes. Frame timing can change across builds, so use the bundled tapes only for the revision below.
+The controller reads state and presses buttons. No rewinds, RAM edits or calls into game routines. Replay checks the title, all five bosses, four abilities, dawn, credits and return to the Crossing. The named blade must swing against the Snuffer. Pin tapes reject other blades and manual gunfire, including mid-frame equips. Automatic finishers are allowed.
 
 ## Beginner boss trials
 
@@ -32,35 +35,36 @@ Each boss gets 20 attempts, ten per orientation. The fixture sets up a boss aren
 
 Hits per attempt count damaging events across wins and losses, before healing. Relighting masks can bring the count above six. Unanswered swings cross a visible boss part's bounds without damage or a parry. These are controller results. Human difficulty may differ.
 
-## Final run on b4673b8
+## Campaigns on 784ea7e
 
-Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `086aab15f8af800825cd668219f6e935bf7ae5b529241b81a876adf27d484fcb`.
+Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `39098410475b7bdf03eabc1c289a951f208d7dc041d0c81f8335db3b9cc4c914`.
 
-The full gate passed all seven points in 574 seconds with five emulator workers, including the build, recording and independent replays.
+| Tape | Blade | Night | Wait | Seed | Tries | Frames to Crossing | Discarded deaths by room |
+| --- | --- | --- | ---: | --- | ---: | ---: | --- |
+| pin | Pin alone | Normal | 90 | 84cd | 1 | 46,582 | None |
+| whip | Thorn whip | Normal | 121 | 87cd | 5 | 46,533 | None |
+| hammer | Bell hammer | Normal | 101 | c4cd | 2 | 43,109 | None |
+| night1 | Pin alone | Colder 1 | 192 | d4cd | 16 | 56,060 | 27 × 1, 61 × 3, 79 × 2 |
+| forge | Pin + Wave | Normal | 132 | 85cd | 1 | 43,028 | None |
+
+All five wins took 58 visits with zero deaths. Tries include the initial search for title waits. The Pin made 1,305 swings and triggered 33 automatic finishers on Normal. The Worm and Bell dropped the whip and hammer, used for 790 and 445 swings. A on the first Crossing map selected night 1 before any win. After victory, a cold Continue let A cycle from 1 to 2, Normal and back to 1. At the third rest the player forged Wave and later cast it 17 times against the Snuffer.
+
+## Checks on this build
+
+Points 1 and 5 run separately. The five replays covered 235,312 frames without a soft lock or missed combat update. No creature, boss part, hero or held weapon disappeared for more than two successive pictures.
 
 | Point | Evidence |
 | --- | --- |
-| 1. Contents | Three wins, all areas and abilities, nine blades, nine guns including Moth swarm and Dawn Bow, nine oils, six mirror choices and 18 pages. Passed 137 engine and 30 bow proofs, the fists and throw proofs, 72 Blood tests and 2,557 bank calls. |
-| 2. Reachability | 100 rooms, 192 orientations, plus the reward positions read from the ROM for 96 rooms and their mirrors. |
+| 2. Reachability | 100 rooms in 192 orientations. The ROM reward positions passed in 96 rooms including mirrors. |
 | 3. Generation | 10,000 seeds, 50,000 bosses, 40,000 forks, 60,000 side visits and at least two distinct offers per area. All 26,240 PyBoy comparison calls agreed. |
-| 4. Saves and restarts | 252 cold boots over 174 campaign visits. Another 26 boots on the five death routes. Control returned within 91 frames in each area. The separate fixture covered 56 doors, 57 boots and 712 interrupted save prefixes and boundaries. |
-| 5. Speed | Zero dropped updates over 653,400 measured frames, covering 4,225 moments in every room with a fight. Longest sprite loss was two frames. No combat gaps in the winning tapes. |
-| 6. Bosses | Every boss beaten, and beaten again using openings alone. No missing warnings. |
-| 7. Old games | Both expected SHA-256 hashes matched. Wickfall matched all 73,000 frames on eight tapes. |
+| 4. Saves and restarts | 420 cold boots over 290 visits, plus 130 boots across 25 shortcut deaths. Control returned in 91 frames each time. The separate fixture covered 56 doors, 57 boots and 712 interrupted save prefixes and boundaries across both slots and counter wrap. |
+| 6. Bosses | All 20 checks passed across both orientations, covering warnings, on-screen threats, scripted wins and wins using openings alone. |
+| 7. Old games | Both SHA-256 hashes matched. Wickfall matched all 73,000 frames on eight tapes. |
 
-| Blade | Title wait | Seed | Attempts | Frames through return to Crossing | Visits |
-| --- | ---: | --- | ---: | ---: | ---: |
-| Pin alone | 93 | 84cd | 2 | 45,096 | 58 |
-| Thorn whip | 97 | 85cd | 3 | 45,943 | 58 |
-| Bell hammer | 116 | 15cd | 7 | 43,810 | 58 |
+The replay checks each saved battery from a cold boot, presses Continue and compares state, room and map. From each won battery, five branches take the shortcuts, die, restart, move left and reboot again.
 
-All three started with the Pin. The whip and hammer came from their bosses. The Pin tape used the Pin for all 1,253 swings and never fired a gun by input. The game fires by itself on a finisher, which happened 26 times. The other tapes logged 771 whip swings and 449 hammer swings.
+Accepted exceptions
+- Lamp saves took one extra LCD frame and the Moth’s death took one or two. Neither interrupted a fight.
+- In room 82 the two background lamp flames give way to the fight. The longest loss was 17 frames on the whip tape (43,087–43,103).
 
-None of the winning routes died. Discarded attempts died five times in room 80 and twice in room 20. The controller reads game state, so these results say little about human difficulty.
-
-## What the checks cover
-
-- At each save the replay captures battery bytes, the saved state and the map. The saved rooms must match the route. Each copy cold-boots, presses Continue and checks the loaded state and the playable room. Five branches of the won battery take the shortcuts, die, restart, move left and reboot again. The separate death fixtures also check lost wax and equipment. Power cuts cover both save slots and the counter wrap.
-- The seed walk executes the linked run bank, comparing carry and state against PyBoy on the first 320 seeds. It takes both forks and visible side trips and counts distinct guaranteed weapons on the common path. The old filter dropped Wax fists (17), reporting 8,374 false failures.
-- The speed test uses the actual species from the most crowded rooms. It groups them together, sustains health and glow, and varies timing, gear, flares and shots in flight. It reads OAM and sprite pixels on every measured LCD frame. This is a pressure test. The independent campaigns use normal combat.
-- Boss tests cover both orientations, warning times, visible threats, openings and scripted wins. These are controlled fights. The campaign recordings separately verify that physical controls suffice.
+As in the speed test, repeated pictures during post-kill slow motion count once. For example, the Worm held one picture across LCD frames 8,495–8,497 on the Pin tape. Hit stop still counts every frame.

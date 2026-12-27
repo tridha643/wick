@@ -69,7 +69,7 @@ def audio(*args, **kwargs):
     return PyBoy(*args, **kwargs)
 
 
-def scan(m):
+def scan(m, group=None):
     # DMG/CGB select the first ten Y matches, even at X=0. Only count
     # loss if *all* on-screen nontransparent rows of this creature lost.
     oam = bytes(m[0xFE00:0xFEA0])
@@ -79,9 +79,9 @@ def scan(m):
         if not 0 < y < 160:
             continue
         lo, hi = max(0, y - 16), min(144, y)
-        if 0 < x < 168 and t < 56 and not f & 8:
-            slot = t // 8
-            if slot not in visible:
+        if 0 < x < 168 and not f & 8 and (group or t < 56):
+            slot = group(t, f) if group else t // 8
+            if slot is not None and slot not in visible:
                 addr = 0x8000 + 16 * (t & 254)
                 for j in range(lo, hi):
                     at = addr + 2 * (y - 1 - j if f & 64 else j - y + 16)
