@@ -35,25 +35,25 @@ Each boss gets 20 attempts, ten per orientation. The fixture sets up a boss aren
 
 Hits per attempt count damaging events across wins and losses, before healing. Relighting masks can bring the count above six. Unanswered swings cross a visible boss part's bounds without damage or a parry. These are controller results. Human difficulty may differ.
 
-## Campaigns on b328e11
+## Campaigns on a740bfa
 
-Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `d60112b26636fd0741c6c70c832803fafa40d39215479ba4ee36247698d3a729`.
+Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `2893b03ab9ff5e17dbde95d50a356f85d6b1e76df2bff4fbfd515e9967c7326e`.
 
-| Tape | Blade | Night | Wait | Seed | Tries | Frames to Crossing | First death on old tape |
-| --- | --- | --- | ---: | --- | ---: | ---: | --- |
-| pin | Pin alone | Normal | 90 | 84cd | 3 | 47,318 | 66, Moth |
-| whip | Thorn whip | Normal | 121 | 87cd | 2 | 46,600 | 61, tough dropper |
-| hammer | Bell hammer | Normal | 101 | c4cd | 3 | 43,438 | 66, terrain |
-| night1 | Pin alone | Colder 1 | 192 | d4cd | 2 | 54,015 | 62, dropper |
-| forge | Pin + Wave | Normal | 132 | 85cd | 1 | 43,028 | None |
+| Tape | Blade | Night | Wait | Seed | Tries | Frames to Crossing |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| pin | Pin alone | Normal | 90 | 84cd | 1 | 46,508 |
+| whip | Thorn whip | Normal | 121 | 87cd | 1 | 46,557 |
+| hammer | Bell hammer | Normal | 101 | c4cd | 1 | 43,728 |
+| night1 | Pin alone | Colder 1 | 192 | d4cd | 1 | 54,169 |
+| forge | Pin + Wave | Normal | 142 | 84cd | 3 | 44,027 |
 
-Tries include the old tape. The Moth changed attacks on Pin, the air dash continued after a kill on night 1, and whip and hammer entered room 61 a frame later. Two retries stopped early. Pin swapped weapons in 44 and hammer backtracked in 45.
+All five were recorded from scratch. A new coat now saves over two frames, so tapes from earlier builds drift. On forge, the first try picked up another weapon and the second died in room 28.
 
-All five wins took 58 visits with zero deaths. The Pin made 1,343 swings and triggered 30 automatic finishers on Normal. The whip and hammer made 822 and 443 swings. A on the first Crossing map selected night 1 before any win. After victory, a cold Continue let A cycle from 1 to 2, Normal and back to 1. Wave was forged at the third rest and cast 17 times against the Snuffer.
+All five wins took 58 visits with zero deaths. On the pin tape, the Pin made 1,311 swings and triggered 28 automatic finishers. The whip and hammer made 806 and 434 swings. A on the first Crossing map selected night 1 before any win. After victory, a cold Continue let A cycle from 1 to 2, Normal and back to 1. Wave was cast 17 times against the Snuffer.
 
 ## Checks
 
-The five replays covered 234,399 frames without a soft lock or missed combat update. No creature, boss part, hero or held weapon disappeared for more than two successive pictures. Point 4 and both old ROM hashes were checked on b328e11. Other results below are from 784ea7e.
+The five replays covered 234,989 frames without a soft lock or missed combat update. No creature, boss part, hero or held weapon disappeared for more than two successive pictures. Boss, speed and old ROM hash checks were rerun on a740bfa. Points 2, 3 and 4 and the eight Wickfall tapes are from 784ea7e.
 
 | Point | Evidence |
 | --- | --- |
@@ -67,6 +67,6 @@ Every cold Continue checks state, room and map. From each won battery, five bran
 
 Accepted exceptions
 - Lamp saves took one extra LCD frame and the Moth’s death took one or two. Neither interrupted a fight.
-- In room 82 the two background lamp flames give way to the fight. The longest loss was 17 frames on the whip tape (43,587–43,603).
+- In room 82 the two background lamp flames give way to the fight. The longest loss was 22 frames on the night1 tape (ending at 49,202).
 
 Repeated pictures during post-kill slow motion count once. Hit stop counts every frame.
