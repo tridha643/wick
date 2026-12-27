@@ -1900,9 +1900,11 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     let own = pepper.knight_art.area_palettes(pepper.knight_scenery.area(5))
     p.label("snuf_colours")
     // The dark, the Great Lamp as it is unlit, and the lamps' glow.
-    for c in [pepper.knight_boss_art.rgb(1, 1, 2), 0, pepper.knight_boss_art.rgb(3, 3, 4), pepper.knight_boss_art.rgb(9, 9, 11)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
-    for i in 0..8u64 { p.op([own[192 + 40 + i]]) }
-    for i in 0..2u64 { p.op([own[192 + 40 + i]]) }
+    // Both lamps share the wall's paper. In darkness it matches ink 1 of both cloak palettes.
+    for c in [pepper.knight_boss_art.rgb(0, 0, 1), 0, pepper.knight_boss_art.rgb(3, 3, 4), pepper.knight_boss_art.rgb(9, 9, 11)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
+    for i in 0..4u64 { p.op([own[256 + 192 + i]]) }
+    for i in 4..8u64 { p.op([own[192 + 40 + i]]) }
+    for i in 0..2u64 { p.op([own[256 + 192 + i]]) }
     for c in [pepper.knight_boss_art.rgb(14, 9, 3), 0, pepper.knight_boss_art.rgb(31, 25, 13)] { p.op([(c & 255).to_u8(), (c >> 8).to_u8()]) }
 
     // One frame's share.
@@ -1968,7 +1970,8 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ, "snuf_scan_cell")
     p.ret()
 
-    // First the room kept behind the cloak, a row a frame, then the room itself.
+    // A pose can change halfway through the sweep. Update each saved row
+    // together with its visible row, or the next pose brings the dark in early.
     p.label("snuf_turns")
     p.load("bg_busy")
     p.op([0x47])
@@ -1978,10 +1981,15 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     p.load("snuf_placed")
     p.test_a()
     p.jump_if(.Z, "snuf_rows")
+    // Keep the ten beats between the pinch and the start of the sweep.
     p.load("snuf_under")
-    p.cp(120)
+    p.cp(10)
+    p.when(.C) { p => p.inc("snuf_under"); p.ret() }
+    p.load("snuf_row")
+    p.sub(10)
+    p.cp(10)
     p.jump_if(.NC, "snuf_rows")
-    p.op([0x87, 0x6F, 0x26, 0xCC])
+    p.op([0x47, 0x87, 0x80, 0x87, 0x87, 0x87, 0x6F, 0x26, 0xCC])
     p.load("bg_x")
     p.op([0x5F, 0x06, 12])
     p.label("snuf_under_cell")
@@ -1995,10 +2003,6 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     }
     p.op([0x2C, 0x1C, 0x05])
     p.jump_if(.NZ, "snuf_under_cell")
-    p.load("snuf_under")
-    p.add(12)
-    p.store("snuf_under")
-    p.ret()
 
     // One row, or three while he's still away.
     p.label("snuf_rows")
@@ -2038,7 +2042,14 @@ priv fn dusk(mut p: pepper.sm83.Asm) {
     p.op([0xC5, 0x47, 0xE6, 5])
     p.cp(4)
     p.when(.Z) { p =>
-        // The cloak's own.
+        // Switch only paired tiles. The second half of the sheet starts odd.
+        p.op([0xCB, 0x60])
+        p.when(.NZ) { p =>
+            p.load("bg_half")
+            p.op([0x4F, 0x7A, 0x91, 0xE6, 0xFE, 0x81, 0x4F])
+            p.load("snuf_dim")
+            p.op([0x81, 0xCB, 0x94, 0x77, 0xCB, 0xD4])
+        }
         p.op([0x78, 0xC1])
         p.ret()
     }

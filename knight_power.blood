@@ -1656,7 +1656,18 @@ pub fn pictures(mut p: pepper.sm83.Asm) {
             start = p.rom.len()
             p.label("pw_text$i")
         }
-        if upper.len() > 0 { word_row(mut p,upper,sprites(upper),8); word_row(mut p,lower,sprites(lower),1) } else { word_art(mut p,lower) }
+        if upper.len() > 0 {
+            // Two seven-pixel lines fit one strip of 8x16 sprites, with the same gap.
+            let width = std.num.max(sprites(upper), sprites(lower))
+            let top = pepper.sm83.Asm.new()
+            let from = top.rom.len()
+            word_row(mut top, upper, width, 0)
+            let at = p.rom.len()
+            word_row(mut p, lower, width, 9)
+            for t in 0..width {
+                for j in 0..16u64 { p.rom.items.set(at + t * 32 + j, top.rom[from + t * 32 + j]) }
+            }
+        } else { word_art(mut p,lower) }
     }
     assert p.rom.len()-start <= 0x4000
     p.label("power_pictures_end")
@@ -1759,7 +1770,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
         let (upper,lower) = halves(i,names[i])
         let above = if upper.len() > 0 { sprites(upper) } else { 0 }
         let below = if above > 0 { sprites(lower) } else { (word_width(lower)+7)/8 }
-        p.addr((above+below).to_u8(),"pw_text$i",0)
+        p.addr(std.num.max(above,below).to_u8(),"pw_text$i",0)
         p.op([above.to_u8()])
     }
 
@@ -2058,15 +2069,32 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     }
     // Until here it's the last picture's count, which tells a first tip whether there's room.
     clear(mut p,"oam_i")
+    // In a boss fight let the parts claim their sprites before the name.
+    p.load("boss_phase")
+    p.test_a()
+    p.ret_if(.NZ)
     p.load("power_pop")
     p.cp(3)
     p.ret_if(.NZ)
     p.load("pw_badge")
     p.cp(BOOK.len().to_u8())
     p.ret_if(.NC)
+    p.call("pw_name")
+    p.assign("pw_front","oam_i")
+    p.ret()
+
+    p.label("pw_name")
     p.assign("pw_shown","pw_wide")
-    clear(mut p,"pw_at")
-    p.op([0x5F])
+    p.assign("pw_at","oam_i")
+    p.op([0x1E,0])
+    // The foot of the screen is clear of the boss's cap and the health bar.
+    p.load("boss_phase")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x0E,142])
+        p.load("pw_wide")
+        p.jump("pw_row")
+    }
     // Over whoever he holds up, too.
     p.load("carry")
     p.cp(16)
@@ -2076,14 +2104,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.sub_var("cam_y")
     p.op([0x90])
     p.when(.C) { p => p.a(0) }
-    // Beside a boss, keep the banner off the rows of the stroke.
     p.op([0x4F])
-    p.load("boss_phase")
-    p.test_a()
-    p.when(.NZ) { p =>
-        p.op([0x79, 0xFE, 68, 0x0E, 53])
-        p.when(.C) { p => p.op([0x0E, 162]) }
-    }
     p.load("pw_split")
     p.test_a()
     p.when_else(.Z,{ p =>
@@ -2102,18 +2123,9 @@ priv fn notices(mut p: pepper.sm83.Asm) {
             p.when(.C) { p => p.a(0) }
             p.add(16)
         })
-        p.op([0x4F])
-        p.load("pw_split")
-        p.call("pw_row")
-        p.op([0x79,0xC6,16,0x4F])
-        p.load("pw_split")
-        p.op([0x47])
+        p.op([0xC6,8,0x4F])
         p.load("pw_wide")
-        p.op([0x90])
     })
-    p.call("pw_row")
-    p.assign("pw_front","oam_i")
-    p.ret()
 
     // A sprites from tile E on, around his middle, at height C.
     p.label("pw_row")
@@ -2224,6 +2236,22 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.load("pw_front")
     p.test_a()
     p.ret_if(.NZ)
+    p.load("power_pop")
+    p.cp(3)
+    p.when(.Z) { p =>
+        p.load("pw_badge")
+        p.cp(BOOK.len().to_u8())
+        p.when(.C) { p =>
+            // Append both rows together or wait for space. Never evict a boss part.
+            p.load("pw_wide")
+            p.op([0x87,0x87,0x47])
+            p.load("oam_i")
+            p.op([0x80])
+            p.cp(161)
+            p.jump_if(.C,"pw_name")
+            p.ret()
+        }
+    }
     p.load("pw_follow")
     p.test_a()
     p.when(.NZ) { p => p.assign("pw_x","px"); p.assign("pw_y","py") }

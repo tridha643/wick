@@ -92,6 +92,11 @@ def on_screen():
                     if h.seen(r) and not seen: bad.append((r[0],r[1],k,q[1]-r[9]))
         print('   flip',flip,'from',x,'off screen',bad[:4]); assert not bad
 @proof
+def new_name_sprites():
+    g=B(b,1,x=SIDES[0])
+    combo_sprites(g,H(g),lambda o: PART(o[2]) if OWN(o[2]) and not o[3]&8 else None)
+
+@proof
 def sprites():
     "how many, how many a line, and nothing gone for more than two frames running, in fights that start differently"
     for seed in range(SEEDS): sprites_in(seed)

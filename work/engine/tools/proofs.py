@@ -1722,16 +1722,20 @@ def a_wax_cache_is_on_the_wall():
 def a_new_name_never_loses_a_letter():
     row=lambda n:[ROM[BANK['pw_words'],SYM['pw_words']+n*4+i] for i in range(4)]
     g=arena(); ROM=g.p.memory; crowd=((FLY,-14,-38),(FLY,14,-38),(FLY,0,-30),(CRAWLER,20,0),(CRAWLER,-22,0),(FLY,26,-44)); wide=0
-    for n in range(23):
-        w,src,hi,upper=row(n); wide=max(wide,upper or w,w-upper)
+    for n in range(30):
+        w,src,hi,upper=row(n); wide=max(wide,w)
         for i,(k,dx,dy) in enumerate(crowd): g.put(i,k,80+dx,80+dy,120,1); g.a(i,'open',200)
         # Start at the maximum chain so a rank announcement cannot replace the name under test.
         for k,v in dict(power_chain=9,pw_badge=n,pw_wide=w,pw_src=src,pw_src_hi=hi,pw_split=upper,pw_follow=1,pw_life=60,power_pop=3,pw_ink=15,pw_draw_at=g.r('frame'),pw_dirty=BANK['pw_text0'],inv=129).items(): g.w(k,v)
         seen=0
         for f in range(24):
             g.w('px',80); g.hold(*(['b'] if f%8<3 else [])); g.step(1); lost,asked=on_lines(g.p.memory,lambda t,b:b&8 and t<18); eq(lost,0,(n,f)); seen+=asked>0
+        if upper:
+            # Two lines now share a strip of 8x16 sprites. Both halves need ink.
+            for half in (0,16):
+                assert any(ROM[1,0x8001+half+32*t+2*r] for t in range(w) for r in range(8)),(n,half)
         assert seen>18,(n,seen); g.w('pw_life',0); g.step(2)
-    print('   23 names, at most',wide,'sprites in a row')
+    print('   30 names, at most',wide,'sprites in a row')
 @proof
 def a_pop_never_shows_the_last_ones_sprites():
     g=arena(); m=g.p.memory; tiles=lambda:bytes(m[1,0x8000:0x8120]); sprites=lambda:sum(0<m[0xFE00+i*4]<160 and m[0xFE03+i*4]&8 and m[0xFE02+i*4]<18 for i in range(40))

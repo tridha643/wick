@@ -7226,6 +7226,41 @@ pub fn paper(px: Vec<u8>, w: u64, h: u64, second: u64) -> Paper {
     Paper { tiles: move out, map: move map }
 }
 
+// The cloak straddles two independently lit halves. Pack its edge tiles in
+// pairs. The second fills just the empty dots with ink 1, the dark wall.
+// Attribute bit 4 is ignored by the LCD and marks a pair for the lamp sweep.
+fn wall_paper(boss: u64, q: Wall) -> Paper {
+    let cut = paper(q.px, q.w, q.h, q.second)
+    if boss != SNUFFER.to_u64() || q.w != 12 { return cut }
+    let tiles: Vec<u8> = []
+    let map = cut.map.clone()
+    for paired in [true, false] {
+        for n in 0..cut.tiles.len() / 16 {
+            let edge = false
+            for i in 0..8u64 {
+                let at = n * 16 + i * 2
+                if (cut.tiles[at] | cut.tiles[at + 1]) != 255 { edge = true }
+            }
+            if edge != paired { continue }
+            for j in 0..map.len() / 2 {
+                if cut.map[j * 2].to_u64() == n {
+                    map.items.set(j * 2, (tiles.len() / 16).to_u8())
+                    if edge { map.items.set(j * 2 + 1, cut.map[j * 2 + 1] | 16) }
+                }
+            }
+            for i in 0..16u64 { tiles.push(cut.tiles[n * 16 + i]) }
+            if edge {
+                for i in 0..8u64 {
+                    let at = n * 16 + i * 2
+                    tiles.push(cut.tiles[at] | ~cut.tiles[at + 1])
+                    tiles.push(cut.tiles[at + 1])
+                }
+            }
+        }
+    }
+    Paper { tiles: move tiles, map: move map }
+}
+
 /// Whether kept tile `n`, turned by `f` (1 left to right, 2 top to bottom), is this cell.
 fn same(kept: Vec<u8>, n: u64, cell: Vec<u8>, f: u64) -> bool {
     for i in 0..64u64 {
@@ -7275,7 +7310,7 @@ pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
         }
         i = 0
         for q in walls(boss) {
-            let cut = paper(q.px, q.w, q.h, q.second)
+            let cut = wall_paper(boss, q)
             if p.rom.len() + cut.tiles.len() + cut.map.len() > (n + 1) * pepper.sm83.BANK_SIZE {
                 n += 1
                 p.bank(n)
@@ -7347,7 +7382,7 @@ fn tables(mut p: pepper.sm83.Asm, boss: u64) {
     i = 0
     for q in papers {
         far(mut p, "boss_wall_${boss}_$i")
-        p.op([(paper(q.px, q.w, q.h, q.second).tiles.len() / 16).to_u8()])
+        p.op([(wall_paper(boss, q).tiles.len() / 16).to_u8()])
         word(mut p, "boss_map_${boss}_$i")
         p.op([q.w.to_u8(), q.h.to_u8()])
         i += 1
@@ -7441,7 +7476,7 @@ test "every boss can be hurt, and dies" {
 test "backgrounds are rebuilt by their maps" {
     for boss in 0..BOSSES {
         for q in walls(boss) {
-            let cut = paper(q.px, q.w, q.h, q.second)
+            let cut = wall_paper(boss, q)
             assert cut.tiles.len() / 16 < 128 && cut.map.len() == q.w * q.h * 2
             for i in 0..q.px.len() {
                 let cell = i / (q.w * 8) / 8 * q.w + i % (q.w * 8) / 8

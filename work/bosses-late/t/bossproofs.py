@@ -129,6 +129,11 @@ def same_rolls(g,seed):
     rolls=random.Random(seed); mixed=SYM['random']+12; assert g.p.memory[mixed]==0xA8,'the dice have changed'
     g.p.hook_register(BANK['random'],mixed,lambda _:setattr(g.p.register_file,'A',rolls.randrange(256)),None)
 @proof
+def new_name_sprites():
+    g=B(b,1,x=SIDES[0])
+    combo_sprites(g,H(g),part_of)
+
+@proof
 def sprites():
     "at most 40 sprites and 24 of the boss's, and no part gone for more than two frames running, body included"
     worst={}; most=back=over=frames=0; line=0
@@ -480,19 +485,29 @@ def cloak_is_whole():
     names='rise_1 rise_2 calm wide cower rise_1_2 rise_2_2 calm_2 wide_2 cower_2'.split(); art={}
     for q in names:
         px=wall_px('SNUFFER',q); art[q]=[tuple(v for r in px[y*8:y*8+8] for v in r[x*8:x*8+8]) for y in range(len(px)//8) for x in range(len(px[0])//8)]
+    shadow={tile:tuple(v or 1 for v in tile) for tiles in art.values() for tile in tiles}
     for flip,low in((0,0),(1,1)):
         room=[c[0] for c in screen_cells(calm(flip),0,0,32,24)]; g=B(b,flip,x=100); h=H(g); seen={}; bad=[]; spots=set()
+        m=g.p.memory; lamps=set()
         for i in range(2400):
             if low and i==60: g.w('boss_low',1)
             h.frame(); g.step(1); g.w('masks',5) if g.c('masks')<4 else 0
             if g.hp()<60*Q: hp_is(g,100*Q)
+            if i in (120,240,360,700): g.w('snuf_lamps',{120:1,240:0,360:2,700:3}[i])
             x,y,w,t=(g.c(q) for q in('bg_x','bg_y','bg_w','bg_h')); spots.add(x)
             if not w: continue
             now=[c[0] for c in screen_cells(g,x,y,w,t)]; bare=[room[(y+r)*32+x+c] for r in range(t) for c in range(w)]
-            hit=[q for q in names if len(art[q])==w*t and all(p==(a if any(a) else u) for p,a,u in zip(now,art[q],bare))]+(['room'] if now==bare else [])
+            # The two outside columns show which rows the sweep has actually reached.
+            dark=[m[1,0x9800+(y+r)*32+(30 if x+c>=16 else 1)]&7==1 for r in range(t) for c in range(w)]
+            hit=[q for q in names if len(art[q])==w*t and all(p==((shadow[a] if d else a) if any(a) else u) for p,a,u,d in zip(now,art[q],bare,dark))]+(['room'] if now==bare else [])
+            if g.c('snuf_row')==255 and now!=bare:
+                lamps.add(g.c('snuf_shown'))
+                pal=[colours_worn(g,0xFF68,j) for j in range(7)]
+                assert all(pal[j][:2]==pal[0][:2] for j in (2,3,4,5,6)), (i,pal)
+                assert pal[4][2:4]==pal[6][2:4]==pal[1][:2], (i,pal)
             if hit: seen[hit[0]]=seen.get(hit[0],0)+1
             else: bad.append((i,g.c('boss_state'),g.c('bg_busy'),g.c('send_rows')))
-        print('   flip',flip,'below half' if low else 'above half','frames of each',seen,'at',len(spots),'places, mixed',len(bad),bad[:5]); assert not bad and len(seen)>=4
+        print('   flip',flip,'below half' if low else 'above half','frames of each',seen,'at',len(spots),'places, mixed',len(bad),bad[:5]); assert not bad and len(seen)>=4 and lamps=={0,1,2,3}, lamps
 
 def one(n):
     f={f.__name__:f for f in T}[n]; o=io.StringIO()

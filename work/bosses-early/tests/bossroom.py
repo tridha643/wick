@@ -57,3 +57,58 @@ def check_bar_colours(g, hero):
     assert {7, 2} <= heights, heights  # name, then health
     if g.boss == 'snuffer':
         assert {3, 1, 0} <= lamps, lamps
+
+def combo_sprites(g, hero, part_of):
+    """Count what each part asked for, including sprites dropped from a full OAM and frames of hit stop."""
+    from collections import Counter
+    m = g.p.memory
+    gone = Counter()
+    first = None
+    longest = shown = 0
+    for frame in range(1000):
+        hero.frame()
+        g.step()
+        if first is not None and frame-first > 60:
+            break
+        if g.c('power_pop') != 3 or g.c('pw_badge') >= 30:
+            gone.clear()
+            continue
+        if first is None:
+            first = frame
+        wanted, seen = Counter(), Counter()
+        for name in ('front', 'back'):
+            for i in range(0, g.c(name+'_n'), 4):
+                off = SYM[name]+i
+                x, y, tile, attr = m[off:off+4]
+                part = part_of((y,x,tile,attr))
+                if part is not None and -8 < x-g.r('cam_x') < 160 and -16 < y-g.r('cam_y') < 144:
+                    top = y-g.r('cam_y')
+                    wanted[part] += min(144,top+16)-max(0,top)
+        lines = [0]*144
+        letters = cap = 0
+        for i in range(0xFE00, 0xFEA0, 4):
+            o = m[i:i+4]
+            y, x, tile, attr = o
+            rows = range(max(0,y-16),min(144,y))
+            for j in rows:
+                lines[j] += 1
+            if not rows or not 0 < x < 168:
+                continue
+            if attr & 8 and tile < 18:
+                letters += 1
+            part = part_of(o)
+            visible = sum(lines[j]<=10 for j in rows)
+            seen[part] += visible
+            if part == 1 and visible:
+                cap += 1
+        # Check all six pieces of the cap even while the name waits for slots.
+        if g.boss == 'snuffer' and wanted[1]:
+            assert cap == 6 and seen[1]*2 > wanted[1], (frame,cap,seen[1],wanted[1])
+        if not letters:
+            gone.clear()
+            continue
+        shown += letters == g.c('pw_wide')
+        gone = Counter({k:gone[k]+1 for k,n in wanted.items() if seen[k]*2 <= n})
+        longest = max([longest, *gone.values()])
+    print('   first discovery',first,'frames shown',shown,'longest part missing',longest)
+    assert shown and longest <= 2
