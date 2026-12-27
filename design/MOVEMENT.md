@@ -56,7 +56,7 @@ Measured with `work/engine/tools/ledge.py`. Air frames and distance read about 1
 - **In the air** (bit 1 of `abilities`) it's always the short one, once until he lands.
 - **Leap:** a jump in the dash, or up to 8 frames after it with the side still held. Take-off -52 (0xCC), 60/16 a frame, less 2/16 each frame. 34 frames, 70 px far, 26 px high. Over a gap that's 5 cells, and 8 with the jump in the air. A plain run clears 4 and 6, the old dash 4 and 7. A jump in the air keeps what speed is left.
 - **Back the other way** needs no rest. From the first tap back he has turned round and slides on for about 5 px, slowing by 7/16 a frame. The second tap throws him off the other way.
-- **Everything cuts it** on the frame after the press: jump, slash, roll, the dash back. A slash slides on at 45/16.
+- **Jump, roll and the dash back** cut it on the frame after the press. A dash strike runs with it. A slash up or down still cuts it short and slides on at 45/16.
 - **A kill** clears the rest, and gives the one in the air back.
 - **A lip:** in the air it goes up over the last 6 px of a step and on. **A corner:** in a leap, while rising and still fast, his head slips past up to 4 px of a block's edge, unless he steers into it.
 - **Rooms with something meant for the gift** (`room_gated`, from `knight_pool.asks_for`): until he has it, a leap there spends the jump in the air, and a bounce its speed. Without that it opened eight of them. `tools/reach.c` knows this as `SHORT`.

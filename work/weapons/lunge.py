@@ -47,8 +47,10 @@ def held():
 @proof
 def others():
     for i in (0,3,4,5,6,7):
-        g,l=dash(i,3); k=next(j for j,r in enumerate(l) if r['cut']); assert l[k]['dash_time']==0 and l[k]['arm_arc']<120,(i,l[k])
-    print('   the other six slash out of it as before')
+        g,l=dash(i,3); k=next(j for j,r in enumerate(l) if r['cut'])
+        if i in (0,3,4): assert l[k]['dash_time'] and l[k]['arm_arc']>=130,(i,l[k])
+        else: assert l[k]['dash_time']==0 and l[k]['arm_arc']<120,(i,l[k])
+    print('   the Pin, Scissors and Fishhook run on. The others slash out of it')
 
 @proof
 def threads():

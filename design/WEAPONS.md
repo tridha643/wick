@@ -36,6 +36,9 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 
 | Blade | Out of a dash |
 |---|---|
+| Pin | a straight thrust through the whole line for a quarter more than a slash. A recent roll still doubles it |
+| Scissors | the blades snap shut behind him. A creature he passes takes a quick backstab (three quarters of a slash, doubled), even through a shield |
+| Fishhook | he catches light creatures and pulls them along, leaving them in front of him for the critical upswing |
 | Match spear | he drives the burning match ahead of him like a lance. Ordinary creatures ride along on it and end up together in front of the next thrust; heavy ones are run through. The floor behind him burns |
 
 ## What each gun looks like

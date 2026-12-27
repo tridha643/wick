@@ -668,9 +668,10 @@ def two_taps_dash_from_the_start():
         for k,n in keys: g.hold(*([k] if k else [])); g.step(n); eq(g.r('dash_time'),0,name)
     # one after the other needs a rest between. Holding on is in work/art/jump/proof_dash.py
     g=arena(x=20); taps(g,'right',keep=False); g.step(14); eq(g.r('dash_time'),0); g.hold(); g.step(2); taps(g,'right',3); eq(g.r('dash_time'),0,'too soon'); g.step(8); assert g.r('dash_time'),'kept until he has rested'
-    # a jump and a slash come straight out of it
+    # A jump cuts it short. The Pin runs with it, unless aimed up.
     g=arena(x=40); taps(g,'right'); g.hold('right','a'); g.step(3); eq((g.r('dash_time'),g.r('ground')),(0,0)); assert g.r('py')<80
-    g=arena(x=40); taps(g,'right'); g.hold('right','b'); g.step(3); eq(g.r('dash_time'),0); assert g.r('cut')
+    g=arena(x=40); taps(g,'right'); g.hold('right','b'); g.step(3); assert g.r('dash_time') and g.r('cut') and g.r('hit_on')
+    g=arena(x=40); taps(g,'right'); g.hold('right','up','b'); g.step(3); eq(g.r('dash_time'),0); assert g.r('cut')
 @proof
 def only_the_ability_dashes_in_the_air():
     for ab in (0,1):

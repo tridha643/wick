@@ -5706,6 +5706,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.set("dash_held", 1)
     zero(mut p, "dash_wait vy vfrac bounce kick_time dash_long leaping flow slip braking")
     p.call("drop_cut")
+    // A new dash releases the previous strike, even in a quick reversal.
+    pepper.knight_blades.passing(mut p)
+    p.when(.C) { p => zero(mut p, "cut") }
     p.jump("say_dash")
     // By the frames left: it bursts away and eases into his run. 42 pixels in all. Then what follows the first DASH_HELD of
     // them when he holds on: 34 and 56 make 90.
@@ -7222,8 +7225,16 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.op([0xB0])
     p.ret_if(.NZ)
     p.call("overlaps_body")
-    p.jump_if(.C, "hurt")
-    p.ret()
+    p.ret_if(.NC)
+    // The open scissors pass through a body before they snap behind him.
+    p.load("arm_arc")
+    p.cp(pepper.knight_blades.SNIP)
+    p.when(.Z) { p =>
+        p.load("dash_time")
+        p.test_a()
+        p.when(.NZ) { p => p.load("cut"); p.test_a(); p.ret_if(.NZ) }
+    }
+    p.jump("hurt")
 
     // `.C` when nobody else is hurt on this frame: someone has been, and it's late. From then on they all wait.
     p.label("is_full")
@@ -7748,7 +7759,11 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.assign("blow", "cut_aim")
     p.assign("fx_x", "m_x")
     p.assign("fx_y", "m_y")
-    p.assign("m_knock_dir", "cut_face")
+    p.load("arm_arc")
+    p.cp(pepper.knight_blades.SNIP)
+    p.load("cut_face")
+    p.when(.Z) { p => p.load("m_dir") }
+    p.store("m_knock_dir")
     p.op([0x1E, 0])
     p.call("ask_struck")
     p.cp(2)
@@ -7759,14 +7774,19 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.load("cut_aim")
         p.cp(AIM_DOWN)
         p.when_else(.Z, { p => p.call("pogo_actor") }, { p =>
+            pepper.knight_blades.passing(mut p)
+            p.jump_if(.C,"strike_rings")
             p.set("push", 3)
             p.load("cut_face")
             p.xor(1)
             p.store("push_dir")
         })
+        p.label("strike_rings")
         p.a(CLINK)
         p.jump("ladder")
     }
+    pepper.knight_blades.passing(mut p)
+    p.jump_if(.C,"strike_state")
     p.load("cut_aim")
     p.cp(AIM_DOWN)
     p.when_else(.Z, { p => p.call("pogo_actor") }, { p =>
@@ -7783,6 +7803,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             }
         }
     })
+    p.label("strike_state")
     p.load("m_state")
     p.cp(RUSH)
     p.jump_if(.Z, "clash")
@@ -7790,6 +7811,8 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z, "execute")
 
     p.call("arm_contact")
+    pepper.knight_blades.passing(mut p)
+    p.jump_if(.C,"strike_grounded")
     // A cut that lands in the air holds the candle up, unless it's still rising.
     p.load("cut_aim")
     p.cp(AIM_DOWN)
@@ -7803,6 +7826,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.set("hang", HANG)
         }
     }
+    p.label("strike_grounded")
     p.load("k_traits")
     p.and(ALIVE)
     p.when(.NZ) { p =>
@@ -7835,6 +7859,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.load("w_damage")
     p.when(.NZ) { p => p.load("w_heavy") }
+    pepper.knight_blades.damage(mut p)
 
     // Takes A off the actor's hits, or twice that when `crit` is set. `wound_by` is the weapon, for its sound.
     p.label("wound")
@@ -8644,6 +8669,8 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.load("part_does")
     p.and(PART_SOFT)
     p.jump_if(.Z, "part_rings")
+    pepper.knight_blades.passing(mut p)
+    p.jump_if(.C,"part_grounded")
     p.load("ground")
     p.op([0x47])
     p.load("vy")
@@ -8652,6 +8679,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
         p.store("vy")
         p.set("hang", HANG)
     }
+    p.label("part_grounded")
     p.load("glow_used")
     p.test_a()
     p.when(.Z) { p =>
@@ -8671,6 +8699,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.load("w_damage")
     p.when(.NZ) { p => p.load("w_heavy") }
+    pepper.knight_blades.damage(mut p)
     p.op([0x47, 0x1E, 0])
     p.jump("tell_boss")
 

@@ -45,10 +45,13 @@ const MATCH_FRAMES: u8 = 24
 /// the first of its four pictures in `weapon_arcs`: two while he's driven along, two for the stop. `begins` runs once.
 /// It takes the place of the next stroke in the chain, never the last one. A blade that isn't here slashes as ever.
 struct Lunge { blade: u8, row: u8, begins: str }
-const LUNGES: [Lunge; 3] = [
+const LUNGES: [Lunge; 6] = [
     Lunge { blade: pepper.knight_weapons.MATCH, row: LUNGE_ROWS, begins: "match_charges" },
     Lunge { blade: pepper.knight_weapons.NEEDLES, row: NEEDLE_LUNGE, begins: "needles_charge" },
     Lunge { blade: pepper.knight_fists.FISTS, row: 134, begins: "fists_leaps" },
+    Lunge { blade: pepper.knight_weapons.PIN, row: pepper.knight_blades.PIERCE, begins: "passing_start" },
+    Lunge { blade: pepper.knight_weapons.SCISSORS, row: pepper.knight_blades.SNIP, begins: "passing_start" },
+    Lunge { blade: pepper.knight_weapons.HOOK, row: pepper.knight_blades.CAST, begins: "passing_start" },
 ]
 /// The first row of `weapon_arcs` that is part of a lunge, and the first after the last.
 const LUNGE_ROWS: u8 = 130
@@ -448,6 +451,7 @@ pub fn strokes(mut p: pepper.sm83.Asm) {
     let first = p.rom.len()
     pepper.knight_weapons.stroke_tables(mut p)
     colours(mut p, first, pepper.knight_rooms.place(p,"weapon_arcs"))
+    pepper.knight_blades.art(mut p)
     p.label("strokes_end")
     // Kicks, flashes and strokes take turns at one place in `pictures`, which knows a row by its address alone, whatever its bank.
     // The fists' come after them all.
@@ -567,7 +571,16 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     }
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
-    p.jump_if(.NC,"draw_lunge")
+    p.when(.NC) { p =>
+        pepper.knight_blades.passing(mut p)
+        p.load("arm_arc")
+        p.jump_if(.NC,"draw_lunge")
+        p.load("cut")
+        p.cp(10)
+        p.jump_if(.NC,"draw_held")
+        pepper.knight.call_far(mut p,"passing_picture")
+        p.ret()
+    }
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_pose")
@@ -745,6 +758,14 @@ pub fn lunge_pose(mut p: pepper.sm83.Asm) {
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
     p.jump_if(.C,none)
+    pepper.knight_blades.passing(mut p)
+    p.when(.C) { p =>
+        p.load("cut")
+        p.cp(10)
+        p.jump_if(.NC,"not_cutting")
+        pepper.knight_blades.pose(mut p)
+    }
+    p.load("arm_arc")
     p.cp(NEEDLE_LUNGE)
     p.when_else(.Z,{ p => driven(mut p,"needles_dash","needles_skid") },{ p => driven(mut p,"lunge","brace") })
     p.label(none)
@@ -1030,6 +1051,7 @@ pub fn combat(mut p: pepper.sm83.Asm) {
         p.jump_if(.Z,l.begins)
     }
     p.ret()
+    pepper.knight_blades.combat(mut p)
     p.label("fists_leaps")
     pepper.knight.call_far(mut p,"fists_launch")
     p.ret()
@@ -1070,6 +1092,8 @@ pub fn combat(mut p: pepper.sm83.Asm) {
             }
         }
     }
+    pepper.knight_blades.passing(mut p)
+    p.jump_if(.C,"passing_box")
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_active"); p.ret() }
@@ -1097,6 +1121,7 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     })
     p.op([0x69,0x26,0,0x29,0x29])
     p.de("arm_bounds")
+    p.label("read_arm_bounds")
     p.op([0x19,0x46,0x23,0x4E,0x23])
     p.load("cut_face")
     p.test_a()
@@ -2363,6 +2388,9 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.add(8)
         p.op([0x47])
+        // The low dash and the skid can have five body sprites on the same line as the crowd.
+        pepper.knight_blades.passing(mut p)
+        p.when(.C) { p => p.op([0x78,0xD6,4,0x47]) }
         // A stab is slim, and two of its sprites are a loose slab. The needles keep up to four, no more than three of them
         // beside each other: that's a stab, or the middle of the cross.
         p.load("blade")
@@ -2714,7 +2742,16 @@ pub fn lines(mut p: pepper.sm83.Asm) {
 fn contact(mut p: pepper.sm83.Asm) {
     // Query on the actor before shove changes its state. A crowd can contain both
     // backs and fronts, or both the tip and the shaft of one stroke.
+    pepper.knight_blades.fight(mut p)
     p.label("arm_contact")
+    pepper.knight_blades.passing(mut p)
+    p.when(.C) { p => p.set("arm_tip",2) }
+    p.load("arm_arc")
+    p.cp(pepper.knight_blades.SNIP)
+    p.when(.Z) { p =>
+        p.set("cut_crit",1)
+        p.ret()
+    }
     p.load("blade")
     p.cp(pepper.knight_weapons.NEEDLES)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"needles_sew"); p.ret() }
@@ -2766,7 +2803,7 @@ fn contact(mut p: pepper.sm83.Asm) {
         p.ret_if(.Z)
         slot(mut p,"arm_drag")
         p.op([0x7E,0xB7])
-        p.when(.NZ) { p => p.op([0x35]) }
+        p.when(.NZ) { p => p.op([0x35]); p.call("passing_drag") }
     }
     // An active arc has no held blade. Its real victim is checked by arm_contact.
     p.load("hit_on")
@@ -2860,6 +2897,8 @@ fn contact(mut p: pepper.sm83.Asm) {
     // Light creatures are reeled in only as far as the second stroke. Tough ones
     // stay put, stunned. A follow-up spends only this target's mark.
     p.label("arm_shove")
+    pepper.knight_blades.passing(mut p)
+    p.jump_if(.C,"passing_shove")
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_shove")
