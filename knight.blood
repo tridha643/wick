@@ -7231,6 +7231,11 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.ret_if(.NZ)
         }
     }
+    // Once the blade and shots have landed, an invulnerable candle
+    // needs no body test. A roll still earns its pass through a creature.
+    p.load("inv")
+    p.test_a()
+    p.when(.NZ) { p => p.load("roll_time"); p.test_a(); p.ret_if(.Z) }
     p.call("gone")
     p.ret_if(.Z)
     p.load("k_traits")
