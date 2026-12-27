@@ -173,7 +173,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     for text in [CUP_DARK, CUP_LIT, CUP_LIT2] { p.op(pixels(text)) }
     // On the floor of any other room it is as small as the other weapons, and those have the tiles before the shots.
     let icon = pepper.knight_rooms.place(p, "arc_data") + ICON.to_u64() * 16
-    let small = blocks(ICON_BOW, 16)
+    let small = small_icon()
     for i in 0..small.len() { p.rom.items.set(icon + i, small[i]) }
     // For the pages: on its slab, and without it for the forge.
     p.label("bow_big")
@@ -4317,6 +4317,8 @@ const CUP_LIT2: str = """
     .112211.
     """
 
+/// What lies on the floor, as two sprites.
+pub fn small_icon() -> Vec<u8> { blocks(ICON_BOW, 16) }
 const ICON_BOW: str = """
     ...133211.......
     ...1213321......

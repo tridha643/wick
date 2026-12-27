@@ -78,9 +78,11 @@ Every attack has a wind-up of at least 18 frames for weak creatures and 24 for t
 
 ## Bosses
 Health bar along the top. Every attack has a pose and a sound of its own at least 24 frames before it hurts. Three attacks each, faster and with one change below half health. Each has an opening that rewards the area's lesson. Aim for 45 to 70 seconds in Rootwell and 60 to 90 seconds after that.
+
+**Hit, break, punish.** A mark on the health bar shows where the boss breaks next: a quarter of its health below where it stands. Hit it down to there and it falls, for two and a half seconds. Every blow to any part of it then does double, and three stars circle the spot to go for. It gets up with a new mark, a quarter further down, so what you do while it's down counts towards the next. The same stars show over each boss's own openings in the table. A boss that is under the floor or fading out breaks on the next blow instead. The Snuffer's last tenth has no break.
 | Boss | Attacks | Opening | Below half | Drops |
 |---|---|---|---|---|
-| **Thorn worm** (Rootwell) | dust marks the burst, a low sweep crosses the room, thorns fall in alternating lanes | slash any coil, aim for the head for more damage. It rests after a burst and takes double at the head after a sweep | a quicker sweep and a shorter dust warning | Thorn whip |
+| **Thorn worm** (Rootwell) | dust marks the burst, a low sweep crosses the room, thorns fall in alternating lanes | slash any coil, aim for the head for half as much again. It rests after a burst and takes double at the head after a sweep | a quicker sweep and a shorter dust warning | Thorn whip |
 | **The great bell** (Belfry) | swings twice, slams with a wave each way, calls two flies | bronze takes half damage. Hit the clapper for double when the bell tips after a slam. Cling to a wall above the wave | a third, lower pass and waves in pairs | Bell hammer |
 | **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | cut either hand or arm. Hit the stuck hand after a slam to pull the head down for double damage. Double jump clears the sweep | the water rises above the floor, leaving the ledges and high shelves dry | Drain jet |
 | **The great moth** (Mothwood) | dives; shakes dust that hangs in the air; beats its wings to push you to the thorns | hit the wings in flight, then strike for double when it lands and folds. Shots light dust that burns it | the room goes dark but for your flame and its eyes | Moth swarm |
@@ -138,7 +140,7 @@ Rootwell is the opening in the floor at the far left. The Mirror, the candle and
 
 Each boss leaves a weapon in the middle room for every new candle. The Worm and Bell give the Thorn whip and Bell hammer on the lower shelves. The Drain and Moth give the Drain jet and Moth swarm on the upper shelf. After the first win the Snuffer's cap waits on the floor past the cabinet. Stand by one and press Up to swap for free. Each starts at level I without tempers. The weapon you put down waits there even after Continue.
 
-Every way out starts with full glow. The Belfry and Cistern gates give Hot Roll. Mothwood gives Thick Skin and sharpens the blade in hand to level II. The Hall gives both oils and the sharpened blade. Keep the oil and weapons chosen in the Crossing. A duplicate oil becomes a different one. The gifts appear beside the candle with the oil sound. Shortcuts give no wax or points.
+Every way out starts with full glow. The Belfry and Cistern gates give Hot Roll. Mothwood gives Thick Skin and the Hall both. A gate also brings the weapons in hand up to what the way there would have made them: II in the Belfry and Cistern, IV in Mothwood, V in the Hall. Keep the oil and weapons chosen in the Crossing. A duplicate oil becomes a different one. The gifts appear beside the candle with the oil sound. Shortcuts give no wax or points.
 
 A mirror changes outfits. An old candle gives one line that depends on how the last run ended. The room is dead at first and warmer with each lamp.
 
@@ -207,7 +209,15 @@ Four kinds, each on its own clock, so there is always something to pick up next.
 | Magnet | green | all wax flies to you and counts double; every kill gives +1 glow |
 In the second distinct area, the first kill in each room drops White heat until you take a flare. After that, every 12th kill in a row without being hurt always drops one; a tough creature drops one a quarter of the time; ambushes drop one at the start of the last wave. Never the one burning now. They fade after 8 seconds on the floor. A flare never changes how far you can jump, so rooms stay proven.
 
-**Tempering.** The forge offers two cards for the weapon you choose; take one. Each also raises its level by one (up to V). A weapon holds two tempers, shown as pips on its card.
+**Weapons grow with the way.** Both weapons in hand go up a level at every new area, whichever way he goes. Their icons and an arrow show over his head as he steps in. The forge adds a level to one of them on top. Creatures grow as well, a little more slowly, so a weapon you look after kills in fewer blows and one you neglect in more.
+| | Rootwell | Belfry | Cistern | Mothwood | Hall |
+|---|---:|---:|---:|---:|---:|
+| Creature health | x1 | x1.5 | x1.75 | x2.25 | x3 |
+| Weapons found | I | III | III | V | VI |
+
+Each Colder night adds half a Rootwell creature's health everywhere, and finds go up by one, one and two.
+
+**Tempering.** The forge offers two cards for the weapon you choose; take one. Each also raises its level by one (up to VII). A weapon holds two tempers, shown as pips on its card.
 | Temper | Does |
 |---|---|
 | Burning | criticals set the creature alight |

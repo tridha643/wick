@@ -214,16 +214,21 @@ const UPGRADE_PRICES: [[u64; 4]; 8] = [
 @derive(Copy)
 struct Hardship { health: u8, pain: u8, level: u8, heal: u8 }
 
-/// `area` 0 to 5, `night` 0 to 3. Each Colder night an area's creatures are as tough as those one area on.
+/// As high as a weapon goes. `run_power` makes that two and a half times a new one.
+const MOST_LEVEL: u8 = 7
+
+/// `area` 0 to 5, `night` 0 to 3. `level` is a weapon's that's found there: one better than `rx_sharpen` leaves him with. His
+/// grow a little faster than the creatures' health, so an area on they still die in fewer blows if he looks after them.
 priv fn hardship(area: u64, night: u64) -> Hardship {
-    let depth: [u64; 6] = [0, 0, 1, 1, 2, 3]
+    let health: [u8; 6] = [4, 4, 6, 7, 9, 12]
+    let level: [u8; 6] = [1, 1, 3, 3, 5, 6]
     let pain: [[u8; 6]; 4] = [[1, 1, 1, 1, 1, 2], [1, 1, 1, 1, 2, 2], [1, 1, 2, 2, 2, 2], [1, 2, 2, 2, 2, 3]]
-    let better: [u64; 4] = [0, 1, 1, 2]
+    let better: [u8; 4] = [0, 1, 1, 2]
     let heal: [u8; 4] = [3, 4, 4, 5]
     Hardship {
-        health: (4 + 2 * (depth[area] + night)).to_u8(),
+        health: health[area] + 2 * night.to_u8(),
         pain: pain[night][area],
-        level: std.num.min(5u64, 1 + depth[area] + better[night]).to_u8(),
+        level: std.num.min(MOST_LEVEL, level[area] + better[night]),
         heal: heal[night],
     }
 }
@@ -2555,6 +2560,8 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             call rx_supplies
             pop bc
         .go:
+            ld a,[run_area]
+            push af
             ld a,b
             ld [run_area],a
             or a
@@ -2572,7 +2579,47 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             ld [run_opened],a
         .arrive:
             call rx_arrive
+            pop af
+            call rx_sharpen
             scf
+            ret
+
+        ; Both weapons in his hands grow with the way: a level for every area he walks on to from A, the last one, and at least
+        ; one short of what is found here. From the Crossing, where A is 0, only a gate gives him that.
+        rx_sharpen:
+            cp 1
+            ld c,1
+            ld a,[run_area]
+            jp nc,.on
+            dec c
+            cp 1
+            ret z
+        .on:
+            or a
+            ret z
+            ld a,[run_level]
+            dec a
+            ld b,a
+            ld hl,run_blade_level
+            call .one
+            ld hl,run_ember_level
+        .one:
+            ld a,[hl]
+            and ${pepper.knight_forge.LEVEL}
+            add c
+            cp b
+            jp nc,.enough
+            ld a,b
+        .enough:
+            cp $MOST_LEVEL
+            jp c,.keep_move
+            ld a,$MOST_LEVEL
+        .keep_move:
+            ld d,a
+            ld a,[hl]
+            and ${pepper.knight_forge.MOVE}
+            or d
+            ld [hl],a
             ret
 
         ; The first oil slot may already hold the player's choice.
@@ -2592,16 +2639,6 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             ld a,b
             cp 4
             jp c,.early
-            ld de,run_blade_level
-            ld a,[de]
-            and ${pepper.knight_forge.LEVEL}
-            cp 2
-            jp nc,.guard
-            ld a,[de]
-            inc a
-            ld [de],a
-        .guard:
-            ld a,b
             cp 5
             ld a,$FIRST_HIT
             jp nz,.pour
@@ -3278,7 +3315,7 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
         .level:
             ld a,[hl]
             and ${pepper.knight_forge.LEVEL}
-            cp 5
+            cp $MOST_LEVEL
             jp nc,.top
             inc [hl]
         .top:
@@ -5140,6 +5177,6 @@ test "the cache buys any item, and the cabinet and nights follow FULL.md" {
     for area in 0..6u64 { for night in 1..4u64 {
         let now = hardship(area, night)
         let before = hardship(area, night - 1)
-        assert now.health > before.health && now.pain >= before.pain && now.level >= before.level && now.level <= 5
+        assert now.health > before.health && now.pain >= before.pain && now.level >= before.level && now.level <= MOST_LEVEL
     } }
 }

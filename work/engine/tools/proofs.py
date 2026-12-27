@@ -467,7 +467,7 @@ def boss_fight_from_door_to_door():
     g=G(boot=150); g.crossing(1); [g.p.memory.__setitem__((BANK['run_ready'],SYM['run_ready']+i),255) for i in (0,1)]; g.goto(YARD,20,144); g.w('run_novice',0); g.w('masks',4); g.w('glow',0); st=lambda:g.r('boss_state')
     eq((g.r('boss_phase'),g.r('cells',9*16)),(1,0),'waits with the door open'); g.w('px',60); g.w('py',144); g.step(4)
     eq((g.r('boss_phase'),g.r('cells',9*16),g.r('split'),g.r('boss_hp')),(2,0x85,1,60*Q),'doors shut, bar up')
-    bar=lambda:sum(min(8,g.p.memory[SYM['boss_bar']+i]-64) for i in range(20)); notch=lambda:g.p.memory[SYM['boss_bar']+10]==73
+    bar=lambda:sum(min(8,g.p.memory[SYM['boss_bar']+i]-64) for i in range(20)); notch=lambda:g.p.memory[SYM['boss_bar']+15]==73
     eq((bar(),notch()),(160,True),'a full bar')
     # body: a clink and no damage
     def at(x,*k):
@@ -545,7 +545,7 @@ def a_boss_has_one_thin_line():
     g.p.hook_register(0,SYM['split_screen'],lambda _:cut.append(g.p.memory[0xFF44]),None)
     g.w('px',60); g.step(6); g.w('px',20); g.w('boss_ram',200); g.step(40); g.w('px',20); g.w('dir',0); g.w('look',0); g.step(30); g.w('px',20); g.w('shake',0); g.step(2); eq(g.r('split'),1); b=g.p.screen.image.convert('RGB'); row=lambda im,y:[im.getpixel((x,y)) for x in range(160)]
     assert row(a,0)!=row(b,0) and row(a,2)!=row(b,2); eq([y for y in range(3,60) if row(a,y)!=row(b,y)],[],'the room right below it'); eq(set(cut),{2},'cut on its third line')
-    assert len(set(row(b,0)))==2 and row(b,0)[80]!=row(b,0)[79],'full, but for the notch'
+    assert len(set(row(b,0)))==2 and row(b,0)[120]!=row(b,0)[119],'full, but for the mark'
     g.p.button('start'); g.step(12); eq((g.p.memory[SYM['split']],g.p.memory[SYM['page_up']]),(0,1),'pause takes the whole window'); g.p.button('start'); g.step(12); eq((g.p.memory[SYM['split']],g.p.memory[SYM['page_up']]),(1,0),'and gives it back')
 def fields(g,*n): return tuple(g.r(x) for x in n)
 @proof

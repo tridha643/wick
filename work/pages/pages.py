@@ -1063,7 +1063,7 @@ def smith():
     tap(g,'a',14)
     shot(g,None)
     finish(g)
-    for level,change in enumerate(('I>II','II>III','III>IV','IV>V','V'),1):
+    for level,change in enumerate(('I>II','II>III','III>IV','IV>V','V>VI','VI>VII','VII'),1):
         g = rest()
         g.w('run_ember_level',level)
         g.w('run_up',1,6)
@@ -1076,7 +1076,7 @@ def smith():
         shelf(g)
         tap(g,'a',14)
         shot(g,None)
-        assert g.r('run_ember_level')==min(level+1,5)
+        assert g.r('run_ember_level')==min(level+1,7)
         finish(g)
     g = rest()
     g.w('run_blade_temper',3)

@@ -230,12 +230,13 @@ def _hall(area):
     g=G(boot=150); g.crossing(area); g.walk(node_of(g,BOSS)); g.s=0; g.calm=set(); g.w('run_novice',0); g.w('abilities',255); g.hold('right' if g.r('px')<100 else 'left'); n=0
     while g.r('boss_phase')!=2 and n<300: g.w('inv',99); g.step(1); n+=1
     g.hold(); return g
+def power(g): return 3+(g.r('run_blade_level')&127)
 def _throws_at(area,most=12,seconds=70,only=range(8)):
-    "all through its fight he throws somebody at the nearest part, from beside it or from under it. For each: the part it met and what that cost"
-    g=_hall(area); m=g.p.memory; hp=lambda: m[SYM['boss_hp']]+256*m[SYM['boss_hp']+1]; full=hp(); took=[]; missed=0; hits=[]
-    g.p.hook_register(BANK['tell_boss'],SYM['tell_boss'],lambda _: hits.append((m[SYM['part_i']],m[SYM['hurled']])),None)
+    "all through its fight he throws somebody at the nearest part, from beside it or from under it. For each: the part it met and what that cost. Those that meet it broken are apart: any part takes double then"
+    g=_hall(area); m=g.p.memory; hp=lambda: m[SYM['boss_hp']]+256*m[SYM['boss_hp']+1]; full=hp(); took=[]; down=[]; missed=0; hits=[]
+    g.p.hook_register(BANK['tell_boss'],SYM['tell_boss'],lambda _: hits.append((m[SYM['part_i']],m[SYM['hurled']],m[SYM['boss_broken']])),None)
     for _ in range(seconds*60):
-        if g.r('boss_phase')!=2 or len(took)==most: break
+        if g.r('boss_phase')!=2 or len(took)+len(down)==most: break
         g.w('inv',250); g.w('masks',5); x,y=g.r('px'),g.r('py'); soft=[p for p in ([m[0xC4C0+i*8+j] for j in range(5)] for i in only) if p[0]&2 and p[3]]
         if soft and not any(g.r(n) for n in ('carry','hurled','throw_time','stop')):
             _,a,b,w,h=min(soft,key=lambda p:abs(p[1]+p[3]//2-8-x)+abs(p[2]+p[4]//2-8-y)); dx=a+w//2-8-x; high=b+h<y-6; side=int(dx<0); free=[k for k in range(12) if not g.a(k,'kind')]
@@ -248,24 +249,24 @@ def _throws_at(area,most=12,seconds=70,only=range(8)):
                     if n%8<2 and (n<2 or g.r('carry') and not g.r('throw_time')): g.hold('up' if high else ('right','left')[side],'b')
                     else: g.hold()
                     g.w('inv',250); g.step(1); n+=1; assert n<120,(area,'never ends',g.info())
-                mine=[p for p,h in hits if h]; assert len(mine)<=1,(area,'struck twice',mine)
-                if mine: took.append((mine[0],was-hp()))
+                mine=[(p,b) for p,h,b in hits if h]; assert len(mine)<=1,(area,'struck twice',mine)
+                if mine and hp(): (down if mine[0][1] else took).append((mine[0][0],was-hp()))
                 else: missed+=1
                 continue
             g.hold(*([] if abs(dx)<10 else [('right','left')[side]]))
         g.step(1)
-    print(f'     area {area}: (part, quarters)',took,'missed',missed,'of',full); return took,full
+    print(f'     area {area}: (part, quarters)',took,'broken',down,'missed',missed,'of',full); assert {q for _,q in down}<={16*power(g)},down; return took,down,full,power(g)
 def _one_blow_each(area,parts,least):
-    took,full=_throws_at(area); assert len(took)>=least and len({p for p,_ in took})>=parts and all(0<q<=80 and q*6<full for _,q in took),took
+    took,down,full,by=_throws_at(area); assert len(took+down)>=least and len({p for p,_ in took+down})>=parts and all(0<q<=16*by and q*6<full for _,q in took),took
 def the_worm_takes_a_body(): _one_blow_each(1,3,8)
 def the_bell_takes_a_body():
     "the clapper all of it, the bronze half"
-    took,_=_throws_at(2); assert len(took)>=8 and {q for p,q in took if p}<={16,20} and {q for p,q in took if not p}<={32,40,64,80} and len({p for p,_ in took})>1,took
+    took,down,_,_=_throws_at(2); assert len(took+down)>=8 and {q for p,q in took if p}<={16,20} and {q for p,q in took if not p}<={32,40,64,80} and len({p for p,_ in took})>1,took
 def the_drains_arms_take_a_body(): _one_blow_each(3,2,8)
 def the_moths_wings_take_a_body(): _one_blow_each(4,2,8)
 def the_snuffers_cap_and_hands_take_a_body(): _one_blow_each(5,2,8)
 def the_snuffers_cloak_takes_half():
-    took,_=_throws_at(5,8,only=(6,)); cloth=[q for p,q in took if p==6]; other=[q for p,q in took if p!=6]; assert len(cloth)>2 and set(cloth)=={20} and min(other,default=40)>=40,took
+    took,_,_,by=_throws_at(5,8,only=(6,)); cloth=[q for p,q in took if p==6]; other=[q for p,q in took if p!=6]; assert len(cloth)>2 and set(cloth)=={4*by} and min(other,default=8*by)>=8*by,took
 def _draws(g,n,s,keys=('b',)):
     "with the bow drawn for `n` frames he dashes into somebody dazed"
     g.w('abilities',1); g.w('dash_rest',0); g.s=s; g.calm=set(); g.put(0,CRAWLER,g.r('px')+(1-2*s)*26,g.r('py'),240,1-s,rest=250); g.step(1); g.w('dazed',45,0); g.a(0,'open',45); play(g,[keys]*n)

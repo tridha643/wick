@@ -2804,9 +2804,9 @@ fn choices(mut p: pepper.sm83.Asm) {
     p.jump("pg_offer_text")
 
     p.label("pg_raise")
-    ink(mut p,"    I>II  II>III  III>IV    IV>V       V")
+    ink(mut p,"    I>II  II>III  III>IV    IV>V    V>VI  VI>VII     VII")
     p.label("pg_levels")
-    ink(mut p,"   I  II III  IV   V")
+    ink(mut p,"   I  II III  IV   V  VI VII")
     p.label("pg_error")
     for n in [(1u8,"TOO DEAR"),(2,"NOT FOR SALE"),(3,"FULL"),(4,"UPGRADED")] {
         p.load("pg_note")
@@ -3262,15 +3262,14 @@ fn arms(mut p: pepper.sm83.Asm) {
             if row==0 { p.op([0xAF]); p.call("pg_cell") }
         }
     }
-    word(mut p,0x11,pos(RIGHT+1,STRIP))
     p.load("pg_level")
     p.and(pepper.knight_forge.LEVEL)
-    p.op([0x47,0xB7,0xC8,0x7B,0x90,0x5F,14,1])
-    p.label("pg_rank")
-    p.a(glyph('I'))
-    p.call("pg_cell")
-    p.op([5])
-    p.jump_if(.NZ,"pg_rank")
+    p.ret_if(.Z)
+    p.op([0x3D,0x87,0x87])
+    get(mut p,"pg_levels")
+    word(mut p,0x11,pos(RIGHT-3,STRIP))
+    p.op([6,4,14,1])
+    p.call("pg_line")
     clear(mut p,"pg_i pg_n")
     p.label("pg_pips")
     p.hl("pg_bits")
@@ -3308,7 +3307,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.load("pg_level")
     p.and(pepper.knight_forge.LEVEL)
     p.op([0x3D])
-    p.cp(5)
+    p.cp(7)
     p.when(.NC) { p => p.set("pg_level",1); clear(mut p,"pg_bits") }
     p.call("pg_skin_card")
     copy(mut p,"pg_slab_edges",0,PICS+60*16,12)
@@ -3416,7 +3415,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     }
     p.ret()
     p.label("pg_left_levels")
-    ink(mut p,"I   II  III IV  V   ")
+    ink(mut p,"I   II  III IV  V   VI  VII ")
     p.label("pg_six")
     // Six tiles for each bar or temper. Both sheets share one bank.
     assert p.banks.get_cloned("ui_power")==p.banks.get_cloned("ui_tempers_low")

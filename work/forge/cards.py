@@ -86,14 +86,14 @@ def check():
             tap(g, "a", 16)
             shot(g, None)
             key = "run_blade" if w in BLADES else "run_ember"
-            assert g.r(key + "_level") == 128 + min(5, level + 1)
+            assert g.r(key + "_level") == 128 + min(7, level + 1)
             assert g.r(key + "_temper") == bits and not g.r("run_forge_open")
             image = ram(g)
             finish(g)
             h = G(ram=image, boot=180)
             assert h.r("blade" if w in BLADES else "ember") == w
             assert (
-                h.r(key + "_level") == 128 + min(5, level + 1)
+                h.r(key + "_level") == 128 + min(7, level + 1)
                 and h.r(key + "_temper") == bits
             )
             h.p.stop(False)

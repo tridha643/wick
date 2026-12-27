@@ -195,7 +195,7 @@ def together():
         g.walk(2)
         assert g.r('run_exits',1)==0x84 and g.r('run_exits',3)==0x83
         g.walk(1); g.walk(0x85,2)
-        assert (g.r('run_area'),g.r('ember'),g.r('blade'),g.r('run_blade_level'))==(5,16,5,2)
+        assert (g.r('run_area'),g.r('ember'),g.r('blade'),g.r('run_blade_level'),g.r('run_ember_level'))==(5,16,5,5,5)
         assert oil in [g.r('run_oils',i) for i in range(3)]
         g.p.stop(save=False)
     print('ok oil, both starting stands, cabinet, Dawn Bow and five shortcuts',flush=True)

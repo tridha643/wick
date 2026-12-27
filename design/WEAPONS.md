@@ -30,7 +30,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Moth swarm | DURING A KILL RUSH | three moths fan out and each bites up to two different creatures. They circle you until something comes close. Bites are critical during a kill rush and never freeze or shake the fight |
 
 **Showing it:** the weapon's icon in the status bar pulses white while its critical is ready, so nobody has to count or guess. A critical always looks and sounds the same: creature flashes white, one big star, 2 extra freeze frames, and a bright ting over the weapon's own hit sound.
-**Level:** I to V, by the area it was found in. Higher levels hit harder. Shown beside the type.
+**Level:** I to VII. Both weapons in hand go up a level at every new area, and the forge adds one to whichever he picks. A found one is a level better than his would be by then. Each level adds a quarter of a new weapon's damage. Shown beside the type.
 
 **The dash strike:** the attack button during a dash is a move of its own, in place of the next stroke of the chain and never the last one. It lasts as long as the dash, whatever its length, and goes exactly as far as the dash alone. A roll still cancels it. Aimed cuts still end the dash.
 

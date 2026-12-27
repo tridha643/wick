@@ -1526,6 +1526,11 @@ priv fn pair(mut p: pepper.sm83.Asm, a: u8, b: u8) {
         let shift = (4-i)*3
         rows.items.set(6+i,(((left >> shift & 7) << 5) | ((right >> shift & 7) << 1)).to_u8())
     }
+    outlined(mut p,rows)
+}
+
+/// One sprite from the 16 rows between the first and the last, with an edge round it.
+priv fn outlined(mut p: pepper.sm83.Asm, rows: [u8]) {
     for i in 1..17u64 {
         let ink = rows[i]
         let edge = rows[i-1] | ink | rows[i+1]
@@ -1958,17 +1963,21 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     // A single row at the gate. Omit the oil already chosen in the
     // Crossing. The forge mark follows the equipped weapon's own icon.
     p.label("pw_supplies")
+    // Both weapons have gone up a level.
     p.hl("pw_tiles")
-    p.load("run_area")
-    p.cp(4)
-    p.when(.NC) { p =>
-        p.load("blade")
-        p.cp(pepper.knight_fists.FISTS)
-        p.when(.Z) { p => p.a(FISTS_ICON) }
-        p.call("pw_icon")
-        p.op([0x3E,199,0x22])
-    }
-    // One or two new oils. Skip slot zero if he brought his own.
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p => p.a(FISTS_ICON) }
+    p.call("pw_icon")
+    p.load("ember")
+    p.cp(pepper.knight_bow.BOW)
+    p.when(.Z) { p => p.a(BOW_ICON) }
+    p.call("pw_icon")
+    p.op([0x3E,199,0x22])
+    p.load("run_step")
+    p.cp(1)
+    p.jump_if(.NZ,"pw_supplied")
+    // A gate gives one or two new oils as well. Skip slot zero if he brought his own.
     p.de("run_oils")
     p.load("run_area")
     p.cp(5)
@@ -1986,6 +1995,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.call("pw_icon")
     p.op([0x05])
     p.jump_if(.NZ,"pw_bottle")
+    p.label("pw_supplied")
     p.op([0x7D,0xD6,0x70])
     p.store("pw_wide")
     p.set("pw_ink",15)
@@ -2457,8 +2467,8 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     }
     // 194..198: two glow pips per sprite, then the last odd one.
     for dots in ["oo","@o","@@","o ","@ "] { pair(mut p,dots.byte(0),dots.byte(1)) }
-    // 199: level II. 200..249: the first 16 weapons and 9 oils, column first for OBJ.
-    pair(mut p,'I','I')
+    // 199: an arrow up, for what went up a level. 200..249: the first 16 weapons and 9 oils, column first for OBJ.
+    outlined(mut p,[0,0,0,0,0,0x18,0x3C,0x7E,0x7E,0x18,0x18,0x18,0x18,0x18,0,0,0,0])
     let bank = p.banks.get_cloned("ui_slots") ?? 0
     let slots = p.labels.get_cloned("ui_slots") ?? 0
     assert bank != 0 && slots != 0
@@ -2468,8 +2478,9 @@ priv fn notices(mut p: pepper.sm83.Asm) {
             for j in 0..16u64 { p.op([p.rom[src+tile*16+j]]) }
         }
     }
-    // 250: the wax fists.
+    // 250: the wax fists. 252: the bow.
     p.op(pepper.knight_fists.icon())
+    p.op(pepper.knight_bow.small_icon())
     p.label("pw_signs")
     for room in pepper.knight_rooms.slice() {
         let first = 32u64
@@ -2490,6 +2501,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     }
 }
 const FISTS_ICON: u8 = 25
+const BOW_ICON: u8 = 26
 // A Keen weapon keeps its own rule. Time windows are extended, aim and
 // spacing tests get a wider margin. The needles count for themselves. Weapon order is knight_weapons order.
 priv fn keen(mut p: pepper.sm83.Asm) {

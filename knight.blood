@@ -714,8 +714,11 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     }
     p.vars("boss boss_phase boss_wait boss_flash boss_low boss_cut boss_x boss_y boss_dir boss_state")
     // Broken for this many more frames, open to double damage in this one, and the bar's tile with the mark in it.
-    p.vars("boss_broken boss_open bar_mark")
-    for name in ["boss_hp", "boss_most", "break_at"] { p.array(name, 2) }
+    p.place("boss_broken", BREAKS_AT)
+    p.place("boss_open", BREAKS_AT + 1)
+    p.place("bar_mark", BREAKS_AT + 2)
+    p.place("break_at", BREAKS_AT + 3)
+    for name in ["boss_hp", "boss_most"] { p.array(name, 2) }
     p.vars("bx_pad bx_colours_bank bx_art bx_colours bx_colours_2 bx_first bx_set bx_pictures bx_dst bx_dst_2 bx_most bx_row bx_row_2")
     p.vars("worn_bg worn_obj")
     // Its background: where it is, the picture it shows, the one it should show next, and the one on its way.
@@ -2322,19 +2325,20 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     p.call("load_room")
     // The first area edge is the start of a run. Walking back into
     // its entrance, or loading the save there, doesn't refill anything.
-    p.load("run_step")
-    p.cp(1)
+    p.load("run_came")
+    p.cp(255)
     p.when(.Z) { p =>
-        p.load("run_came")
-        p.cp(255)
+        p.load("run_step")
+        p.cp(1)
         p.when(.Z) { p =>
             p.assign("glow", "run_glow_max")
             p.load("run_area")
-            p.cp(2)
-            p.when(.NC) { p =>
-                p.call("equip")
-                call_far(mut p, "pw_supplies")
-            }
+        }
+        // Past the start, or in by a gate: his weapons are better now, and he sees it.
+        p.cp(2)
+        p.when(.NC) { p =>
+            p.call("equip")
+            call_far(mut p, "pw_supplies")
         }
     }
     p.call("arrive")
@@ -2701,6 +2705,8 @@ pub const BLOW_CLASH: u8 = 10
 /// It takes double from every blow for that long. Leaving `boss_broken` at 0 puts it off until the next blow.
 pub const BREAKS: u8 = 4
 pub const BREAK: u8 = 150
+/// The rest of the page `boss_bar` starts, past the 32 bytes that are sent with it. 27 more are free after these five.
+const BREAKS_AT: u64 = 0xC5E0
 /// In `bar_mark`: work out where it goes the next time the bar is drawn.
 const NEW_MARK: u8 = 254
 /// Moves that count towards something besides the blows they land.
@@ -8902,7 +8908,6 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     p.set("stop", 14)
     p.set("shake", 24)
-    p.set("white", 3)
     p.a(sound_id("stagger"))
     p.jump("say_world")
 
