@@ -377,7 +377,11 @@ pub fn data(mut p: pepper.sm83.Asm) {
             ld a,218
         .show:
             ld [p_tile],a
-            call show_picture
+            call read_picture
+            ld a,[blade]
+            cp 5
+            call z,smith_root
+            call picture_from
             ld [smith_keep],a
             ld a,[blade]
             cp 2
@@ -412,6 +416,59 @@ pub fn data(mut p: pepper.sm83.Asm) {
             ld b,6
             call picture_from
             ld [smith_keep],a
+            ret
+
+        ; The root stays on the floor. In flight it follows the end of the lash
+        ; through the three different arcs, independently of the hit box.
+        smith_root:
+            ld a,[feet_y]
+            ld [p_y],a
+            ld a,[ground]
+            or a
+            ret nz
+            push hl
+            ld a,[cut_step]
+            ld hl,briar_tips
+            ld de,22
+            or a
+            jp z,.tip
+            add hl,de
+            dec a
+            jp z,.tip
+            add hl,de
+        .tip:
+            ld a,[forge_age]
+            dec a
+            add a
+            ld e,a
+            add hl,de
+            ld a,[hl+]
+            ld d,a
+            ld a,[cut_face]
+            or a
+            ld a,d
+            jp z,.right
+            cpl
+            inc a
+        .right:
+            ld c,a
+            ld a,[feet_x]
+            add c
+            ld [p_x],a
+            ld c,[hl]
+            pop hl
+            ; Leave off the extra length below the stem while airborne.
+            ld a,[forge_west]
+            cp 19
+            ld a,c
+            jp c,.short
+            dec b
+            sub 16
+        .short:
+            ld c,a
+            ld a,[feet_y]
+            sub c
+            ld [p_y],a
             ret")
     paths(mut p)
     art(mut p)
@@ -430,6 +487,11 @@ fn paths(mut p: pepper.sm83.Asm) {
     p.data("smith_pair",[10,
         13,33,244,0,0, 13,46,244,0,0, 14,59,245,11,16, 14,70,248,11,16, 15,75,252,11,16,
         15,69,253,11,16, 16,57,253,10,15, 16,44,253,0,0, 16,31,253,0,0, 13,20,253,0,0])
+    // Horizontal reach and height above the feet, for the eleven frames of each aerial lash.
+    p.data("briar_tips",[
+        50,11, 50,11, 64,6, 64,6, 64,6, 65,8, 65,8, 46,6, 46,6, 37,1, 37,1,
+        46,24, 46,24, 62,23, 62,23, 62,23, 62,27, 62,27, 50,25, 50,25, 35,5, 35,5,
+        47,16, 47,16, 65,6, 65,6, 65,6, 68,8, 68,8, 53,3, 53,3, 43,1, 43,1])
     p.data("smith_briar",[11,
         17,37,247,0,0, 17,48,247,0,0, 17,55,247,8,14, 18,59,240,10,22, 19,60,232,10,27,
         19,60,232,10,27, 19,60,232,10,27, 20,60,232,10,27, 20,60,232,10,27, 18,60,240,0,0, 17,60,247,0,0])
@@ -461,9 +523,16 @@ fn art(mut p: pepper.sm83.Asm) {
         p.label("smith_list$i")
         let colour: u8 = if i>=3 && i<=8 || i>=26 { 3 } else { 4 }
         let lift = if i<3 { 7u64 } else if i>=9 && i<17 { 4u64 } else if i>=26 { 15u64 } else { 0u64 }
+        // Pack the narrow crown and root together so a 64-pixel briar still fits six sprites.
+        if i==19 || i==20 {
+            p.op([192,252,0,colour, 208,0,8,colour, 208,248,2,colour,
+                  224,0,10,colour, 224,248,4,colour, 240,252,6,colour])
+            continue
+        }
+        let origin = if i==17 || i==18 { h } else { h/2+lift }
         for y in 0..h/16 { for k in 0..w/8 {
             let x = if i<3 { k } else { w/8-1-k }
-            p.op([((256+y*16-h/2-lift)%256).to_u8(),((256+x*8-w/2)%256).to_u8(),((x*(h/16)+y)*2).to_u8(),colour])
+            p.op([((256+y*16-origin)%256).to_u8(),((256+x*8-w/2)%256).to_u8(),((x*(h/16)+y)*2).to_u8(),colour])
         } }
     }
     // The hand cache compares just the address, so stay clear of weapon_held.
@@ -1035,22 +1104,22 @@ fn drawings() -> Vec<(u64,str)> {
             ....111111111...
             """),
         (16, """
-            ........1.......
-            ........1.......
-            ........1.......
-            ........11......
-            .......331.....1
-            .......331....11
-            .......331....11
-            .......331...11.
-            .......3321.311.
-            .......33213331.
-            .......33313321.
-            .......3331331..
-            .......3331321..
-            ....3333333331..
-            1333333333333333
-            1.....1333211...
+            ...1....13322221
+            ...1....13322221
+            ...1....13322221
+            ...11...11322221
+            ..131....1322221
+            ..131..1.1332221
+            ..131.11.133221.
+            ..131.111133221.
+            ..1321111333221.
+            ..1321311322221.
+            ..1333311322211.
+            .113331.132221..
+            11.331..1332211.
+            133331..1332221.
+            3333333313322221
+            ..13332111111111
             13....133321....
             333...133321....
             133...123321....
@@ -1081,26 +1150,26 @@ fn drawings() -> Vec<(u64,str)> {
             ...123222221....
             ...123322221....
             ...123322221....
-            ....133222221...
-            ....111111111...
+            ....13322221....
+            ....13322221....
             """),
         (16, """
-            ................
-            ................
-            ................
-            ................
-            ...............1
-            ..............11
-            ........1.....11
-            ........1....11.
-            ........11..311.
-            ........11.3331.
-            .......331.3321.
-            .......3313331..
-            .......3321321..
-            .......3321221..
-            1......332121...
-            1......332121...
+            ........13322221
+            ........13322221
+            ........13322221
+            ........11322221
+            .......1.1322221
+            ......11.1332221
+            ....1.11.133221.
+            ....111.1133221.
+            ....131.1333221.
+            ....131.1322221.
+            ...1331.1322211.
+            ...1331.132221..
+            ...133211332211.
+            ...133211332221.
+            ...1332113322221
+            ..13322111111111
             13....133221....
             333...133221....
             133...133221....
@@ -1131,8 +1200,8 @@ fn drawings() -> Vec<(u64,str)> {
             ...123222221....
             ...123322221....
             ...123322221....
-            ....133222221...
-            ....111111111...
+            ....13322221....
+            ....13322221....
             """),
         // Snuffer’s cap
         (24, """

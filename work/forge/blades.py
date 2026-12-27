@@ -53,6 +53,14 @@ def strikes(w, d, air=False):
     log = []
     for f in range(58):
         swing(g, w, f, d)
+        if w == 5 and g.r("forge_age") & 128:
+            # The bottom row of each briar is inked. Use the sprite list for
+            # this pose, before the LCD receives it on the next blank.
+            sprites = bytes(g.p.memory[0xC000:0xC000 + g.r("oam_i")])
+            root = max(y + 16 for y, x, t, flags in zip(*(sprites[i::4] for i in range(4)))
+                       if 200 <= t < 212 and not flags & 8)
+            lift = g.r("feet_y") - root
+            assert (lift == 0 if g.r("ground") else 0 < lift <= 12), (d, f, lift)
         log.append((g.r("forge_age"), g.r("ground"), g.r("sewn"), g.a(0, "hits"),
                     g.a(1, "hits"), (g.a(0, "x") - x) * sign, g.a(0, "y"), g.r("forge_west")))
     g.p.stop(False)
