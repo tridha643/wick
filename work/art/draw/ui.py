@@ -97,7 +97,10 @@ WAX_BOMB = rows("""
     ......1122222222222211.......... ........112222222211............ ..........11111111.............. ................................""")
 def big_icon(name, on=None):
     """32x32 for a plinth 48x48 at that same place: the slope behind it is cut from the plinth's."""
-    a, p = ICONS[name]; b = WAX_BOMB if name == "arm_12" else scale2x(a); return np.where(b > 0, b, slope(48, 48)[8:40, 8:40]), p
+    a, p = ICONS[name]
+    if name in OIL_SHELF: return OIL_SHELF[name], p
+    b = WAX_BOMB if name == "arm_12" else scale2x(a)
+    return np.where(b > 0, b, slope(48, 48)[8:40, 8:40]), p
 def bracket():
     """The corner of the yellow selection frame, one sprite; flips give the other three."""
     a = np.zeros((16, 8), np.uint8); a[0:3, :] = 1; a[0:8, 0:3] = 1; a[1, 1:7] = 3; a[1:7, 1] = 3; return a

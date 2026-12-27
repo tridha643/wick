@@ -354,7 +354,7 @@ def shelf_new(title, names, at, name_, line_, level=None, new_one=None, tab_at=N
         x = 2 + i * 6 if len(names) == 3 else 4 + i * 8
         if n:
             a, pal = big_icon(n)
-            s.tiles(x, 5, solid(a), pal, True)
+            s.tiles(x, 5, a if n in OIL_SHELF else solid(a), pal, True)
         else:
             s.tiles(x, 5, slope(48, 48)[8:40, 8:40], GREY, True)
         if i == at:

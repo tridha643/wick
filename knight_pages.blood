@@ -860,9 +860,22 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     for j in 0..34*128u64 {
         let hi = p.rom[big+2*j+1]
         let lo = p.rom[big+2*j]
-        p.op([if j<33*128 { lo|(255-hi) } else { lo },hi])
+        // Oils use shade zero inside the glass. Only arms and tempers need their slab removed.
+        let slab = j<16*128 || (j>=25*128 && j<33*128)
+        p.op([if slab { lo|(255-hi) } else { lo },hi])
     }
     for title in ["CHOOSE OIL","GIVE UP ONE","OLD FRIEND","FORGE","TEMPER"] { shelf_title(mut p,title) }
+    // Three sizes of a reflection in the cursor's light ink.
+    p.label("pg_oil_glints")
+    for rows in [
+        [0u8,0,0,24,24,0,0,0],
+        [0u8,0,24,60,60,24,0,0],
+        [24u8,24,60,255,255,60,24,24],
+    ] {
+        for _ in 0..8u64 { p.op([0]) }
+        for row in rows { p.op([row,row]) }
+        for _ in 0..8u64 { p.op([0]) }
+    }
     wardrobe(mut p)
     assert p.rom.len()%16==0
     for i in 0..TIPS.len() {
@@ -2671,6 +2684,7 @@ fn choices(mut p: pepper.sm83.Asm) {
     p.label("pg_shelf")
     copy(mut p,"ui_marks",0,PICS,2)
     copy(mut p,"ui_plank",0,PICS+32,1)
+    copy(mut p,"pg_oil_glints",0,PICS+52*16,6)
     for i in 0..3u64 {
         let skip = p.fresh()
         if i!=0 { p.load("pg_count"); p.cp(i.to_u8()+1); p.jump_if(.C,skip) }
@@ -4151,9 +4165,14 @@ fn films(mut p: pepper.sm83.Asm) {
     p.cp(2)
     p.when(.Z) { p =>
         p.inc("pg_frame")
-        p.op([0x7E,0xE6,15,0xC0])
-        p.call("pg_brackets")
-        p.ret()
+        p.op([0x7E,0xE6,3,0xC0])
+        p.load("pg_frame")
+        p.and(15)
+        p.when(.Z) { p => p.call("pg_brackets") }
+        p.load("pg_id")
+        p.cp(OILS)
+        p.when(.NZ) { p => p.cp(CHOOSE); p.ret_if(.NZ) }
+        p.jump("pg_oil_shine")
     }
     p.load("pg_id")
     p.cp(MAP)
@@ -4195,6 +4214,34 @@ fn films(mut p: pepper.sm83.Asm) {
     p.ret()
     p.label("pg_flame_spots")
     p.op([123,48,120,143,22,58,143,94,146])
+
+    // Leave the glass still. Sprite five blooms over its highlight once in 128 frames.
+    p.label("pg_oil_shine")
+    p.load("pg_item")
+    p.sub(16)
+    p.cp(9)
+    p.ret_if(.NC) // Empty slot or a starting weapon.
+    p.op([0x87])
+    get(mut p,"pg_oil_spots")
+    p.op([0x47,0x23,0x4E])
+    p.load("pg_frame")
+    p.and(127)
+    p.sub(48)
+    p.cp(20)
+    p.when(.NC) { p => p.op([0xAF,0xEA,0x10,0xFE]); p.ret() }
+    p.op([0x0F,0x0F])
+    get(mut p,"pg_oil_sizes")
+    p.op([0x57])
+    // Base X comes from the resting corner, never the moving bracket.
+    p.io(0x70,3)
+    p.op([0xFA,1,0xD0,0x80,0x3D,0x5F])
+    p.io(0x70,2)
+    word(mut p,0x21,0xFE10)
+    p.op([0x79,0xC6,48,0x22,0x7B,0x22,0x7A,0x22,0x36,0,0xC9])
+    p.label("pg_oil_spots")
+    p.op([17,16,17,20,16,15,11,16,12,15,12,15,13,12,14,18,14,17])
+    p.label("pg_oil_sizes")
+    p.op([180,182,184,182,180])
 
     p.label("pg_brackets")
     p.io(0x70,3)
