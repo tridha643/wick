@@ -73,8 +73,9 @@ def crowded():
     g.w('glow',2)
     g.w('run_glow_max',15)
     g.step(65)
+    # Crowd the meter above the slash. Hitting a fly would pay for the heal.
     for i in range(5):
-        g.put(i,K['fly'],25+i*20,46,180,1)
+        g.put(i,K['fly'],25+i*20,32,180,1)
         g.a(i,'open',200)
     g.step(2)
     hold(g,'down','a')

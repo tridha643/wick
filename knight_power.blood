@@ -8,6 +8,8 @@ namespace pepper.knight_power
 
 // Pickup sound at the end of the gate transition.
 pub const SUPPLIES: u8 = 7
+const ABILITY: u8 = 8
+const GIFTS: [str;4] = ["AIR DASH","WALL CLING","WINGS","FLARE"]
 
 // B for power_hit and power_kill. Same numbers as the book for the first four.
 pub const SLASH: u8 = 0
@@ -170,19 +172,34 @@ pub fn data(mut p: pepper.sm83.Asm) {
 
 priv fn modifiers(mut p: pepper.sm83.Asm) {
     p.label("pw_reset")
-    p.op([0x79,0xB7])
-    p.when(.NZ) { p =>
+    // Across a doorway only, keep the shrine name in C and its remaining frames in B.
+    p.op([0x06,0,0x79,0xB7])
+    p.when_else(.NZ,{ p =>
         p.load("power_best")
         p.test_a()
         p.when(.Z) { p => p.set("power_best",1) }
         clear(mut p,"pw_bright pw_third")
-    }
+    },{ p =>
+        p.load("power_pop")
+        p.cp(ABILITY)
+        p.when(.Z) { p =>
+            p.load("pw_life")
+            p.op([0x47])
+            p.load("pw_badge")
+            p.op([0x4F])
+        }
+    })
     p.hl("pw_room")
     p.op([0xAF])
     p.label("pw_clean")
     p.op([0x22]) // clear through CAFF; check L, not the stored zero
     p.op([0x7D,0xB7,0x3E,0])
     p.jump_if(.NZ,"pw_clean")
+    p.op([0x78,0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x79])
+        p.call("pw_gift_name")
+    }
     clear(mut p,"wicked")
     p.io(0x45,2)
     p.load("run_kind")
@@ -1530,13 +1547,15 @@ priv fn words() -> Vec<str> {
         }
     }
     rows.push("NO GLOW")
+    rows.push("NO GLOW SLASH!")
+    for name in GIFTS { rows.push(name.clone()) }
     rows
 }
 
 // Names are packed once at build time. Each space in a glyph separates
 // rows. Five columns let the N carry an unbroken diagonal at native size.
-const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ -^v'"
-const INK: [str;31] = [
+const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ -^v'!"
+const INK: [str;32] = [
     ".#. #.# ### #.# #.#", // A
     "###. #..# ###. #..# ###.", // B
     ".## #.. #.. #.. .##", // C
@@ -1568,6 +1587,7 @@ const INK: [str;31] = [
     ".#. ### #.# .#. .#.", // ^
     ".#. .#. #.# ### .#.", // v
     "# # . . .", // '
+    "# # # . #", // !
 ]
 
 priv fn letter(c: u8) -> str {
@@ -1628,6 +1648,7 @@ priv fn sprites(word: str) -> u64 { (word_width(word)+6)/8 }
 /// A line of the screen holds ten sprites. A NEW name of more than five goes on two rows, cut where the wider one is
 /// narrowest and both fit the nine sprites a pop has. "" and the whole word when it stays on one.
 priv fn halves(n: u64, word: str) -> (str,str) {
+    if word=="NO GLOW SLASH!" { return ("NO GLOW","SLASH!") }
     let best = (word_width(word)+7)/8
     let (upper,lower) = ("",word.clone())
     if best <= 5 || n >= BOOK.len() { return (upper,lower) }
@@ -1856,6 +1877,18 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.set("power_pop",4)
     p.ret()
 
+    let first_gift = (names.len()-GIFTS.len()).to_u8()
+    p.label("pw_ability")
+    p.load("run_area")
+    p.add(first_gift-1)
+    p.op([0x06,90])
+    p.label("pw_gift_name")
+    p.call("pw_word")
+    p.op([0x78])
+    p.store("pw_life")
+    p.set("power_pop",ABILITY)
+    p.ret()
+
     // The ordinary smoke effect stays at the muzzle as he walks away.
     p.label("pw_dry")
     p.load("face")
@@ -1909,7 +1942,10 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.load("glow")
     p.test_a()
     p.when(.Z) { p =>
-        p.a(words().len().to_u8()-1)
+        p.load("room")
+        p.cp(94) // Broken Hall's shooting lesson
+        p.a(first_gift-2)
+        p.when(.Z) { p => p.op([0x3C]) }
         p.call("pw_word")
         p.set("power_pop",6)
         p.set("pw_ink",12)
@@ -2330,10 +2366,11 @@ priv fn notices(mut p: pepper.sm83.Asm) {
         p.call("bow_words")
         p.ret_if(.NC)
     }
-    // Allow only a complete glow row. Count every earlier sprite that
+    // Allow only a complete glow or ability row. Count every earlier sprite that
     // overlaps its 16 lines, conservatively including transparent pixels.
     p.load("power_pop")
-    p.cp(6)
+    p.cp(ABILITY)
+    p.when(.NZ) { p => p.cp(6) }
     p.when(.Z) { p =>
         // Never scan a packed OAM table for a first-use tip. The ordinary
         // glow row still has its usual priority, even in the thick of battle.

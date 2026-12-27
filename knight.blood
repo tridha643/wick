@@ -10237,7 +10237,10 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
         }
         p.cp(pepper.knight_run.PAYS_ABILITY)
         p.a(pepper.knight_music.ABILITY)
-        p.when_else(.Z, { p => p.call("cue") }, { p => p.call("say_full") })
+        p.when_else(.Z, { p =>
+            p.call("cue")
+            call_far(mut p, "pw_ability")
+        }, { p => p.call("say_full") })
     }, { p =>
         p.call("page_open")
         p.test_a()
