@@ -92,7 +92,7 @@ No two weapons may play alike. If a player wouldn't change how they move, cut it
 | Drain jet | a stream that pushes creatures into hazards | Cistern boss |
 | Moth swarm | open a lantern and let three moths hunt or circle you | Mothwood boss |
 
-Tough creatures always drop their weapon the first time and sometimes after. Bosses always drop theirs the first time, then it joins the pool. An ambush ends with a choice of one of two.
+Tough creatures always drop their weapon the first time and sometimes after. The first four bosses drop theirs on every victory unless you already hold it. The drop waits in the arena until taken, even after leaving the room or continuing. Each lit Great Lamp also gives the weapon to every future candle in the Crossing, even if you left the drop. The first win gives the Snuffer's cap there too. All five still join the pool. An ambush ends with a choice of one of two.
 Feel comes from freeze frames, sparks, sound and one held frame on heavy swings, so every weapon needs its own hit-stop, arc and sound.
 
 ## Later, not in the slice

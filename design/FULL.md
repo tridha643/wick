@@ -80,7 +80,7 @@ Health bar along the top. Every attack has a pose and a sound of its own at leas
 | **The great bell** (Belfry) | swings twice, slams with a wave each way, calls two flies | bronze takes half damage. Hit the clapper for double when the bell tips after a slam. Cling to a wall above the wave | a third, lower pass and waves in pairs | Bell hammer |
 | **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | cut either hand or arm. Hit the stuck hand after a slam to pull the head down for double damage. Double jump clears the sweep | the water rises above the floor, leaving the ledges and high shelves dry | Drain jet |
 | **The great moth** (Mothwood) | dives; shakes dust that hangs in the air; beats its wings to push you to the thorns | hit the wings in flight, then strike for double when it lands and folds. Shots light dust that burns it | the room goes dark but for your flame and its eyes | Moth swarm |
-| **The Snuffer** (Hall) | the cap slams down where you stood; two hands sweep and clap; throws back the arc of your equipped blade | cut the cloak for half damage, the stuck hands or fallen cap for full damage, or the bare head for double | see below | Snuffer's cap joins the weapon pool at dawn |
+| **The Snuffer** (Hall) | the cap slams down where you stood; two hands sweep and clap; throws back the arc of your equipped blade | cut the cloak for half damage, the stuck hands or fallen cap for full damage, or the bare head for double | see below | Snuffer's cap in the Crossing and the weapon pool at dawn |
 **The Snuffer has three parts.** Half health: he puts the room's lamps out one by one, each darkening part of the floor; finishers relight them. Last tenth: he snuffs you. The screen goes black, your flame is one spark, and the four Great Lamps you lit answer, one by one. You come back with full glow for the last blow. That is the ending's payoff for the whole campaign.
 
 ## Between areas
@@ -131,6 +131,8 @@ After that split, the cabinet checks the cheapest available step once. If the ba
 
 ## The Crossing
 Rootwell is the opening in the floor at the far left. The Mirror, the candle and the starting gifts are all to its right, so nobody crosses it by accident. The Belfry shortcut appears overhead. The passage to the middle room opens after the first death or when a shortcut opens at the far end. The last room waits for the Cistern or Mothwood shortcut. The middle room has a flat floor and a plain ceiling. After all four bosses fall, the way into Snuffer's Hall appears in the ceiling above the middle shelf.
+
+Each boss leaves a weapon in the middle room for every new candle. The Worm and Bell give the Thorn whip and Bell hammer on the lower shelves. The Drain and Moth give the Drain jet and Moth swarm on the upper shelf. After the first win the Snuffer's cap waits on the floor past the cabinet. Stand by one and press Up to swap for free. Each starts at level I without tempers. The weapon you put down waits there even after Continue.
 
 Every way out starts with full glow. The Belfry and Cistern gates give Hot Roll. Mothwood gives Thick Skin and sharpens the blade in hand to level II. The Hall gives both oils and the sharpened blade. Keep the oil and weapons chosen in the Crossing. A duplicate oil becomes a different one. The gifts appear beside the candle with the oil sound. Shortcuts give no wax or points.
 

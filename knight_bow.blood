@@ -120,8 +120,8 @@ const HANGS_X: u8 = 56
 const HANGS_Y: u8 = 58
 const CUPS: [u8; 8] = [36, 74, 45, 56, 75, 56, 84, 74]
 /// Where it waits for him from then on.
-const WAITS_X: u8 = 56
-const WAITS_Y: u8 = 112
+pub const WAITS_X: u8 = 56
+pub const WAITS_Y: u8 = 112
 /// Frames before the first cup catches, between two of them, and of its waking: it shakes, wakes, goes to him, goes to its place.
 const CALM: u8 = 40
 const NEXT_CUP: u8 = 18

@@ -1,0 +1,191 @@
+/// In the Crossing only nodes 0 to 2 exist. Unused node bytes start at zero on
+/// old saves and clear when the next area begins. They remember swaps here.
+namespace pepper.knight_rewards
+
+const SHELVES: u64 = 3
+pub const BOW: u64 = SHELVES + 5
+pub const CHOICE: u64 = BOW + 1
+// Bit 3 of the boss node: the fight paid a weapon, still unclaimed.
+const WAITING: u8 = 8
+
+pub fn shelves(mut p: pepper.sm83.Asm) {
+    let weapon = pepper.knight.kind_of("weapon")
+    p.label("boss_arms")
+    for i in 1..6u64 { p.op([pepper.knight_run.boss_weapon(i)]) }
+    p.label("hang_weapons")
+    // The two ends of each shelf, then the floor beyond the cabinet.
+    let cells = [(2u8,4u8), (7,4), (3,2), (6,2), (7,7)]
+    for i in 0..5u64 {
+        if i == 4 { p.load("run_wins"); p.test_a() }
+        else { p.load("lit"); p.and((2u64 << i).to_u8()) }
+        p.when(.NZ) { p =>
+            p.set("new_x", cells[i].0 * 16)
+            p.set("new_y", cells[i].1 * 16)
+            p.load_at("run_state", SHELVES + i)
+            p.test_a()
+            p.when(.Z) { p => p.a(32 + pepper.knight_run.boss_weapon(i + 1)) }
+            p.op([0x16, (SHELVES + i).to_u8()])
+            p.call("place_left")
+        }
+    }
+    p.ret()
+
+    pepper.knight_run.code(mut p, "
+        bow_left:
+            ld a,${pepper.knight_bow.WAITS_X}
+            ld [new_x],a
+            ld a,${pepper.knight_bow.WAITS_Y}
+            ld [new_y],a
+            ld a,[run_state+$BOW]
+            ld d,$BOW
+        ; Only plain weapons reach the Crossing. Keep the level above the
+        ; five-bit weapon number for the bow on a Colder night.
+        place_left:
+            call unpack_left
+        tagged_weapon:
+            push de
+            ld c,0
+            call put_weapon
+            pop de
+            ret nz
+            ; put_weapon leaves HL at own+3. Byte 6 remembers the shelf
+            ; or, in the arena, the original drop.
+            inc hl
+            inc hl
+            inc hl
+            ld [hl],d
+            ret
+        unpack_left:
+            ld b,a
+            rlca
+            rlca
+            rlca
+            and 7
+            ld c,a
+            ld a,b
+            and 31
+            ld b,c
+            ret
+
+        ; A starting choice leaves a loose weapon, independent of the purchase.
+        choice_left:
+            ld a,[lay_n]
+            ld hl,run_state+$CHOICE
+            ld e,a
+            ld d,0
+            add hl,de
+            ld a,[hl]
+            or a
+            ret z
+            call unpack_left
+            ld [lay_hits],a
+            ld [lay_icon],a
+            ld a,b
+            ld [lay_page],a
+            clr lay_item
+            ld a,255
+            ld [lay_n],a
+            ld a,$weapon
+            ld [lay_kind],a
+            ret
+
+        ; D and B are the weapon and level put down, HL = own+5.
+        remember_swap:
+            ld a,[run_kind]
+            cp ${pepper.knight_run.BOSS}
+            jp z,.arena
+            cp ${pepper.knight_run.CROSSING}
+            jp z,.crossing
+            ld [hl],0
+            ret
+        .crossing:
+            ld a,b
+            rrc a
+            rrc a
+            rrc a
+            or d
+            ld c,a
+            ld a,[hl+]
+            ; Starting choices are stands 1 and 3. The mirror is 2.
+            or a
+            jp nz,.choice
+            ld a,[hl]
+            or a
+            jp nz,.store
+            ; The bow when it first comes down.
+            ld a,$BOW
+            jp .store
+        .choice:
+            srl a
+            add $CHOICE
+        .store:
+            at run_state
+            ld [hl],c
+            ret
+        .arena:
+            inc hl
+            ld a,[hl]
+            or a
+            ret z
+            ; Only the boss's own drop counts. Swapping back restores the bit.
+            ld c,a
+            call flag_at
+            ld a,c
+            cp d
+            ld a,[hl]
+            jp z,.waiting
+            and ${255 - WAITING}
+            ld [hl],a
+            ret
+        .waiting:
+            or $WAITING
+            ld [hl],a
+            ret
+
+        ; On Continue or a return via the lamp use the room's safe floor spot.
+        boss_waits:
+            ld a,[room_clear]
+            or a
+            ret z
+            ld a,$WAITING
+            call flag_at
+            and [hl]
+            ret z
+            ld a,[room_spots]
+            ld b,a
+            and 240
+            ld [new_y],a
+            xor b
+            swap a
+            ld c,a
+            ld a,[room_flip]
+            or a
+            ld a,c
+            jp z,.place
+            ld a,[room_right]
+            sub c
+        .place:
+            ld [new_x],a
+            ld a,[run_area]
+            dec a
+            get boss_arms
+            jp boss_weapon_here
+        ; On victory the weapon falls where the boss came to rest.
+        boss_present:
+            ld d,a
+            call flag_at
+            ld a,[hl]
+            or $WAITING
+            ld [hl],a
+            ld a,[boss_x]
+            ld [new_x],a
+            ld a,[boss_y]
+            ld [new_y],a
+            ld a,d
+        boss_weapon_here:
+            ld d,a
+            ld a,[run_level]
+            ld b,a
+            ld a,d
+            jp tagged_weapon")
+}

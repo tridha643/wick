@@ -1653,12 +1653,12 @@ def words(g):
     "what's written on the wall over the old candle, read off the screen's own tiles"
     m=g.p.memory; rom=open(ROOT+'.gbc','rb').read(); base=BANK['ui_base']*0x4000+SYM['ui_base']-0x4000; out=[]
     font={bytes(rom[base+(i+1)*16+b*2+1] for b in range(8)):c for i,c in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ,.'!?")}
-    for y in (7,8):
+    for y in (2,3):
         row=''
         for x in range(2,18):
             t=m[0,0x9800+y*32+x]
             if m[1,0x9800+y*32+x]&8 or not 93<=t<127: row+=' '; continue
-            ink=bytes(m[0,0x9000+t*16+b*2+1] for b in range(8)); row+=font[ink if y==7 else ink[1:]+ink[:1]]
+            ink=bytes(m[0,0x9000+t*16+b*2+1] for b in range(8)); row+=font[ink if y==2 else ink[1:]+ink[:1]]
         out.append(row.strip())
     return tuple(out)
 def old_candle(g):

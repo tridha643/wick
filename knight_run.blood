@@ -248,6 +248,8 @@ priv fn graphs() -> [Graph; 5] {
     ]
 }
 
+pub fn boss_weapon(area: u64) -> u8 { graphs()[area - 1].boss_weapon }
+
 // ---- sizes ----
 
 const MOST_NODES: u64 = 16
