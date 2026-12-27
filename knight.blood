@@ -1435,9 +1435,9 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
 
     // One changed block a frame, from the copy of the map in work memory.
     p.label("send_redraw")
-    p.load("q_read")
-    p.cp_var("q_write")
-    p.jump_if(.Z, "send_marks")
+    p.hl("q_read")
+    p.op([0x2A, 0xBE]) // Compare the adjacent queue cursors, keeping the read index in A.
+    p.when(.Z) { p => pepper.knight_rooms.distant_light(mut p) }
     p.op([0x6F, 0x26, 0xC5, 0x3C, 0xE6, 15])
     p.store("q_read")
     p.op([0x4E])
@@ -3337,38 +3337,19 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.hl("door_tiles")
     p.op([0x19, 0x54, 0x5D])
     p.select_bank("door_tiles")
+    p.jump("put_cell")
+
+    // Restore the four tiles and colours that were behind this object.
+    p.label("clear_cell")
+    p.hl("cells")
+    p.op([0x69, 0x36, 0])
+    pepper.knight_rooms.restore(mut p)
+    p.label("put_cell")
     for page in [0u8, 4] {
         p.call("cell_corner")
         if page > 0 { p.op([0x7C, 0xC6, page, 0x67]) }
         p.op([0x1A, 0x22, 0x13, 0x1A, 0x77, 0x13])
         p.op([0x7D, 0xC6, 31, 0x6F, 0x1A, 0x22, 0x13, 0x1A, 0x77, 0x13])
-    }
-    p.jump("queue_cell")
-
-    // Empties cell C, shows the wall behind it, and queues it for redrawing. Keeps C.
-    p.label("clear_cell")
-    p.hl("cells")
-    p.op([0x69, 0x36, 0])
-    p.select_bank("wall_tiles")
-    for page in [("wall_tiles", 0u8), ("wall_colours", 4)] {
-        // The wall repeats every two cells each way, so the low bit of the row and column picks the quarter.
-        p.op([0x79, 0xE6, 0x10, 0x0F, 0x47])
-        p.load("room_flip")
-        p.test_a()
-        p.op([0x79])
-        p.when(.NZ) { p =>
-            p.load("room_w")
-            p.op([0x3D, 0x91])
-        }
-        p.op([0xE6, 1, 0x87, 0xB0, 0x5F, 0x16, 0])
-        p.load("tile_set")
-        p.op([0xCB, 0x37, 0x87, 0x83, 0x5F])
-        p.hl(page.0)
-        p.op([0x19, 0x54, 0x5D])
-        p.call("cell_corner")
-        if page.1 > 0 { p.op([0x7C, 0xC6, page.1, 0x67]) }
-        p.op([0x1A, 0x22, 0x13, 0x1A, 0x77, 0x13, 0x13, 0x13])
-        p.op([0x7D, 0xC6, 31, 0x6F, 0x1A, 0x22, 0x13, 0x1A, 0x77])
     }
     p.label("queue_cell")
     own_bank(mut p)
@@ -13081,17 +13062,19 @@ priv fn patch(mut p: pepper.sm83.Asm, name: str, bytes: u64, to: u64) {
 
 priv fn next_bank(mut p: pepper.sm83.Asm) -> u64 { p.rom.len() / pepper.sm83.BANK_SIZE + 1 }
 
-// Cold blue, indigo, plum, amber-brown and amber. Only the masonry and metal warm up.
-// Keep the night sky blue and give the candelabra, lamp and signs their own fixed light.
+// The skyline goes from cold blue through indigo and plum to sunset.
+// The candelabra, lamp and signs keep their own light.
 priv fn crossing_colours(lamps: u64) -> Vec<u8> {
-    let wall = [(2u16,6u16,11u16), (5,5,14), (11,5,13), (16,8,4), (21,12,2)][lamps]
-    let joint = [(1u16,4u16,8u16), (3,3,10), (8,3,10), (12,5,3), (17,9,1)][lamps]
-    let shade = [(1u16,2u16,4u16), (2,1,5), (4,1,4), (5,2,1), (7,3,1)][lamps]
+    let wall = [(2u16,6u16,11u16), (5,5,14), (11,5,13), (12,6,10), (15,7,8)][lamps]
+    let joint = [(1u16,4u16,8u16), (3,3,10), (8,3,10), (8,4,8), (10,4,6)][lamps]
+    let shade = [(1u16,2u16,4u16), (2,1,5), (4,1,4), (5,2,6), (6,2,5)][lamps]
     let metal = [(5u16,11u16,16u16), (9,10,20), (17,9,16), (23,13,6), (28,18,6)][lamps]
     let rim = [(15u16,24u16,29u16), (19,22,31), (29,20,26), (31,23,12), (31,28,16)][lamps]
+    let sky = [(3u16,9u16,14u16), (7,8,17), (14,7,16), (18,9,9), (21,11,8)][lamps]
+    let horizon = [(5u16,12u16,17u16), (10,11,20), (17,10,17), (22,12,11), (26,15,9)][lamps]
     let out: Vec<u8> = []
     for c in [
-        wall, joint, metal, rim,
+        wall, joint, sky, horizon,
         wall, shade, metal, (31,21,6),
         wall, (0,1,2), joint, rim,
         wall, (0,2,5), (4,11,19), (22,30,31),
@@ -13115,13 +13098,16 @@ pub fn program() -> pepper.sm83.Asm {
     let art: Vec<pepper.knight_scenery.Scenery> = []
     for n in 0..AREAS {
         let one = pepper.knight_scenery.area(n)
-        for piece in toys.pieces { one.pieces.push(piece.clone()) }
+        pepper.knight_rooms.prepare(mut one, n, rooms, toys)
         art.push(move one)
     }
     let kinds = creatures()
     let baked: Vec<Vec<u8>> = []
+    let backs: Vec<Vec<u8>> = []
     for r in rooms {
-        let room = pepper.knight_rooms.bake(r, art[r.area.to_u64()], kinds)
+        let behind: Vec<u8> = []
+        let room = pepper.knight_rooms.bake(r, art[r.area.to_u64()], kinds, mut behind)
+        backs.push(move behind)
         baked.push(move room)
     }
     // Bosses with a background need room for its tiles, so their arenas get tiles of their own.
@@ -13135,7 +13121,7 @@ pub fn program() -> pepper.sm83.Asm {
         if some {
             set_of.push((AREAS + sets.len()).to_u8())
             let mine = [boss_of(r).to_u64() == n + 1 for r in rooms]
-            let set = pepper.knight_rooms.tile_set(mut baked, rooms, mine, art[bosses[n].area.to_u64()], toys)
+            let set = pepper.knight_rooms.tile_set(mut baked, mut backs, rooms, mine, art[bosses[n].area.to_u64()], toys, bosses[n].art == pepper.knight_boss_art.SNUFFER)
             sets.push(move set)
         } else { set_of.push(0xFF) }
     }
@@ -13241,14 +13227,7 @@ pub fn program() -> pepper.sm83.Asm {
     }
     for n in 0..AREAS {
         if n % 4 == 0 { p.bank(FIRST_AREA_BANK + n / 4) }
-        let tiles = art[n].tiles.clone()
-        for b in pepper.knight_art.carved_letters() { tiles.push(b) }
-        assert tiles.len() == pepper.knight_rooms.TOY_TILES * 16
-        for b in toys.tiles { tiles.push(b) }
-        assert tiles.len() <= (pepper.knight_rooms.SIGN_TILES - 3) * 16
-        tiles.resize_u8(pepper.knight_rooms.SIGN_TILES * 16, 0)
-        pepper.knight_rooms.add_beams(mut tiles, n == 5)
-        p.op(tiles)
+        p.op(art[n].tiles)
         p.op(signs.tiles)
         while p.rom.len() % 0x1000 != 0 { p.op([0]) }
     }
@@ -13361,6 +13340,7 @@ pub fn program() -> pepper.sm83.Asm {
     let boss_bank = next_bank(mut p)
     p.bank(boss_bank + pepper.knight_boss_art.art(mut p, boss_bank))
     emit_backgrounds(mut p, papers, bosses, sets, set_of)
+    pepper.knight_rooms.emit_backings(mut p, backs)
     p.label("backgrounds_end")
     let music_bank = next_bank(mut p)
     p.bank(music_bank)

@@ -74,15 +74,6 @@ priv fn boss_yard(name: str, area: u8) -> Room {
     Room { name: name.clone(), area: area, map_x: area, map_y: 3, left: "", right: "", up: "", down: "", grid: "############### #.............# #.............# #.............# #.............# #.............# #..--.....--..# #.............# #.............# .............B. ############### ###############" }
 }
 
-/// Background props: room, prop, and its top left corner in tiles. Rock is drawn over them.
-const DECOR: [(str, str, u64, u64); 9] = [
-    ("waking", "candelabra", 20, 4),
-    ("small lamp", "pillar", 2, 2), ("small lamp", "pillar", 15, 2),
-    ("broken hall", "pillar", 14, 2), ("broken hall", "chain", 28, 2),
-    ("needle pit", "candelabra", 20, 4),
-    ("great hall", "candelabra", 20, 2), ("great hall", "pillar", 26, 12), ("great hall", "night", 3, 3),
-]
-
 /// Room, tile column and row, and the words for each button layout.
 /// Empty alternatives share the same line. Keep both layouts on clear stone.
 pub const CARVINGS: [(str, u64, u64, str, str); 18] = [
@@ -600,7 +591,7 @@ priv fn beams(mut out: Vec<u8>, r: Room, c: Canvas) {
 }
 
 /// Packs the tiles of the rooms that are `mine`, and renumbers those rooms.
-pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: pepper.knight_scenery.Scenery, toys: Toys) -> TileSet {
+pub fn tile_set(mut baked: Vec<Vec<u8>>, mut backs: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: pepper.knight_scenery.Scenery, toys: Toys, hall: bool) -> TileSet {
     let now: Vec<u8> = Vec.filled(256, 0u8)
     let kept: Vec<u64> = [0]
     let see = [false for _ in 0..256u64]
@@ -610,12 +601,15 @@ pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: peppe
     let wanted: Vec<u8> = []
     for i in 0..16u64 { wanted.push(back[i]) }
     for i in 0..4u64 { wanted.push(shut[i]) }
-    for i in 0..toys.wet.to_u64() { wanted.push((TOY_TILES + i).to_u8()) }
+    // The Drain raises the water even in its dry test yard. The Snuffer
+    // needs those slots for masonry and two odd-sized halves for his cloak.
+    if !hall { for i in 0..toys.wet.to_u64() { wanted.push((TOY_TILES + i).to_u8()) } }
     for n in 0..rooms.len() {
         if mine[n] {
             let cells = rooms[n].width() * rooms[n].height()
             for i in 0..rooms[n].width() * rooms[n].picture_rows() * 4 { wanted.push(baked[n][cells + i]) }
             for i in patch_tiles(rooms[n], baked[n]) { wanted.push(baked[n][i]) }
+            for j in 0..backs[n].len() / 9 { for q in 1..5u64 { wanted.push(backs[n][j * 9 + q]) } }
         }
     }
     for t in wanted {
@@ -626,15 +620,14 @@ pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: peppe
         }
     }
     now.items.set(0, KEPT_FROM)
+    if hall { while kept.len() % 4 != 2 { kept.push(0) } }
     assert kept.len() < 128
-    let all = art.tiles.clone()
-    for b in pepper.knight_art.carved_letters() { all.push(b) }
-    for b in toys.tiles { all.push(b) }
-    all.resize_u8(4096, 0)
-    add_beams(mut all, false)
+    // Both arenas use the brighter doorway beam, even in the Hall.
+    let source = art.tiles.clone()
+    if hall { add_beams(mut source, false) }
     let tiles: Vec<u8> = Vec.filled(4096, 0u8)
     for i in 0..kept.len() {
-        for k in 0..16u64 { tiles.items.set((128 + i) * 16 + k, all[kept[i] * 16 + k]) }
+        for k in 0..16u64 { tiles.items.set((128 + i) * 16 + k, source[kept[i] * 16 + k]) }
     }
     for n in 0..rooms.len() {
         if mine[n] {
@@ -643,6 +636,12 @@ pub fn tile_set(mut baked: Vec<Vec<u8>>, rooms: [Room], mine: [bool], art: peppe
             for i in 0..rooms[n].width() * rooms[n].picture_rows() * 4 { room.items.set(cells + i, now[room[cells + i].to_u64()]) }
             for i in patch_tiles(rooms[n], baked[n]) { room.items.set(i, now[room[i].to_u64()]) }
             baked.items.set(n, move room)
+            let behind = backs[n].clone()
+            for j in 0..behind.len() / 9 { for q in 1..5u64 {
+                let at = j * 9 + q
+                behind.items.set(at, now[behind[at].to_u64()])
+            } }
+            backs.items.set(n, move behind)
         }
     }
     let new_wall = back.clone()
@@ -678,6 +677,369 @@ priv fn Canvas.stamp_cell(mut c: Canvas, art: pepper.knight_scenery.Scenery, nam
     c.stamp(art, name, (x * 2).to_i64(), (y * 2).to_i64())
 }
 
+/// Build one sheet for both ordinary rooms and arenas. Keep the water, beams, plus,
+/// cache, signs and both button layouts. Only borrow toys absent from the area.
+pub fn prepare(mut art: pepper.knight_scenery.Scenery, area: u64, rooms: [Room], toys: Toys) {
+    for b in pepper.knight_art.carved_letters() { art.tiles.push(b) }
+    assert art.tiles.len() == TOY_TILES * 16
+    for b in toys.tiles { art.tiles.push(b) }
+    assert art.tiles.len() <= (SIGN_TILES - 3) * 16
+    art.tiles.resize_u8(SIGN_TILES * 16, 0)
+    add_beams(mut art.tiles, area == 5)
+
+    let reserved = Vec.filled(256, false)
+    for t in pepper.knight_art.CACHE_TILES { reserved.items.set(t.to_u64(), true) }
+    reserved.items.set(pepper.knight_art.PLUS.to_u64(), true)
+    for r in rooms {
+        if r.area.to_u64() != area { continue }
+        for words in CARVINGS {
+            if words.0 != r.name { continue }
+            for line in [words.3, words.4] {
+                for i in 0..line.len() { reserved.items.set(carving(line, i).to_u64(), true) }
+            }
+        }
+        for piece in toys.pieces {
+            if piece.name == "toy hold" && r.grid.contains("i") || piece.name == "toy bell_1" && r.grid.contains("b") {
+                for tile in piece.tiles { reserved.items.set(tile.to_u64(), true) }
+            }
+        }
+    }
+    // Reuse the retired decorations, keeping every tile of a relief that
+    // still appears in an opening, including any shared through flips.
+    for piece in art.pieces {
+        if relief(piece.name) {
+            for t in piece.tiles { reserved.items.set(t.to_u64(), true) }
+        }
+    }
+    for piece in toys.pieces { art.pieces.push(piece.clone()) }
+    // The gallery borrows tiles 160..175 and restores them from ROM.
+    // Keep the animated tile above them so its current frame survives a pause.
+    let light = pepper.knight_scenery.GLIMMER
+    let slots: Vec<u64> = []
+    if area != 0 {
+        assert !reserved[light]
+        slots.push(light)
+        reserved.items.set(light, true)
+    }
+    // The fist ring only paints tiles below the ledges. Give the main
+    // scenery those slots before borrowing any spare lettering or toys.
+    for i in 1..pepper.knight_scenery.LEDGE {
+        if !art.used[i] || art.attrs[i] == pepper.knight_scenery.PROP && !reserved[i] { slots.push(i) }
+    }
+    // The smoke edge in the Hall treats bit 7 as rock. Keep its scenery
+    // below 128 and use steady candles in chases, away from the glimmer slot.
+    if area != 5 {
+        for i in pepper.knight_art.CARVED.to_u64() + 10..TOY_TILES { if !reserved[i] { slots.push(i) } }
+        for i in TOY_TILES + toys.wet.to_u64()..SIGN_TILES - 3 { if !reserved[i] { slots.push(i) } }
+    }
+    pepper.knight_scenery.distance(mut art, area, slots)
+}
+
+// A page of room pointers and short lists in the spare space after the boss
+// art. Each record is the unturned cell number, four tiles and four colours.
+pub fn emit_backings(mut p: pepper.sm83.Asm, backs: [Vec<u8>]) {
+    p.align_page()
+    p.label("backings")
+    assert backs.len() <= 128
+    let at = (p.labels.get_cloned("backings") ?? 0) + 2 * backs.len()
+    for row in backs {
+        assert row.len() > 0 && row.len() % 9 == 0
+        p.op([(at & 255).to_u8(), (at >> 8).to_u8()])
+        at += 1 + row.len()
+    }
+    assert at <= 0x8000
+    for row in backs { p.op([(row.len() / 9).to_u8()]); p.op(row) }
+}
+
+// Enter with cell C. Leave its picture in DE, retaining C so put_cell
+// and the redraw queue turn the restored picture exactly once.
+pub fn restore(mut p: pepper.sm83.Asm) {
+    p.select_bank("backings")
+    p.hl("backings")
+    p.load("room")
+    p.op([0x87, 0x6F, 0x2A, 0x66, 0x6F, 0x2A, 0x47, 0x11, 9, 0])
+    p.load("room_flip")
+    p.test_a()
+    p.op([0x79])
+    p.when(.NZ) { p =>
+        p.load("room_w")
+        p.op([0x3D, 0x91, 0xE6, 15, 0x5F, 0x79, 0xE6, 0xF0, 0xB3, 0x1E, 9])
+    }
+    p.label("find_backing")
+    p.op([0xBE])
+    p.jump_if(.Z, "found_backing")
+    p.op([0x19, 0x05])
+    p.jump_if(.NZ, "find_backing")
+    // Only a block injected into a test yard can have no record.
+    p.jump("queue_cell")
+    p.label("found_backing")
+    p.op([0x23, 0x54, 0x5D])
+}
+
+// After map redraws, weapon marks and icon loans. Change just the tip of
+// the glimmer, never a map cell a creature or weapon might cover.
+pub fn distant_light(mut p: pepper.sm83.Asm) {
+    p.load("marks_due")
+    p.hl("loan_due")
+    p.op([0xB6])
+    p.jump_if(.NZ, "send_marks")
+    p.load("frame")
+    p.and(0x17)
+    p.ret_if(.NZ)
+    p.op([0xF0, 0x44]) // Skip a busy blank.
+    p.cp(148)
+    p.ret_if(.NC)
+    p.load("area")
+    p.test_a()
+    p.ret_if(.Z) // The Crossing.
+    // Keep arenas steady so a win and a return visit show the same light.
+    p.load("page_up")
+    p.hl("room_boss")
+    p.op([0xB6])
+    p.ret_if(.NZ)
+    p.load("frame")
+    p.and(8)
+    p.op([0x87, 0x47])
+    p.io(0x4F, 1)
+    let tip = 0x8000 + pepper.knight_scenery.GLIMMER * 16 + 4
+    p.op([0x78, 0xEA, (tip % 256).to_u8(), (tip / 256).to_u8()])
+    p.io(0x4F, 0)
+    p.ret()
+}
+
+priv fn relief(name: str) -> bool {
+    match name { "chain" | "figure" | "husk" | "moth" | "tap" | "wheel" => true, _ => false }
+}
+
+// Place a section of the view, clipping at the room edges. A row with a
+// leading + repeats to stretch the trunk, column or opening. Dots show
+// bare wall and a dash lets an earlier layer through.
+priv fn Canvas.panel(mut c: Canvas, key: pepper.knight_scenery.Piece, left: i64, top: i64, repeat: u64, rows: str) {
+    let y = top
+    for row in rows.split(" ") {
+        let stretch = row.starts_with("+")
+        let start: u64 = if stretch { 1 } else { 0 }
+        for _ in 0..if stretch { repeat } else { 1u64 } {
+            for i in start..row.len() {
+                let x = left + (i - start).to_i64()
+                let code = row.byte(i)
+                if code == '-' || x < 0 || y < 0 { continue }
+                assert code == '.' || key.tiles[code.to_u64()] != 0
+                c.put(x.to_u64(), y.to_u64(), key.tiles[code.to_u64()], key.attrs[code.to_u64()])
+            }
+            y += 1
+        }
+    }
+}
+
+// An opening, its position in tiles and the length of its straight section.
+// Later pieces overlap earlier ones. The ordinary lamp, toy, terrain, sign
+// and hint passes still paint over the finished view.
+priv fn Canvas.landscape(mut c: Canvas, art: pepper.knight_scenery.Scenery, name: str) -> bool {
+    let parts: Vec<(str, i64, i64, u64)> = match name {
+        // Rootwell.
+        "mouth of the well" => [("bank",8,2,4), ("roots",-4,4,2), ("hollow",23,3,2), ("knot",5,12,0), ("knot",20,13,0)],
+        "under the stair" => [("roots",2,3,0), ("hollow",14,3,0), ("knot",4,12,0), ("moss",16,10,0)],
+        "cracked gallery" => [("roots",-2,3,10), ("hollow",20,3,10), ("trunk",9,1,17), ("vine",15,1,9), ("knot",13,17,0)],
+        "rotten floor" => [("hollow",-1,1,5), ("roots",12,7,1), ("curl",9,1,0), ("knot",1,14,0), ("floorroot",15,14,0)],
+        "sinkhole" => [("roots",-1,3,10), ("bank",10,2,4), ("roots",16,15,0), ("knot",1,17,0), ("trunk",10,12,10)],
+        "chimney" => [("bank",2,1,11), ("vine",0,2,11), ("vine",16,3,9), ("tangle",6,2,0), ("knot",1,20,0), ("knot",15,19,0)],
+        "the woodpile" => [("roots",1,2,2), ("hollow",15,2,1), ("den",7,12,2), ("moss",17,18,0)],
+        "round the trunk" => [("hollow",-2,2,13), ("roots",18,5,9), ("trunk",10,1,20), ("vine",15,1,16), ("knot",10,21,0), ("knot",1,21,0)],
+        "middle of the nest" => [("bank",8,5,3), ("roots",-2,3,3), ("roots",22,3,3), ("knot",2,15,0), ("knot",26,15,0)],
+        "low burrow" => [("bank",0,3,1), ("trunk",14,2,9), ("roots",18,2,3), ("knot",12,11,0)],
+        "the pit" => [("roots",0,2,4), ("hollow",20,2,4), ("vines",10,1,10), ("tangle",12,2,0), ("knot",14,13,0), ("floorroot",7,13,0)],
+        "bad foundations" => [("crown",-2,2,3), ("crown",9,2,4), ("crown",20,2,3), ("knot",4,12,0), ("knot",19,12,0)],
+        "split root" => [("roots",4,3,1), ("vine",0,1,8), ("vine",16,1,8)],
+        "hollow husk" => [("roots",-1,3,4), ("vines",10,2,10), ("roots",22,2,4), ("husk",12,5,0), ("knot",3,16,0)],
+        "quiet hollow" => [("bank",0,2,4), ("vine",14,1,11), ("vines",17,1,12), ("knot",2,14,0), ("crown",9,12,2)],
+        "thorn bed" => [("hollow",-4,3,3), ("roots",14,3,1), ("hollow",23,2,4), ("vines",3,2,11), ("tangle",5,2,0), ("knot",17,14,0), ("moss",23,14,0)],
+        "the larder" => [("roots",-1,2,2), ("hollow",11,2,2), ("knot",7,11,0), ("knot",16,11,0)],
+        "thorn hurdles" => [("roots",1,3,0), ("hollow",19,3,0), ("tangle",12,2,0), ("knot",14,9,0)],
+        // Belfry.
+        "under the bells" => [("belfry",0,2,9), ("lancet",22,3,14), ("beam",13,1,22), ("brace",0,10,0), ("link",16,2,16)],
+        "valley of shields" => [("hatch",0,2,9), ("rafters",20,2,9), ("frame",11,1,15), ("lintel",11,2,0), ("brace",0,7,0), ("link",14,2,6)],
+        "clock teeth" => [("belfry",1,2,7), ("tower",20,3,9), ("frame",13,2,15), ("lintel",13,3,0), ("brace",1,11,0), ("link",16,2,8)],
+        "hanging stair" => [("lancet",0,3,20), ("bellhouse",15,3,0), ("lancet",16,12,11), ("beam",9,2,23), ("lintel",9,3,0), ("plinth",9,24,0), ("brace",-1,14,0), ("link",12,2,18)],
+        "between the shields" => [("well",0,2,16), ("wheel",1,4,0), ("belfry",21,2,7), ("beam",11,1,20), ("lintel",11,2,0), ("brace",21,10,0), ("link",14,2,14)],
+        "the counterweight" => [("truss",-5,3,10), ("belfry",17,3,4), ("tie",-1,4,0), ("frame",9,2,17), ("lintel",9,3,0), ("link",12,2,12)],
+        "scaffold" => [("tower",1,3,12), ("choir",20,2,16), ("beam",13,1,20), ("brace",1,10,0), ("lintel",13,2,0), ("joint",13,10,0), ("link",16,2,14)],
+        "the hub" => [("belfry",0,1,3), ("lancet",10,1,6), ("brace",10,5,0)],
+        "between two bells" => [("rafters",10,2,8), ("frame",1,3,14), ("frame",23,3,14), ("lintel",1,4,0), ("lintel",23,4,0), ("brace",10,7,0), ("link",4,2,8), ("link",26,2,8)],
+        "broken stair" => [("well",-1,1,14), ("wheel",0,4,0), ("lancet",17,2,7), ("frame",9,1,13), ("lintel",9,2,0), ("brace",16,8,0), ("link",12,2,6)],
+        "heart of the tower" => [("frame",1,1,17), ("belfry",9,2,6), ("well",18,1,15), ("wheel",19,8,0), ("lintel",1,2,0), ("link",4,2,8)],
+        "open stairwell" => [("choir",-3,2,16), ("hatch",18,2,16), ("frame",11,2,22), ("joint",11,11,0), ("lintel",11,3,0), ("brace",18,7,0), ("link",14,2,18)],
+        "two holes" => [("bellhouse",-1,3,0), ("lancet",1,12,4), ("tower",18,2,12), ("beam",11,1,19), ("brace",18,9,0), ("shaft",26,2,16), ("link",14,2,10)],
+        "window seat" => [("peal",0,2,5), ("lancet",11,2,10), ("niche",19,4,15), ("brace",0,10,0), ("lintel",21,4,0)],
+        "the bell chamber" => [("tower",1,2,9), ("tower",21,2,9), ("niche",9,1,18), ("brace",1,7,0), ("brace",21,7,0), ("joint",10,2,0)],
+        "ringer's loft" => [("lancet",3,2,7), ("tower",17,2,7), ("frame",11,1,12), ("brace",17,8,0), ("link",14,2,4)],
+        "too high" => [("choir",4,1,18), ("shaft",0,3,20), ("shaft",18,3,20), ("brace",6,7,0), ("brace",6,17,0)],
+        // Cistern.
+        "the overflow" => [("aqueduct",2,2,9), ("falls",16,5,8), ("pipe",14,1,8), ("pipe",14,12,8), ("elbow",4,15,0)],
+        "stepping stones" => [("vault",0,3,3), ("falls",10,2,5), ("vault",20,3,3), ("pipe",9,2,4), ("pipe",20,2,4), ("pipe",9,9,6), ("pipe",20,9,6)],
+        "the spillway" => [("weir",1,2,5), ("vault",10,4,4), ("channel",21,6,3), ("pump",9,2,13), ("pump",20,2,13)],
+        "the sump" => [("spray",0,2,8), ("weir",14,2,11), ("pipe",11,1,10), ("pipe",11,14,7), ("elbow",0,16,0)],
+        "two banks" => [("channel",-1,5,5), ("aqueduct",8,2,7), ("channel",23,5,5), ("pump",7,2,13), ("pump",22,2,13), ("main",5,1,0)],
+        "spilling trays" => [("falls",3,2,11), ("pipe",1,1,8), ("pipe",1,12,10), ("pipe",15,2,9), ("pipe",15,14,6), ("brass",3,5,0), ("elbow",4,21,0)],
+        "the siphon" => [("channel",1,2,4), ("weir",10,2,4), ("pump",9,1,13)],
+        "the tank" => [("spray",2,2,5), ("aqueduct",14,2,6), ("pump",12,1,13), ("main",7,3,0)],
+        "the pump block" => [("aqueduct",-2,2,6), ("falls",15,2,7), ("pipe",12,1,9), ("pump",3,1,12), ("main",3,3,0)],
+        "dry fountain" => [("grate",1,2,8), ("grate",19,2,8), ("niche",10,2,16), ("tap",12,5,0)],
+        "drowned stair" => [("weir",0,3,13), ("vault",10,2,15), ("weir",22,3,13), ("pipe",8,2,9), ("pipe",8,14,8), ("pipe",21,2,11), ("pipe",21,16,7)],
+        "flooded cellar" => [("vault",0,2,7), ("falls",16,3,7), ("channel",9,15,2), ("pump",12,2,11), ("pipe",2,14,7), ("pipe",22,14,7), ("main",3,11,0)],
+        "dry dock" => [("falls",1,3,11), ("vault",18,6,9), ("pump",10,2,19), ("niche",13,1,13), ("brass",13,2,0), ("aqueduct",11,15,2)],
+        "the last drain" => [("vault",-1,2,7), ("vault",21,2,7), ("nave",8,1,16), ("pump",8,1,15), ("pump",21,1,15)],
+        "strongroom" => [("falls",-1,3,4), ("vault",12,2,4), ("pipe",9,2,8), ("pump",22,2,12)],
+        "dry pipes" => [("spray",2,2,13), ("pipe",0,2,8), ("pipe",0,13,11), ("pipe",17,2,9), ("pipe",17,14,11), ("elbow",4,19,0), ("channel",3,20,1)],
+        // Mothwood.
+        "garden gate" => [("ash",0,2,6), ("oak",10,0,12), ("copse",17,2,2), ("web",21,6,0), ("nest",12,2,0)],
+        "the loom" => [("glade",6,2,3), ("birch",0,4,4), ("birch",24,4,4), ("web",10,7,0), ("web",14,7,0), ("silk",8,3,4), ("silk",22,3,4)],
+        "fallen log" => [("ash",1,3,4), ("copse",12,3,3), ("birch",24,3,5), ("brush",9,14,0)],
+        "stump and ditch" => [("copse",2,4,1), ("copse",15,3,3), ("web",6,8,0), ("brush",1,15,0), ("web",19,7,0)],
+        "hollow over hollow" => [("copse",-1,2,3), ("copse",19,2,3), ("glade",6,14,2), ("web",3,6,0), ("web",23,6,0), ("nest",13,2,0), ("fern",-3,16,3), ("fern",22,16,3)],
+        "bark chimney" => [("ash",2,2,18), ("oak",11,1,22), ("copse",18,3,10), ("web",22,6,0), ("brush",8,21,0), ("nest",12,3,0), ("fern",14,17,3)],
+        "root cellar" => [("copse",0,3,4), ("glade",12,2,4), ("web",4,7,0), ("brush",4,15,0), ("web",20,8,0)],
+        "gnawed trunk" => [("thicket",1,4,7), ("oak",9,1,13), ("ash",18,3,6), ("brush",6,15,0), ("branch",11,2,0), ("silk",13,3,2)],
+        "where the path splits" => [("copse",3,1,1), ("web",7,6,0), ("brush",0,12,0)],
+        "the teeth" => [("ash",0,2,6), ("ash",11,2,6), ("ash",22,2,6), ("brush",7,13,0), ("brush",18,13,0), ("branch",8,2,0), ("branch",19,2,0)],
+        "moth's larder" => [("glade",4,4,3), ("web",8,9,0), ("web",12,9,0), ("birch",0,1,7), ("birch",21,1,7)],
+        "hollow tree" => [("ash",0,2,6), ("bramble",8,1,13), ("birch",21,3,5), ("moth",9,4,0)],
+        "down the roots" => [("glade",-2,2,11), ("copse",17,3,12), ("web",2,8,0), ("web",21,11,0), ("brush",10,21,0)],
+        "thread bridge" => [("copse",1,2,9), ("ash",13,4,11), ("thicket",22,3,9), ("web",5,7,0), ("branch",10,3,0), ("silk",14,4,2)],
+        "the glade" => [("birch",0,2,6), ("bramble",7,1,11), ("nest",10,2,0), ("copse",19,2,1), ("web",22,6,0)],
+        "the moth's bed" => [("copse",-1,2,5), ("copse",21,2,5), ("bramble",9,1,16), ("web",3,6,0), ("web",25,6,0), ("branch",10,2,0), ("branch",16,2,0), ("silk",15,3,3), ("silk",18,3,1)],
+        "inside the trunk" => [("thicket",-2,1,10), ("copse",9,4,10), ("web",13,11,0), ("brush",2,20,0), ("nest",6,2,0), ("fern",0,17,3)],
+        "there and back" => [("ash",0,1,17), ("copse",10,3,12), ("ash",22,2,16), ("web",14,9,0)],
+        // Hall.
+        "the empty stair" => [("roseglass",1,3,6), ("slit",12,2,11), ("niche",18,1,16), ("folds",18,1,0), ("candles",3,15,0), ("candles",20,13,0)],
+        "gallery of plinths" => [("slit",1,2,6), ("slit",9,2,6), ("slit",17,2,6), ("slit",25,2,6), ("votives",7,11,0), ("votives",20,11,0)],
+        "two guillotines" => [("slit",1,1,4), ("rose",9,1,4), ("slit",23,1,4), ("column",13,1,9)],
+        "falling steps" => [("drape",-1,2,6), ("drape",10,4,7), ("drape",21,6,8), ("votives",3,12,0), ("votives",13,14,0), ("votives",23,17,0)],
+        "the hurdles" => [("rose",7,2,4), ("slit",0,3,6), ("slit",24,3,6), ("rope",6,2,9), ("rope",23,2,9)],
+        "the gun line" => [("drape",-1,2,9), ("roseglass",10,2,7), ("drape",21,2,9), ("folds",-1,2,0), ("folds",21,2,0), ("candles",6,16,0), ("candles",19,16,0)],
+        "the board" => [("slit",0,3,9), ("drape",9,4,7), ("slit",22,3,10), ("column",5,1,15), ("column",19,1,15), ("candles",3,15,0), ("candles",21,15,0)],
+        "the audience" => [("drape",0,2,3), ("drape",10,2,4), ("drape",20,2,3), ("folds",0,2,0), ("folds",20,2,0), ("candles",3,13,0), ("candles",22,13,0)],
+        "the plank" => [("slit",1,2,11), ("slit",8,2,11), ("slit",16,2,11), ("slit",23,2,11), ("column",13,1,16), ("candles",7,16,0)],
+        "the galleries" => [("rose",1,2,8), ("roseglass",18,3,6), ("shroud",2,2,0), ("candles",10,15,0), ("candles",21,15,0)],
+        "the checkpoint" => [("slit",2,2,8), ("rose",8,1,6), ("slit",22,2,8), ("shroud",9,1,0), ("candles",3,13,0), ("candles",22,13,0)],
+        "under the cap" => [("roseglass",0,2,6), ("roseglass",16,2,6), ("column",11,1,15), ("folds",0,2,0), ("folds",16,2,0), ("candles",3,14,0), ("candles",19,14,0)],
+        "the last lamp" => [("drape",0,1,4), ("slit",10,1,6), ("niche",15,1,13), ("folds",15,1,0), ("candles",3,10,0)],
+        "his room" => [("drape",0,1,4), ("drape",10,1,3), ("drape",20,1,4), ("wing",1,11,7), ("wing",17,11,7), ("mantle",10,9,10), ("candles",9,16,0), ("candles",18,16,0)],
+        "what he kept" => [("slit",1,2,7), ("slit",15,2,7), ("niche",6,1,15), ("figure",8,3,0), ("candles",3,15,0), ("candles",16,15,0)],
+        // Crossing and stops.
+        "burnt candles" => [("city",0,2,2), ("city",10,2,1), ("pier",8,1,15), ("chain",9,2,0), ("ledgewall",10,11,5)],
+        "the sealed door" => [("street",2,-1,1), ("pier",-1,1,16), ("pier",16,1,16), ("chain",0,2,0), ("chain",17,2,0), ("border",0,6,10)],
+        "far end" => [("city",4,2,2), ("city",-6,3,1), ("city",14,4,1), ("pier",1,1,15), ("pier",14,1,15), ("chain",2,2,0), ("chain",2,4,0)],
+        "the landing" => [("vines",-3,1,10), ("roots",8,2,1), ("den",19,2,1)],
+        "the long sill" => [("niche",-3,2,15), ("tower",10,2,7), ("belfry",20,2,4), ("brace",10,7,0)],
+        "the chandler" => [("roots",0,2,1), ("hollow",15,2,2), ("knot",9,12,0)],
+        "the stockroom" => [("weir",-1,2,5), ("vault",8,1,4), ("pump",7,1,13), ("brass",7,2,0)],
+        "the loft" => [("tower",0,1,6), ("belfry",9,1,4), ("brace",0,7,0)],
+        // Opening and later stops.
+        "waking" => [("city",-1,2,1), ("street",14,1,1), ("sign",0,1,6), ("pier",14,1,8), ("chain",15,2,0), ("step",8,9,3)],
+        "small lamp" => [("city",-3,5,0), ("city",14,5,0), ("border",0,1,7), ("niche",5,8,8)],
+        "broken hall" => [("city",-2,1,3), ("city",10,1,6), ("city",23,1,2), ("step",0,6,12), ("step",17,7,11)],
+        "needle pit" => [("city",12,1,1), ("city",21,1,2), ("sign",-1,2,11), ("slot",12,1,14)],
+        "great hall" => [("city",0,1,4), ("city",20,1,4), ("niche",9,1,11), ("tablet",6,13,6), ("chain",2,2,0), ("chain",25,2,0)],
+        "the pump house" => [("weir",-3,1,6), ("channel",14,1,6), ("niche",5,1,13), ("elbow",5,11,0)],
+        "the roost" => [("copse",7,1,1), ("oak",0,0,11), ("web",11,6,0)],
+        "the silk market" => [("ash",1,1,6), ("twin",8,2,1), ("web",10,7,0)],
+        _ => return false,
+    }
+    let key = art.pieces[piece_named(art, "distance")]
+    let shade: u8 = 'A'
+    for y in 0..c.high { for x in 0..c.wide { c.put(x, y, key.tiles[shade.to_u64()], key.attrs[shade.to_u64()]) } }
+    for (part, x, y, n) in parts {
+        if relief(part) { c.stamp(art, part, x, y); continue }
+        let rows = match part {
+            "bank" => "AIBCDEDBDBDCEBLA AQ..RSTUTUVWXYdA Ae.fhhhhhhhhi.YA +AQMjhhhhhhhhm.dA Ae.nopklopklm.YA AQ.nquvtqrstmodA Ae.nw0x1wxyzm.YA AQ..#34@2NN56.dA Ae............YA AO--........--~A AA-))))))))))!AA",
+            "roots" => "AAFAAAAAAHA AIQBDCEDEYL AQeZaTUbcdY AeXjhhhhm.d +AQMjhhhhm.Y AQMnopklm.Y Ae.nquvtmGd AQ.nw0x1m.Y Ae..#34@6.d AQ........Y Ae......._: AO-.....!>A AA-)))!~AAA AAAAAAAAAAA",
+            "hollow" => "AIBBCDEDBDLA AQ.RSTUVWXYA Ae.fhhhhi.dA +AQMjhhhhm.YA AQMnopklm.YA Ae.nqrstmGdA AQ.nwxyzm.YA Ae.n2NN56.dA AQ........YA Ae......._:A AO-....!>AAA AAA-))!~AAAA AAAAAAAAAAAA",
+            "knot" => "/;,< PJK( A^|A",
+            "moss" => "........._A .......!~AA ...$..!>AAA -)))!~AAAAA",
+            "trunk" => "AIFHLAA AQ..dAA +Ae..YAA AQ..dAA AO--~AA",
+            "vine" => "BDCE Q..Y +e..d Q..Y O--~",
+            "curl" => "IBCDL Qg..Y Ae..d AO--~",
+            "floorroot" => "----!~A ---!>AA ))!~AAA",
+            "tangle" => "I`DB`C`L Qg....gY e......d",
+            "den" => "AIBBCDEDBDLA AQ.RSTUVWXYA Ae.fhhhhi.dA +AQMjhhhhm.YA AQMnopklm.YA Ae.nquvtmGdA AQ.nw0x1m.YA Ae.n23456.dA AQ........YA AO-....!>AAA AAA-))!~AAAA",
+            "vines" => "ABDCEBDCEBDA AQ........YA +Ae........dA AQ........YA Ae........dA AO-......-~A AA-))))))-AA",
+            "crown" => "AIBCEBDCEBLA AQ..RSTUc.YA Ae.fhhhhi.dA +AQMjhhhhm.YA Ae.nopklm.dA AQ.nquvtm.YA Ae.nw0x1m.dA AQ..#346..YA Ae........dA",
+            "belfry" => "ADFFFFFFEA AKUUefUULA AKUcijdULA AKUg12hULA AKUk12lULA AKU3554ULA AKUUopUULA +AKUUUUUULA AKUstqrULA AK7....8LA AK....@.LA ADFFFFFFEA AAAAAAAAAA",
+            "lancet" => "ADFFFFEA AKUVWULA AKUXYULA AKUabULA +AKUXYULA AKUabULA AKUqrULA AK7..8LA ADFFFFEA",
+            "beam" => "ADFFFFEA +A[....]A",
+            "brace" => "-OQ----RP- --OQ--RP-- ---OQRP--- ----OP----",
+            "link" => "+90",
+            "hatch" => "ADFFFFFFEA AKUUUUUULA AKUUUUUULA +AKUUUUUULA AKUstqrULA AK7....8LA ADFFFFFFEA",
+            "rafters" => "ADFFFFFFEA AKUVVWWULA AKUXXYYULA +AKUXXYYULA AKUaabbULA AKUstqrULA AK7....8LA ADFFFFFFEA",
+            "frame" => "ADFFFFEA A[....]A +A[....]A ADFFFFEA",
+            "lintel" => "DBFFFFCE BMG..HNC B......C",
+            "tower" => "ADFFFFFFEA AKUVWVWULA AKUXYXYULA AKUababULA +AKUXYXYULA AKUababULA AKUstqrULA AK7....8LA AK....@.LA ADFFFFFFEA AAAAAAAAAA",
+            "bellhouse" => "ADFFFFFFEA AKUUefUULA AKUcijdULA AKUg12hULA AKUk12lULA AKU3554ULA AKUUopUULA AKUUUUUULA ADFFFFFFEA",
+            "plinth" => "w......x DBFFFFCE",
+            "well" => "A%{====}&A A[......]A +A[......]A",
+            "truss" => "ADFFFFFFFFFFFFEA AKUUUUUUUUUUUULA +AKUUUUUUUUUUUULA AKUstqrUstqrUULA AK7...@......8LA ADFFFFFFFFFFFFEA",
+            "tie" => "OQ------RP -OQ----RP- --OQ--RP-- ---OQRP--- ----OP----",
+            "choir" => "ADFFFFFFFFFFEA AKUVWWUVVWUULA AKUXYYUXXYUULA AKUabbUaabUULA +AKUXYYUXXYUULA AKUabbUaabUULA AKUstqrUstqrLA AK7....@...8LA ADFFFFFFFFFFEA",
+            "joint" => "ADFFFFFFEA",
+            "shaft" => "ADFEA +A[.]A ADFEA",
+            "peal" => "ADFFFFFFFFEA AKUUUefUUULA AKUUcijdUULA AKUUg12hUULA AKUUk12lUULA AKUU3554UULA AKUUUopUUULA +AKUUUUUUUULA AKUstqrUUULA AK7....@.8LA ADFFFFFFFFEA",
+            "niche" => "A%{======}&A A[........]A +A[........]A",
+            "aqueduct" => "AGIIKKLLLLKKJJHA AMQQQQQQQQQQQQNA AOQRTUSQQRTUSQPA AOQVabWQQVabWQPA +AOQXcdYQQXcdYQPA AOQXZZYQQXZZYQPA AOQeeffQQeeffQPA AOghjkjkigjkigPA Ap..lnol..lnolqA Ar....@.......sA",
+            "falls" => "AGIIKKLLJJHA AMQQQQQQQQNA AOQQwxwxQQPA AOQQyzyzQQPA +AOQQ1212QQPA AOQQ3434QQPA AOQQeeffQQPA AOghjkjkigPA Ap..lnol..qA Ar........sA AAAAAAAAAAAA",
+            "pipe" => "DED +BFC DED BFC DED",
+            "elbow" => "t7777777777u B0000000000C DEEEEEEEEEED",
+            "vault" => "AGIIKKLLJJHA AMQQQQQQQQNA AOQQRTUSQQPA AOQQVabWQQPA +AOQQXcdYQQPA AOQQXZZYQQPA AOQQeeffQQPA AOghjkjkigPA Ap..lnol..qA Ar...@....sA AAAAAAAAAAAA",
+            "weir" => "AGIKKLJHA AMQQQQQNA AOQwxwxPA AOQyzyzPA +AOQ1212PA AOQ3434PA AOQeeffPA AOghjkiPA Ap.lno.qA Ar.....sA",
+            "channel" => "AGIKKLJHA AMQQQQQNA AOQRTUSPA AOQVabWPA +AOQXcdYPA AOQXZZYPA AOQeeffPA AOghjkiPA Ap.lno.qA Ar..@..sA",
+            "pump" => "DED +BFC DED",
+            "spray" => "AGIIKKLLJJHA AMQQQQQQQQNA AOwxwxwxwxPA AOyzyzyzyzPA +AO12121212PA AO34343434PA AOeeffeeffPA AOghjkjkigPA Ap..lnol..qA Ar........sA",
+            "main" => "57797779777977797776 B000000000000000000C DEEDDDDEDDDDDEDDDEED",
+            "brass" => "A579797976A AB0000000CA ADFDDDDDFEA",
+            "grate" => "AGIIKKLLJJHA AMQQQQQQQQNA AOQQRTUSQQPA AOQQVabWQQPA +AOQQXcdYQQPA AOQQXZZYQQPA AOQQeeffQQPA",
+            "nave" => "A%{========}&A A[..........]A +A[..........]A",
+            "ash" => "AFBCDHCFIA AJKSYNOLUA AGhSYNOSIA +AJhSYNOSUA AGdSYNOSIA AJhSlmnSUA AGhooppSIA AAvrrqrqIA",
+            "oak" => "AFBCDHCIA AJ.....UA AG.....IA +AJ.....UA AG.....IA AAvrrrqIA",
+            "copse" => "AAFBCDHFCBIAA AAJKLYMNOKLAA AAGhSYMNOYbcU AAJhSYZNaYSTI AAGhSfMNaYSgU AAJWXYMNaYSTI AAGdSYMNajbcU AiJhSYZNaYSgI +AAGhSYMNaYSTI AAJhSlmmnlSTI AAGhopopp@pTU AAAvrrqrqrqrI AAAAAAAAAAAAA",
+            "web" => "1357632 -YM8OY-",
+            "nest" => "Ee00kR s.V..t --V--- --9---",
+            "glade" => "AAFBCDHFCBCDHFCBIAA AAJKLYMNOYMNOKLAAAA AAGhSYMNOYMNOYbcUAA AAJhSYZNaYZNaYSTIAA AAGhSfMNaSMNaYSgUAA AAJWXYMNaYMNaYSTIAA AAGdSYMNajMNajbcUAA +AAJhSYMNaYMNaYSTIAA AAGhSlmmnlmmnlSTUAA AAJhopopopp@oppTIAA AAAvrrqrqrqrqrqrIAA",
+            "birch" => "AFBCDHI AJKSYMU AGhSYNI +AJhSYNU AGdSYNI AJhSlmU AGhop@I AAvrrqI",
+            "silk" => "V +V 9",
+            "brush" => "vyx---xyvw AAAAAAAAAA",
+            "fern" => "AFBCDHFCBIAA AJKSYMNOKLAA AGhSYMNOYbcU +AJhSYZNaYSTI AGhSlmmnlSTI AJhopopp@pTU AAvrrqrqrqrI",
+            "thicket" => "FBCDHFCBI JKSYMKLLU GhSYMYbcI JhSZNaYSU GhSfMaYgI JWXYNaYSU GdSYMabcI +JhSYNaYSU GhSlmnlSI JhopoppTU AvrrqrqrI",
+            "branch" => "Ee00kR s....t",
+            "bramble" => "FBCDHFCBCDHFA J..........UA +G..........IA J..........UA AvrrqrqrqrqIA AAAAAAAAAAAAA",
+            "roseglass" => "A7LPP55QQM8A ADNRX34YSOEA AFTVZZZZWUGA AFVZZBHZZWGA AFgZZCIZZhGA AFgZZopZZhGA +AFgZcdcdZhGA AFgZefefZhGA AFgZijijZhGA AJm......nKA A7kkkkkkkk8A",
+            "slit" => "A7LPQM8A ADNXYSEA AFTZZUGA AFVabWGA +AFgcdhGA AFgefhGA AFgijhGA AJm..nKA A7kkkk8A",
+            "folds" => "ALPP5555QQMA ANNPP55QQOOA ATNRX34YSOUA AVTVababWUWA --V------W--",
+            "votives" => "-q--- us--r wsqvs wswxs",
+            "candles" => "-q--- us--r ws@vs wswxs",
+            "rose" => "A7LPPP5555QQQM8A ADNRRX3434YSSOEA AFTVZZZZZZZZWUGA AFVZababababZWGA +AFgZcdcdcdcdZhGA AFgZefefefefZhGA AFgZijijijijZhGA AJm..........nKA A7kkkkkkkkkkkk8A",
+            "column" => "A7DE8A A1yz2A +AFyzGA A7JK8A",
+            "drape" => "A7LPP55QQM8A ADNRX34YSOEA AFTVZZZZWUGA AFVZababZWGA +AFgZcdcdZhGA AFgZefefZhGA AFgZcdcdZhGA AFgZijijZhGA AJm......nKA A7kkkkkkkk8A AAAAAAAAAAAA",
+            "rope" => "AA +FG JK",
+            "shroud" => "ALPPP5555QQQMA ANNPRX34YSQOOA ATNRVZZZZWSOUA AVTVZababZWUWA --VZZcdcdZZW--",
+            "wing" => "A7kkkkkkkk8A A%{======}&A +A..........A",
+            "mantle" => "7kkkkkkkk8 +..........",
+            "city" => "ABFFFFFFCA ADFFGFFFEA +ADGFFFFFEA ADFHMNIFEA ADMOOPQNEA ADOPQRSOEA ADPKJLRKEA ADTLL.LUEA AV..X...WA +AV......WA AAAAAAAAAA",
+            "pier" => "AAAA +A..A AAAA",
+            "ledgewall" => "+..........",
+            "street" => "ABFFFFFFFFFFFFCA ADFFGFFFFFGFFFEA +ADGFFFFFFFFFFFEA ADFFHMNIFFHMNIEA ADFMOOPQNMOOPQEA ADOPQRSOOPQRSOEA ADPKJLRKPKJLRKEA ADTLL.LU.TLL.LUA AV..X.....X...WA +AV............WA",
+            "sign" => "A%{==========}&A +A[............]A AAAAAAAAAAAAAAAA",
+            "step" => "A%{========}&A +A[..........]A AAAAAAAAAAAAAA",
+            "border" => "A%{==============}&A +A[................]A AAAAAAAAAAAAAAAAAAAA",
+            "slot" => "A%{==}&A A[....]A +A[....]A",
+            "tablet" => "A%{==========}&A A[............]A +A[............]A",
+            "twin" => "FBCDHFCBIAA JKLYMNOKLAA GhSYMNOYbcU JhSYZNaYSTI GhSfMNaYSgU JWXYMNaYSTI GdSYMNajbcU +JhSYMNaYSTI GhSlmmnlSTI Jhopopp@pTU AvrrqrqrqrI",
+            _ => { assert false; "" },
+        }
+        c.panel(key, x, y, n, rows)
+    }
+    true
+}
+
 /// The 4x4 tiles of bare wall that repeat behind everything: numbers, then colours.
 pub fn wall(art: pepper.knight_scenery.Scenery) -> Vec<u8> {
     let back = piece_named(art, "back")
@@ -687,52 +1049,51 @@ pub fn wall(art: pepper.knight_scenery.Scenery) -> Vec<u8> {
     out
 }
 
-priv fn paint(room: Room, art: pepper.knight_scenery.Scenery) -> Canvas {
+priv fn paint(room: Room, art: pepper.knight_scenery.Scenery, mut behind: Vec<u8>, save: bool) -> Canvas {
     let r = room.deeper()
     let wide = r.width() * 2
     let high = r.height() * 2
     let c = Canvas { wide: wide, high: high, tiles: Vec.filled(wide * high, 0u8), colours: Vec.filled(wide * high, 0u8) }
-    let back = wall(art)
-    for y in 0..high { for x in 0..wide { c.put(x, y, back[y % 4 * 4 + x % 4], back[y % 4 * 4 + x % 4 + 16]) } }
+    if !c.landscape(art, r.name) {
+        let back = wall(art)
+        for y in 0..high { for x in 0..wide { c.put(x, y, back[y % 4 * 4 + x % 4], back[y % 4 * 4 + x % 4 + 16]) } }
+    }
 
-    for layer in ["glow", "props", "lamps"] {
-        if layer == "props" {
-            for d in DECOR {
-                if d.0 == r.name {
-                    if d.1 == "pillar" {
-                        c.stamp(art, "capital", d.2.to_i64(), d.3.to_i64())
-                        // A pillar stands on whatever rock comes first below it.
-                        let y = d.3 + 2
-                        while y < high && !rock_at(r, d.2 + 1, y) {
-                            c.stamp(art, "shaft", d.2.to_i64(), y.to_i64())
-                            y += 2
-                        }
-                    } else { c.stamp(art, d.1, d.2.to_i64(), d.3.to_i64()) }
+    for layer in ["glow", "lamps"] {
+        for y in 0..r.height() {
+            for x in 0..r.width() {
+                let letter = r.letter(x, y)
+                let up: i64 = if letter == 'G' { 8 } else { 5 }
+                if letter == 'L' || letter == 'G' {
+                    let name = if layer == "glow" { "glow" } else if letter == 'G' { "great" } else { "lamp" }
+                    c.stamp(art, name, (x * 2).to_i64() - 3, (y * 2).to_i64() - up)
                 }
-            }
-            for d in pepper.knight_pool.PROPS {
-                if d.0 == r.name {
-                    let n = piece_named(art, d.1)
-                    let tall = art.pieces[n].tiles.len() / art.pieces[n].w
-                    for i in 0..d.4.to_u64() { c.stamp(art, d.1, d.2.to_i64(), (d.3.to_u64() + i * tall).to_i64()) }
-                }
-            }
-        } else {
-            for y in 0..r.height() {
-                for x in 0..r.width() {
-                    let letter = r.letter(x, y)
-                    let up: i64 = if letter == 'G' { 8 } else { 5 }
-                    if letter == 'L' || letter == 'G' {
-                        let name = if layer == "glow" { "glow" } else if letter == 'G' { "great" } else { "lamp" }
-                        c.stamp(art, name, (x * 2).to_i64() - 3, (y * 2).to_i64() - up)
-                    }
-                    if (letter == 'o' || letter == 'b') && layer == "lamps" {
-                        for link in 0..y { if has_piece(art, "chain") && !rock_at(r, x * 2, link * 2) { c.stamp_cell(art, "chain", x, link) } }
-                        if letter == 'o' { c.stamp_cell(art, "lantern", x, y) } else { c.stamp(art, "toy bell_1", (x * 2).to_i64() - 2, (y * 2).to_i64()) }
-                    }
+                if (letter == 'o' || letter == 'b') && layer == "lamps" {
+                    for link in 0..y { if has_piece(art, "chain") && !rock_at(r, x * 2, link * 2) { c.stamp_cell(art, "chain", x, link) } }
+                    if letter == 'o' { c.stamp_cell(art, "lantern", x, y) } else { c.stamp(art, "toy bell_1", (x * 2).to_i64() - 2, (y * 2).to_i64()) }
                 }
             }
         }
+    }
+
+    // Before the foreground covers it, save the view in each cell that can
+    // open. Boss victories also remove the arena's spikes and hot wax.
+    if save {
+        let boss = room.grid.contains("B")
+        for y in 0..room.height() { for x in 0..room.width() {
+            let kind = cell_of(room.letter(x, y))
+            let edge = x == 0 || y == 0 || x + 1 == room.width() || y + 1 == room.height()
+            let opens = match kind {
+                AIR => edge,
+                SPIKES | HOT_WAX => boss,
+                CRUMBLE | HOLD | WEB | GATE | LEVERGATE => true,
+                _ => false,
+            }
+            if !opens { continue }
+            behind.push((y * 16 + x).to_u8())
+            for q in 0..4u64 { behind.push(c.tiles[(y * 2 + q / 2) * wide + x * 2 + q % 2]) }
+            for q in 0..4u64 { behind.push(c.colours[(y * 2 + q / 2) * wide + x * 2 + q % 2]) }
+        } }
     }
 
     for y in 0..high {
@@ -788,7 +1149,7 @@ priv fn paint(room: Room, art: pepper.knight_scenery.Scenery) -> Canvas {
 priv fn nibble(c: u8) -> u8 { if c >= 'a' { c - 'a' + 10 } else { c - '0' } }
 
 /// Things the run remembers about a room have a bit each of its node's state, from the fifth up.
-pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knight.Creature]) -> Vec<u8> {
+pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knight.Creature], mut behind: Vec<u8>) -> Vec<u8> {
     let w = r.width()
     let h = r.height()
     let out: Vec<u8> = []
@@ -803,7 +1164,7 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
         }
         out.push(c)
     } }
-    let canvas = paint(r, art)
+    let canvas = paint(r, art, mut behind, true)
     for t in canvas.tiles { out.push(t) }
     for c in canvas.colours { out.push(c) }
 
@@ -866,7 +1227,7 @@ pub fn bake(r: Room, art: pepper.knight_scenery.Scenery, creatures: [pepper.knig
         out.push(0)
         if grid == r.grid { continue }
         sealed.grid = move grid
-        let wall = paint(sealed, art)
+        let wall = paint(sealed, art, mut behind, false)
         for i in 0..canvas.tiles.len() {
             if wall.tiles[i] == canvas.tiles[i] && wall.colours[i] == canvas.colours[i] { continue }
             let at = i / canvas.wide * 32 + i % canvas.wide
