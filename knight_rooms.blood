@@ -85,24 +85,25 @@ const DECOR: [(str, str, u64, u64); 9] = [
 
 /// Room, tile column and row, and the words for each button layout.
 /// Empty alternatives share the same line. Keep both layouts on clear stone.
-pub const CARVINGS: [(str, u64, u64, str, str); 17] = [
+pub const CARVINGS: [(str, u64, u64, str, str); 18] = [
     ("waking",3,3,"B JUMP","UP JUMP"),
-    ("waking",3,5,"B B HIGHER","UP UP HIGHER"),
-    ("waking",11,10,"A SLASH",""),
+    ("waking",3,5,"B AGAIN","UP AGAIN"),
+    ("waking",12,10,"A SLASH",""),
     ("small lamp",3,3,"DOWN B ROLL",""),
     ("small lamp",3,5,"TAP SIDE TWICE",""),
     ("small lamp",3,7,"TO DASH",""),
-    ("broken hall",3,10,"HOLD INTO WALL",""),
+    ("broken hall",3,8,"HOLD",""),
+    ("broken hall",3,10,"INTO WALL",""),
     ("broken hall",3,12,"TO SLIDE",""),
-    ("broken hall",3,14,"B KICK OFF","UP KICK OFF"),
+    ("broken hall",3,14,"B KICK","UP KICK"),
     ("broken hall",20,8,"HOLD A","B SHOOT"),
     ("broken hall",20,10,"SHOOT","     "),
     ("needle pit",3,4,"IN AIR",""),
     ("needle pit",3,6,"DOWN A TO",""),
     ("needle pit",3,8,"BOUNCE ON",""),
     ("needle pit",3,10,"LANTERN",""),
-    ("great hall",9,15,"DOWN + A",""),
-    ("great hall",9,17,"HOLD TO HEAL",""),
+    ("great hall",8,15,"DOWN + A",""),
+    ("great hall",8,17,"HOLD TO HEAL",""),
 ]
 
 pub fn carving(line: str, i: u64) -> u8 {
@@ -154,6 +155,12 @@ pub fn Room.spots(r: Room) -> Vec<u8> {
             for x in 1..r.width() - 1 {
                 let under = r.letter(x, y + 1)
                 if r.letter(x, y) != '.' || r.letter(x, y - 1) != '.' || under != '#' && under != '~' && under != '-' { continue }
+                // A bell extends into the adjacent columns and hangs through two rows below its hook.
+                let bell = false
+                for row in y - std.num.min(y, 2)..y + 1 {
+                    for col in x - 1..x + 2 { if r.letter(col, row) == 'b' { bell = true } }
+                }
+                if bell { continue }
                 let off = x * 2 + 1
                 let away = if off > r.width() { off - r.width() } else { r.width() - off }
                 let cost = away + (r.height() - 2 - y) * 5
@@ -721,7 +728,7 @@ priv fn paint(room: Room, art: pepper.knight_scenery.Scenery) -> Canvas {
                     }
                     if (letter == 'o' || letter == 'b') && layer == "lamps" {
                         for link in 0..y { if has_piece(art, "chain") && !rock_at(r, x * 2, link * 2) { c.stamp_cell(art, "chain", x, link) } }
-                        if letter == 'o' { c.stamp_cell(art, "lantern", x, y) } else { c.stamp(art, "toy bell_1", (x * 2).to_i64() - 1, (y * 2).to_i64()) }
+                        if letter == 'o' { c.stamp_cell(art, "lantern", x, y) } else { c.stamp(art, "toy bell_1", (x * 2).to_i64() - 2, (y * 2).to_i64()) }
                     }
                 }
             }
@@ -747,14 +754,13 @@ priv fn paint(room: Room, art: pepper.knight_scenery.Scenery) -> Canvas {
         for x in 0..r.width() {
             if r.wet(x, y) { c.stamp_cell(art, if y > 0 && r.wet(x, y - 1) { "toy water_deep" } else { "toy water_1" }, x, y) }
             if r.letter(x, y) == 'i' {
-                // One picture covers two cells each way, from the top left of each patch of web.
-                let n = piece_named(art, "toy hold")
-                let (left, top) = (0u64, 0u64)
-                while x > left && r.letter(x - left - 1, y) == 'i' { left += 1 }
-                while y > top && r.letter(x, y - top - 1) == 'i' { top += 1 }
-                for q in 0..4u64 {
-                    let part = (top % 2 * 2 + q / 2) * 4 + left % 2 * 2 + q % 2
-                    if art.pieces[n].tiles[part] != 0 { c.put(x * 2 + q % 2, y * 2 + q / 2, art.pieces[n].tiles[part], art.pieces[n].attrs[part]) }
+                // Start with whole small webs. At the last corner of a 2x2 patch replace all four together.
+                let big = x > 0 && y > 0 && r.letter(x - 1, y) == 'i' && r.letter(x, y - 1) == 'i' && r.letter(x - 1, y - 1) == 'i'
+                let n = piece_named(art, if big { "toy hold" } else { "web" })
+                let w = art.pieces[n].w
+                for i in 0..w * w {
+                    let colour = art.pieces[n].attrs[i] & 0x60 | 0x80 | pepper.knight_scenery.SLICK
+                    c.put(x * 2 + 2 - w + i % w, y * 2 + 2 - w + i / w, art.pieces[n].tiles[i], colour)
                 }
             }
             let name = match r.letter(x, y) {

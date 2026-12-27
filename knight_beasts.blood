@@ -936,9 +936,6 @@ priv fn dropper(mut p: pepper.sm83.Asm) {
     p.jump("dropper_hangs")
 
     p.label("dropper_waits")
-    p.call("dropper_thread")
-    state_is(mut p, SPECIAL)
-    p.ret_if(.NZ)
     // It wants to be 40 above him, but no higher than its thread.
     p.load("py")
     p.sub(40)
@@ -984,6 +981,10 @@ priv fn dropper(mut p: pepper.sm83.Asm) {
             })
         }
     }
+    // Draw after moving so a descent never leaves a pixel of air above its head.
+    p.call("dropper_thread")
+    state_is(mut p, SPECIAL)
+    p.ret_if(.NZ)
     p.load("m_y")
     p.add(30)
     p.cp_var("py")
@@ -1011,16 +1012,29 @@ priv fn dropper(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p => p.op([0x06, 26]) }
     p.jump("beast_rears")
 
-    // Draws the thread, 32 pixels of it, and cuts it if a blade or a shot goes through.
+    // The knot follows the bottom of the cell. Reach up to the painted edge of the rock or thin ledge.
     p.label("dropper_thread")
+    // The silk in the pose is at x+7, or x+8 when facing left.
+    p.load("m_dir")
+    p.add_var("m_x")
+    p.add(7)
+    p.store("qx")
     pepper.knight.own(mut p, 0)
+    p.op([0x46, 0x78, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0x3D])
+        p.call("probe_row")
+        p.cp(LEDGE)
+        p.op([0x78])
+        p.when_else(.Z, { p => p.sub(14) }, { p => p.sub(5) })
+        p.op([0x47])
+    }
     p.load("m_y")
-    p.op([0x96])
+    p.op([0x90])
+    p.ret_if(.C)
     p.ret_if(.Z)
-    p.cp(32)
-    p.when(.NC) { p => p.a(32) }
     p.op([0x57])
-    // D = how much of it there is.
+    // D = the full length a blade or shot can cut.
     p.load("hit_on")
     p.test_a()
     p.when(.NZ) { p =>
@@ -1065,21 +1079,26 @@ priv fn dropper(mut p: pepper.sm83.Asm) {
         p.cp(0x80 + 48)
         p.jump_if(.NZ, "dropper_shots")
     }
-    // Two pieces, the upper one no higher than the knot.
-    p.op([0xD5])
+    // Run down from the knot in 16-pixel pieces. Overlap the last one so it ends at the dropper.
     p.load("m_y")
     p.op([0x92, 0x4F])
-    p.call("dropper_piece")
-    p.op([0xD1, 0x7A])
+    p.load("qx")
+    p.sub(3)
+    p.op([0x47, 0x16, pepper.knight_art.shot_tile(pepper.knight_creatures.THREAD), 0x1E, pepper.knight.PALE])
+    p.label("dropper_piece")
+    p.call("add_back")
+    p.load("m_y")
+    p.op([0x91])
     p.cp(17)
     p.ret_if(.C)
+    p.cp(33)
+    p.when(.NC) { p =>
+        p.op([0x79, 0xC6, 16, 0x4F])
+        p.jump("dropper_piece")
+    }
     p.load("m_y")
     p.sub(16)
     p.op([0x4F])
-    p.label("dropper_piece")
-    p.load("m_x")
-    p.add(4)
-    p.op([0x47, 0x16, pepper.knight_art.shot_tile(pepper.knight_creatures.THREAD), 0x1E, pepper.knight.PALE])
     p.jump("add_back")
 
     p.label("dropper_cut")

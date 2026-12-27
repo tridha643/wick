@@ -414,8 +414,8 @@ priv fn belfry() -> Vec<PoolRoom> {
             ###..d....d..###
             #..............#
             ##............##
-            #..............#
-            .......b........
+            #......b.......#
+            ................
             ................
             ###...----...###
             ###k........k###
@@ -431,7 +431,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             #..............#
             #..............#
             #.....f....F...#
-            #......b........
+            #.......b.......
             #.......f..k....
             .....##...###.##
             .....##...###.##
@@ -450,9 +450,9 @@ priv fn belfry() -> Vec<PoolRoom> {
             #.......---#
             #..k......d#
             #-----.....#
-            #..dd.b....#
+            #..dd......#
             #......----#
-            #.......d..#
+            #.....b.d..#
             #----......#
             #..........#
             .....---...#
@@ -470,7 +470,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             #......--....d.#
             #..............#
             #....------....#
-            #.......b......#
+            #......b.......#
             #..---...---...#
             #.k.........k..#
             ######..########
@@ -485,8 +485,8 @@ priv fn belfry() -> Vec<PoolRoom> {
             #.....R.......
             #....####...##
             #....####....#
-            #--.......--.#
-            #......b.....#
+            #--...b...--.#
+            #............#
             #..--...--...#
             #k........k..#
             #####..#######
@@ -546,7 +546,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             #............#
             #............#
             #...---.......
-            #......b......
+            #.....b.......
             #.......---.##
             #.---.......##
             ........--..##
@@ -641,7 +641,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             ##############
             ##############
             #########....#
-            ######....b$.#
+            ######.b...$.#
             ..........---#
             .........*...#
             ###vvvvv##--##
@@ -1600,7 +1600,7 @@ priv fn crossing_and_stops() -> Vec<PoolRoom> {
 
 /// Background props: room, piece, its top left corner in tiles, and how many times it repeats downward. Rock is
 /// drawn over them. In a mirrored room a piece `w` wide moves to `room width - x - w` and is drawn flipped.
-pub const PROPS: [(str, str, u8, u8, u8); 451] = [
+pub const PROPS: [(str, str, u8, u8, u8); 449] = [
     ("mouth of the well", "husk", 4, 10, 1), ("mouth of the well", "root", 13, 10, 1),
     ("mouth of the well", "bulb", 25, 2, 1),
     ("under the stair", "husk", 2, 12, 1), ("under the stair", "root", 11, 2, 1),
@@ -1669,7 +1669,7 @@ pub const PROPS: [(str, str, u8, u8, u8); 451] = [
     ("the bell chamber", "window", 21, 2, 1), ("the bell chamber", "wheel", 21, 11, 1),
     ("the bell chamber", "rope", 8, 2, 4), ("the bell chamber", "knot", 8, 6, 1),
     ("the bell chamber", "window", 2, 11, 1),
-    ("ringer's loft", "bell", 10, 2, 1), ("ringer's loft", "window", 2, 2, 1), ("ringer's loft", "rope", 22, 2, 2),
+    ("ringer's loft", "window", 2, 2, 1), ("ringer's loft", "rope", 22, 2, 2),
     ("ringer's loft", "knot", 22, 4, 1),
     ("too high", "bell", 7, 2, 1), ("too high", "wheel", 6, 14, 1), ("too high", "rope", 15, 20, 2),
     ("too high", "knot", 15, 22, 1),
@@ -1800,7 +1800,7 @@ pub const PROPS: [(str, str, u8, u8, u8); 451] = [
     ("burnt candles", "chain", 4, 2, 3),
     ("the sealed door", "candelabra", 12, 10, 1),
     ("the sealed door", "chain", 3, 2, 2),
-    ("far end", "candelabra", 9, 10, 1), ("far end", "chain", 2, 2, 2),
+    ("far end", "chain", 2, 2, 2),
     ("the landing", "root", 8, 2, 1), ("the landing", "bulb", 16, 2, 1),
     ("the long sill", "window", 5, 3, 1), ("the long sill", "rope", 24, 2, 3),
     ("the long sill", "knot", 24, 5, 1),

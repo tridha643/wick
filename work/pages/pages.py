@@ -1430,12 +1430,12 @@ def hints():
     shot(g,BOOK)
     tap(g,'b')
     signs = [
-        [(3,3,'B JUMP','UP JUMP'),(3,5,'B B HIGHER','UP UP HIGHER'),(11,10,'A SLASH')],
+        [(3,3,'B JUMP','UP JUMP'),(3,5,'B AGAIN','UP AGAIN'),(12,10,'A SLASH')],
         [(3,3,'DOWN B ROLL'),(3,5,'TAP SIDE TWICE'),(3,7,'TO DASH')],
-        [(3,10,'HOLD INTO WALL'),(3,12,'TO SLIDE'),(3,14,'B KICK OFF','UP KICK OFF'),
+        [(3,8,'HOLD'),(3,10,'INTO WALL'),(3,12,'TO SLIDE'),(3,14,'B KICK','UP KICK'),
          (20,8,'HOLD A','B SHOOT'),(20,10,'SHOOT','     ')],
         [(3,4,'IN AIR'),(3,6,'DOWN A TO'),(3,8,'BOUNCE ON'),(3,10,'LANTERN')],
-        [(9,15,'DOWN + A'),(9,17,'HOLD TO HEAL')],
+        [(8,15,'DOWN + A'),(8,17,'HOLD TO HEAL')],
     ]
     for i,words in enumerate(signs):
         if i:
