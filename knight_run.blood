@@ -861,6 +861,8 @@ pub fn data(mut p: pepper.sm83.Asm, places: [Place], ready: u64, kept: [(str, u6
     emit_events(mut p)
     emit_ends(mut p)
     emit_save(mut p, kept)
+    // Keep the room table pointers in a running game unchanged after shortening rx_sum.
+    p.op([0, 0, 0, 0, 0])
     emit_tables(mut p, places, ready)
     p.label("run_data_end")
     assert p.rom.len() <= (bank + 1) * pepper.sm83.BANK_SIZE
@@ -4518,7 +4520,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
     let old = total
     total += late.len()
     p.op([0, 0, 0])
-    assert total + 3 <= SAVE_ROOM
+    assert total + 3 <= SAVE_ROOM && total < 256
     p.place("run_save_bytes", total + 3)
     let saved = where_is(p, "run_saved_end") - where_is(p, "run_saved")
     assert saved < 256
@@ -4565,7 +4567,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
         .sum:
             pop hl
             push hl
-            ld bc,$total
+            ld c,$total
             call rx_sum
             ld a,d
             ld b,e
@@ -4590,7 +4592,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             ld [0x0000],a
             ret
 
-        ; D and E = sums over the BC bytes of the copy at HL, not counting its mark. HL ends at the stored ones.
+        ; D and E = sums over the C bytes of the copy at HL, not counting its mark. HL ends at the stored ones.
         rx_sum:
             inc hl
             ld de,0xA55A
@@ -4603,9 +4605,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             xor [hl]
             ld e,a
             inc hl
-            dec bc
-            ld a,b
-            or c
+            dec c
             jp nz,.byte
             ret
 
@@ -4617,10 +4617,10 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             ret nz
             ld a,[hl-]
             and 7
-            ld bc,$total
+            ld c,$total
             cp $SAVE_VERSION
             jp z,.adds
-            ld bc,$old
+            ld c,$old
             cp $OLD_VERSION
             ret nz
         .adds:

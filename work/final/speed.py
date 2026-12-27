@@ -7,6 +7,8 @@ fought from twelve moments, with other seeds, weapons, flares and oils, plain an
 - Weapons on the floor: only creatures with a `drops` leave one, at their death. So each takes a creature's place.
 - Burns: everybody burns. Blows: a cut and the shots together. Deaths: from none to all of them on that frame.
 Weapons are picked up off the floor. Writing their numbers leaves the damage, the pictures and the shots of the old ones.
+--wide adds the other fights and each ambush wave separately, in both directions. Test the fall onto spikes as well
+as a fight on the walkway. The opening normally faces only one way and has just the starting gear.
 JOBS says how many processes, 3 unless set."""
 
 import io
@@ -18,7 +20,7 @@ from collections import Counter
 from multiprocessing import Pool
 from unittest.mock import patch
 
-from klib import BANK, FISTS, SMOKE, SYM, G, K, PyBoy
+from klib import BANK, FISTS, SHRINE, SMOKE, SYM, G, K, PyBoy
 from proofs import ARENA
 from solve_rooms import CREATURES, load
 
@@ -48,11 +50,11 @@ combat = (
 )
 
 
-def floor(room):
+def floor(room, spikes=False):
     # Pack the fight onto the longest stretch of footing in this orientation.
     choices = []
     for y in range(1, room.h - 1):
-        row = [c not in "#~" and room.g[y + 1][x] in "#~-" for x, c in enumerate(room.g[y])]
+        row = [c not in ("#~" if spikes else "#~^v") and room.g[y + 1][x] in "#~-" for x, c in enumerate(room.g[y])]
         x = 0
         for solid, group in itertools.groupby(row):
             n = len(list(group))
@@ -98,7 +100,7 @@ def scan(m):
     return max(lines), requested - visible
 
 
-BOW = 16
+MINES, BOW = 12, 16
 SPOT = (60, 80)
 game = start = None
 
@@ -161,7 +163,7 @@ def watch(p, hooked, label, hook):
     hooked.append((BANK[label], SYM[label]))
 
 
-def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, oils=0, shots=0, deaths=0, loose=0, fired=None):
+def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, oils=0, shots=0, deaths=0, loose=0, fired=None, wave=0):
     """`shots` stages the fullest frame every 24: that many like `fired`, `deaths` on their last hit, `loose` weapons lying"""
     room = rooms[number].flip() if flip else rooms[number]
     g = fresh(blade, ember)
@@ -181,14 +183,35 @@ def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, o
             kind=room.kind,
             area=room.area,
             side=room.enter,
-            exits=[255] * 4,
+            # When the bars lift, restore both openings and the light on the way out.
+            exits=[1 if side in (room.enter, room.leave) else 255 for side in range(4)]
+            if room.kind == SHRINE or room.waves else [255] * 4,
         )
+        n, x, y = floor(room, wave < 0)
+        if room.waves:
+            # Let the engine close the doors, then bring in just this wave with its normal entrance delay.
+            g.w("px", room.w * 8 - 8)
+            g.w("py", 48)
+            g.w("vy", 0)
+            g.step(3)
+            assert g.r("ambush"), (number, g.info())
+            # Entering through the ceiling can already have started the first wave.
+            for i in range(12):
+                if 0 < g.a(i, "kind") < SMOKE:
+                    g.a(i, "kind", 0)
+            waves = room.waves.split("/")
+            g.w("px", x)
+            g.w("py", y)
+            g.w("waves_at", SYM["lives"] + 32 + 18 * wave)
+            g.w("waves", len(waves) + 1 - wave)
+            g.w("wave_wait", 1)
+            g.step(27)
+            expected = len(waves[wave].split())
+            assert g.r("waves") == len(waves) - wave, (number, wave, g.r("waves"), g.info())
+        else:
+            expected = sum(c in CREATURES for row in room.g for c in row)
         mix = [(i, g.a(i, "kind"), m[0xDC04 + i * 16]) for i in range(12) if 0 < g.a(i, "kind") < SMOKE]
-        assert len(mix) == sum(c in CREATURES for row in room.g for c in row), (
-            number,
-            mix,
-        )
-        n, x, y = floor(room)
+        assert len(mix) == expected, (number, wave, mix, expected, g.info())
         # Spread bodies across a common scanline, without placing one inside a wall.
         d = 1 - 2 * flip
         x -= d * min(16, 8 * (n - 1))
@@ -206,10 +229,12 @@ def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, o
             g.w("run_oil_mask", oils)
         g.step(4 + offset)
         # The ones that left a weapon are gone, and it lies at his feet.
-        fallen = {i: drops_of[k] for i, k, t in mix if drops_of.get(k, 255) != 255}
+        fallen = {} if room.waves else {i: drops_of[k] for i, k, t in mix if drops_of.get(k, 255) != 255}
         fallen = dict(list(fallen.items())[:loose])
         for i, weapon in fallen.items():
             g.put(i, K["weapon"], x, y, weapon, 0)
+            g.q.append((0xDC04 + i * 16, 255))  # A loose weapon has no creature tiles.
+        waves_left = g.r("waves")
         counts = Counter()
         trace = []
         peak = (0, 0, [])
@@ -268,11 +293,14 @@ def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, o
                     at = SYM["shots"] + 8 * n
                     for o, b in enumerate((fired[0], coords[0] + 4 + n, y + 4, *fired[3:])):
                         g.q.append((at + o, b))
-            for j, (i, k, t) in enumerate(mix):
+            # Never bring back the old pack after the next wave has arrived, or fill
+            # the empty room again during the reward and its save.
+            same_pack = not room.waves or (g.r("waves") == waves_left and g.r("wave_wait") == 36)
+            for j, (i, k, t) in enumerate(mix if same_pack else ()):
                 if i in fallen:
                     continue
                 if g.a(i, "kind") != k:
-                    if g.r("slow"):
+                    if g.r("slow") or g.r("run_new_outfit"):
                         continue  # The room is empty until the last kill's half speed is over.
                     if shots:
                         # What the dead one dropped goes, as this one takes its place.
@@ -355,7 +383,8 @@ def call(args):
 
 def moments(places, most):
     dice = random.Random(1)
-    for number, flip in places:
+    for number, flip, *extra in places:
+        wave = extra[0] if extra else 0
         for offset in range(12):
             for staged in (False, True):
                 blade, ember = dice.randrange(8), dice.randrange(8, 17)
@@ -364,15 +393,19 @@ def moments(places, most):
                 if staged:
                     count, fired = most[ember, flare == 0, flip]
                     job += count, dice.randrange(7), dice.randrange(4), fired
+                if wave:
+                    if not staged:
+                        job += 0, 0, 0, None
+                    job += (wave,)
                 yield job
 
 
-def main(quick):
+def main(quick, wide=False):
     failed = False
 
     def check(title, test):
         nonlocal failed
-        if test["drops"] or test["hidden"][0] > 2:
+        if test["drops"] or test["peak"][0] > 153 or test["hidden"][0] > 2:
             print("FAIL", title, test, flush=True)
             failed = True
 
@@ -405,8 +438,21 @@ def main(quick):
         guns = [(ember, fast, flip) for ember in range(8, 17) for fast in (0, 1) for flip in (0, 1)]
         most = dict(zip(guns, run("most_shots", guns)))
         print("most shots in the air, plain and with the fast flare", most, flush=True)
-        places = [(i, flip) for area in fullest for i in fullest[area] for flip in (0, 1)]
+        # Keep the first 768 rolls the same, even in the wide sweep.
+        places = [(i, flip, 0) for area in fullest for i in fullest[area] for flip in (0, 1)]
+        if wide:
+            for i, room in enumerate(rooms):
+                if not room.waves and not any(c in CREATURES for row in room.g for c in row):
+                    continue
+                for wave in range(len(room.waves.split("/"))):
+                    places.extend((i, flip, wave) for flip in (0, 1) if (i, flip, wave) not in places)
+                if floor(room) != floor(room, True):
+                    places.extend((i, flip, -1) for flip in (0, 1))
         jobs = list(moments(places, most))[:: 19 if quick else 1]
+        if wide:
+            # Four bodies in flight, a mine and the Fists as the hollow tree opens.
+            count, fired = most[MINES, False, 1]
+            jobs.append((62, 1, 144, FISTS, MINES, 10, 55, 2, 16, count, 4, 0, fired))
         tried = list(run("fight", jobs))
         for job, test in zip(jobs, tried):
             check(f"moment {job}", test)
@@ -421,8 +467,15 @@ def main(quick):
             max((t["peak"][0], job) for job, t in zip(jobs, tried)),
             flush=True,
         )
+        if wide:
+            peaks = {}
+            for t in tried:
+                room = t["room"]
+                peaks[room] = max(peaks.get(room, 0), t["peak"][0])
+            print(len(peaks), "rooms, ten busiest (line, room)", sorted(((v, k) for k, v in peaks.items()), reverse=True)[:10])
+        # Long fights need a full pack that can keep fighting for the whole run.
         cost = {
-            area: max((score(t), job[0]) for job, t in zip(jobs, tried) if rooms[job[0]].area == area)[1]
+            area: max((score(t), job[0]) for job, t in zip(jobs, tried) if job[0] in fullest[area])[1]
             for area in fullest
         }
         long = [(cost[area], flip, 360 if quick else 3000, *hands) for area in fullest for flip in (0, 1)]
@@ -465,7 +518,7 @@ if __name__ == "__main__":
         # One fight again, by the numbers a FAIL prints.
         job = [None if a == "None" else int(a) for a in sys.argv[1:]]
         if len(job) > 9:
-            job.append(most_shots(job[4], job[7] == 0, job[1])[1])
+            job.insert(12, most_shots(job[4], job[7] == 0, job[1])[1] if job[9] else None)
         print(fight(*job))
     else:
-        sys.exit(main("--quick" in sys.argv))
+        sys.exit(main("--quick" in sys.argv, "--wide" in sys.argv))

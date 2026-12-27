@@ -93,7 +93,8 @@ def run(job):
             tape = logs / (role + ".keys.gz")
             print("replay", tape, hashlib.sha256(tape.read_bytes()).hexdigest(), flush=True)
             cmd.append(str(tape))
-        result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, check=False)
+        env = dict(os.environ, JOBS=str(args.jobs)) if name == "speed" else None
+        result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, check=False, env=env)
     output = path.read_text(errors="replace")
     ok = result.returncode == 0
     # proofs.py reports failures on stdout and can still exit zero.
@@ -164,7 +165,7 @@ def single(points, name, script, *params):
 
 
 add("3", "seeds", py, here / "seeds.py", *(("100", "8") if quick else ("10000", "320")))
-add("5", "speed", py, here / "speed.py", *(["--quick"] if quick else []))
+add("5", "speed", py, here / "speed.py", "--wide", *(["--quick"] if quick else []))
 if tapes:
     add("14", "replay", py, here / "replay.py", "--deaths", *tapes)
 elif not quick:
@@ -227,8 +228,10 @@ priority = ["speed", "engine", "replay-pin", "replay-hammer", "replay-whip", "ar
 jobs.sort(key=lambda j: priority.index(j[1]) if j[1] in priority else len(priority))
 with ThreadPoolExecutor(1) as blood, ThreadPoolExecutor(1) as solver, ThreadPoolExecutor(args.jobs) as emulators:
     pending = [blood.submit(run, j) for j in cpu] + [solver.submit(run, j) for j in geometry]
+    # The sweep fills its own pool. Use the whole emulator budget before sharing it among the other proofs.
+    results = [run(jobs.pop(0))] if jobs and jobs[0][1] == "speed" else []
     pending += [emulators.submit(run, j) for j in jobs]
-    results = [f.result() for f in pending]
+    results.extend(f.result() for f in pending)
 seeds = set()
 for log in logs.glob("replay*.log"):
     output = log.read_text()

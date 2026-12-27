@@ -119,7 +119,7 @@ def drain_links(g):
     return links
 def sprites_in(seed):
     # The side he's on, the way the room is turned, below half or not, and when he starts.
-    flip,side,low=seed&1,seed>>1&1,seed>>2&1; g=B(b,flip,x=SIDES[side]); same_rolls(g,seed); g.step(seed*7); h=H(g); g.w('boss_low',low); g.w('masks',5); m=g.p.memory; most=0; line=0; gone={}; worst=0; over=0; frames=0; back=0; turn=9; late=0; slash=False; worst2=0; clear={}; drop=[0]*8; big=[]
+    flip,side,low=seed&1,seed>>1&1,seed>>2&1; g=B(b,flip,x=SIDES[side]); same_rolls(g,seed); g.step(seed*7); h=H(g); g.w('boss_low',low); g.w('masks',5); m=g.p.memory; most=0; line=0; gone={}; worst=0; over=0; frames=0; back=0; late=0; worst2=0; clear={}; drop=[0]*8; big=[]
     for i in range(5000):
         h.frame(); 
         if g.c('masks')<3: g.w('masks',5)
@@ -145,10 +145,8 @@ def sprites_in(seed):
             if part!=LOOSE: hidden.setdefault(part,[]).append(1-seen/tot)
         hidden={k:sum(v)/len(v) for k,v in hidden.items()}
         line=max(line,max(rows)); over+=max(rows)>10
-        # A freeze shows the same picture again: only frames that were drawn count.
-        if g.c('cut'): slash=True
-        if g.c('rig_turn')==turn: continue
-        turn=g.c('rig_turn')
+        # A held pose still has to take turns on every displayed frame.
+        slash=g.c('cut')
         for t in list(gone):
             if t not in hidden or hidden[t]<.5: gone.pop(t)
         for t,v in hidden.items():
@@ -159,7 +157,6 @@ def sprites_in(seed):
             clear[t]=0 if slash else clear.get(t,0)+1; worst2=max(worst2,clear[t])
         for t in list(clear):
             if hidden.get(t,0)<.5: clear.pop(t)
-        slash=False
     print('   seed',seed,'most sprites',most,'of 40, boss list',back,'of 24, most on a line',line,'(over ten in %d of %d frames)'%(over,frames),'longest gone',worst2,'frames, or',worst,'behind his own slash; part-frames past two:',late,big)
     assert frames>1500 and most<=40 and worst<=2
 if b=='bell':

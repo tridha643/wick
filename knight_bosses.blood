@@ -616,6 +616,12 @@ pub fn wave_picture(mut p: pepper.sm83.Asm) {
     p.load("list_end")
     p.test_a()
     p.jump_if(.Z, "to_screen")
+    p.op([0x3D])
+    p.when(.NZ) { p =>
+        p.op([0x7A, 0xD6, pepper.knight_art.shot_tile(pepper.knight_creatures.WAVE)])
+        p.cp(8)
+        p.jump_if(.NC, "to_screen")
+    }
     p.op([0x14, 0x14, 0xCB, 0xA3, 0xCB, 0x6B])
     p.when(.Z) { p => p.op([0x78, 0xC6, 8, 0x47]) }
     p.jump("to_screen")

@@ -138,15 +138,17 @@ def sprites():
     "at most 40 sprites and 24 of the boss's, and no part gone for more than two frames running, body included"
     worst={}; most=back=over=frames=0; line=0
     for flip,low in((0,0),(1,1)):
-        g=B(b,flip,x=100); h=H(g); m=g.p.memory; gone={}; turn=None; drew=0; same_rolls(g,1)
+        g=B(b,flip,x=100); h=H(g); m=g.p.memory; gone={}; same_rolls(g,1)
         for i in range(4200):
             if low and i==60: g.w('boss_low',1)
             h.frame(); g.step(1)
             if g.c('masks')<4: g.w('masks',5)
             if g.c('boss_phase')!=2: break
             if g.hp()<60*Q and i<3000: hp_is(g,100*Q)
-            if g.c('rig_turn')==turn or g.c('stop'): continue            # a freeze shows the same picture again
-            turn=g.c('rig_turn'); frames+=1; cx,cy=m[0xFF43],m[0xFF42]
+            # The Snuffer turns off the split and clears every sprite for the blackout. Hit stop still counts.
+            if not MOTH and g.c('snuf_end')>=2 and not g.c('split'):
+                gone.clear(); continue
+            frames+=1; cx,cy=m[0xFF43],m[0xFF42]
             oam=[bytes(m[0xFE00+k*4:0xFE04+k*4]) for k in range(40)]; rows=[0]*144; shown={}
             back=max(back,g.c('back_n')//4); most=max(most,sum(0<o[0]<160 for o in oam))
             for o in oam:

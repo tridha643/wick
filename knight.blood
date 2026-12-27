@@ -1687,6 +1687,10 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.set("shade_wait", 1)
     p.label("fade_out_loop")
     p.call("wait_frame")
+    // Keep taking turns while fading out from a fall into spikes.
+    p.load("frozen")
+    p.test_a()
+    p.when(.NZ) { p => call_far(mut p, "draw_sprites") }
     p.load("shade_bg")
     p.test_a()
     p.jump_if(.NZ, "fade_out_loop")
@@ -3083,11 +3087,8 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     p.op([0x5D])
     for page in ["more", "own"] {
         p.hl(page)
-        p.op([0x6B, 0xAF, 0x06, 16])
-        let wipe = p.fresh()
-        p.label(wipe)
-        p.op([0x22, 0x05])
-        p.jump_if(.NZ, wipe)
+        p.op([0x6B, 0xAF])
+        for _ in 0..16u64 { p.op([0x22]) }
     }
     p.op([0x7B])
     reason(mut p)
@@ -7421,38 +7422,60 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.when(.NC) { p => p.inc("m_y") }
     // What does it hit?
     p.label("body_meets")
-    p.op([0x21, 0x00, 0xC4, 0x0E, ACTOR_SLOTS])
-    p.label("body_loop")
-    p.op([0xE5, 0x2A, 0x3D])
-    p.cp(kind_of("smoke"))
-    p.when(.C) { p =>
-        p.op([0x46, 0x23, 0x5E])
-        p.load("m_x")
-        p.op([0x90])
-        p.add(13)
-        p.cp(27)
-        p.when(.C) { p =>
-            p.load("m_y")
-            p.op([0x93])
-            p.add(13)
-            p.cp(27)
-            p.when(.C) { p =>
-                p.op([0xE1, 0xE5, 0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
-                out_of_reach(mut p)
-                p.when(.NC) { p =>
-                    p.load("m_rest")
-                    p.op([0xBD])
-                    p.when(.NZ) { p =>
-                        p.op([0x2D, 0x2D, 0x7E, 0x2C, 0x2C, 0xB7])
-                        p.jump_if(.NZ, "body_hits")
-                    }
-                }
-            }
+    // Only an ambush (including the opening's) owns wave_wait. On the same
+    // map in an ordinary fight the counter says nothing about who's alive.
+    p.load("room_waves")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("run_kind")
+        p.cp(pepper.knight_run.AMBUSH)
+        p.when(.NZ) { p => p.cp(pepper.knight_run.OPENING) }
+        p.when(.Z) { p =>
+            // After the last kill there is nobody to hit until the next wave resets the wait.
+            p.load("wave_wait")
+            p.cp(36)
+            p.ret_if(.C)
         }
     }
-    p.op([0xE1, 0x7D, 0xC6, 16, 0x6F, 0x0D])
-    p.jump_if(.NZ, "body_loop")
+    // On the last kill several bodies cross at once. Skip empty slots and dead bodies
+    // before testing distances, still taking the first hit in slot order.
+    p.op([0x26, 0xC4])
+    for i in 0..ACTOR_SLOTS {
+        p.op([0x2E, i * 16, 0x7E, 0x3D])
+        p.cp(kind_of("smoke"))
+        p.when(.C) { p =>
+            p.call("body_target")
+            p.jump_if(.NC, "body_hits")
+        }
+    }
     p.ret()
+
+    // HL points at a creature. Return carry for a miss, otherwise HL points at its state.
+    p.label("body_target")
+    p.op([0x7D, 0xC6, F_STATE, 0x6F, 0x7E])
+    out_of_reach(mut p)
+    p.ret_if(.C)
+    p.load("m_rest")
+    p.op([0xBD])
+    p.jump_if(.Z, "body_miss")
+    p.op([0x4D, 0x2D, 0x2D, 0x7E, 0xB7])
+    p.jump_if(.Z, "body_miss")
+    p.op([0x2D, 0x2D, 0x5E, 0x2D, 0x46])
+    p.load("m_x")
+    p.op([0x90])
+    p.add(13)
+    p.cp(27)
+    p.jump_if(.NC, "body_miss")
+    p.load("m_y")
+    p.op([0x93])
+    p.add(13)
+    p.cp(27)
+    p.op([0x3F, 0x69])
+    p.ret()
+    p.label("body_miss")
+    p.op([0x37])
+    p.ret()
+
     // HL = that creature's state. Its hits are two bytes before, and flash, knock and direction follow.
     p.label("body_hits")
     p.set("settled", 1)
@@ -7464,7 +7487,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.when(.C) { p => p.a(0) }
     p.op([0x22, 0x23, 0x23, 0x36, FLASH, 0x23, 0x36, 5, 0x23])
     p.load("m_knock_dir")
-    p.op([0x77, 0xE1, 0x7D, 0xC6, F_OPEN, 0x6F, 0x36, 18])
+    p.op([0x77, 0x7D, 0xF6, F_OPEN, 0x6F, 0x36, 18])
     p.load("m_rest")
     p.cp(255)
     p.when(.Z) { p =>
@@ -8349,9 +8372,17 @@ priv fn emit_throws(mut p: pepper.sm83.Asm) {
     // Every wave in this frame shows the same crest. The next draw_list sets list_end anew.
     p.load("boss")
     p.cp(3)
-    p.when(.Z) { p => p.call("bell_impact") }
-    p.a(0)
-    p.when(.Z) { p => p.a(1) }
+    p.when_else(.Z, { p =>
+        p.call("bell_impact")
+        p.a(0)
+        p.when(.Z) { p => p.a(1) }
+    }, { p =>
+        // The ringer's waves can overlap on the same line as four creatures.
+        p.load("throws_n")
+        p.cp(2)
+        p.a(0)
+        p.when(.NC) { p => p.a(2) }
+    })
     p.store("list_end")
     p.hl("throws")
     p.label("draw_throws_loop")
@@ -8391,6 +8422,30 @@ priv fn boss_hook(mut p: pepper.sm83.Asm, field: str) {
 }
 
 priv fn emit_boss_routine(mut p: pepper.sm83.Asm) {
+    // Keep the same pose through hit stop, but keep taking turns on crowded lines.
+    // The worm's dust is already in front. The moth's gust is already at the back.
+    p.label("held_boss")
+    p.load("bx_art")
+    p.cp(NO_ART)
+    p.ret_if(.Z)
+    p.cp(pepper.knight_boss_art.WORM)
+    p.when(.Z) { p =>
+        zero(mut p, "back_n")
+        call_far(mut p, "worm_draw_all")
+        p.ret()
+    }
+    p.cp(pepper.knight_boss_art.MOTH)
+    p.when(.Z) { p =>
+        p.load("back_n")
+        p.cp(9)
+        p.ret_if(.C) // only the eyes and at most one gust are lit
+        zero(mut p, "front_n")
+        p.assign("back_n", "rig_draw")
+        call_far(mut p, "moth_draw_all")
+        p.ret()
+    }
+    zero(mut p, "front_n back_n")
+    p.hl("bk_draw")
     p.label("boss_routine")
     p.op([0x2A, 0x66, 0x6F, 0xB4])
     p.ret_if(.Z)
@@ -9589,10 +9644,7 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     // asks for nothing. Call `set_doors` whenever one of those changes.
     p.label("shut_doors")
     p.a(1)
-    p.jump("doors_now")
-    p.label("open_doors")
-    p.op([0xAF])
-    p.label("doors_now")
+    // Loading a room and the boss entrance have their own timing. Keep the full scan there.
     p.store("doors_on")
     p.label("set_doors")
     p.op([0x0E, 0])
@@ -9615,21 +9667,7 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
             }
         }
     }
-    p.hl("cells")
-    p.op([0x69, 0x7E, 0xB7])
-    p.when(.NZ) { p =>
-        p.cp(pepper.knight_rooms.SHUT)
-        p.jump_if(.NZ, "next_door")
-    }
-    p.op([0x57])
-    p.call("door_shut")
-    p.when_else(.NZ, { p =>
-        p.op([0x7A, 0xB7])
-        p.when(.Z) { p => p.call("shut_cell") }
-    }, { p =>
-        p.op([0x7A, 0xB7])
-        p.when(.NZ) { p => p.call("clear_cell") }
-    })
+    p.call("door_cell")
     p.label("next_door")
     p.op([0x0C, 0x79, 0xE6, 15, 0x47])
     p.load("room_w")
@@ -9640,6 +9678,65 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ, "set_doors_loop")
     p.label("set_doors_end")
     p.jump("light_exits")
+
+    p.label("open_doors")
+    zero(mut p, "doors_on")
+    // Walk the perimeter in map order. A shrine can open in the middle of a crowded frame.
+    p.op([0x0E, 0, 0x1E, 2])
+    p.call("door_row")
+    p.op([0x0E, 16])
+    p.label("door_sides")
+    p.load("room_h")
+    p.op([0x3D, 0xCB, 0x37, 0xB9])
+    p.jump_if(.Z, "door_bottom")
+    p.op([0x1E, 0])
+    p.call("door_cell")
+    p.load("room_w")
+    p.op([0x3D, 0x81, 0x4F, 0x1E, 1])
+    p.call("door_cell")
+    p.op([0x79, 0xE6, 0xF0, 0xC6, 16, 0x4F])
+    p.jump("door_sides")
+    p.label("door_bottom")
+    p.op([0x1E, 3])
+    p.call("door_row")
+    p.jump("light_exits")
+
+    p.label("door_row")
+    p.load("room_w")
+    p.hl("cells")
+    p.op([0x47, 0x69])
+    p.label("door_across")
+    // The fight already shut every opening. The other cells stay as they are.
+    p.op([0x7E])
+    p.cp(pepper.knight_rooms.SHUT)
+    p.when(.Z) { p =>
+        p.op([0xE5])
+        p.call("door_cell")
+        p.op([0xE1])
+    }
+    p.op([0x2C, 0x0C, 0x05])
+    p.jump_if(.NZ, "door_across")
+    p.ret()
+
+    // C = cell, E = side. Only an opening or bars can change.
+    p.label("door_cell")
+    p.hl("cells")
+    p.op([0x69, 0x7E, 0xB7])
+    p.when(.NZ) { p =>
+        p.cp(pepper.knight_rooms.SHUT)
+        p.ret_if(.NZ)
+    }
+    p.op([0xC5, 0xD5, 0x57])
+    p.call("door_shut")
+    p.when_else(.NZ, { p =>
+        p.op([0x7A, 0xB7])
+        p.when(.Z) { p => p.call("shut_cell") }
+    }, { p =>
+        p.op([0x7A, 0xB7])
+        p.when(.NZ) { p => p.call("clear_cell") }
+    })
+    p.op([0xD1, 0xC1])
+    p.ret()
 
     // NZ when the way out on side E is shut. Keeps C, D and E.
     p.label("door_shut")
@@ -12494,7 +12591,9 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     call_far(mut p, "draw_sprites")
     p.a(8)
     p.call("linger")
+    p.set("frozen", 1)
     p.call("fade_out")
+    zero(mut p, "frozen")
     p.assign("px", "safe_x")
     p.assign("py", "safe_y")
     zero(mut p, "vy vfrac speed push leave cut cut_wait jump_wait stagger roll_time roll_want")
@@ -12699,6 +12798,9 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
         p.when_else(.NZ, { p => call_far(mut p, "settle") }, { p => p.tick_down("stop") })
         // Sparks and stars go on while everything else stands still.
         p.set("frozen", 1)
+        p.load("boss_phase")
+        p.cp(FIGHTING)
+        p.when(.Z) { p => p.call("held_boss") }
         call_far(mut p, "draw_sprites")
         zero(mut p, "frozen")
         p.jump("main_loop")

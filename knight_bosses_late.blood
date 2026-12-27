@@ -719,6 +719,7 @@ priv fn moth_looks(mut p: pepper.sm83.Asm) {
         p.jump("moth_draw_all")
     }
     p.call("moth_draw_gust")
+    p.assign("rig_draw", "back_n") // leave the gust in place on frozen frames
     p.load("late_dark")
     p.test_a()
     p.jump_if(.Z, "moth_draw_all")
