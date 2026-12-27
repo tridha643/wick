@@ -1,4 +1,4 @@
-"""Force both moves on in the six-actor fight. Include full volleys, oil and Wildfire."""
+"""Force both moves on in the six-actor fight and every ambush wave."""
 
 import sys
 
@@ -38,9 +38,10 @@ def report(jobs):
 
 
 speed.fresh = upgraded
+volleys = {}
 for gun in range(8, 16):
     for flip in (0, 1):
-        n, shot = speed.most_shots(gun, True, flip)
+        n, shot = volleys[gun, flip] = speed.most_shots(gun, True, flip)
         for blade in blades:
             jobs = [speed.fight(78, flip, 600, blade, gun)]
             for i in range(12):
@@ -57,3 +58,23 @@ for gun in range(8, 16):
 n, shot = speed.most_shots(12, False, 1)
 for blade in blades:
     report([speed.fight(62, 1, 144, blade, 12, i, 55, 2, 16, n, 4, 0, shot) for i in range(12)])
+
+
+# Try all nine blades and all eight guns in each pack, rotating the pairs.
+for number, room in enumerate(speed.rooms):
+    if not room.waves:
+        continue
+    for wave, pack in enumerate(room.waves.split("/")):
+        for flip in (0, 1):
+            jobs = []
+            for blade in blades:
+                i = 8 if blade == speed.FISTS else blade
+                gun = 8 + (i + number + wave + flip) % 8
+                n, shot = volleys[gun, flip]
+                jobs.append(
+                    speed.fight(
+                        number, flip, 144, blade, gun, i, 31 + i, 0, (0, 16, 255)[i % 3],
+                        n, i % (len(pack.split()) + 1), 0, shot, wave
+                    )
+                )
+            report(jobs)

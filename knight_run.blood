@@ -4555,7 +4555,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
     let old = total
     total += late.len()
     p.op([0, 0, 0])
-    assert total + 3 <= SAVE_ROOM && total < 256
+    assert total + 3 <= SAVE_ROOM && total + 3 <= 256
     p.place("run_save_bytes", total + 3)
     let saved = where_is(p, "run_saved_end") - where_is(p, "run_saved")
     assert saved < 256
@@ -4616,10 +4616,11 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             call rx_poke
             jp rx_battery_off
 
-        ; Every write to the battery's memory goes through here.
+        ; Each copy fits one page. Only advance E, saving a cycle per
+        ; byte when a new coat writes both copies after an ambush.
         rx_poke:
             ld [de],a
-            inc de
+            inc e
             ret
 
         rx_battery_off:
