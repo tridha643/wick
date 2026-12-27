@@ -225,7 +225,25 @@ pub fn art(mut p: pepper.sm83.Asm) {
             jp c,.row
             add 14
         .row:
-            ld l,a
+            ld c,a
+            ld a,[arm_count]
+            cp 4
+            jp c,.placed
+            ld hl,passing_grip
+            ld b,0
+            add hl,bc
+            ld a,[p_flip]
+            or a
+            ld a,[hl]
+            jp z,.shift
+            cpl
+            inc a
+        .shift:
+            ld hl,p_x
+            add [hl]
+            ld [hl],a
+        .placed:
+            ld l,c
             ld h,0
             add hl,hl
             add hl,hl
@@ -233,6 +251,8 @@ pub fn art(mut p: pepper.sm83.Asm) {
             ld de,passing_rows
             add hl,de
             jp arm_picture")
+    // Move each grip to the braced hand. The snip faces backwards.
+    p.data("passing_grip",[8,0,0,0,254,253, 6,0,0,0,15,13, 10,247,247,247,3,3, 247,247,247,8,8,8])
     let all = pictures()
     assert all.len() == 24
     while p.rom.len() % 16 != 0 { p.op([0]) }

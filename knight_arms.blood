@@ -796,6 +796,19 @@ pub fn lunge_pose(mut p: pepper.sm83.Asm) {
     p.jump_if(.C,none)
     p.cp(pepper.knight_sweep.FIRST)
     p.when(.NC) { p => pepper.knight_sweep.pose(mut p) }
+    // Four or more neighbours need four slots on every floor line.
+    // Brace in two columns while a broad weapon passes in front.
+    p.when(.C) { p =>
+        p.cp(NEEDLE_LUNGE)
+        p.when(.NZ) { p =>
+            p.op([0x47])
+            p.load("arm_count")
+            p.cp(4)
+            p.a(pepper.knight_hero.animation_id("settle"))
+            p.ret_if(.NC)
+            p.op([0x78])
+        }
+    }
     p.cp(pepper.knight_blades.PIERCE)
     p.when(.NC) { p =>
         p.load("cut")
@@ -836,23 +849,22 @@ fn turns(mut p: pepper.sm83.Asm) {
 /// How a strike out of a dash looks, whichever blade it is.
 fn lunge(mut p: pepper.sm83.Asm) {
     p.label("draw_lunge")
-    p.cp(9)
-    p.jump_if(.NC,"draw_held")
-    p.op([0x06,2])
-    p.cp(6)
-    p.when(.NC) { p => p.op([0x04]) }
-    p.cp(3)
-    p.when(.C) { p =>
-        p.load("frame")
-        p.op([0x0F,0xE6,1,0x47])
+    // The drive uses the held shaft. The skid normally has empty hands.
+    p.cp(LUNGE_ROWS)
+    p.when(.Z) { p =>
+        p.load("cut")
+        p.cp(9)
+        p.jump_if(.NC,"draw_held")
+        p.load("anim_now")
+        p.cp(pepper.knight_hero.animation_id("lunge"))
+        p.when(.NZ) { p =>
+            for field in [(8u64,8u8),(9,244),(10,0)] {
+                p.a(field.1)
+                p.store_at("body",field.0)
+            }
+        }
     }
-    p.op([0xC5])
-    p.load("cut_face")
-    p.call("face_by")
-    p.op([0xC1])
-    p.load("arm_arc")
-    p.op([0x80])
-    p.jump("match_stroke")
+    p.jump("draw_held")
 }
 
 fn picture(mut p: pepper.sm83.Asm, name: str) {
@@ -2481,6 +2493,30 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.ret_if(.Z)
+    // Every part of a dash weapon goes ahead of the crowd. The Pin,
+    // Scissors and Hook have three trailing sprites only on travel.
+    p.load("arm_arc")
+    p.cp(LUNGE_ROWS)
+    p.when(.NC) { p =>
+        p.load("cut")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("arm_arc")
+            p.cp(LUNGE_ROWS)
+            p.ret_if(.Z)
+            p.sub(pepper.knight_blades.PIERCE)
+            p.cp(3)
+            p.when(.C) { p =>
+                p.load("cut")
+                p.sub(2)
+                p.cp(2)
+                p.ret_if(.NC)
+                p.load("arm_body")
+                p.sub(12)
+                p.jump("arm_remainder")
+            }
+        }
+    }
     // The second blade is above the crowded line. Keep its whole edge ahead of the bodies.
     p.load("forge_age")
     p.cp(128)
@@ -2492,9 +2528,6 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.add(8)
         p.op([0x47])
-        // The low dash and the skid can have five body sprites on the same line as the crowd.
-        pepper.knight_blades.passing(mut p)
-        p.when(.C) { p => p.op([0x78,0xD6,4,0x47]) }
         // A stab is slim, and two of its sprites are a loose slab. The needles keep up to four, no more than three of them
         // beside each other: that's a stab, or the middle of the cross.
         p.load("blade")
