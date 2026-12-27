@@ -307,6 +307,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.store("arm_hand")
         p.set("palette_dirty", 1)
         p.store("marks_due")
+        // A new blade or a new room forgets the old targets, waves and fuses.
+        p.label("forget_targets")
         p.op([0xAF])
         for i in 0..12u64 { p.store_at("arm_drag",i) }
         for name in ["pull","burst_age","sewn","boss_sewn","forge_age","fuse_one","fuse_two"] { p.store(name) }

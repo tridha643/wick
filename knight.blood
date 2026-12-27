@@ -677,8 +677,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     // DASH_OUT frames after. `dash_held`: the second tap is still down. `leaping`: in the air by a jump out of one. `flow`:
     // faster than he runs, and slowing. `veered`: just turned out of one into another. `slip`: turned round, and still sliding
     // the way he was going. `braking`: the first tap back out of a dash, waiting for the second.
-    // A kill can refund `dashed` while the current dash is still in the air.
-    p.vars("dash_long dash_held dash_dir dash_out dash_n dash_air leaping flow veered slip braking")
+    p.vars("dash_long dash_held dash_dir dash_out dash_n leaping flow veered slip braking")
     // `grip` counts the frames he has slid down a wall, from 1, and `wall_dir` is its side. `pulled`: just lifted onto a ledge.
     p.vars("grip wall_grace wall_dir kick_time pulled")
     p.vars("cut cut_id cut_aim cut_face cut_step cut_next heavy step_in haste chain_wait stop_used glow_used cut_spent hit_on hit_x hit_w hit_y hit_h body_x body_w body_y body_h")
@@ -762,6 +761,9 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.array("room_beams", 2)
     pepper.knight_wax.memory(mut p)
     p.place("words_say", 0xCC00)
+    // A kill can refund `dashed` while the current dash is still in the air.
+    // Append the flag so masks and glow keep their old addresses.
+    p.vars("dash_air")
 }
 
 /// A boss's own colours and its background: "wear", "unwear", "bg_place", "bg_show", "bg_stamp", "bg_wipe".
@@ -1734,7 +1736,8 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     // Unpacks room `run_room` into work memory, turned round when `run_flip` says so, and wakes what lives there.
     // Nothing reaches the screen yet.
     p.label("load_room")
-    zero(mut p, "drain_page fire_age jump_left carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
+    p.call("forget_targets")
+    zero(mut p, "drain_page fire_age jump_left shots_n forge_arc carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
     p.op([0x0E, 0])
     p.call("power_reset")
     p.assign("room_flip", "run_flip")

@@ -3,7 +3,7 @@
 import sys
 
 from blows import armed, bench
-from proofs import BRUTE, CRAWLER, FLY, GREAT_HALL, WEAPON, YARD
+from proofs import BRUTE, CRAWLER, FLY, GREAT_HALL, K, WEAPON, YARD, poolview
 
 BLADES = (1, 2, 3, 4, 5, 7, 17)
 # The first target is beyond the ordinary edge except for the rising punch.
@@ -184,6 +184,39 @@ def dash(w, d):
     assert rows[0] == rows[1] and any(a and b for a, b, *_ in rows[0])
 
 
+def door():
+    # Plant two fuses facing away from the exit, then finish the chain in Fallen Log.
+    g = armed(2, True)
+    g.w("run_seed", 0)
+    g.w("run_seed", 132, 1)
+    g.crossing(4)
+    gate = poolview.number("garden gate")
+    assert g.r("room") == gate and g.r("room_flip")
+    g.clear()
+    for key, value in dict(px=14, py=96, dir=0, face=0, vy=0, layout=0).items():
+        g.w(key, value)
+    g.step(4)
+    for f in range(44):
+        if f in (0, 14):
+            g.hold("b")
+        elif f >= 17 and g.r("room") == gate:
+            g.hold("left")
+        else:
+            g.hold()
+        g.step()
+        if f == 30:
+            assert g.r("fuse_one") and g.r("fuse_two")
+    assert g.r("room") == poolview.number("fallen log")
+    target, = g.find(K["spitter"])
+    hp = g.a(target, "hits")
+    g.press("b")
+    g.step(7)
+    assert g.r("heavy") and g.a(target, "hits") == hp
+    assert not g.r("fuse_one") and not g.r("fuse_two")
+    g.p.stop(False)
+    print("PASS the chain crosses the door without its fuses")
+
+
 def picture(g, w):
     # The CGB draws the first ten sprites on each line. Check even the last nonempty
     # row of each forged tile, including on the six-body line during hit stop.
@@ -248,7 +281,10 @@ def damage():
 
 
 if __name__ == "__main__":
-    for group in sys.argv[1:] or ["contact", "edges", "rules", "dash", "crowd", "damage"]:
+    for group in sys.argv[1:] or ["contact", "edges", "rules", "dash", "door", "crowd", "damage"]:
+        if group == "door":
+            door()
+            continue
         if group == "damage":
             damage()
             continue
