@@ -91,11 +91,16 @@ def cuts():
             old = saved(m)
             m[0] = 10
             image = bytearray(m[0xA000:0xC000])
-            m[S["wax"] + 3] = n + 1
+            # A shower with 54 still to fall, a five-wax bead and a single.
+            m[S["rain"]] = 54
+            m[S["beads"]], m[S["beads"] + 5], m[S["beads"] + 56] = 12, 4, 1
+            m[S["wax"] : S["wax"] + 4] = [0, 0, 0, n + 1]
             m[S["masks"]] = 4 - n
             writes.clear()
             cart.call("save")
-            new = saved(m)
+            assert m[S["rain"]] == 54 and m[S["wax"] + 2] == 0
+            new = bytearray(saved(m))
+            new[S["wax"] - START + 2] = 6
             assert len(writes) == S["run_save_bytes"] + 1, len(writes)
             m[0] = 10
             final = bytes(m[0xA000:0xC000])

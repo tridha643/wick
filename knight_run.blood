@@ -4356,7 +4356,7 @@ priv fn emit_ends(mut p: pepper.sm83.Asm) {
         .seed:
             call rx_new_seed
             call rx_wake
-            jp rx_save
+            jp rx_write
 
         ; The next candle, in the Crossing or, the first time ever, in the opening rooms.
         rx_wake:
@@ -4561,8 +4561,44 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
     assert saved < 256
     let first_low = FIRST_FOUND & 0xFF
     let first_high = FIRST_FOUND >> 8
-    code(mut p, "
+    // Continue rebuilds the room without its falling wax. Count it only in the
+    // battery copy, at the same rate as a doorway, and let the live beads land.
+    if p.labels.contains("beads") {
+        code(mut p, "
         rx_save:
+            ld hl,wax
+            ld de,purse
+            ld b,4
+            call rx_copy
+            ld a,[rain]
+            or a
+            call nz,rx_earn
+            ld hl,beads
+            ld c,8
+        .bead:
+            ld a,[hl]
+            or a
+            jp z,.next
+            push hl
+            ld de,5
+            add hl,de
+            ld a,[hl]
+            inc a
+            call rx_earn
+            pop hl
+        .next:
+            ld de,8
+            add hl,de
+            dec c
+            jp nz,.bead
+            call rx_write
+            ld hl,purse
+            ld de,wax
+            ld b,4
+            jp rx_copy")
+    } else { p.label("rx_save") }
+    code(mut p, "
+        rx_write:
             ld hl,run_count
             inc [hl]
             ld a,[hl]
@@ -4787,7 +4823,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             call rx_poke
             call rx_battery_off
             call rx_blank
-            jp rx_save
+            jp rx_write
 
         rx_blank:
             ld hl,run_saved

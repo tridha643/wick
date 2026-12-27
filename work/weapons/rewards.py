@@ -82,6 +82,31 @@ def fight(boss):
     return g
 
 
+def rain():
+    g = victory('worm')
+    paid = g.wax() + 60
+    for _ in range(1200):
+        g.step()
+        if not g.r('boss_phase'): break
+    g.step(70)
+    assert 0 < g.r('rain') < 60 and g.wax() < paid
+    victory_save = ram(g)
+    take(g, next(iter(floor(g))), weapons['worm'])
+    assert g.r('rain') and g.wax() < paid
+    g.step(400)
+    assert g.wax() == paid
+    pickup_save = ram(g)
+    blade = g.r('blade')
+    g.p.stop(False)
+    for image, claimed in [(victory_save, False), (pickup_save, True)]:
+        g = G(boot=200, ram=image)
+        g.step(400)
+        assert (g.r('blade') == blade) == claimed
+        assert g.wax() == paid and not g.r('rain'), g.info()
+        g.p.stop(False)
+    print('ok victory and mid-shower pickup each save the whole payout once')
+
+
 def unclaimed(g, item):
     # Cross back to the lamp and back again before doing anything with the prize.
     assert g.r('run_kind')==BOSS and list(floor(g).values())==[item],(item,g.info(),floor(g))
@@ -223,7 +248,7 @@ def climb():
 
 
 if __name__=='__main__':
-    checks = {f.__name__: f for f in (empty, climb, together, landings)}
+    checks = {f.__name__: f for f in (empty, climb, together, landings, rain)}
     for name in sys.argv[1:] or [*checks,*weapons]:
         if name in weapons: earned(name)
         elif name in checks: checks[name]()
