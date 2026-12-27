@@ -158,8 +158,6 @@ def bodies(w, d):
 
 
 def dash(w, d):
-    if w not in (1, 2, 17):
-        return
     rows = []
     for forged in (False, True):
         g = hall(w, d, forged)
@@ -170,6 +168,18 @@ def dash(w, d):
             assert not g.r("forge_age")
             fields = ("dash_time", "cut", "arm_arc", "px", "hit_on", "cut_next")
             rows[-1].append(tuple(g.r(k) for k in fields))
+        if forged:
+            assert g.r("run_blade_level") == 129
+            if w in (0, 17):
+                g.w("cut_next", 2)
+                g.w("chain_wait", 32)
+            g.step()
+            g.press("a")
+            for _ in range(22):
+                g.step()
+                if g.r("forge_age"):
+                    break
+            assert g.r("forge_age"), (w, d, g.r("arm_arc"))
         g.p.stop(False)
     assert rows[0] == rows[1] and any(a and b for a, b, *_ in rows[0])
 
@@ -238,9 +248,15 @@ def damage():
 
 
 if __name__ == "__main__":
-    for group in sys.argv[1:] or ["contact", "edges", "rules", "crowd", "damage"]:
+    for group in sys.argv[1:] or ["contact", "edges", "rules", "dash", "crowd", "damage"]:
         if group == "damage":
             damage()
+            continue
+        if group == "dash":
+            for w in (*range(8), 17):
+                for face in (0, 1):
+                    dash(w, face)
+            print("PASS all nine dash strikes and the next forged swing")
             continue
         if group == "crowd":
             for face in (0, 1):
@@ -261,7 +277,6 @@ if __name__ == "__main__":
                 elif group == "rules":
                     bodies(weapon, face)
                     cancel(weapon, face)
-                    dash(weapon, face)
                 else:
                     raise ValueError(group)
             print("PASS", group, weapon, flush=True)

@@ -1503,6 +1503,11 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             ld a,[fi_want]
             or [hl]
             jp z,fists_never
+            ; A quarter can cost 14 lines. Keep the list and resume it next
+            ; frame if the crowd has left too little time to finish the sprites.
+            call lines_gone
+            cp 130
+            ret nc
             call fists_quarter
             jp nz,.listed
             ; Two quarters of the small one, and a late one takes what the frame has left.
