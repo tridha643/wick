@@ -812,6 +812,7 @@ fn moths(mut p: pepper.sm83.Asm) {
     p.jump("swarm_guard")
 
     p.label("swarm_fly")
+    pepper.knight_forge_guns.whirl(mut p)
     p.op([0x7E,0xFE,48])
     p.when(.Z) { p =>
         p.call("swarm_lock")

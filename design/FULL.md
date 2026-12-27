@@ -230,8 +230,14 @@ Choose either hand. Its **+** card replaces the second temper. The cabinet still
 | Bell hammer | SLAM BOTH WAYS | Each grounded slam sends a crest along the floor on both sides. |
 | Spark | JUMPS TO ONE MORE | The bolt turns from its first target toward a second creature nearby. |
 | Wax mines | BURSTS INTO THREE | Three lumps fly left, up and right to catch creatures beyond the blast. |
+| Scatter | BANK OFF WALLS | Each pellet ricochets once off stone. |
+| Gob | LEAVE A HOT POOL | After the splash, a pool burns newcomers. Each new pool replaces the last. |
+| Long needle | THREAD THE WALL | The needle sticks in stone. Shoot again to send it back into the first creature it meets. |
+| Halo | TWO RINGS | One ring orbits close while the other sweeps out and back. |
+| Drain jet | FORK THE STREAM | A second stream shoots diagonally up above the first. |
+| Moth swarm | ORBIT THEN DIVE | Four moths whirl around you. Release fire to send them diving together. |
 
-The other thirteen moves are designs for the next pass.
+The other seven blade moves are designs for the next pass.
 
 | Weapon | Card line | What changes |
 |---|---|---|
@@ -242,12 +248,6 @@ The other thirteen moves are designs for the next pass.
 | Thorn whip | THORNS GROW UP | A thicket springs straight up from the tip. |
 | Snuffer's cap | TOSS THE CAP | The cap spins ahead, then falls to snuff the first creature under it. |
 | Wax fists | PUNCH THEM SKYWARD | The last punch scoops the pack up into the air. |
-| Scatter | BANK OFF WALLS | Each pellet ricochets once off stone. |
-| Gob | LEAVE A HOT POOL | A splash sticks to the floor and burns newcomers. |
-| Long needle | THREAD THE WALL | A needle sticks in stone and fires back when you shoot again. |
-| Halo | TWO RINGS | One ring orbits close while the other sweeps out and back. |
-| Drain jet | FORK THE STREAM | A second stream shoots diagonally up above the first. |
-| Moth swarm | ORBIT THEN DIVE | The moths whirl around you until you release fire to send them together. |
 
 **Fork signs.** Start with weapon or wax. Oil, forge and chandler join as you progress. Each fork offers two different rewards.
 **Treasure rooms** hold one of: weapon, oil, wax cache, wax shard.

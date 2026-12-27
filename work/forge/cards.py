@@ -39,7 +39,18 @@ def deal(w, third=False, bits=0, level=1):
 
 
 def check():
-    for w, name in ((0, "WAVE"), (6, "QUAKE"), (8, "FORK"), (12, "SPLIT")):
+    for w, name in (
+        (0, "WAVE"),
+        (6, "QUAKE"),
+        (8, "FORK"),
+        (9, "BANK"),
+        (10, "POOL"),
+        (11, "REEL"),
+        (12, "SPLIT"),
+        (13, "TWIN"),
+        (14, "FORK"),
+        (15, "DIVE"),
+    ):
         for third, bits, level in ((False, 0, 1), (True, 1, 3), (True, 5, 5)):
             g = deal(w, third, bits, level)
             assert read(g, "pg_count") == (1 if bits == 5 else 2 + third)
@@ -56,7 +67,10 @@ def check():
             image = ram(g)
             finish(g)
             h = G(ram=image, boot=180)
-            assert h.r(key + "_level") == 128 + min(5, level + 1) and h.r(key + "_temper") == bits
+            assert (
+                h.r(key + "_level") == 128 + min(5, level + 1)
+                and h.r(key + "_temper") == bits
+            )
             h.p.stop(False)
     g = deal(0, True)
     turn(g, "right")
@@ -73,7 +87,7 @@ def check():
         finish(g)
     assert max(stacks) <= 24
     print(
-        "All four cards, third choice, two occupied pips, no doubles, bow excluded, reboot, stack",
+        "All ten cards, third choice, two occupied pips, no doubles, bow excluded, reboot, stack",
         max(stacks),
     )
 
@@ -114,7 +128,10 @@ def swaps():
     g.w("vy", 0)
     g.step()
     beat(g, g.find(SMOKE)[0])
-    drops = [(g.a(i, "hits"), *g.p.memory[0xDD02 + 16 * i : 0xDD04 + 16 * i]) for i in g.find(WEAPON)]
+    drops = [
+        (g.a(i, "hits"), *g.p.memory[0xDD02 + 16 * i : 0xDD04 + 16 * i])
+        for i in g.find(WEAPON)
+    ]
     assert sorted(drops) == [(0, 131, 5), (8, 131, 5)], drops
     g.p.stop(False)
     print("Both weapons swapped twice, died, reloaded, recovered", drops)

@@ -1,0 +1,610 @@
+/// All six moves share the existing shot slots. Long needle and Halo use
+/// ages above their normal lifetimes for the return and the inner orbit.
+namespace pepper.knight_forge_guns
+
+pub fn ground(mut p: pepper.sm83.Asm) {
+    p.cp(pepper.knight_weapons.SCATTER_EMBER)
+    p.when(.NZ) { p => p.cp(pepper.knight_weapons.NEEDLE_EMBER) }
+    p.when(.Z) { p =>
+        p.load("run_ember_level")
+        p.and(pepper.knight_forge.MOVE)
+        p.jump_if(.Z,"arm_burst")
+        p.op([0xE5,0x5D])
+        pepper.knight.call_far(mut p,"forge_wall")
+        p.op([0xE1])
+        p.ret_if(.NC)
+        p.jump("arm_burst")
+    }
+    p.load("ember")
+}
+
+// Keep the stock search rotation. Only one moth scans the room per tick.
+pub fn whirl(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        forge_whirl:
+            ld a,[hl]
+            cp 47
+            jp c,.done
+            ld a,[run_ember_level]
+            bit 7,a
+            jp z,.done
+            ld [hl],48
+            call swarm_lock
+            ld [hl],255
+            ld a,[want_gun]
+            or a
+            jp z,.dive
+            ld a,[gun_wait]
+            cp 2
+            jp nc,swarm_guard
+            ld a,2
+            ld [gun_wait],a
+            jp swarm_guard
+        .dive:
+            ld a,[arm_slot]
+            ld l,a
+            ld h,198
+            ld [hl],38
+        .done:
+    ")
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        forge_volley:
+            ld a,[ember]
+            cp ${pepper.knight_weapons.NEEDLE_EMBER}
+            jp z,.thread
+            cp ${pepper.knight_weapons.HALO_EMBER}
+            jp z,.twin
+            cp ${pepper.knight_weapons.MOTHS}
+            jp z,add_shot
+            cp ${pepper.knight_weapons.JET_EMBER}
+            ret nz
+            ; Leave room for the straight jet. A vertical shot forks
+            ; to the side the candle faces.
+            ld a,8
+            ld [shot_life],a
+            ld a,[shot_vx]
+            or a
+            jp z,.vertical
+            ld a,253
+            ld [shot_vy],a
+            jp add_shot
+        .vertical:
+            ld a,[face]
+            or a
+            ld a,3
+            jp z,.right
+            ld a,253
+        .right:
+            ld [shot_vx],a
+            jp add_shot
+        .twin:
+            ld a,63
+            ld [shot_life],a
+            jp add_shot
+        .thread:
+            ld hl,shots
+        .next:
+            ld a,[hl]
+            cp 127
+            jp nz,.skip
+            ld [hl],63
+            ld a,l
+            add 3
+            ld l,a
+            ; Reverse the stored course. The return hits each body anew.
+            ld a,[hl]
+            cpl
+            inc a
+            ld [hl+],a
+            ld a,[hl]
+            cpl
+            inc a
+            ld [hl+],a
+            inc l
+            xor a
+            ld [hl+],a
+            ld [hl],a
+            ld a,l
+            and 248
+            ld l,a
+        .skip:
+            ld a,l
+            add 8
+            ld l,a
+            cp 176
+            jp c,.next
+            ret
+    ")
+    stone(mut p)
+    pool(mut p)
+    orbit(mut p)
+    thread(mut p)
+    p.label("forge_guns_end")
+}
+
+// E = low byte of shot. Back up to the last free point, then test X
+// separately so a glancing pellet skims the floor without turning back.
+fn stone(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        forge_wall:
+            ld h,198
+            ld l,e
+            ld a,[ember]
+            cp ${pepper.knight_weapons.NEEDLE_EMBER}
+            jp nz,.pellet
+            ld a,[hl]
+            cp 33
+            jp nc,.break
+            ld [hl],127
+            call .back
+            or a
+            ret
+        .pellet:
+            ld a,l
+            add 7
+            ld l,a
+            bit 5,[hl]
+            jp nz,.break
+            ld a,[hl]
+            or 32
+            ld [hl],a
+            ld l,e
+            ld [hl],16
+            call .back
+            ld a,[hl]
+            or a
+            jp z,.floor
+            push hl
+            ld a,c
+            add 7
+            call probe_row
+            pop hl
+            cp 128
+            jp nc,.bounce
+        .floor:
+            inc l
+        .bounce:
+            ld a,[hl]
+            cpl
+            inc a
+            ld [hl],a
+            or a
+            ret
+        .break:
+            scf
+            ret
+        .back:
+            inc l
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            ld c,a
+            ld a,b
+            sub [hl]
+            ld b,a
+            inc l
+            ld a,c
+            sub [hl]
+            ld c,a
+            dec l
+            dec l
+            ld [hl],c
+            dec l
+            ld [hl],b
+            inc l
+            inc l
+            ret
+    ")
+}
+
+fn orbit(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        forge_orbit:
+            ld a,[arm_slot]
+            ld l,a
+            ld h,198
+            ld a,[hl]
+            cp 39
+            jp nz,.step
+            ld [hl],1
+            ret
+        .step:
+            sub 40
+            add a
+            at forge_circle
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            ld a,[face]
+            or a
+            ld a,b
+            jp z,.right
+            cpl
+            inc a
+        .right:
+            ld hl,px
+            add [hl]
+            add 4
+            ld b,a
+            ld a,[py]
+            add c
+            sub 12
+            ld c,a
+            ld a,[arm_slot]
+            ld l,a
+            ld h,198
+            inc l
+            ld a,b
+            sub [hl]
+            ld b,a
+            inc l
+            ld a,c
+            sub [hl]
+            inc l
+            ld [hl],b
+            inc l
+            ld [hl],a
+            ret
+        forge_circle:
+    ")
+    let arc = [19i64,18,16,13,9,5,0,-5,-9,-13,-16,-18,-19,-18,-16,-13,-9,-5,0,5,9,13,16,18]
+    for i in 0..24u64 {
+        p.op([((256+arc[i])%256).to_u8(),((256+arc[(i+6)%24])%256).to_u8()])
+    }
+}
+
+fn pool(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        ; The ordinary blast has finished. Keep just one pool, even with
+        ; rapid fire. Keep its hit mask so it only burns newcomers.
+        forge_pool:
+            ld hl,shots
+        .old:
+            ld a,[hl]
+            or a
+            jp z,.next
+            ld a,l
+            or 7
+            ld l,a
+            ld a,[hl]
+            and 160
+            cp 160
+            jp nz,.next
+            ld a,l
+            and 248
+            ld l,a
+            ld [hl],0
+        .next:
+            ld a,l
+            and 248
+            add 8
+            ld l,a
+            cp 176
+            jp c,.old
+            ld a,[arm_slot]
+            ld l,a
+            ld e,a
+            inc l
+            ld a,[hl+]
+            add 3
+            ld [qx],a
+            ld b,[hl]
+        .drop:
+            ld a,b
+            add 7
+            and 240
+        .find:
+            ld b,a
+            call probe_row
+            cp 128
+            jp nc,.land
+            cp ${pepper.knight_rooms.WATER}
+            jp z,.out
+            ld a,b
+            add 16
+            jp nc,.find
+        .out:
+            ld h,198
+            ld l,e
+            ret
+        .land:
+            ld h,198
+            ld l,e
+            ld [hl],35
+            inc l
+            inc l
+            ld a,b
+            sub 12
+            ld [hl],a
+            ld a,l
+            or 7
+            ld l,a
+            ld a,[hl]
+            or 32
+            ld [hl],a
+            ret
+
+        forge_lakes:
+            ld hl,shots
+        .next:
+            ld a,[hl]
+            or a
+            jp z,.skip
+            ld a,l
+            or 7
+            ld l,a
+            bit 5,[hl]
+            jp z,.skip
+            ld a,l
+            sub 6
+            ld l,a
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            push hl
+            call to_screen
+            ld a,[gun_age]
+            and 4
+            add 82
+            ld d,a
+            ld e,11
+            ld a,b
+            sub 8
+            ld b,a
+            push bc
+            push de
+            call dot
+            pop de
+            pop bc
+            ld a,b
+            add 8
+            ld b,a
+            inc d
+            inc d
+            push bc
+            push de
+            call dot
+            pop de
+            pop bc
+            ld a,b
+            add 8
+            ld b,a
+            dec d
+            dec d
+            ld e,43
+            call dot
+            pop hl
+            ret
+        .skip:
+            ld a,l
+            and 248
+            add 8
+            ld l,a
+            cp 176
+            jp c,.next
+            ret
+    ")
+}
+
+// Reserve the extra length before ordinary muzzle flashes and sparks.
+// The tip itself still goes through gun_heads on a late frame.
+fn thread(mut p: pepper.sm83.Asm) {
+    p.label("forge_threads")
+    pepper.knight_shots.late(mut p,106)
+    p.ret_if(.C)
+    pepper.knight_run.code(mut p,"
+            ld hl,shots
+        forge_shaft:
+            ld a,[hl]
+            or a
+            jp z,.skip
+            push hl
+            inc l
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            ld c,a
+            push hl
+            call to_screen
+            pop hl
+            ld e,11
+            ld d,114
+            ld a,[hl+]
+            or a
+            jp z,.vertical
+            bit 7,a
+            ld a,b
+            jp nz,.left
+            sub 8
+            ld b,a
+            call .link
+            ld a,b
+            sub 8
+            jp .tail
+        .left:
+            add 8
+            ld b,a
+            call .link
+            ld a,b
+            add 8
+            ld e,43
+        .tail:
+            ld b,a
+            ld d,112
+            jp .draw
+        .vertical:
+            ld d,116
+            bit 7,[hl]
+            ld a,c
+            jp nz,.up
+            sub 13
+            jp .at
+        .up:
+            add 13
+        .at:
+            ld c,a
+        .draw:
+            call dot
+            pop hl
+        .skip:
+            ld a,l
+            add 8
+            ld l,a
+            cp 176
+            jp c,forge_shaft
+            ret
+        .link:
+            push bc
+            push de
+            call dot
+            pop de
+            pop bc
+            ret
+    ")
+}
+
+const SHAFT: str = """
+........ ........ ..1221..
+........ ........ ..1331..
+........ ........ ..1331..
+........ ........ ..2332..
+1....... ........ ..2332..
+21...... 11111111 ..1331..
+12221111 22222222 ..1331..
+.1233333 33333333 .123321.
+.1233333 33333333 .123321.
+12221111 22222222 ..1331..
+21...... 11111111 ..1331..
+1....... ........ ..2332..
+........ ........ ..2332..
+........ ........ ..1331..
+........ ........ ..1331..
+........ ........ ..1221..
+"""
+
+// The first tiles in each gun's own sheet. Leave their later hit frames intact.
+pub const WINGS: str = """
+........ ........ ........ ........
+........ ...11... ........ ........
+........ ..1221.. ........ ........
+1......1 .123321. ........ ........
+21....12 12333321 ...1.... ........
+321..123 .233332. .1121... ......11
+33211233 .133331. .1221... ...11223
+23333332 ..2332.. ..13321. .1223333
+.233332. ..1331.. ...12221 12332211
+.133331. .123321. .....11. .11.....
+12322321 .121121. ........ ........
+.21..12. .11..11. ........ ........
+.1....1. ........ ........ ........
+........ ........ ........ ........
+........ ........ ........ ........
+........ ........ ........ ........
+"""
+
+const BANK: str = """
+........ ........ ........ ........
+........ ........ ........ ........
+........ ........ ........ ........
+........ ........ ........ ........
+...11... ..1111.. ...11... ........
+..1221.. .122221. ..1221.. ...11...
+.123321. 12333321 .123321. .11221..
+12333321 23333332 12333321 1233321.
+23333332 23333332 12333321 1233321.
+.123321. 12333321 .123321. .11221..
+..1221.. .122221. ..1221.. ...11...
+...11... ..1111.. ...11... ........
+........ ........ ........ ........
+........ ........ ........ ........
+........ ........ ........ ........
+........ ........ ........ ........
+"""
+
+const POOL: str = """
+........ ........ ........ ........
+........ ........ ........ ........
+........ .....1.. ........ ........
+........ ....12.. ........ ..1.....
+........ ....12.. .......1 .12.....
+......1. ...1221. .....112 .12..1..
+.....12. ..12321. .....122 122..21.
+.....121 1.123321 ....1233 1231121.
+....1232 21123332 ....1233 23322321
+..112333 32233332 ..112333 33333332
+..123333 33333333 .1223333 33333333
+.1233333 33333333 12333333 33333333
+12222222 22222222 12222222 22222222
+11111111 11111111 .1111111 11111111
+........ ........ ........ ........
+........ ........ ........ ........
+"""
+
+const LANCE: str = """
+........ ........ ........
+........ ........ ........
+........ ........ ........
+........ ........ ........
+..2..... ....2... .....2..
+..32.... ...23... ....23..
+2233221. 2223321. .2223321
+33333332 33333332 33333332
+33333332 33333332 33333332
+2233221. 2223321. .2223321
+..32.... ...23... ....23..
+..2..... ....2... .....2..
+........ ........ ........
+........ ........ ........
+........ ........ ........
+........ ........ ........
+"""
+
+const RING: str = """
+........ ........ ........ ........ ........
+...11... ........ ........ ........ ...11...
+..1221.. ...11... ........ ........ ..1221..
+.123321. .112211. ..1111.. ..1111.. .123321.
+.232232. 12333321 .123321. .122221. .232232.
+12311321 23322332 12333321 12333321 12311321
+132..231 231..132 132..231 13311332 132..231
+132..231 231..132 231..132 232..232 132..231
+132..231 231..132 231..132 232..232 132..231
+132..231 231..132 132..231 13311332 132..231
+12311321 23322332 12333321 12333321 12311321
+.232232. 12333321 .123321. .122221. .232232.
+.123321. .112211. ..1111.. ..1111.. .123321.
+..1221.. ...11... ........ ........ ..1221..
+...11... ........ ........ ........ ...11...
+........ ........ ........ ........ ........
+"""
+
+const JET: str = """
+........ ........ ........ ........ ........ ........ ........
+........ ........ ........ ........ ........ ........ ........
+........ ........ ........ ........ ........ ........ ........
+........ ........ ........ ........ 1....... ..11.... ..1.....
+........ ........ ..1..... ..11.... 21...... ..121... ..21....
+...1.... .11..... ..21.... ..121... 22111... .12321.. .12321..
+..1211.. .12211.. .12321.. 1223211. 233221.. 1233321. 1233321.
+1222221. 1233221. 1233321. 23333221 3333321. 23333321 23333321
+23333321 33333321 33333321 33333332 33333321 33333332 33333332
+23333321 33333321 33333321 33333332 33333321 33333332 33333332
+1222221. 1222221. 2333321. 23333221 2333321. 23333221 23333221
+..1111.. .11111.. 122221.. 1222211. 122221.. 1222211. 1222211.
+........ ........ .1111... ..111... .1111... ..111... ..111...
+........ ........ ........ ........ ........ ........ ........
+........ ........ ........ ........ ........ ........ ........
+........ ........ ........ ........ ........ ........ ........
+"""
+
+pub fn art(mut p: pepper.sm83.Asm, g: u64, first: u64) {
+    let art = [BANK,POOL,LANCE,RING,JET][g-1]
+    pepper.knight_forge_fx.tiles(mut p,art)
+    let n = (art.trim().split("\n")[0].len()+1)/9
+    let end = if g==3 { 15u64 } else { 18u64 }
+    for i in n*32..end*32 { p.op([p.rom[first+i]]) }
+    if g==3 { pepper.knight_forge_fx.tiles(mut p,SHAFT) }
+}

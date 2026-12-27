@@ -6,7 +6,11 @@ pub fn sheet(mut p: pepper.sm83.Asm, name: str) {
     p.load("run_ember_level")
     p.and(pepper.knight_forge.MOVE)
     p.when_else(.NZ,{ p =>
-        p.de("forge_$name")
+        if name=="wax_tiles" {
+            p.load("ember")
+            p.cp(pepper.knight_weapons.MOTHS)
+            p.when_else(.Z,{ p => p.de("forge_moths") },{ p => p.de("forge_wax_tiles") })
+        } else { p.de("forge_$name") }
         p.select_bank("forge_$name")
     },{ p =>
         p.de(name)
@@ -91,7 +95,7 @@ const SPLIT: str = """
 ........ .......3 ........ ........
 """
 
-fn tiles(mut p: pepper.sm83.Asm, art: str) {
+pub fn tiles(mut p: pepper.sm83.Asm, art: str) {
     let rows = art.trim().split("\n")
     assert rows.len()==16
     for n in 0..(rows[0].len()+1)/9 {
@@ -122,10 +126,17 @@ pub fn data(mut p: pepper.sm83.Asm) {
     p.label("forge_gun_tiles")
     for i in 0..6*32u64 { p.op([p.rom[guns+i]]) }
     tiles(mut p,LINK)
-    for i in 10*32u64..6*576u64 { p.op([p.rom[guns+i]]) }
+    for i in 10*32u64..576u64 { p.op([p.rom[guns+i]]) }
+    for g in 1..6u64 {
+        let first = guns+g*576
+        pepper.knight_forge_guns.art(mut p,g,first)
+    }
     p.label("forge_wax_tiles")
     for i in 0..14*32u64 { p.op([p.rom[wax+i]]) }
     tiles(mut p,SPLIT)
+    p.label("forge_moths")
+    for i in 0..14*32u64 { p.op([p.rom[wax+i]]) }
+    tiles(mut p,pepper.knight_forge_guns.WINGS)
     draw(mut p)
     crests(mut p)
     links(mut p)

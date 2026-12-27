@@ -1954,7 +1954,30 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.when(.Z) { p =>
         p.op([0x7D,0xC6,7,0x6F,0x7E,0xE6,128])
-        p.ret_if(.NZ)
+        p.when(.NZ) { p =>
+            p.op([0xCB,0x6E])
+            p.when(.NZ) { p =>
+                // The pool reaches both edges as its flames rise.
+                p.load("arm_slot")
+                p.op([0x6F,0x7E,0xE6,3])
+                p.ret_if(.NZ)
+                p.load("arm_blast")
+                p.test_a()
+                p.ret_if(.NZ)
+                p.set("arm_blast",1)
+                p.ret()
+            }
+            p.load("run_ember_level")
+            p.and(pepper.knight_forge.MOVE)
+            p.ret_if(.Z)
+            p.load("arm_slot")
+            p.op([0x6F,0x7E])
+            p.cp(1)
+            p.ret_if(.NZ)
+            p.hl("forge_pool")
+            p.bank_of("forge_pool")
+            p.jump("far")
+        }
         p.op([0x7D,0xE6,0xF8,0x6F,0x7E,0xE6,1])
         p.ret_if(.NZ)
         p.op([0x2C,0x2C,0x2C,0x2C,0x7E,0xC6,8,0xFE,14])
@@ -1962,7 +1985,21 @@ fn projectiles(mut p: pepper.sm83.Asm) {
         p.ret()
     }
     p.cp(pepper.knight_weapons.HALO_EMBER)
-    p.jump_if(.Z,"arm_return")
+    p.when(.Z) { p =>
+        p.op([0x7E])
+        p.cp(39)
+        p.jump_if(.C,"arm_return")
+        p.hl("forge_orbit")
+        p.bank_of("forge_orbit")
+        p.jump("far")
+    }
+    p.cp(pepper.knight_weapons.NEEDLE_EMBER)
+    p.when(.Z) { p =>
+        p.op([0x7E])
+        p.cp(33)
+        p.when(.Z) { p => p.op([0x36,1]) }
+        p.ret()
+    }
     p.cp(pepper.knight_weapons.MOTHS)
     p.ret_if(.NZ)
     p.jump("swarm_fly")
@@ -2031,6 +2068,7 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(pepper.knight_bow.BOW)
     p.jump_if(.Z,"bow_ground")
+    pepper.knight_forge_guns.ground(mut p)
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.jump_if(.Z,"arm_splash")
     p.cp(pepper.knight_weapons.MOTHS)
@@ -3063,7 +3101,17 @@ fn contact(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.jump_if(.Z,"arm_mask")
     p.cp(pepper.knight_weapons.NEEDLE_EMBER)
-    p.jump_if(.Z,"arm_mask")
+    p.when(.Z) { p =>
+        p.op([0x7E])
+        p.cp(127)
+        p.jump_if(.Z,"arm_missed")
+        // The return stops at the first body. Only the outward needle pierces.
+        p.cp(33)
+        p.jump_if(.C,"arm_mask")
+        p.op([0xAF])
+        p.store("arm_second")
+        p.jump("arm_single")
+    }
     p.cp(pepper.knight_weapons.MOTHS)
     p.when(.Z) { p =>
         p.load("swarm_hits")
@@ -3079,6 +3127,7 @@ fn contact(mut p: pepper.sm83.Asm) {
     }
     p.cp(pepper.knight_weapons.HALO_EMBER)
     p.jump_if(.Z,"arm_mask")
+    p.label("arm_single")
     p.call("shot_waits")
     p.jump_if(.C,"arm_missed")
     p.op([0x36,0])

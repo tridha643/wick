@@ -28,11 +28,14 @@ def report(jobs):
         max(r["hidden"][0] for r in jobs),
         flush=True,
     )
-    assert all(not r["drops"] and r["peak"][0] < 154 and not r["violations"] for r in jobs), worst
+    assert all(
+        not r["drops"] and r["peak"][0] < 154 and r["hidden"][0] <= 2 and not r["violations"]
+        for r in jobs
+    ), worst
 
 
 speed.fresh = upgraded
-for gun in (8, 12):
+for gun in range(8, 16):
     for flip in (0, 1):
         n, shot = speed.most_shots(gun, True, flip)
         for blade in (0, 6):

@@ -6686,6 +6686,9 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.ret_if(.C)
     p.assign("shot_life", "e_life")
     p.call("add_shot")
+    p.load("run_ember_level")
+    p.and(pepper.knight_forge.MOVE)
+    p.when(.NZ) { p => call_far(mut p,"forge_volley") }
     p.load("e_pellets")
     p.cp(1)
     p.ret_if(.Z)
@@ -6718,6 +6721,8 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.label("shots_loop")
     p.op([0x7E, 0xB7])
     p.when(.NZ) { p =>
+        p.cp(127)
+        p.when(.Z) { p => p.op([0xE5]); p.jump("shot_pinned") }
         // Only a redirected Spark has life 224..236 (the original victim's slot).
         p.cp(224)
         p.when(.NC) { p => p.op([0xC5,0xE5]); p.call("forge_jump"); p.op([0xE1,0xC1]) }
@@ -6748,6 +6753,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
             p.when(.NC) { p => p.call("arm_ground") }
         })
         p.op([0xC1])
+        p.label("shot_pinned")
         p.inc("shots_n")
         p.op([0xE1])
     }
@@ -13421,6 +13427,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_pages.data(mut p, next_bank(mut p))
     p.bank(next_bank(mut p))
     pepper.knight_forge_fx.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_forge_guns.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

@@ -587,12 +587,15 @@ pub fn code(mut p: pepper.sm83.Asm) {
     // Two pages a gun, tiles and then colours: the side's 64, up and down, and the trail of each.
     p.align_page()
     p.label("gun_looks")
-    for look in all {
+    for g in 0..GUNS {
+        let look = all[g].clone()
         for half in 0..2u64 {
             for lane in [look.side.clone(), look.up.clone(), look.tail.clone(), look.tail_up.clone()] {
                 assert lane.len() == 64
                 for i in 0..64u64 {
-                    let q = letter(lane.byte(i), false)
+                    // Extended flights use the spare half of each lane.
+                    let age = if g==1 && i>8 { i%6+2 } else if (g==3 || g==4) && i>=39 { i%24+2 } else { i }
+                    let q = letter(lane.byte(age), false)
                     p.op([if half == 0 { q.0 } else { q.1 }])
                 }
             }
@@ -783,7 +786,19 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     for part in ["trail", "heads"] {
         // The shots themselves, one sprite each as ever.
-        if part == "heads" { p.label("gun_heads") }
+        if part == "heads" {
+            p.label("gun_heads")
+            p.load("run_ember_level")
+            p.and(pepper.knight_forge.MOVE)
+            p.when(.NZ) { p =>
+                p.load("ember")
+                p.cp(pepper.knight_weapons.GOB_EMBER)
+                p.when_else(.Z,{ p => pepper.knight.call_far(mut p,"forge_lakes") },{ p =>
+                    p.cp(pepper.knight_weapons.NEEDLE_EMBER)
+                    p.when(.Z) { p => pepper.knight.call_far(mut p,"forge_threads") }
+                })
+            }
+        }
         p.load("gun_n")
         p.op([0x4F, 0x87])
         p.hl("gun_looks")
