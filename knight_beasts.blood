@@ -127,6 +127,70 @@ pub fn creatures() -> Vec<pepper.knight.Creature> {
     ]
 }
 
+/// The shuffle can put the same room at the entrance or beyond the fork.
+/// Teach the ordinary forms first. In Rootwell, wake the first three slots
+/// in fight one and four in fight two. Never skip a cache or a bell.
+pub fn encounters(mut p: pepper.sm83.Asm) {
+    p.label("first_fight")
+    p.load("run_kind")
+    p.cp(pepper.knight_run.FIGHT)
+    p.ret_if(.NZ)
+    p.load("new_kind")
+    p.cp(pepper.knight.kind_of("smoke"))
+    p.ret_if(.NC)
+    p.load("run_area")
+    p.cp(pepper.knight_pool.ROOTWELL)
+    p.when_else(.Z, { p =>
+        p.load("run_node")
+        p.sub(1)
+        p.cp(2)
+        p.ret_if(.NC)
+        p.op([0x80]) // B counts the eight spawn slots down from 8.
+        p.cp(6)
+        p.when(.C) { p =>
+            p.set("new_kind", 0)
+            p.ret()
+        }
+    }, { p =>
+        p.load("run_node")
+        p.cp(1)
+        p.ret_if(.NZ)
+    })
+    p.load("new_kind")
+    for pair in [
+        ("tough charger", "charger"), ("tough hopper", "hopper"),
+        ("ringer", "shield bearer"), ("needle fly", "fly"),
+        ("tough shield bearer", "shield bearer"), ("tough dropper", "dropper"),
+    ] {
+        p.cp(pepper.knight.kind_of(pair.0))
+        p.when(.Z) { p =>
+            p.set("new_kind", pepper.knight.kind_of(pair.1))
+            p.ret()
+        }
+    }
+    p.ret()
+
+    // Thrown bodies need 36 as the live-wave marker. Shorten just the
+    // empty beat between waves, never the entrance or the last retreat.
+    p.label("wave_gap")
+    p.load("wave_wait")
+    p.cp(36)
+    p.ret_if(.NZ)
+    p.load("waves")
+    p.cp(2)
+    p.ret_if(.C)
+    p.load("room_waves")
+    p.cp_var("waves")
+    p.ret_if(.C)
+    p.load("run_area")
+    p.cp(pepper.knight_run.OPENING_AREA)
+    p.ret_if(.NC)
+    // 40 - 4 per area gives 36, 32, 28, 24 and 20 frames.
+    p.op([0x87, 0x87, 0x47, 0x3E, 40, 0x90])
+    p.store("wave_wait")
+    p.ret()
+}
+
 pub fn emit(mut p: pepper.sm83.Asm) {
     hopper(mut p)
     charger(mut p)

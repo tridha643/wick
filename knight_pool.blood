@@ -430,7 +430,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             ####....d...####
             #..............#
             #..............#
-            #.....f....F...#
+            #.....F....f...#
             #.......b.......
             #.......f..k....
             .....##...###.##
@@ -440,19 +440,19 @@ priv fn belfry() -> Vec<PoolRoom> {
             ################
         """),
 
-        // A diver hangs under every landing, so the stair you just climbed is what falls on you.
+        // Flies follow you up the stair past the shield on the middle landing.
         room(BELFRY, FIGHT, "hanging stair", LEFT, UP, """
             #####..#####
             ###......###
             #..........#
             #...---....#
-            #.........k#
+            #.........f#
             #.......---#
-            #..k......d#
+            #..k......f#
             #-----.....#
-            #..dd......#
+            #..ff......#
             #......----#
-            #.....b.d..#
+            #.....b.f..#
             #----......#
             #..........#
             .....---...#
@@ -460,10 +460,10 @@ priv fn belfry() -> Vec<PoolRoom> {
             ############
         """),
 
-        // You come up in the middle with shields closing in from both ends, and the bell is the first thing in reach.
+        // A shield on the left and a fly on the right. The bell is the first thing in reach.
         room(BELFRY, FIGHT, "between the shields", DOWN, RIGHT, """
             ################
-            #........d.....#
+            #........f.....#
             #...............
             #..F............
             #.......k.######
@@ -472,7 +472,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             #....------....#
             #......b.......#
             #..---...---...#
-            #.k.........k..#
+            #.k.........f..#
             ######..########
         """),
 
@@ -488,7 +488,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             #--...b...--.#
             #............#
             #..--...--...#
-            #k........k..#
+            #k........f..#
             #####..#######
         """),
 
@@ -499,9 +499,9 @@ priv fn belfry() -> Vec<PoolRoom> {
             ###...........##
             #.....---......#
             #.........---..#
-            #........k.....#
+            #..............#
             #........-~~~~~~
-            #....k....~.....
+            #..k.k....~.....
             #..----.b.~.....
             #...k.....~..~~~
             #..---....~..~~~
@@ -538,7 +538,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             .....--..--.....
             ................
             ################
-        """).waves("f52 fa2 d77/k39 kc9 d55 da5/F72 f43 fb3 k79"),
+        """).waves("f52 fa2 d77/f39 kc9 f55 da5/F72 f43 fb3 k79"),
 
         // The way out is up a broken stair, and a ringer sends his waves along the floor below it.
         room(BELFRY, AMBUSH, "broken stair", LEFT, RIGHT, """
@@ -552,7 +552,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             ........--..##
             ............##
             ##############
-        """).waves("k68 ka8 f42/f42 f82 d54 k98/R68 f32 f92"),
+        """).waves("k68 ka8 f42/f42 f82 f54 k98/R68 f32 f92"),
 
         // The ringer stands before the gift. A bare shaft rises from the exit to the cache.
         room(BELFRY, SHRINE, "heart of the tower", LEFT, RIGHT, """
@@ -578,7 +578,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             .......##.....
             .......##.....
             ##--#..#######
-            #...d........#
+            #...f........#
             #............#
             #---...f...k.#
             #......b...--#
@@ -599,7 +599,7 @@ priv fn belfry() -> Vec<PoolRoom> {
             #...--.b..--...#
             #..............#
             #..---....---..#
-            #.k..........k.#
+            #.k..........f.#
             #####-....-#####
             #####......#####
             ######..########
@@ -699,7 +699,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             #..............#
             #..............#
             #..............#
-            #...s.....s....#
+            #...s.....h....#
             ....--...---....
             .........h......
             ###..#...#...###
@@ -766,7 +766,7 @@ priv fn cistern() -> Vec<PoolRoom> {
             #......ue#
             #...h..###
             #...--...#
-            ##eu#s...#
+            ##eu#h...#
             #####---.#
             #...K....#
             ...---....
@@ -842,11 +842,11 @@ priv fn cistern() -> Vec<PoolRoom> {
             #....---..######
             #........K######
             #.......--#..###
-            #...h.....#.....
+            #...k.....#.....
             #.----....#.....
             #........s#..###
             #.....----#..###
-            #...h.....#..###
+            #...k.....#..###
             #.---.....#..###
             ......--.....###
             .............###
@@ -863,9 +863,9 @@ priv fn cistern() -> Vec<PoolRoom> {
             #.........##..
             #........v##..
             #..--###.#####
-            #..h.........#
+            #..s.........#
             #---.........#
-            #....K..s....#
+            #....K..h....#
             #.-------...##
             #...........##
             ..--........##
@@ -963,7 +963,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
         // A pit with webs in its corners, and a tough dropper on a thread over the middle of it.
         room(MOTHWOOD, FIGHT, "the loom", LEFT, RIGHT, """
             ################
-            #..p........p..#
+            #..w........w..#
             #..............#
             #.......s......#
             #.....----.....#
@@ -975,15 +975,15 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ################
         """),
 
-        // Go through the fallen log past the spitters, or over it under the droppers.
+        // A spitter guards the log, with wisps and droppers overhead.
         room(MOTHWOOD, FIGHT, "fallen log", LEFT, RIGHT, """
             ################
-            #....p..P.p....#
+            #....p..P.w....#
             #..............#
             #..............#
             #..............#
             #.....w........#
-            #....s..$.s....#
+            #....w..$.s....#
             #...########...#
             ...-........-...
             .......ii.......
@@ -1019,7 +1019,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #...###....#####
             #...p..####.p..#
             #---.....P.....#
-            #..............#
+            #.....s........#
             #---..--...----#
             .....--........#
             ........i..i.s.#
@@ -1037,7 +1037,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #......#....####
             #.--...#....####
             #...--......####
-            #........s..####
+            #..s.....h..####
             ##----##--######
             #....p......P###
             #.....---....###
@@ -1049,7 +1049,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
         // You put your head up through a cellar floor with something hanging right over it and webs either side.
         room(MOTHWOOD, FIGHT, "root cellar", DOWN, RIGHT, """
             ################
-            ####.p...p...###
+            ####.w...p...###
             #..............#
             #.......w.......
             #.......s.......
@@ -1064,13 +1064,13 @@ priv fn mothwood() -> Vec<PoolRoom> {
         // Both gaps in the trunk lead to the top. The thin shelf is right over the entrance.
         room(MOTHWOOD, FIGHT, "gnawed trunk", DOWN, RIGHT, """
             ##############
-            ##.p.....P...#
+            ##.w.w...P...#
             ##............
             ##...i........
             ###..###----##
-            #.......p....#
+            #............#
             #..--........#
-            #...s........#
+            #...h........#
             #..---..---..#
             #.s.i........#
             ##########..##
@@ -1101,7 +1101,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ...--......--...
             ......i..i......
             ################
-        """).waves("p52 pa2 s78/w33 wc3 p62 p92/P52 s48 sb8 w73"),
+        """).waves("p52 pa2 s78/w33 wc3 p62 p92/P52 s48 sb8 w73 w33"),
 
         // You fall through three storeys of branches into the web, and that's when they come.
         room(MOTHWOOD, AMBUSH, "moth's larder", UP, RIGHT, """
@@ -1117,7 +1117,7 @@ priv fn mothwood() -> Vec<PoolRoom> {
             #.--......--..
             #.....ii......
             ##############
-        """).waves("s4a s9a w23/p58 p88 wb3/P64 w23 wb3 s2a"),
+        """).waves("s4a s9a w23/p58 p88 wb3 w43/P64 w23 wb3 s2a"),
 
         // Go straight under the high branch to the gift, with wax above among the droppers.
         room(MOTHWOOD, SHRINE, "hollow tree", LEFT, RIGHT, """
@@ -1137,16 +1137,16 @@ priv fn mothwood() -> Vec<PoolRoom> {
         // Down through the roots into a long nest, with a flue at the top that takes two beats of your wings.
         room(MOTHWOOD, FIGHT, "down the roots", LEFT, DOWN, """
             ################
-            #.....p..~......
+            #........~......
             #........~......
             #........~..~~~~
             #........~..~~~~
             .........~..~~~~
             .........~..~~~~
             ####........~~~~
-            #.p.s.......~~~~
+            #p..s.......~~~~
             #..---..########
-            #....s....p.P.##
+            #....ss...p.P.##
             #....--.......##
             #.i............#
             #.ii.....---...#
@@ -1159,9 +1159,9 @@ priv fn mothwood() -> Vec<PoolRoom> {
             ################
             #......P.......#
             ...............#
-            .............$.#
+            ..........s..$.#
             ###..--i--~~~~~~
-            #.....p--p~.....
+            #.....p--.~.....
             #..s......~.....
             #.---.....~..~~~
             #........s~..~~~
@@ -1331,7 +1331,7 @@ priv fn hall() -> Vec<PoolRoom> {
             #..---.--.---..#
             #..............#
             #....------....#
-            #...a......A...#
+            #...a......a...#
             ...--......--...
             ................
             ######----######
@@ -1364,7 +1364,7 @@ priv fn hall() -> Vec<PoolRoom> {
             #..............#
             #..--......--..#
             ................
-            ....#.a.#.aA#...
+            ....#.k.#.aa#...
             ################
         """),
 
@@ -1377,7 +1377,7 @@ priv fn hall() -> Vec<PoolRoom> {
             #..---....---..#
             #..............#
             #......--......#
-            .....k..aA......
+            .....k..ka......
             ....--------....
             ####........####
             ####........####
@@ -1414,9 +1414,9 @@ priv fn hall() -> Vec<PoolRoom> {
             ......----......
             ................
             ################
-        """).waves("a69 a99 q35/q35 qc5 k79 a59/A79 q73 a39 ac9"),
+        """).waves("a69 a99 q35/q35 kc5 k79 a59/A79 q73 a39 ac9"),
 
-        // The floor stops short of the middle, thorns fill the rest, and they hold both edges of it.
+        // A gunner and a shield hold the high ledges. Then an acolyte joins them above the thorns.
         room(HALL, AMBUSH, "under the cap", LEFT, RIGHT, """
             ##############
             #............#
@@ -1430,7 +1430,7 @@ priv fn hall() -> Vec<PoolRoom> {
             ..............
             #####^^^^#####
             ##############
-        """).waves("a49 a99 q33/q33 qa3 k65/A65 q33 qa3 a39"),
+        """).waves("q33 k93/q33 k93/a65 q33 k93"),
 
         // The lamp stands on the far side of the shelf. Drop straight through it to the side room.
         room(HALL, LAMP, "the last lamp", LEFT, RIGHT, """

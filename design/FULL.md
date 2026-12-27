@@ -44,13 +44,17 @@ The 96 playable rooms include 17 in Rootwell, 17 in the Belfry, 16 in the Cister
 ## The areas
 Each area has something to hit or use in a fight. The Crossing is quiet between runs.
 
+In Rootwell the first fight uses the first three spawn slots and the second uses four. The limit never hides a cache. Both fights use ordinary creatures, as does the first fight in the Belfry, Cistern and Mothwood. The same rooms can hold tough creatures beyond the fork. The Hall opens with a chase and can put a tough acolyte in its first fight.
+
+Ambushes wait 40 frames after the doors shut. Between waves the wait falls from 36 frames in Rootwell to 32 in the Belfry, 28 in the Cistern, 24 in Mothwood and 20 in the Hall. Every arrival still has 24 harmless frames in the puff.
+
 | Area | Toy | Weak creatures | Tough | Fights feel like |
 |---|---|---|---|---|
 | Opening | bounce off the hanging lantern in Needle Pit | crawler, fly | tough crawler | learning |
 | Rootwell | breakable walls and floors; thrown bodies break them too | crawler, hopper, charger | tough charger, tough hopper | a scrum in a tunnel |
 | Belfry | **bells**: slash one and the ring stuns everything within three cells | fly, diver, shield bearer | tough fly, ringer | a fight on a staircase |
-| Cistern | **shallow black water** slows the run and stops shots. Jump over it or wade through | spitter, hopper, lunger | tough shield bearer | picking your ground |
-| Mothwood | **webs** hold you or a creature for a moment; Flare burns them | wisp, dropper, spitter | tough dropper | hunting and being hunted |
+| Cistern | **shallow black water** slows the run and stops shots. Jump over it or wade through | spitter, hopper, lunger, shield bearer | tough shield bearer | picking your ground |
+| Mothwood | **webs** hold you or a creature for a moment; Flare burns them | wisp, dropper, spitter, hopper | tough dropper | hunting and being hunted |
 | Snuffer's Hall | **the dark**: a wall of smoke crosses the room behind you. Every kill pushes it back | acolyte, gunner, shield bearer | tough acolyte | running forward because you must |
 
 ## Creatures

@@ -1729,6 +1729,7 @@ priv fn copy_size(mut p: pepper.sm83.Asm, tiles: u64) {
 }
 
 priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
+    pepper.knight_beasts.encounters(mut p)
     // Unpacks room `run_room` into work memory, turned round when `run_flip` says so, and wakes what lives there.
     // Nothing reaches the screen yet.
     p.label("load_room")
@@ -1814,6 +1815,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     p.op([0x2A])
     p.store("new_flag")
     p.op([0xE5, 0xC5])
+    p.call("first_fight")
     p.load("room_clear")
     p.test_a()
     p.when(.NZ) { p =>
@@ -9456,6 +9458,7 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
         p.set("wave_wait", 36)
         p.ret()
     }
+    p.call("wave_gap")
     p.tick_down("wave_wait")
     p.load("wave_wait")
     p.test_a()
