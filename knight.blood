@@ -9677,6 +9677,15 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     }
     p.jump("run_save")
 
+    // The same two copies, one a frame: both don't fit beside a full fight.
+    // 255 stands for the coat once the first is written.
+    p.label("save_coat")
+    p.load("run_new_outfit")
+    p.op([0x3C])
+    p.when(.NZ) { p => p.a(255) }
+    p.store("run_new_outfit")
+    p.jump("run_save")
+
     // Keeps a copy of the purse, and puts it back.
     p.label("hold_purse")
     p.hl("wax")
@@ -12886,7 +12895,7 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     // new coat at the next blank, before handling even a pause.
     p.load("run_new_outfit")
     p.test_a()
-    p.when(.NZ) { p => call_far(mut p, "save_room") }
+    p.when(.NZ) { p => call_far(mut p, "save_coat") }
     p.tick_down("shake")
     p.tick_down("quick_wait")
     p.load("shake")

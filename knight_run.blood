@@ -4571,26 +4571,43 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             ld b,4
             call rx_copy
             ld a,[rain]
-            or a
-            call nz,rx_earn
+            ld b,a
             ld hl,beads
-            ld c,8
+            ld de,8
+            ld c,e
         .bead:
             ld a,[hl]
             or a
             jp z,.next
             push hl
-            ld de,5
-            add hl,de
+            ld a,l
+            add 5
+            ld l,a
             ld a,[hl]
-            inc a
-            call rx_earn
             pop hl
-        .next:
+            inc a
+            add b
+            jp nc,.sum
+            ; Past one byte: bank 255 now and keep the rest.
+            push hl
+            push bc
+            push af
+            ld a,255
+            call rx_earn
+            pop af
+            pop bc
+            pop hl
             ld de,8
+            inc a
+        .sum:
+            ld b,a
+        .next:
             add hl,de
             dec c
             jp nz,.bead
+            ld a,b
+            or a
+            call nz,rx_earn
             call rx_write
             ld hl,purse
             ld de,wax
