@@ -94,6 +94,8 @@ def on_screen():
 @proof
 def new_name_sprites():
     g=B(b,1,x=SIDES[0])
+    # The Drain can die before this player strings a combo together.
+    if b=='drain': same_rolls(g,0)
     combo_sprites(g,H(g),lambda o: PART(o[2]) if OWN(o[2]) and not o[3]&8 else None)
 
 @proof

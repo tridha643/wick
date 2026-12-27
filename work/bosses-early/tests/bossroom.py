@@ -65,7 +65,7 @@ def combo_sprites(g, hero, part_of):
     gone = Counter()
     first = None
     longest = shown = 0
-    for frame in range(1000):
+    for frame in range(3000):
         hero.frame()
         g.step()
         if first is not None and frame-first > 60:

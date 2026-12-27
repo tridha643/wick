@@ -340,6 +340,22 @@ def clash_and_bounce():
     print('   clashes, and how many opened him within a second:',seen); assert seen and all(q[0]==q[1] for q in seen.values())
 
 @only('snuffer')
+def cap_damage():
+    "Only the cap on the first night costs one mask. Check every attack after it too."
+    for night,pain in ((0,2),(1,2),(3,3)):
+        g=B(b,god=True)
+        g.w('run_night',night)
+        g.w('run_pain',pain)
+        seen=set()
+        for _ in range(1600):
+            g.tick()
+            kind=g.c('snuf_last')
+            if kind in (0,1,2):
+                seen.add(kind)
+                assert g.c('run_pain')==(1 if night==kind==0 else pain),(night,kind)
+        assert seen=={0,1,2},seen
+
+@only('snuffer')
 def echo_uses_its_own_tiles():
     g=B(b,x=165); until(g,lambda:g.c('snuf_echo')==84)
     assert (g.c('throws',8),g.c('throws',9))==(124,17)

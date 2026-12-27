@@ -324,7 +324,7 @@ priv fn moth_plans(mut p: pepper.sm83.Asm) {
     p.load("boss_low")
     p.test_a()
     p.a(26)
-    p.when(.NZ) { p => p.a(12) }
+    p.when(.NZ) { p => p.a(18) }
     p.store("late_wait")
     p.op([0xAF])
     p.store("late_twice")
@@ -1458,6 +1458,17 @@ priv fn snuffer_plans(mut p: pepper.sm83.Asm) {
     p.op([0x79])
     p.when(.NZ) { p => p.op([0x7A, 0xC6, 8]) }
     p.store("snuf_seen")
+    // On the first night the cap takes one mask, hands and echoes two.
+    // Colder nights keep the Hall's damage.
+    p.load("run_night")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.op([0x78])
+        p.cp(SLAM)
+        p.a(1)
+        p.when(.NZ) { p => p.a(2) }
+        p.store("run_pain")
+    }
     p.op([0x78])
     p.store("snuf_last")
     p.store("snuf_kind")
