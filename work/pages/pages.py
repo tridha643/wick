@@ -1435,7 +1435,7 @@ def hints():
         [(3,8,'HOLD'),(3,10,'INTO WALL'),(3,12,'TO SLIDE'),(3,14,'B KICK','UP KICK'),
          (20,8,'HOLD A','B SHOOT'),(20,10,'SHOOT','     ')],
         [(3,4,'IN AIR'),(3,6,'DOWN A TO'),(3,8,'BOUNCE ON'),(3,10,'LANTERN')],
-        [(8,15,'DOWN + A'),(8,17,'HOLD TO HEAL')],
+        [(9,15,'HOLD DOWN A'),(9,17,'TO HEAL')],
     ]
     for i,words in enumerate(signs):
         if i:

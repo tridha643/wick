@@ -102,8 +102,8 @@ pub const CARVINGS: [(str, u64, u64, str, str); 18] = [
     ("needle pit",3,6,"DOWN A TO",""),
     ("needle pit",3,8,"BOUNCE ON",""),
     ("needle pit",3,10,"LANTERN",""),
-    ("great hall",8,15,"DOWN + A",""),
-    ("great hall",8,17,"HOLD TO HEAL",""),
+    ("great hall",9,15,"HOLD DOWN A",""),
+    ("great hall",9,17,"TO HEAL",""),
 ]
 
 pub fn carving(line: str, i: u64) -> u8 {
