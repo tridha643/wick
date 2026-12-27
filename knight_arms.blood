@@ -412,13 +412,16 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(MARKS.len().to_u8())
     p.ret_if(.NC)
+    pepper.knight_forge.send(mut p)
     p.select_bank("weapon_marks")
     p.load("blade")
     p.op([0xCB,0x3F,0x57,0x3E,0,0x1F,0x5F])
     p.load("blade")
     p.op([0xCB,0x37,0x87,0x6F,0x26,0,0x19])
     p.de("weapon_marks")
-    p.op([0x19,0x7C,0xE0,0x51,0x7D,0xE0,0x52])
+    p.op([0x19])
+    p.label("send_mark_sheet")
+    p.op([0x7C,0xE0,0x51,0x7D,0xE0,0x52])
     p.io(0x4F,1)
     p.io(0x53,FLAMES/16)
     p.io(0x54,FLAMES%16*16)
@@ -1869,7 +1872,18 @@ fn marks(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.op([0x16,FLAMES,0x78])
         p.cp(4)
-        p.when(.C) { p => p.op([0x16,FLAMES+4]) }
+        p.when(.C) { p =>
+            p.load("run_blade_level")
+            p.and(pepper.knight_forge.MOVE)
+            p.when(.NZ) { p =>
+                p.load("blade")
+                p.cp(pepper.knight_weapons.PIN)
+                p.jump_if(.Z,"arm_pair")
+                p.cp(pepper.knight_weapons.HAMMER)
+                p.jump_if(.Z,"arm_pair")
+            }
+            p.op([0x16,FLAMES+4])
+        }
         p.jump("arm_pair")
     }
     p.op([0x16,FLAMES+8,0x78,0xFE,4,0x3E,0])
@@ -3033,6 +3047,18 @@ fn contact(mut p: pepper.sm83.Asm) {
     p.op([0xC5,0xD5,0x2D,0x2D,0x7D])
     p.store("arm_slot")
     p.load("ember")
+    p.cp(pepper.knight_weapons.SPARK_EMBER)
+    p.when(.Z) { p =>
+        p.load("run_ember_level")
+        p.and(pepper.knight_forge.MOVE)
+        p.when(.NZ) { p =>
+            p.op([0x7E])
+            p.cp(224)
+            p.jump_if(.NC,"arm_missed")
+            p.jump("arm_mask")
+        }
+        p.load("ember")
+    }
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.jump_if(.Z,"arm_mask")
     p.cp(pepper.knight_weapons.NEEDLE_EMBER)
@@ -3074,6 +3100,8 @@ fn contact(mut p: pepper.sm83.Asm) {
     p.load("arm_slot")
     p.op([0x6F])
     p.load("ember")
+    p.cp(pepper.knight_weapons.SPARK_EMBER)
+    p.jump_if(.Z,"forge_spark_hit")
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.when(.Z) { p => p.call("arm_splash") }
     p.cp(pepper.knight_weapons.MOTHS)

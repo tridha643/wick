@@ -220,5 +220,34 @@ In the second distinct area, the first kill in each room drops White heat until 
 | Brittle | double damage, but one lost health point can't be won back |
 Tempers stay with the weapon if you drop it, and go with it to your smoke.
 
+**Forge moves.** Once on an ordinary run, the forge offers a weapon's own move. Even seeds put it at the second rest and odd seeds at the third, counted from the Crossing. This gives either route a chance to learn the move before the Hall. The seed fixes the rest even if you close the page or reload. Fork forges always deal tempers.
+
+Choose either hand. Its **+** card replaces the second temper. The cabinet still adds a third card (two tempers and a move in all). If both pips are full you can take the move alone. Taking it uses the forge and raises the level as usual. It takes neither pip. A weapon already marked **+**, or the Dawn Bow, gets only ordinary tempers. The **+** travels with its level through swaps, smoke and saves. Dash strikes stay as they are.
+
+| Weapon | Card line | What changes |
+|---|---|---|
+| Pin | LAST CUT FLIES | The last cut sends a crescent on through the row. |
+| Bell hammer | SLAM BOTH WAYS | Each grounded slam sends a crest along the floor on both sides. |
+| Spark | JUMPS TO ONE MORE | The bolt turns from its first target toward a second creature nearby. |
+| Wax mines | BURSTS INTO THREE | Three lumps fly left, up and right to catch creatures beyond the blast. |
+
+The other thirteen moves are designs for the next pass.
+
+| Weapon | Card line | What changes |
+|---|---|---|
+| Twin needles | STITCH BOTH SIDES | Each stab also sews a creature behind you into the final pull. |
+| Match spear | PLANT A FUSE | Each thrust leaves a burning match. The third lights them all. |
+| Scissors | CUT ON THE RETURN | The blades fly open past the target and snip shut on the way back. |
+| Fishhook | REEL IN A PAIR | A second hook catches the next creature in line. |
+| Thorn whip | THORNS GROW UP | A thicket springs straight up from the tip. |
+| Snuffer's cap | TOSS THE CAP | The cap spins ahead, then falls to snuff the first creature under it. |
+| Wax fists | PUNCH THEM SKYWARD | The last punch scoops the pack up into the air. |
+| Scatter | BANK OFF WALLS | Each pellet ricochets once off stone. |
+| Gob | LEAVE A HOT POOL | A splash sticks to the floor and burns newcomers. |
+| Long needle | THREAD THE WALL | A needle sticks in stone and fires back when you shoot again. |
+| Halo | TWO RINGS | One ring orbits close while the other sweeps out and back. |
+| Drain jet | FORK THE STREAM | A second stream shoots diagonally up above the first. |
+| Moth swarm | ORBIT THEN DIVE | The moths whirl around you until you release fire to send them together. |
+
 **Fork signs.** Start with weapon or wax. Oil, forge and chandler join as you progress. Each fork offers two different rewards.
 **Treasure rooms** hold one of: weapon, oil, wax cache, wax shard.

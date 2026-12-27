@@ -31,8 +31,8 @@ All are `run_…`. They take A–E, overwrite HL, and answer in A–E and carry.
 | `take` | A weapon, B level, C tempers | A,B,C = the old one |
 | `buy` | A item: 0, 1, 2 weapons, 3 health, 4 oil; B oil slot | carry, with A,B,C as in `claim` |
 | `quote` / `upgrade` | A 0–7 | BC = price in BCD, carry / carry when bought; saves itself. No carry from `quote`: don't show that upgrade |
-| `forge` | A hand: 0 blade, 1 ember | carry; cards in `run_cards[3]`, 0xFF = none |
-| `temper` | A hand, B card 0–2 | carry: temper added, level +1 |
+| `forge` | A hand: 0 blade, 1 ember | carry; `run_cards[3]` holds 0–7 for a temper, 8 + weapon for its move, 0xFF for none |
+| `temper` | A hand, B card 0–2 | carry: temper or move added, level +1 up to V |
 | `open_prize` | A 0 time, 1 streak | carry; A weapon and B level, or A = 0xFF and 40 wax paid |
 | `kill` | A bits: 1 tough, 2 by ember | A bits: 1 fill glow, 2 heal one, 4 drop one extra wax; B flare or 0xFF |
 | `score` | DE base points in BCD (`POINTS_*`), B multiplier 1–18 (chain, doubled for style) | C,D,E = points made, six BCD digits |
@@ -98,6 +98,7 @@ Offers don't match stands one to one everywhere.
 - **Rewards:** `run_reward run_offer[4]` (a shop's oil is `[3]`) `run_prices[10]` (BCD) `run_sold run_prize run_options[2] run_gates`
 - **Reward codes:** 1 weapon, 2 choice of two, 3 shop, 4 oil, 5 ability, 6 shard, 7 three oils, 8 starting weapon choice, 9 forge, 10 wax cache
 - **In hand:** `blade run_blade_level run_blade_temper`, `ember run_ember_level run_ember_temper`, `run_oils[3] run_oil_mask[2]`
+- **Weapon level:** bits 0–6 hold I–V, bit 7 marks a forge move. Pass the whole byte through swaps, drops, smoke and saves.
 - **Flare:** `run_flare` (0xFF = none), `run_flare_time` out of `run_flare_full`, in steps of 4 frames
 - **Tempers:** bits 0–7 are Burning, Greedy, Hungry, Heavy, Bright, Keen, Echo, Brittle
 - **Points (BCD, highest first):** `run_points[3] run_area_points[3] run_points_wax[2] run_best_points[3] run_shelf_points[24]`; `run_shelf_best` is the slot to mark, or 0xFF
@@ -155,5 +156,5 @@ Building an area and `load` take up to 1.6 frames, so hide them in the fade.
 - **Prices of mine:** the third shop weapon costs 55 wax. A shard's fourth step pays 40 wax once the candle is full height.
 - **Exits:** a shrine stays locked until its ability is claimed, and an arena until its lamp is lit.
 - **Hall points:** the Hall has no rest room, so `win` turns its points into wax.
-- **Full weapon at a forge:** one with two tempers gets no cards, so let the player pick the other hand.
+- **Full weapon at a forge:** one with two tempers can still take its move if offered. Otherwise let the player pick the other hand.
 - **The first death ever** banks half the carried wax, and at least 60. What isn't half stays with the smoke. That covers Keep half or the first Deeper glow step. Taller candle costs 140, 220 and 320.

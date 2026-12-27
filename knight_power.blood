@@ -1804,9 +1804,15 @@ priv fn notices(mut p: pepper.sm83.Asm) {
             jp c,.level
             ld a,[run_ember_level]
         .level:
-            ld hl,near_level
+            ; A move wins a tie at the same level.
+            rlca
+            ld d,a
+            ld a,[near_level]
+            rlca
+            ld e,a
+            ld a,d
             ld b,0
-            cp [hl]
+            cp e
             jp c,.told
             inc b
         .told:

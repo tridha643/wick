@@ -860,6 +860,7 @@ pub fn data(mut p: pepper.sm83.Asm, places: [Place], ready: u64, kept: [(str, u6
     emit_answers(mut p, places)
     emit_doors(mut p)
     emit_prizes(mut p)
+    pepper.knight_forge.offers(mut p)
     emit_events(mut p)
     emit_ends(mut p)
     emit_save(mut p, kept)
@@ -2307,8 +2308,10 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ld hl,run_blades
             call rx_in_set
             ld a,[run_blade_level]
-            ret nz
+            jp nz,.rank
             ld a,[run_ember_level]
+        .rank:
+            and ${pepper.knight_forge.LEVEL}
             ret
 
         .shop:
@@ -2591,9 +2594,11 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
             jp c,.early
             ld de,run_blade_level
             ld a,[de]
+            and ${pepper.knight_forge.LEVEL}
             cp 2
             jp nc,.guard
-            ld a,2
+            ld a,[de]
+            inc a
             ld [de],a
         .guard:
             ld a,b
@@ -3197,7 +3202,7 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
             ld a,d
             dec a
             and d
-            jp nz,rx_oil.full
+            jp nz,forge_full
             ld a,[run_index]
             rrc a
             ld b,a
@@ -3242,8 +3247,7 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
             ld [hl+],a
             dec e
             jp nz,.card
-            scf
-            ret
+            jp forge_pair
 
         ; Tempers hand A with card B, 0 to 2, and raises its level. Carry: done. Otherwise as for `run_forge`.
         rx_temper:
@@ -3257,11 +3261,23 @@ priv fn emit_prizes(mut p: pepper.sm83.Asm) {
             get run_cards
             cp $NOTHING
             jp z,rx_claim.gone
+            cp ${pepper.knight_forge.CARD}
+            jp c,.pip
+            call rx_hand
+            inc hl
+            ld a,[hl]
+            or ${pepper.knight_forge.MOVE}
+            ld [hl],a
+            ld c,0
+            jp .level
+        .pip:
             call rx_bit
             ld c,a
             call rx_hand
             inc hl
+        .level:
             ld a,[hl]
+            and ${pepper.knight_forge.LEVEL}
             cp 5
             jp nc,.top
             inc [hl]
@@ -4004,6 +4020,7 @@ priv fn emit_events(mut p: pepper.sm83.Asm) {
         rx_power:
             ld c,a
             ld a,b
+            and ${pepper.knight_forge.LEVEL}
             add 3
             ld b,a
             xor a

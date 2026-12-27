@@ -84,7 +84,7 @@ The engine calls what's in ENGINE.md section 9. These are left. From your own ba
 `page_open` runs in the main loop, never inside a creature's turn, with the picture steady.
 | Page | On the way in |
 |---|---|
-| 0 START, 1 WEAPON | `near_weapon` = the weapon he stands at plus 1, or 0. `near_level`, `near_temper` are its level and tempers |
+| 0 START, 1 WEAPON | `near_weapon` = the weapon he stands at plus 1, or 0. `near_level` includes the forge move in bit 7. `near_temper` holds the tempers |
 | 2 STALL, 3 FORGE, 4 OILS, 5 CABINET, 6 PRIZE | `page_item` = which one he stood at: the shop's item 0-4, the offer 0-2, the prize 0-1 |
 | 8 TITLE | B = 1 when there's a good save |
 | 9 DEATH, 10 ENDING | `run_die` or `run_win` has already run. `area` and `room` are still where he fell |

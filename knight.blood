@@ -2514,7 +2514,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     p.de("w_damage")
     copy(mut p, BLADE_BYTES)
     for name in ["w_damage", "w_heavy"] { level(mut p, name, "run_blade_level") }
-    zero(mut p, "cut cut_next heavy chain_wait")
+    zero(mut p, "cut cut_next heavy chain_wait forge_age forge_arc")
     p.load("blade")
     p.op([0x4F])
     p.call("arm_look")
@@ -5339,6 +5339,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.op([0xB6])
     p.when(.NZ) { p => call_far(mut p, "th_hero") }
     p.call("cutting")
+    p.load("run_blade_level")
+    p.and(pepper.knight_forge.MOVE)
+    p.addr(0xC4, "forge_swing", 0)
     p.call("hazards")
 
     p.label("place_boxes")
@@ -6707,6 +6710,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("shots_update")
+    p.tick_down("forge_arc")
     pepper.knight_wax.update(mut p)
     zero(mut p, "shots_n")
     p.hl("shots")
@@ -6714,6 +6718,9 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.label("shots_loop")
     p.op([0x7E, 0xB7])
     p.when(.NZ) { p =>
+        // Only a redirected Spark has life 224..236 (the original victim's slot).
+        p.cp(224)
+        p.when(.NC) { p => p.op([0xC5,0xE5]); p.call("forge_jump"); p.op([0xE1,0xC1]) }
         p.load("ember")
         p.cp(pepper.knight_weapons.GOB_EMBER)
         p.when(.NC) { p =>
@@ -7177,33 +7184,35 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
 
     // The pin is checked before the body, so a well-timed cut always wins.
     p.load("hit_on")
-    p.test_a()
+    p.hl("forge_age")
+    p.op([0xB6])
     p.when(.NZ) { p =>
         p.load("k_traits")
         p.and(SOFT)
         p.when(.NZ) { p =>
-            p.call("overlaps_hit")
-            p.when(.C) { p =>
-                // The first one a swing meets takes it at once. When the frame is full the rest take it in the freeze.
-                p.load("cut_id")
-                p.cp_var("m_cut")
-                p.when(.NZ) { p =>
-                    p.call("is_full")
-                    p.when(.C) { p =>
-                        p.op([0x0E, SWING])
-                        p.jump("owe_for")
-                    }
+            p.call("forge_boxes")
+            // A miss still has SOFT set, so go straight to the shot check.
+            p.jump_if(.NC, "check_shots")
+            // The first one a swing meets takes it at once. When the frame is full the rest take it in the freeze.
+            p.load("cut_id")
+            p.cp_var("m_cut")
+            p.when(.NZ) { p =>
+                p.call("is_full")
+                p.when(.C) { p =>
+                    p.op([0x0E, SWING])
+                    p.jump("owe_for")
                 }
-                p.call("strike")
-                // A shot may be inside it too, and it only dies once.
-                p.call("gone")
-                p.ret_if(.Z)
             }
+            p.call("strike")
+            // A shot may be inside it too, and it only dies once.
+            p.call("gone")
+            p.ret_if(.Z)
         }
     }
     p.load("k_traits")
     p.and(SOFT)
     p.when(.NZ) { p =>
+        p.label("check_shots")
         p.load("shots_n")
         p.test_a()
         p.when(.NZ) { p =>
@@ -7293,6 +7302,13 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     }
     p.ret()
     p.label("shot_lands")
+    p.load("ember")
+    p.cp(pepper.knight_weapons.SPARK_EMBER)
+    p.when(.Z) { p =>
+        p.load("run_ember_level")
+        p.and(pepper.knight_forge.MOVE)
+        p.jump_if(.NZ, "native_shot")
+    }
     p.load("power_pierce")
     p.test_a()
     p.jump_if(.Z, "native_shot")
@@ -7695,6 +7711,11 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.load("k_bank")
     p.jump("far")
 
+    // Ordinary strokes fall through to the original box on the hot path.
+    p.label("forge_boxes")
+    p.load("forge_age")
+    p.test_a()
+    p.jump_if(.NZ, "forge_front")
     // `.C` when the actor's body overlaps the pin's box, or the candle's.
     for box in ["hit", "body"] {
         p.label("overlaps_$box")
@@ -7786,6 +7807,14 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.load("cut_face")
     p.when(.Z) { p => p.load("m_dir") }
     p.store("m_knock_dir")
+    p.load("forge_age")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("m_x")
+        p.cp_var("px")
+        p.op([0x3E,0,0x17])
+        p.store("m_knock_dir")
+    }
     p.op([0x1E, 0])
     p.call("ask_struck")
     p.cp(2)
@@ -8618,12 +8647,13 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
         p.call("arm_watch")
     }
     p.load("hit_on")
-    p.test_a()
+    p.hl("forge_age")
+    p.op([0xB6])
     p.when(.NZ) { p =>
         p.load("cut_id")
         p.cp_var("boss_cut")
         p.when(.NZ) { p =>
-            p.call("overlaps_hit")
+            p.call("forge_boxes")
             p.when(.C) { p =>
                 p.call("lines_gone")
                 p.cp(PART_BY)
@@ -11744,6 +11774,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
             p.call("draw_crowd")
             p.call("draw_back")
         }, { p => p.call("draw_extras") })
+        p.load("forge_age")
+        p.test_a()
+        p.addr(0xC4, "forge_draw", 0)
         p.assign("arm_extras", "oam_i")
         p.load("blade")
         p.cp(pepper.knight_weapons.NEEDLES)
@@ -11784,6 +11817,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.load("pull")
         p.test_a()
         p.addr(0xC4, "draw_threads", 0)
+        p.load("forge_age")
+        p.test_a()
+        p.addr(0xC4, "forge_draw", 0)
         p.assign("arm_extras", "oam_i")
         p.call("draw_shots")
         // Any more would make this frame late. The effects hold for one.
@@ -11801,6 +11837,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.test_a()
         p.when(.NZ) { p => call_far(mut p, "hero_kick") }
         p.call("draw_extras")
+        p.load("forge_age")
+        p.test_a()
+        p.addr(0xC4, "forge_draw", 0)
         p.call("draw_shots")
         p.call("draw_fx")
         p.call("boss_lines")
@@ -12143,6 +12182,9 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     // The candle's own shots.
     p.label("draw_cut")
     p.label("draw_shots")
+    p.load("forge_age")
+    p.test_a()
+    p.addr(0xC4, "forge_trail", 0)
     pepper.knight_shots.ours(mut p)
     p.when(.NZ) { p =>
         p.load("shots_n")
@@ -13292,6 +13334,7 @@ pub fn program() -> pepper.sm83.Asm {
     emit_moves(mut p)
     emit_combat(mut p)
     pepper.knight_arms.combat(mut p)
+    pepper.knight_forge.combat(mut p)
     pepper.knight_bow.flight(mut p)
     p.label("combat_end")
     assert_combat_bank_fits(p)
@@ -13309,6 +13352,7 @@ pub fn program() -> pepper.sm83.Asm {
     emit_creature_table(mut p)
     emit_actors(mut p)
     pepper.knight_arms.fight(mut p)
+    pepper.knight_forge.fight(mut p)
     pepper.knight_bow.fight(mut p)
     emit_throws(mut p)
     emit_bosses(mut p)

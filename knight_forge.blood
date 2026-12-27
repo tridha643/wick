@@ -1,0 +1,633 @@
+/// A move takes bit 7 of a weapon's level, including on the floor and in the smoke.
+/// Cards 0..7 are tempers. A move is 8 + the weapon number.
+namespace pepper.knight_forge
+
+pub const MOVE: u8 = 128
+pub const LEVEL: u8 = 127
+pub const CARD: u8 = 8
+
+pub const MOVES: [(u8,str,str,str); 4] = [
+    (pepper.knight_weapons.PIN,"WAVE","LAST CUT FLIES","PIN"),
+    (pepper.knight_weapons.HAMMER,"QUAKE","SLAM BOTH WAYS","HAMMER"),
+    (pepper.knight_weapons.SPARK_EMBER,"FORK","JUMPS TO ONE MORE","SPARK"),
+    (pepper.knight_weapons.MINES,"SPLIT","BURSTS INTO THREE","MINES"),
+]
+
+/// Run bank. Keep the ordinary deal and RNG unchanged, including the cabinet card.
+/// A full pair of pips still leaves room for the move by itself.
+pub fn offers(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p, "
+        forge_pair:
+            ld de,run_cards+1
+            jp forge_move
+        forge_full:
+            ld de,run_cards
+        forge_move:
+            ld a,[run_kind]
+            cp ${pepper.knight_run.REST}
+            jp nz,.plain
+            ld a,[run_seed]
+            and 1
+            add 2
+            ld hl,run_step
+            cp [hl]
+            jp nz,.plain
+            call rx_hand
+            ld a,[hl+]
+            bit 7,[hl]
+            jp nz,.plain
+    ")
+    for form in MOVES {
+        p.cp(form.0)
+        p.jump_if(.Z,"forge_move.deal")
+    }
+    pepper.knight_run.code(mut p, "
+            jp forge_move.plain
+        forge_move.deal:
+            add $CARD
+            ld [de],a
+        forge_move.plain:
+            ld a,[run_cards]
+            cp 255
+            ret c
+            jp rx_oil.full
+    ")
+}
+
+pub fn words(mut p: pepper.sm83.Asm) {
+    p.label("forge_words")
+    for id in 0..pepper.knight_rack.WEAPONS.to_u8() {
+        let name = ""
+        let line = ""
+        for form in MOVES {
+            if form.0 == id { name = "+ ${form.1}"; line = form.2.clone() }
+        }
+        for part in [(name,13u64),(line,18)] {
+            assert part.0.len() <= part.1
+            for j in 0..part.0.len() { p.op([pepper.knight_ui.glyph(part.0.byte(j))]) }
+            for _ in part.0.len()..part.1 { p.op([0]) }
+        }
+        p.op([0])
+    }
+}
+
+// Two short lines in the comparison, joined on the rack.
+pub fn names(mut p: pepper.sm83.Asm) {
+    p.label("forge_names")
+    for id in 0..pepper.knight_rack.WEAPONS.to_u8() {
+        let name = ""
+        let mark = ""
+        for form in MOVES {
+            if form.0==id { name=form.3.clone(); mark="+${form.1}" }
+        }
+        assert name.len()+1+mark.len()<=13
+        for part in [name,mark] {
+            p.op([part.len().to_u8()])
+            for j in 0..part.len() { p.op([pepper.knight_ui.glyph(part.byte(j))]) }
+            for _ in part.len()..15u64 { p.op([0]) }
+        }
+    }
+}
+
+// A wave and the cut share one cut_id, including when the freeze has to
+// settle a long list of blows. The fronts move independently of the hero.
+pub fn combat(mut p: pepper.sm83.Asm) {
+    p.place("forge_age",0xC0F8)
+    p.place("forge_y",0xC0F9)
+    p.place("forge_east",0xC0FA)
+    p.place("forge_west",0xC0FB)
+    p.place("forge_arc",0xC0FC)
+    p.place("forge_arc_x",0xC0FD)
+    p.place("forge_arc_y",0xC0FE)
+    pepper.knight_run.code(mut p, "
+        forge_swing:
+            ld a,[cut]
+            or a
+            jp z,.done
+            ld hl,arm_delay
+            sub [hl]
+            jp c,.done
+            jp z,.done
+            cp 11
+            jp nc,.done
+            ld b,a
+            ; Only ordinary horizontal strokes. The dash has separate rows.
+            ld a,[arm_arc]
+            cp 6
+            jp z,.pin
+            cp 90
+            jp z,.slam
+            cp 96
+            jp nz,.done
+        .slam:
+            ld a,b
+            cp 1
+            jp nz,.step
+            ld a,[ground]
+            or a
+            jp z,.done
+            ld a,[px]
+            add 8
+            ld [forge_east],a
+            ld [forge_west],a
+            jp .start
+        .pin:
+            ld a,b
+            cp 1
+            jp nz,.step
+            clr forge_east
+            ld [forge_west],a
+            ld a,[cut_face]
+            or a
+            ld a,[px]
+            jp nz,.left
+            add 26
+            jp c,.done
+            ld [forge_east],a
+            jp .start
+        .left:
+            sub 10
+            jp c,.done
+            ld [forge_west],a
+        .start:
+            ld a,[py]
+            ld [forge_y],a
+            jp .go
+        .step:
+            ld a,[forge_age]
+            or a
+            ret z
+        .go:
+            ld a,b
+            ld [forge_age],a
+            ld de,forge_east
+            ld a,[de]
+            or a
+            jp z,.west
+            add 6
+            jp c,.edge
+            call forge_stone
+            jp .west
+        .edge:
+            xor a
+            ld [de],a
+        .west:
+            ld de,forge_west
+            ld a,[de]
+            or a
+            ret z
+            sub 6
+            jp nc,forge_stone
+            xor a
+            ld [de],a
+            ret
+        .done:
+            clr forge_age
+            ret
+
+        forge_stone:
+            ld b,a
+            ld [qx],a
+            ld a,[forge_y]
+            add 9
+            call probe_row
+            cp 128
+            jp nc,.stop
+            ld a,[blade]
+            or a
+            jp z,.keep
+            ld a,[forge_y]
+            add 16
+            call probe_row
+            cp 1
+            jp z,.keep
+            cp 128
+            jp c,.stop
+        .keep:
+            ld a,b
+            ld [de],a
+            ret
+        .stop:
+            xor a
+            ld [de],a
+            ret
+    ")
+    fork(mut p)
+    drops(mut p)
+    crests(mut p)
+}
+
+pub fn fight(mut p: pepper.sm83.Asm) {
+    // Test only creatures and boss parts. No remote parries, mine bats or toy activations.
+    pepper.knight_run.code(mut p, "
+        forge_front:
+            ld a,[hit_on]
+            or a
+            call nz,overlaps_hit
+            ret c
+            ld a,[m_y]
+            ld hl,k_body_y
+            add [hl]
+            ld hl,forge_y
+            sub [hl]
+            ld b,a
+            ld a,[blade]
+            or a
+            ld a,b
+            jp nz,.low
+            add 12
+            cp 30
+            jp c,.across
+            ret
+        .low:
+            ld hl,k_body_h
+            add [hl]
+            sub 5
+            cp 16
+            ret nc
+        .across:
+            ld a,[m_x]
+            ld hl,k_body_x
+            add [hl]
+            ld b,a
+            ld a,[k_body_w]
+            add 13
+            ld c,a
+            ld a,[forge_east]
+            or a
+            jp z,.west
+            sub b
+            add 7
+            cp c
+            ret c
+        .west:
+            ld a,[forge_west]
+            or a
+            ret z
+            sub b
+            add 7
+            cp c
+            ret
+    ")
+    // Only the two bright edges go before the loose pieces of a stroke.
+    // With an actor on each side those are the last two places on a line.
+    p.label("forge_draw")
+    p.load("blade")
+    p.test_a()
+    p.jump_if(.NZ,"forge_quake")
+    p.load("forge_east")
+    p.test_a()
+    p.op([0x1E,12])
+    p.when(.Z) { p => p.load("forge_west"); p.op([0x1E,44]) }
+    p.test_a()
+    p.ret_if(.Z)
+    p.sub(4)
+    p.op([0x47,0xC5,0xD5])
+    p.load("forge_y")
+    p.sub(17)
+    p.op([0x4F,0x16,122])
+    p.call("to_screen")
+    p.call("dot")
+    p.op([0xD1,0xC1,0xCB,0xF3])
+    p.load("forge_y")
+    p.op([0x3D,0x4F,0x16,122])
+    p.call("to_screen")
+    p.jump("dot")
+    p.label("forge_quake")
+    for side in 0..2u8 {
+        p.load(if side==0 { "forge_east" } else { "forge_west" })
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.sub(4)
+            p.op([0x47])
+            p.load("forge_y")
+            p.op([0x4F,0x16,122,0x1E,11+side*32])
+            // White at impact, then the gold of the hammer.
+            p.load("forge_age")
+            p.cp(3)
+            p.when(.C) { p => p.op([0x1D]) }
+            p.call("to_screen")
+            p.call("dot")
+        }
+    }
+    p.ret()
+
+    p.label("forge_trail")
+    for side in 0..2u8 {
+        p.load(if side==0 { "forge_east" } else { "forge_west" })
+        p.test_a()
+        p.when(.NZ) { p =>
+            if side==0 { p.sub(12) } else { p.add(4) }
+            p.op([0x47])
+            p.load("blade")
+            p.test_a()
+            p.when_else(.Z,{ p =>
+                p.op([0xC5])
+                p.load("forge_y")
+                p.sub(17)
+                p.op([0x4F,0x16,124,0x1E,12+side*32])
+                p.call("to_screen")
+                p.call("dot")
+                p.op([0xC1])
+                p.load("forge_y")
+                p.op([0x3D,0x4F,0x16,124,0x1E,76+side*32])
+            },{ p =>
+                p.load("forge_y")
+                p.op([0x4F,0x16,124,0x1E,11+side*32])
+            })
+            p.call("to_screen")
+            p.call("dot")
+        }
+    }
+    p.ret()
+    spark_hit(mut p)
+    split_hit(mut p)
+}
+
+// Replace just the two breaking-up mark sprites in the equipped sheet.
+// The cut stays whole until it goes away. No additional transfer in VBlank.
+const CRESTS: str = """
+1....... .2...... ........ ........
+21...... ..2..... ........ ......2.
+321..... ...21... .....1.. .....13.
+1321.... ....31.. .....21. .....12.
+.1321... .....31. ....132. .....1..
+.12321.. 1.....32 ....232. .2......
+..1231.. .1....13 ...1332. .31.....
+..12321. ..2....1 ...1321. .21...21
+...2331. ...21... ..12321. ..1...32
+..12332. ....1.1. ..23321. .....123
+...12321 .....1.. .123332. 11...233
+.1122331 ...1.... .2333221 .2112233
+..122331 .1..1122 12333221 11222333
+..122332 ..112222 23332211 12233333
+.1122332 11223332 33222111 22333333
+11223332 22333332 22211111 11122222
+"""
+
+fn crests(mut p: pepper.sm83.Asm) {
+    let at = pepper.knight_rooms.place(p,"weapon_marks")
+    while p.rom.len()%16!=0 { p.op([0]) }
+    let rows = CRESTS.trim().split("\n")
+    for blade in [0u64,6] {
+        p.label("forge_marks_$blade")
+        for tile in 0..5u64 {
+            if tile!=2 && tile!=3 {
+                for k in 0..32u64 { p.op([p.rom[at+blade*160+tile*32+k]]) }
+                continue
+            }
+            for row in rows {
+                let lo = 0u8
+                let hi = 0u8
+                for x in 0..8u64 {
+                    let c = row.byte((blade/3+tile-2)*9+x)
+                    let v = if c=='.' { 0u8 } else { c-'0' }
+                    lo = lo<<1 | (v&1)
+                    hi = hi<<1 | (v>>1)
+                }
+                p.op([lo,hi])
+            }
+        }
+    }
+}
+
+pub fn send(mut p: pepper.sm83.Asm) {
+    p.load("run_blade_level")
+    p.and(MOVE)
+    p.when(.NZ) { p =>
+        p.load("blade")
+        for id in [0u8,6] {
+            p.cp(id)
+            p.when(.Z) { p =>
+                p.select_bank("forge_marks_$id")
+                p.hl("forge_marks_$id")
+                p.jump("send_mark_sheet")
+            }
+        }
+    }
+}
+
+// A spent Spark borrows its own slot for the jump. A high life byte holds
+// the first victim until the next update, when all the actors are in RAM.
+fn spark_hit(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p, "
+        forge_spark_hit:
+            ld a,[arm_second]
+            or a
+            jp nz,.second
+            ld a,[m_i]
+            swap a
+            add 224
+            ld [hl],a
+            jp arm_accepted
+        .second:
+            ld a,[power_pierce]
+            or a
+            jp z,.end
+            ld a,l
+            add 7
+            ld l,a
+            bit 5,[hl]
+            jp nz,.spent
+            ld a,[hl]
+            or 32
+            ld [hl],a
+            jp arm_accepted
+        .spent:
+            ld a,[arm_slot]
+            ld l,a
+        .end:
+            ld [hl],0
+            jp arm_accepted
+    ")
+}
+
+fn fork(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p, "
+        forge_jump:
+            ld a,l
+            ld [arm_slot],a
+            ld a,[hl+]
+            swap a
+            and 240
+            ld e,a
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            ld hl,actors
+        .find:
+            ld a,l
+            cp e
+            jp z,.next
+            ld a,[hl+]
+            dec a
+            cp ${pepper.knight.kind_of("smoke")-1}
+            jp nc,.next
+            ld a,[hl+]
+            sub b
+            ; Reject distances that wrapped around a whole room.
+            ld d,a
+            rr a
+            xor d
+            rlca
+            jp c,.next
+            ld a,d
+            add 4
+            ld d,a
+            add 56
+            cp 113
+            jp nc,.next
+            ld a,[hl]
+            sub c
+            jp c,.above
+            cp 41
+            jp nc,.next
+            jp .state
+        .above:
+            cp 216
+            jp c,.next
+        .state:
+            ld a,l
+            add 4
+            ld l,a
+            ld a,[hl]
+            cp 5
+            jp z,.next
+            cp 6
+            jp z,.next
+            ld a,l
+            sub 4
+            ld l,a
+            ld a,[hl]
+            sub c
+            ld e,a
+            ; Reach its centre over four steps, rounding instead of drifting up.
+            ld a,[arm_slot]
+            ld l,a
+            ld h,198
+            ld [hl],6
+            inc l
+            inc l
+            inc l
+            ld a,d
+            add 2
+            sra a
+            sra a
+            ld [hl+],a
+            add a
+            add b
+            ld [forge_arc_x],a
+            ld a,e
+            add 2
+            sra a
+            sra a
+            ld [hl],a
+            add a
+            add c
+            ld [forge_arc_y],a
+            ld a,6
+            ld [forge_arc],a
+            ret
+        .next:
+            ld a,l
+            and 240
+            add 16
+            ld l,a
+            cp 192
+            jp c,.find
+            ld a,[arm_slot]
+            ld l,a
+            ld h,198
+            ld [hl],1
+            ret
+    ")
+}
+
+// One blast mask, two instants of contact. At life 7 the three embers
+// land outside the old circle. Never pay for three more shot slots.
+fn split_hit(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p, "
+        forge_split_hit:
+            ld a,[run_ember_level]
+            bit 7,a
+            jp z,wax_next
+            ld a,[hl]
+            sub 48
+            jp c,.right
+            sub b
+            cp c
+            jp c,.side
+        .right:
+            ld a,[hl]
+            add 48
+            jp c,.up
+            sub b
+            cp c
+            jp c,.side
+        .up:
+            ld a,[hl+]
+            sub b
+            cp c
+            jp nc,wax_next
+            ld a,[hl]
+            sub 48
+            jp c,wax_next
+            jp .row
+        .side:
+            inc l
+            ld a,[hl]
+            sub 4
+        .row:
+            sub d
+            cp e
+            jp c,arm_wave_hit
+            jp wax_next
+    ")
+}
+
+fn drops(mut p: pepper.sm83.Asm) {
+    p.label("forge_drops")
+    p.op([0x87,0x5F,0x16,0])
+    p.hl("forge_drop_lists")
+    p.op([0x19,0x2A,0x66,0x6F])
+    p.jump("wax_list")
+    for n in 4..16u64 {
+        p.label("forge_drop_$n")
+        let t = if n<7 { 9i64 } else { 16-n.to_i64() }
+        let x = t*5+t/3
+        let y = t*(t-10)-4+t
+        for point in [(-x,y),(x,y),(0,-t*5-t/3)] {
+            let tile: u8 = if n==7 { 106 } else if n<7 { 110 } else { 108 }
+            let ink: u8 = if n==7 || n==14 { 10 } else { 11 }
+            p.op([((point.0+256)%256).to_u8(),((point.1+256)%256).to_u8(),tile,ink])
+        }
+        p.op([128])
+    }
+    p.label("forge_drop_lists")
+    for n in 4..16u64 {
+        let at = p.labels.get_cloned("forge_drop_$n") ?? 0
+        p.op([(at & 255).to_u8(),(at >> 8).to_u8()])
+    }
+}
+
+// A brief blue-white fork over the golden bolt on its second flight.
+pub fn arc(mut p: pepper.sm83.Asm) {
+    p.load("forge_arc")
+    p.test_a()
+    p.when(.NZ) { p =>
+        for i in 0..2u8 {
+            p.load("forge_arc_x")
+            p.add(if i==0 { 252 } else { 4 })
+            p.op([0x47])
+            p.load("forge_arc_y")
+            p.add(if i==0 { 244 } else { 240 })
+            p.op([0x4F])
+            p.load("forge_arc")
+            p.and(2)
+            p.add(88)
+            p.op([0x57,0x1E,10+32*i])
+            p.call("to_screen")
+            p.call("dot")
+        }
+    }
+}
