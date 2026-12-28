@@ -1,6 +1,7 @@
 """The weapons on the joined ROM: each one's rule, reach, picture, damage and time. The bow has bow.py. ./py arms.py [speed]"""
 import proofs
 from proofs import *
+AIMS = {8: (22.5, 45), 11: (20.7, 103.5)}
 ALL=[*range(16),FISTS]    # work/weapons/fists.py has what is only the fists'
 
 def hit_log(g):
@@ -21,16 +22,24 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
  g.put(0,k,x,80,240,1-d)
  g.w('inv',100);g.w('pin_flash',0);g.step(2)
  return x
-def bench(i,d=0):
- g=equip(i,d);x=practice(g,i,d)
+def bench(i,d=0,targets=1):
+ g=equip(i,d)
+ xs=[practice(g,i,d)]
+ for j in range(1,targets):
+  xs.append(xs[0]+18*j*(1-2*d))
+  g.put(j,BRUTE,xs[j],80,240,1-d)
+ if targets>1:g.step(4)
  # Strength runs out in ten seconds, so what's lost is counted and given back each frame.
  lost=[0]
  def count(_):
-  at=0xC400+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
+  for j in range(len(xs)):
+   at=0xC400+16*j+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
  g.p.hook_register(BANK['camera'],SYM['camera'],count,None)
  for f in range(600):
   for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
-  for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(0,n,v)
+  for j,x in enumerate(xs):
+   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(j,n,v)
+   if len(xs)>1:g.a(j,'open',120)
   if i in BLADES:
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
@@ -219,8 +228,11 @@ def path(i,d):
  eq(len(first),3 if i in (9,15) else 1)
  x=[((a[0][1]-76)*s+128)%256-128 for a in frames]
  y=[a[0][2] for a in frames]
- if i in (8,9,11,14):
-  speed={8:5,9:4,11:7,14:3}[i]
+ if i==11:
+  # Two charge frames, then a stationary hit across the row.
+  eq([(a[0][0],u,v) for a,u,v in zip(frames,x,y)],[(123,12,72),(122,12,72),(121,12,72)])
+ if i in (8,9,14):
+  speed={8:5,9:4,14:3}[i]
   assert len(x)>=5 and all(b-a==speed for a,b in zip(x,x[1:])) and set(y)=={72},(i,d,x,y)
  if i in (9,15):
   eq(sorted(a[4] for a in first),[0,2,254],'the fan opens')
@@ -318,6 +330,9 @@ def one_test(i):
  if i!=FISTS:icons(i)    # `rack` in work/pages/pages.py
  peak=max(crowd(i,slots) for slots in ((0,1,3,6,9,11),range(6)))
  rates=[bench(i,d) for d in (0,1)]
+ if i in AIMS:
+  for target,actual in zip(AIMS[i],(rates,[bench(i,d,3) for d in (0,1)])):
+   assert all(0.95*target<=v<=1.05*target for v in actual),(i,target,actual)
  print('PASS',i,'DPS',*rates,'max consecutive misses',peak,flush=True)
  return rates
 
@@ -336,7 +351,7 @@ if __name__=='__main__':
  middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
  print('the Match against the middle blade',max(rates[2])/middle)
  assert max(rates[2])<=1.35*middle
- for name,group in [('blades',rates[:2]+rates[3:8]+rates[16:]),('embers',rates[8:16])]:
+ for name,group in [('blades',rates[:2]+rates[3:8]+rates[16:]),('embers',[rates[i] for i in range(8,16) if i not in AIMS])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)

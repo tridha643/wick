@@ -1,0 +1,2124 @@
+/// Both shots use the normal pellet mask, including the boss bit and the
+/// trigger tag. A stationary pellet has one live tick, long enough for
+/// shot_waits to settle every contact before it moves again.
+namespace pepper.knight_gun_ray
+
+const SPARK: u8 = pepper.knight_weapons.SPARK_EMBER
+const NEEDLE: u8 = pepper.knight_weapons.NEEDLE_EMBER
+const CELLS: u64 = 40
+const LIST: u64 = 0xDF60
+
+fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
+
+// Hold the last direction after release. An aim down ends on landing.
+pub fn follow(mut p: pepper.sm83.Asm, end: str) {
+    let other = p.fresh()
+    p.load("ember")
+    p.cp(SPARK)
+    p.when(.NZ) { p => p.cp(NEEDLE) }
+    p.jump_if(.NZ,other)
+    p.load("grip")
+    p.test_a()
+    p.jump_if(.NZ,end)
+    p.load("gun_aimed")
+    p.and(3)
+    p.when(.NZ) { p =>
+        p.cp(1)
+        p.a(pepper.knight_hero.animation_id("fire_up"))
+        p.ret_if(.Z)
+        p.load("ground")
+        p.test_a()
+        p.a(pepper.knight_hero.animation_id("fire_down"))
+        p.ret_if(.Z)
+    }
+    p.load("ground")
+    p.test_a()
+    p.a(pepper.knight_hero.animation_id("fire_air"))
+    p.ret_if(.Z)
+    p.load("speed")
+    p.cp(12)
+    p.a(pepper.knight_hero.animation_id("run_fire"))
+    p.ret_if(.NC)
+    pepper.knight_shots.stance(mut p)
+    p.label(other)
+}
+
+// Their impact is already on the map. No second scan of six shot
+// masks, no extra burst when a spent branch leaves its slot.
+pub fn front(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(SPARK)
+    p.when(.NZ) { p => p.cp(NEEDLE) }
+    p.when(.Z) { p =>
+        p.load("gun_age")
+        p.cp(8)
+        p.a(0)
+        p.op([0x17])
+        p.store("gun_busy")
+        p.ret()
+    }
+}
+
+pub fn flashes(mut p: pepper.sm83.Asm, skip: str) {
+    p.load("ember")
+    p.cp(SPARK)
+    p.when(.NZ) { p => p.cp(NEEDLE) }
+    p.jump_if(.Z,skip)
+}
+
+// Aim the flash from the hand. The pellet itself keeps its original
+// start and collision path, so something inside the horns still gets hit.
+pub fn muzzle(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ray_muzzle:
+            ld a,[gun_age]
+            cp 2
+            ret nc
+            ld a,[run_ember_level]
+            dec a
+            and 6
+            add a
+            add a
+            add 82
+            ld d,a
+            ld e,12
+    ")
+    p.load_at("body",14)
+    p.call("face_by")
+    p.op([0xD5])
+    p.load_at("body",8)
+    p.op([0x57])
+    p.load_at("body",9)
+    p.op([0x5F])
+    p.call("attach")
+    p.op([0xD1])
+    p.load_at("body",10)
+    code(mut p,"
+        ray_muzzle_aim:
+            and 3
+            jp nz,.vertical
+            ld a,[p_y]
+            sub 28
+            ld c,a
+            ld a,[run_ember_level]
+            and 7
+            cp 2
+            ld b,19
+            jp c,.tip
+            ld b,25
+            jp z,.tip
+            ld b,29
+        .tip:
+            ld a,[p_flip]
+            or a
+            ld a,[p_x]
+            jp nz,.left
+            sub 8
+            add b
+            ld b,a
+            jp gun_dot
+        .left:
+            sub 16
+            sub b
+            ld b,a
+            ld e,44
+            jp gun_dot
+        .vertical:
+            inc d
+            inc d
+            cp 1
+            ld a,[p_y]
+            jp z,.up
+            add 13
+            ld e,76
+            jp .across
+        .up:
+            sub 60
+        .across:
+            ld c,a
+            ld a,[p_flip]
+            or a
+            ld a,[p_x]
+            jp nz,.west
+            sub 7
+            jp .done
+        .west:
+            sub 17
+        .done:
+            ld b,a
+            jp gun_dot
+    ")
+}
+
+// Each grade has four sprites on the same loaded sheet. The pages
+// immediately before gun_looks select a new head and tail in both axes.
+pub fn lanes(mut p: pepper.sm83.Asm, first: u8) {
+    for grade in [3u8,2,1] {
+        for attr in [false,true] {
+            for lane in 0..4u8 {
+                for _ in 0..64u64 { p.op([if attr { 12u8 } else { first + grade*8 + lane*2 }]) }
+            }
+        }
+    }
+}
+
+pub fn lane(mut p: pepper.sm83.Asm) {
+    p.when(.Z) { p =>
+        p.load("run_ember_level")
+        p.op([0x3D])
+        p.and(6)
+        p.op([0x2F,0x3C])
+    }
+}
+
+// In draw_held after attach. A gun can be in either hand. The two
+// levelled sheets keep their own lists beside their picture rows.
+pub fn hand(mut p: pepper.sm83.Asm, index: u64, done: str) {
+    let normal = p.fresh()
+    p.op([0xCB,0x6F])
+    p.jump_if(.Z,normal)
+    p.op([0x47])
+    p.load("ember")
+    p.cp(SPARK)
+    p.when(.NZ) { p => p.cp(NEEDLE) }
+    p.when(.Z) { p =>
+        p.op([0x78])
+        p.and(3)
+        p.op([0x47,0x0E,index.to_u8()])
+        pepper.knight.call_far(mut p,"ray_hand")
+        p.jump(done)
+    }
+    p.op([0x78])
+    p.label(normal)
+}
+
+fn grip(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ray_hand:
+            push bc
+            ld a,[pin_flash]
+            and 2
+            ld [p_paint],a
+            ld a,[run_ember_level]
+            and 7
+            jp z,.base
+            dec a
+        .base:
+            ld d,a
+            add a
+            add d
+            add b
+            ld b,a
+            ld a,[ember]
+            cp $NEEDLE
+            jp z,.needle
+            ld a,b
+            add a
+            add a
+            add a
+            ld b,a
+            ld a,[gun_age]
+            cp 8
+            jp c,.index
+            ; Between shots the arc climbs slowly.
+            ld a,[frame]
+            srl a
+            srl a
+            and 3
+            add 4
+            jp .index
+        .needle:
+            ld a,b
+            add a
+            add 168
+            ld b,a
+            ld a,[gun_age]
+            cp 5
+            ld a,0
+            jp nc,.index
+            inc a
+        .index:
+            add b
+            ld l,a
+            ld h,0
+            add hl,hl
+            ld d,h
+            ld e,l
+            add hl,hl
+            add hl,de
+            ld de,ray_rows
+            add hl,de
+            pop bc
+            ld a,c
+            or a
+    ")
+    p.when_else(.Z,{ p =>
+        p.addr(0x01,"pictures",0)
+        p.set("p_tile",pepper.knight_art.HERO_TILES[0])
+    },{ p =>
+        p.addr(0x01,"pictures",pepper.knight.PICTURE_BYTES)
+        p.set("p_tile",pepper.knight_art.HERO_TILES[1])
+    })
+    p.jump("show_picture")
+}
+
+// Keep the little pop on the first two shots. The next discharge
+// borrows Scatter's low drum before impact sounds take the channel.
+pub fn voice(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ld a,[ember]
+        cp $SPARK
+        jp nz,ray_voice
+        ld a,[ray_window]
+        or a
+        jp z,ray_quiet
+        ld a,[ray_streak]
+        cp 2
+        ld a,${pepper.knight_weapons.SCATTER_EMBER}
+        jp z,ray_voice
+        ray_quiet:
+        ld a,$SPARK
+        ray_voice:
+    ")
+}
+
+// 124..122 wind up, 121 is live. 126 is the lightning's first impact,
+// 125 its branches. The forge already keeps 127 stuck in the wall.
+pub fn stationary(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        cp 127
+        jp z,ray_stuck
+        cp 121
+        jp c,ray_moving
+        cp 128
+        jp nc,ray_moving
+        push hl
+        push bc
+        ld e,l
+    ")
+    pepper.knight.call_far(mut p,"ray_step")
+    code(mut p,"
+        pop bc
+        jp shot_pinned
+        ray_stuck:
+        push hl
+        jp shot_pinned
+        ray_moving:
+    ")
+}
+
+// BCDE are the engine's expanded body box. Ordinary pellets (including
+// the reel) can still land when the ray misses.
+pub fn meet(mut p: pepper.sm83.Asm) {
+    p.load("ray_slot")
+    p.test_a()
+    p.jump_if(.Z,"arm_wave")
+    pepper.knight.call_far(mut p,"ray_test")
+    p.when(.C) { p =>
+        p.call("arm_ray")
+        p.jump("shot_direction")
+    }
+}
+
+// A point test can see a charging pellet or one that's already spent.
+// Only the rectangle test above can authorize a stationary contact.
+pub fn touch(mut p: pepper.sm83.Asm) {
+    p.when(.Z) { p =>
+        p.op([0x7E])
+        p.cp(121)
+        p.jump_if(.NC,"arm_missed")
+        p.jump("arm_mask")
+    }
+}
+
+pub fn accepted(mut p: pepper.sm83.Asm) {
+    p.label("arm_ray")
+    p.op([0xC5,0xD5,0x6F,0x26,0xC6])
+    p.store("arm_slot")
+}
+
+pub fn damage(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(SPARK)
+    p.when_else(.Z,{ p =>
+        p.load("arm_second")
+        p.test_a()
+        p.load("e_damage")
+        p.when(.NZ) { p => p.op([0xCB,0x3F]) }
+    },{ p => p.load("e_damage") })
+}
+
+pub fn boss(mut p: pepper.sm83.Asm) {
+    // Level I: ten quarters for the Spark, 32 for the lance.
+    code(mut p,"
+        ld a,[ember]
+        cp $SPARK
+        jp nz,ray_not_spark
+        dec b
+        dec b
+        jp ray_scaled
+        ray_not_spark:
+        cp $NEEDLE
+        jp nz,ray_scaled
+        dec b
+        dec b
+        dec b
+        dec b
+        ray_scaled:
+    ")
+}
+
+pub fn pin(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(SPARK)
+    p.when(.NZ) { p => p.cp(NEEDLE) }
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"ray_pin") }
+}
+
+pub fn jolt(mut p: pepper.sm83.Asm) {
+    // Only the drawing trembles. The collider stays still.
+    code(mut p,"
+        ld a,[ember]
+        cp $SPARK
+        jp nz,ray_steady
+        ld a,[ray_window]
+        or a
+        jp z,ray_steady
+        ; Flash at contact, then let the bolt stand out between bodies.
+        ld a,[m_flash]
+        cp 6
+        jp nc,ray_white
+        ld a,[k_colour]
+        ld e,a
+        ld a,[m_flash]
+        ray_white:
+        dec c
+        bit 0,a
+        jp z,ray_steady
+        inc c
+        inc c
+        ray_steady:
+    ")
+}
+
+pub fn feel(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ld a,[blow]
+        and 127
+        cp ${pepper.knight.BLOW_SHOT}
+        jp nz,ray_normal
+        ld a,[ember]
+        cp $SPARK
+        jp z,ray_soft
+        cp $NEEDLE
+        jp nz,ray_normal
+        ld a,[event]
+        cp 2
+        jp nc,ray_normal
+        ray_soft:
+        xor a
+        ld [l_stop],a
+        ld [l_shake],a
+        ld [l_slow],a
+        ret
+        ray_normal:
+    ")
+}
+
+pub fn picture(mut p: pepper.sm83.Asm) {
+    p.load("ray_time")
+    p.test_a()
+    p.when(.NZ) { p => pepper.knight.call_far(mut p,"ray_picture") }
+}
+
+pub fn blank(mut p: pepper.sm83.Asm) {
+    // Check both gun transfers together on idle frames. A boss map row
+    // has priority over a ray, but an ordinary gun sheet can still go.
+    p.hl("ray_due")
+    p.load("gun_left")
+    p.op([0xB6])
+    p.when(.NZ) { p =>
+        p.load("send_rows")
+        p.op([0xB7,0x7E])
+        p.when(.Z) { p =>
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.hl("ray_send")
+                p.bank_of("ray_send")
+                p.jump("far")
+            }
+        }
+        p.load("gun_left")
+        p.test_a()
+        p.addr(0xC4,"gun_vblank",0)
+    }
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    let at: u64 = 0xDF40
+    for name in "ray_slot ray_window ray_time ray_due ray_n ray_streak ray_x ray_y ray_limit ray_hot ray_kind ray_dir ray_lo ray_hi ray_cross ray_phase ray_sp ray_sp2 ray_dx ray_dirty ray_ax ray_ay ray_len ray_base ray_end".split(" ") {
+        p.place(name,at)
+        at += 1
+    }
+    p.place("ray_colours",at)
+    assert at+6 <= LIST
+    p.place("ray_list",LIST)
+    flight(mut p)
+    contact(mut p)
+    lightning(mut p)
+    rail(mut p)
+    paint(mut p)
+    grip(mut p)
+    art(mut p)
+    held(mut p)
+    p.label("ray_end_bank")
+}
+
+fn flight(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ray_step:
+            ld h,198
+            ld l,e
+            ld a,[hl]
+            cp 126
+            jp z,.jump
+            cp 125
+            jp z,.spent
+            cp 121
+            jp z,.spent
+            dec [hl]
+            ld a,[hl]
+            cp 121
+            jp z,.fire
+            ; A rapid second charge overtakes the last embers. Return
+            ; their map cells before reusing the list for a new shot.
+            ld hl,ray_time
+            ld a,[hl]
+            or a
+            ret z
+            ld [hl],1
+            ret
+        .fire:
+            ld a,l
+            ld [ray_slot],a
+            jp ray_fire
+        .spent:
+            ld [hl],0
+            ret
+        .jump:
+            dec [hl]
+            ld a,l
+            ld [ray_slot],a
+            ; Ask for the wider test on just this tick, as a blast does.
+            ld a,1
+            ld [arm_blast],a
+            ret
+
+        ; A chain radiates from the first victim. Subtract in magnitude
+        ; order so opposite ends of a 256px room can't wrap into range.
+        ray_test:
+            ld a,[ember]
+            cp $NEEDLE
+            jp z,.rail
+            ld a,[m_i]
+            cp 192
+            ret z
+            ld a,[k_traits]
+            and ${pepper.knight.ALIVE}
+            ret z
+            ld a,[ray_limit]
+            or a
+            ret z
+            ld hl,ray_x
+            ld a,[m_x]
+            call .gap
+            cp 65
+            ret nc
+            ld h,a
+            ld a,[m_y]
+            ld l,a
+            ld a,[ray_y]
+            sub l
+            jp nc,.dy
+            cpl
+            inc a
+        .dy:
+            cp 65
+            ret nc
+            add h
+            cp 93
+            jp .result
+        .gap:
+            sub [hl]
+            ret nc
+            cpl
+            inc a
+            ret
+
+        ; Across the shot use its regular thickness. Along the shot,
+        ; intersect the whole run of open tiles with the actual body.
+        .rail:
+            ld a,[ray_dir]
+            cp 2
+            ld a,[ray_cross]
+            jp nc,.vertical
+            sub d
+            cp e
+            ret nc
+            ld a,b
+            add 7
+            ld l,a
+            ld a,c
+            sub 7
+            jp .along
+        .vertical:
+            sub b
+            cp c
+            ret nc
+            ld a,d
+            add 17
+            ld l,a
+            ld a,e
+            sub 13
+        .along:
+            add l
+            jp c,.before
+            ld h,a
+            ld a,[ray_lo]
+            cp h
+            jp nc,.miss
+        .before:
+            ld a,[ray_hi]
+            cp l
+            ccf
+        .result:
+            ld a,[ray_slot]
+            ret
+        .miss:
+            or a
+            ret
+    ")
+}
+
+fn contact(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ray_pin:
+            ld a,[m_state]
+            cp 4
+            ret nc
+            xor a
+            ld [m_state],a
+            ld a,[ember]
+            cp $SPARK
+            jp z,.spark
+            ld a,[arm_dy]
+            or a
+            jp nz,.lift
+            ld a,[power_ember]
+            and 8
+            ld a,3
+            jp z,.drag
+            add a
+        .drag:
+            ld [m_knock],a
+            jp .hold
+        .lift:
+            clr m_knock
+            ld a,[arm_dy]
+            bit 7,a
+            jp z,.down
+            ld a,[m_y]
+            sub 5
+            jp c,.hold
+            ld [qy],a
+            jp .move
+        .down:
+            ld a,[m_y]
+            add 20
+            jp c,.hold
+            ld [qy],a
+            sub 15
+        .move:
+            ld b,a
+            ld a,[m_x]
+            add 8
+            ld [qx],a
+            push bc
+            call probe
+            pop bc
+            cp 128
+            jp nc,.hold
+            ld a,b
+            ld [m_y],a
+        .hold:
+            ld a,14
+            jp .open
+        .spark:
+            clr m_knock
+            ld hl,m_flash
+            ld [hl],6
+            ld a,[k_traits]
+            and ${pepper.knight.HEAVY}
+            ld a,5
+            jp nz,.open
+            ld a,14
+        .open:
+            ld hl,m_open
+            cp [hl]
+            jp c,.keep
+            ld [hl],a
+        .keep:
+            jp unleap
+
+        ray_contact:
+            ld a,[ember]
+            cp $NEEDLE
+            jp z,.pierced
+            ld a,[arm_second]
+            or a
+            jp nz,.branch
+            ld a,[arm_slot]
+            ld l,a
+            ld h,198
+            ld [hl],126
+            ld a,[m_x]
+            ld [ray_x],a
+            ld a,[m_y]
+            ld [ray_y],a
+            call crit_slashed
+            ld [ray_hot],a
+            ld b,2
+            jp z,.plain
+            ld b,12
+        .plain:
+            ld a,[run_ember_level]
+            bit 7,a
+            jp z,.stock
+            inc b
+        .stock:
+            ld a,[power_pierce]
+            add b
+            ld [ray_limit],a
+            ld a,[ray_window]
+            or a
+            jp nz,.again
+            ld [ray_streak],a
+        .again:
+            ld a,16
+            ld [ray_window],a
+            ld hl,ray_streak
+            inc [hl]
+            ld a,[hl]
+            cp 3
+            jp c,.first
+            ; A sustained burst stays charged. A miss lets it run down.
+            ld [hl],2
+            ld [ray_hot],a
+        .first:
+            jp ray_bolt
+        .branch:
+            ld hl,ray_limit
+            dec [hl]
+            jp ray_branch
+        .pierced:
+            ld a,[arm_second]
+            or a
+            jp z,.burst
+            ld [ray_hot],a
+        .burst:
+            ld a,[ray_time]
+            cp 2
+            ret c
+            ld a,[ray_dir]
+            cp 2
+            ld de,0x4D06
+            jp nc,.side
+            ld a,[m_x]
+            call ray_centre
+            ld b,a
+            ld a,[ray_ay]
+            inc a
+            ld c,a
+            call ray_put
+            dec c
+            dec c
+            dec c
+            ld d,81
+            jp ray_put
+        .side:
+            ld a,[m_y]
+            call ray_centre
+            ld c,a
+            ld a,[ray_ay]
+            inc a
+            ld b,a
+            call ray_put
+            dec b
+            dec b
+            dec b
+            ld d,81
+            jp ray_put
+    ")
+}
+
+fn lightning(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ray_bolt:
+            ld a,[ray_time]
+            ld hl,ray_due
+            or [hl]
+            ret nz
+            ld a,[power_fast]
+            or a
+            ld a,6
+            jp z,.length
+            ld a,4
+        .length:
+            ld [ray_time],a
+            clr ray_kind
+            ld a,[ray_x]
+            call ray_centre
+            ld [ray_ax],a
+            ld b,a
+            ld a,[ray_y]
+            call ray_centre
+            dec a
+            dec a
+            ld [ray_ay],a
+            ld c,a
+            call ray_impact
+            ld a,[arm_slot]
+            add 3
+            ld l,a
+            ld h,198
+            ld a,[hl+]
+            or a
+            jp z,.vertical
+            rlca
+            ld l,255
+            jp nc,.left
+            ld l,1
+        .left:
+            ld a,[px]
+            call ray_centre
+            ld h,a
+            ld d,74
+            jp .trail
+        .vertical:
+            bit 7,[hl]
+            ld l,1
+            jp nz,.up
+            ld l,255
+        .up:
+            ld a,[py]
+            call ray_centre
+            ld h,a
+            ld d,76
+        .trail:
+            ld a,14
+        .back:
+            push af
+            push hl
+            ld a,d
+            cp 76
+            jp nc,.y
+            ld a,b
+            add l
+            ld b,a
+            jp .tile
+        .y:
+            ld a,c
+            add l
+            ld c,a
+        .tile:
+            sub h
+            add 3
+            cp 7
+            jp c,.done
+            call ray_put
+            ld a,d
+            xor 1
+            ld d,a
+            pop hl
+            pop af
+            dec a
+            jp nz,.back
+            ret
+        .done:
+            pop hl
+            pop af
+            ret
+
+        ; B,C are the struck cell. End each branch on the body even
+        ; if the screen edge clips the cross or the falling stroke.
+        ray_impact:
+            ld de,0x5006
+            call ray_put
+            ld a,[run_ember_level]
+            and 7
+            cp 5
+            ret c
+            push bc
+            cp 7
+            jp z,.storm
+            ld d,77
+            dec c
+            call ray_put
+            inc c
+            inc c
+            ld d,76
+            call ray_put
+            dec c
+            dec b
+            ld d,74
+            call ray_put
+            inc b
+            inc b
+            ld d,75
+            call ray_put
+            pop bc
+            ret
+        .storm:
+            ld a,[cam_y]
+            srl a
+            srl a
+            srl a
+            ld h,a
+            ld a,c
+            sub h
+            jp c,.end_storm
+            jp z,.end_storm
+            ; Four targets including a forged leap share forty cells.
+            cp 8
+            jp c,.strike
+            ld a,7
+        .strike:
+            ld d,76
+        .fall:
+            push af
+            dec c
+            call ray_put
+            ld a,d
+            xor 1
+            ld d,a
+            pop af
+            dec a
+            jp nz,.fall
+        .end_storm:
+            pop bc
+            ret
+
+        ; A stepped path, with the tiles at every turn joining the two
+        ; edges of the corner. Its mirrors share the same drawing.
+        ray_branch:
+            ld a,[ray_time]
+            cp 2
+            ret c
+            ld a,[ray_kind]
+            or a
+            ret nz
+            ld e,6
+            ld a,[m_x]
+            call ray_centre
+            ld hl,ray_ax
+            sub [hl]
+            jp nc,.east
+            cpl
+            inc a
+            ld e,38
+        .east:
+            cp 9
+            ret nc
+            ld b,a
+            ld a,[m_y]
+            call ray_centre
+            dec a
+            dec a
+            ld hl,ray_ay
+            sub [hl]
+            jp nc,.south
+            cpl
+            inc a
+            ld d,a
+            ld a,e
+            or 64
+            ld e,a
+            ld a,d
+        .south:
+            cp 9
+            ret nc
+            ld c,a
+            add a
+            add a
+            add a
+            add c
+            add b
+            add a
+            at ray_paths
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+            ld a,[ray_ax]
+            ld b,a
+            ld a,[ray_ay]
+            ld c,a
+        .step:
+            ld a,[hl+]
+            or a
+            jp z,ray_impact
+            bit 7,a
+            jp nz,.down
+            inc b
+            bit 5,e
+            jp z,.place
+            dec b
+            dec b
+            jp .place
+        .down:
+            inc c
+            bit 6,e
+            jp z,.place
+            dec c
+            dec c
+        .place:
+            and 127
+            cp 81
+            jp z,ray_impact
+            ld d,a
+            push hl
+            call ray_put
+            pop hl
+            jp .step
+
+        ray_centre:
+            srl a
+            srl a
+            srl a
+            inc a
+            ret
+    ")
+    // Tile 78 joins west to south, 79 north to east.
+    for i in 0..81u64 {
+        p.label("ray_path_$i")
+        let x = i%9
+        let n = x+i/9
+        for j in 0..n {
+            let right = ((j+1)*x+n/2)/n != (j*x+n/2)/n
+            let next = ((j+2)*x+n/2)/n != ((j+1)*x+n/2)/n
+            let tile: u8 = if j+1==n { 81 } else if right && !next { 78 } else if !right && next { 79 } else { (if right { 74u8 } else { 76u8 })+(j%2).to_u8() }
+            p.op([if right { tile } else { tile | 128 }])
+        }
+        p.op([0])
+    }
+    p.label("ray_paths")
+    for i in 0..81u64 {
+        let a = p.labels.get_cloned("ray_path_$i") ?? 0
+        p.op([(a&255).to_u8(),(a>>8).to_u8()])
+    }
+}
+
+fn rail(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ray_fire:
+            clr ray_hot
+            ld a,1
+            ld [ray_kind],a
+            ld [shake_by],a
+            ld a,3
+            ld [shake],a
+            ld a,${pepper.knight_weapons.HAMMER}
+            call say_attack
+            ld a,[ray_slot]
+            add 3
+            ld l,a
+            ld h,198
+            ld a,[hl+]
+            or a
+            jp z,.vertical
+            rlca
+            and 1
+            ld [ray_dir],a
+            xor 1
+            ld [push_dir],a
+            ld a,3
+            ld [push],a
+            ld a,[py]
+            sub 8
+            ld [ray_cross],a
+            add 8
+            ld b,a
+            ld a,[px]
+            add 8
+            ld c,a
+            ld a,[cam_x]
+            ld d,160
+            jp .axis
+        .vertical:
+            ld a,[hl]
+            bit 7,a
+            ld a,2
+            jp nz,.up
+            inc a
+        .up:
+            ld [ray_dir],a
+            cp 2
+            ld a,36
+            jp z,.kick
+            ld a,220
+        .kick:
+            ld [vy],a
+            ld a,[px]
+            add 4
+            ld [ray_cross],a
+            add 4
+            ld b,a
+            ld a,[py]
+            add 8
+            ld c,a
+            ld a,[cam_y]
+            ld d,144
+        .axis:
+            ld [ray_base],a
+            ld a,d
+            ld [ray_end],a
+            ; The near side of the beam faces the shooter.
+            ld a,b
+            add 4
+            and 248
+            ld b,a
+            ld a,[ray_dir]
+            ld d,a
+            cp 1
+            jp z,.back
+            cp 2
+            jp z,.back
+            ld a,c
+            and 248
+            ld [ray_lo],a
+            add 8
+            ld c,a
+            ld a,8
+            jp .walk
+        .back:
+            ld a,c
+            and 248
+            ld [ray_hi],a
+            sub 8
+            ld c,a
+            ld a,248
+        .walk:
+            ld [ray_dx],a
+            clr ray_len
+        .tile:
+            ld a,[ray_base]
+            ld e,a
+            ld a,c
+            sub e
+            ld hl,ray_end
+            cp [hl]
+            jp nc,.edge
+            ld a,b
+            dec a
+            ld e,a
+            ld a,d
+            cp 2
+            jp nc,.column
+            ld a,c
+            ld [qx],a
+            ld a,e
+            jp .check
+        .column:
+            ld a,e
+            ld [qx],a
+            ld a,c
+        .check:
+            push bc
+            push de
+            call probe_row
+            pop de
+            pop bc
+            cp ${pepper.knight_rooms.WATER}
+            jp z,.edge
+            cp 128
+            jp nc,.stone
+            ld hl,ray_len
+            inc [hl]
+            ld a,[ray_dx]
+            add c
+            ld c,a
+            jp .tile
+        .stone:
+            ld a,[run_ember_level]
+            bit 7,a
+            jp z,.edge
+            ld a,[ray_len]
+            or a
+            jp z,.edge
+            push bc
+            ld a,[ray_dx]
+            ld e,a
+            ld a,c
+            sub e
+            ld c,a
+            ld a,[ray_slot]
+            add 3
+            ld l,a
+            ld h,198
+            ld a,[hl+]
+            ld [shot_vx],a
+            ld a,[hl]
+            ld [shot_vy],a
+            ld a,d
+            cp 2
+            ld a,c
+            jp c,.point
+            ld c,b
+            ld b,a
+            ld a,c
+            sub 4
+        .point:
+            ld [shot_x],a
+            ld a,b
+            sub 8
+            ld [shot_y],a
+            ld a,127
+            ld [shot_life],a
+            call add_shot
+            pop bc
+        .edge:
+            ld a,[ray_len]
+            or a
+            jp nz,.extent
+            clr ray_slot
+            ret
+        .extent:
+            ld a,1
+            ld [arm_blast],a
+            ld a,[ray_dx]
+            bit 7,a
+            jp nz,.low
+            ld a,c
+            or a
+            jp nz,.high
+            dec a
+        .high:
+            ld [ray_hi],a
+            ld a,[ray_lo]
+            add 8
+            jp .start
+        .low:
+            ld a,c
+            add 8
+            ld [ray_lo],a
+        .start:
+            ld e,a
+            ld a,[ray_n]
+            or a
+            ret nz
+            ld a,13
+            ld [ray_time],a
+            ld a,e
+            srl a
+            srl a
+            srl a
+            ld c,a
+            ld a,b
+            srl a
+            srl a
+            srl a
+            ld b,a
+            ; The vertical grip is one tile out from his centre. Keep
+            ; the contact line where it was and shift only the drawing.
+            ld a,[ray_dir]
+            cp 2
+            jp c,.aligned
+            ld a,[gun_aimed]
+            bit 7,a
+            jp nz,.west
+            ld a,b
+            cp 31
+            jp nc,.aligned
+            inc b
+            jp .aligned
+        .west:
+            ld a,b
+            cp 2
+            jp c,.aligned
+            dec b
+        .aligned:
+            ld a,b
+            ld [ray_ay],a
+            ; The rail is already clipped to the view. Write contiguous
+            ; pairs directly, computing the map address just once.
+            or a
+            ret z
+            ld a,[ray_len]
+            ld b,a
+            add a
+            ld [ray_n],a
+            ld [ray_dirty],a
+            ld a,[ray_dir]
+            cp 2
+            ld a,[ray_ay]
+            jp nc,.vertical_map
+            swap a
+            rlca
+            ld d,a
+            and 224
+            or c
+            ld e,a
+            ld a,d
+            and 3
+            add 152
+            ld d,a
+            ld hl,ray_list
+            ld c,74
+        .across:
+            ld a,e
+            ld [hl+],a
+            ld a,d
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            ld a,6
+            ld [hl+],a
+            ld a,e
+            sub 32
+            ld [hl+],a
+            ld a,d
+            jp nc,.same
+            dec a
+        .same:
+            ld [hl+],a
+            ld a,c
+            add 4
+            ld [hl+],a
+            ld a,6
+            ld [hl+],a
+            inc e
+            inc c
+            ld a,c
+            cp 77
+            jp c,.again
+            ld c,74
+        .again:
+            dec b
+            jp nz,.across
+            ret
+        .vertical_map:
+            ld e,a
+            ld a,c
+            swap a
+            rlca
+            ld d,a
+            and 224
+            or e
+            ld e,a
+            ld a,d
+            and 3
+            add 152
+            ld d,a
+            ld hl,ray_list
+            ld c,74
+        .down:
+            ld a,e
+            ld [hl+],a
+            ld a,d
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            ld a,6
+            ld [hl+],a
+            ld a,e
+            dec a
+            ld [hl+],a
+            ld a,d
+            ld [hl+],a
+            ld a,c
+            add 4
+            ld [hl+],a
+            ld a,6
+            ld [hl+],a
+            ld a,e
+            add 32
+            ld e,a
+            jp nc,.page
+            inc d
+        .page:
+            inc c
+            ld a,c
+            cp 77
+            jp c,.more
+            ld c,74
+        .more:
+            dec b
+            jp nz,.down
+            ret
+    ")
+}
+
+// Map tile numbers 74..81 in the signed tile set. They are separate
+// from the fists (82 on) and only a gun can use the bow's eight.
+fn paint(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ; BC tile corner, DE tile and attribute. Clip before computing
+        ; the map address, including for an arc above the ceiling.
+        ray_put:
+            ; At V and VI the horizontal core spills into the next row.
+            ; Tile 81 shares the same 40-cell budget as the rest of the path.
+            ld a,d
+            cp 76
+            jp nc,ray_cell
+            ld a,[run_ember_level]
+            and 7
+            sub 5
+            cp 2
+            jp nc,ray_cell
+            push de
+            dec c
+            ld de,0x5106
+            call ray_cell
+            inc c
+            pop de
+        ray_cell:
+            ld a,b
+            or c
+            cp 32
+            ret nc
+            ld a,[ray_due]
+            cp 3
+            ret z
+            ld a,[ray_n]
+            cp $CELLS
+            ret nc
+            inc a
+            ld [ray_n],a
+            ld [ray_dirty],a
+            add a
+            add a
+            add ${LIST%256-4}
+            ld l,a
+            ld h,223
+            ld a,c
+            swap a
+            rlca
+            and 224
+            or b
+            ld [hl+],a
+            ld a,c
+            srl a
+            srl a
+            srl a
+            add 152
+            ld [hl+],a
+            ld [hl],d
+            inc l
+            ld [hl],e
+            ret
+
+        ; Once per displayed frame, including the freeze. The list only
+        ; goes to video memory on first light, a new fork and cleanup.
+        ray_picture:
+            ld a,[ray_due]
+            or a
+            ret nz
+            ld a,[ray_time]
+            dec a
+            jp z,.restore
+            ld [ray_time],a
+            ld b,a
+            ld a,[ray_kind]
+            or a
+            jp nz,.lance
+            ld a,b
+            cp 5
+            jp c,.light
+            ld b,3
+        .light:
+            ld a,[run_ember_level]
+            dec a
+            and 6
+            add a
+            add b
+            jp .ready
+        .lance:
+            ld a,b
+            dec a
+            srl a
+            add 17
+            ld b,a
+            cp 20
+            jp c,.axis
+            ld a,[run_ember_level]
+            dec a
+            and 6
+            add a
+            add b
+            ld b,a
+            ld a,[ray_hot]
+            or a
+            jp z,.axis
+            inc b
+        .axis:
+            ld a,[ray_dir]
+            cp 2
+            ld a,b
+            jp c,.ready
+            add 19
+        .ready:
+            dec a
+            ld [ray_phase],a
+            ld a,[ray_dirty]
+            or a
+            ld a,1
+            jp z,.due
+            inc a
+        .due:
+            ld [ray_due],a
+            clr ray_dirty
+            ret
+
+        ; Re-read the backing map, including any changes while the
+        ; shot was up (a door opening, a crumbling wall, a boss pose).
+        .restore:
+            call lines_gone
+            cp 126
+            ret nc
+            ld a,[ray_n]
+            or a
+            jp z,ray_off
+            ld b,a
+            ld hl,ray_list
+        .cell:
+            ld a,[hl+]
+            ld e,a
+            ld a,[hl+]
+            add 56
+            ld d,a
+            ld a,[de]
+            ld [hl+],a
+            ld a,d
+            add 4
+            ld d,a
+            ld a,[de]
+            ld [hl+],a
+            dec b
+            jp nz,.cell
+            ; Only three colours were borrowed. A full palette reload
+            ; can run past the blank alongside a boss and new sprites.
+            ld a,[worn_bg]
+            bit 6,a
+            jp z,ray_area
+    ")
+    p.addr(0x21,"worn_now",50)
+    code(mut p,"
+            jp ray_fetch
+        ray_area:
+            ld hl,area_palettes
+            ld a,[palette_page]
+            add h
+            ld h,a
+            ld a,[shade_bg]
+            swap a
+            add a
+            add a
+            add 50
+            ld l,a
+        ray_fetch:
+            ld de,ray_colours
+            ld c,6
+    ")
+    p.bank_of("area_palettes")
+    code(mut p,"
+            call fetch
+            ld a,3
+            ld [ray_due],a
+        ray_off:
+            clr ray_time
+            ret
+
+        ray_send:
+            ld a,[0xFF44]
+            cp 148
+            ret nc
+            ld a,[ray_due]
+            ld b,a
+            clr ray_due
+            ld a,b
+            cp 3
+            jp z,ray_back
+            ld a,[ray_phase]
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,ray_art
+            add hl,de
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,20
+            ld [0xFF53],a
+            ld a,160
+            ld [0xFF54],a
+            ld a,7
+            ld [0xFF55],a
+            ld a,178
+            ld [0xFF68],a
+    ")
+    p.load("ray_kind")
+    p.test_a()
+    p.when_else(.Z,{ p =>
+        for c in [0x66u8,0x7E,0xB0,0x7F] { p.io(0x69,c) }
+    },{ p =>
+        for c in [0xFDu8,0x09,0x5F,0x23] { p.io(0x69,c) }
+    })
+    p.io(0x69,0xFF)
+    p.io(0x69,0x7F)
+    code(mut p,"
+            dec b
+            ret z
+            jp ray_cells
+        ray_back:
+            call ray_cells
+            clr ray_n
+            ld a,178
+            ld [0xFF68],a
+            ld hl,ray_colours
+            ld c,105
+    ")
+    for _ in 0..6u64 { p.op([0x2A,0xE2]) }
+    code(mut p,"
+            ret
+
+        ray_cells:
+            ld a,[ray_n]
+            or a
+            ret z
+            call ray_blit
+            ld a,1
+            ld [0xFF4F],a
+            call ray_blit
+            xor a
+            ld [0xFF4F],a
+            ret
+        ray_blit:
+            ld a,$CELLS
+            ld hl,ray_n
+            sub [hl]
+            ld c,a
+            ld b,0
+            ld hl,ray_tiles
+            ld a,[0xFF4F]
+            and 1
+            jp z,.list
+            ld hl,ray_attrs
+        .list:
+            add hl,bc
+            add hl,bc
+            add hl,bc
+    ")
+    // As in fists_paint, two pops and one store per cell and bank.
+    p.op([0xF3])
+    p.addr(0x08,"ray_sp",0)
+    p.addr(0x31,"ray_list",0)
+    p.op([0xE9])
+    for lane in [("ray_tiles",0x73u8),("ray_attrs",0x72)] {
+        p.label(lane.0)
+        for _ in 0..CELLS { p.op([0xE1,0xD1,lane.1]) }
+        p.load("ray_sp")
+        p.op([0x6F])
+        p.load("ray_sp2")
+        p.op([0x67,0xF9,0xFB,0xC9])
+    }
+}
+
+// Drawn by work/art/draw/gun_ray.py
+fn art(mut p: pepper.sm83.Asm) {
+    p.align_page()
+    p.label("ray_art")
+    p.op([0,0,16,0,48,0,227,0,207,0,12,0,0,0,0,0,0,0,8,0,12,0,199,0,243,0,48,0,0,0,0,0,24,0,24,0,48,0,96,0,12,0,12,0,24,0,24,0,24,0,24,0,12,0,12,0,96,0,48,0,24,0,24,0,0,0,16,0,114,12,194,60,20,232,100,152,164,24,32,28,18,12,50,12,38,24,99,28,64,63,14,113,25,32,16,0,0,0,16,0,48,0,227,0,199,8,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,16,0])
+    p.op([64,0,192,64,207,192,255,143,191,63,63,48,48,0,0,0,2,0,3,2,243,3,255,241,253,252,252,12,12,0,0,0,120,48,240,96,30,12,30,12,60,24,60,24,60,24,60,24,60,24,60,24,60,24,60,24,30,12,30,12,240,96,120,48,0,0,16,0,126,12,254,60,252,232,252,152,188,24,60,28,30,12,62,12,62,24,127,28,127,63,127,113,57,32,16,0,64,0,192,64,207,192,255,143,191,63,63,56,48,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,192,64])
+    p.op([1,0,3,1,63,3,255,62,254,252,252,192,192,0,0,0,128,0,192,128,252,192,255,124,127,63,63,3,3,0,0,0,30,12,30,12,60,24,60,24,60,24,60,24,120,48,240,96,240,96,120,48,60,24,60,24,60,24,60,24,30,12,30,12,0,0,16,0,126,12,254,60,252,232,252,152,188,24,60,28,30,12,62,12,62,24,127,28,127,63,127,113,57,32,16,0,1,0,3,1,63,11,255,62,254,254,252,220,200,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,3,1])
+    p.op([4,0,12,4,252,12,255,248,251,243,243,3,3,0,0,0,32,0,48,32,63,48,255,31,223,207,207,192,192,0,0,0,60,24,60,24,60,24,60,24,120,48,240,96,30,12,30,12,30,12,30,12,240,96,120,48,60,24,60,24,60,24,60,24,0,0,16,0,126,12,254,60,252,232,252,152,188,24,60,28,30,12,62,12,62,24,127,28,127,63,127,113,57,32,16,0,4,0,12,12,252,28,255,254,255,255,255,63,31,28,8,8,0,0,0,0,0,0,0,0,0,0,0,0,4,0,12,4])
+    p.op([199,0,40,199,16,239,231,24,207,48,16,239,40,199,199,0,227,0,20,227,8,247,231,24,243,12,8,247,20,227,227,0,153,102,153,102,82,44,36,24,74,52,153,102,153,102,153,102,153,102,153,102,153,102,74,52,36,24,82,44,153,102,153,102,16,0,112,8,194,60,2,252,4,248,68,184,64,60,0,56,32,28,98,28,67,60,192,63,128,127,6,121,10,16,16,0,199,0,40,199,16,239,231,24,195,60,16,239,40,199,199,0,0,0,0,0,0,0,0,0,0,0,0,0,199,0,40,199])
+    p.op([31,0,188,31,124,191,255,96,255,192,195,191,163,31,31,0,248,0,61,248,62,253,255,6,255,3,195,253,197,248,248,0,94,44,60,24,122,52,249,102,249,102,249,102,159,102,159,102,159,102,159,102,249,102,249,102,249,102,122,52,60,24,94,44,16,0,120,8,254,60,254,252,252,248,252,184,124,60,56,56,60,28,126,28,127,60,255,63,255,127,127,121,26,16,16,0,31,0,188,31,124,191,255,124,255,254,223,191,171,31,31,0,0,0,0,0,0,0,0,0,0,0,0,0,31,0,188,31])
+    p.op([124,0,242,124,241,254,255,129,255,3,15,254,142,124,124,0,62,0,79,62,143,127,255,129,255,192,240,127,113,62,62,0,122,52,249,102,249,102,249,102,159,102,159,102,94,44,60,24,60,24,94,44,159,102,159,102,249,102,249,102,249,102,122,52,16,0,120,8,254,60,254,252,252,248,252,184,124,60,56,56,60,28,126,28,127,60,255,63,255,127,127,121,26,16,16,0,124,0,250,124,253,254,255,191,255,127,63,254,158,124,124,8,0,0,0,0,0,0,0,0,0,0,0,0,124,0,242,124])
+    p.op([241,0,203,241,199,251,255,6,255,12,60,251,58,241,241,0,143,0,211,143,227,223,255,96,255,48,60,223,92,143,143,0,249,102,249,102,159,102,159,102,94,44,60,24,122,52,249,102,249,102,122,52,60,24,94,44,159,102,159,102,249,102,249,102,16,0,120,8,254,60,254,252,252,248,252,184,124,60,56,56,60,28,126,28,127,60,255,63,255,127,127,121,26,16,16,0,249,8,223,253,255,255,255,127,255,255,127,255,62,255,253,28,0,0,0,0,0,0,0,0,0,0,0,0,241,0,203,241])
+    p.op([0,255,0,255,0,255,16,239,32,207,195,12,12,0,0,0,0,255,0,255,0,255,8,247,4,243,195,48,48,0,0,0,28,0,28,0,28,0,28,0,28,0,28,0,28,0,28,0,56,0,56,0,56,0,56,0,56,0,56,0,56,0,56,0,16,0,96,16,129,126,1,254,2,252,2,252,66,188,68,56,32,30,65,62,65,62,128,127,128,127,0,63,6,57,2,16,195,60,0,255,0,255,0,255,0,255,0,255,32,207,195,12,0,0,0,0,0,0,0,0,16,0,32,16,195,48,12,243])
+    p.op([207,255,255,255,255,255,191,255,127,191,176,63,15,48,48,0,243,255,255,255,255,255,253,255,254,253,13,252,240,12,12,0,8,28,8,28,8,28,8,28,8,28,8,28,8,28,8,28,16,56,16,56,16,56,16,56,16,56,16,56,16,56,16,56,16,0,112,16,255,126,255,254,254,252,254,252,254,188,124,56,62,30,127,62,127,62,255,127,255,127,63,63,63,57,18,16,124,207,204,255,223,255,255,255,255,255,191,255,127,191,188,63,0,0,0,0,0,0,64,0,128,64,15,192,112,207,192,255])
+    p.op([63,255,255,255,255,255,254,255,253,254,194,252,60,192,192,0,252,255,255,255,255,255,127,255,191,127,67,63,60,3,3,0,8,28,8,28,8,28,8,28,8,28,8,28,8,28,8,28,16,56,16,56,16,56,16,56,16,56,16,56,16,56,16,56,16,0,112,16,255,126,255,254,254,252,254,252,254,188,124,56,62,30,127,62,127,62,255,127,255,127,63,63,63,57,18,16,205,63,31,255,63,255,255,255,255,255,255,255,255,254,222,252,0,0,0,0,0,0,1,0,2,1,60,3,193,63,3,255])
+    p.op([252,255,255,255,255,255,251,255,247,251,11,243,240,3,3,0,63,255,255,255,255,255,223,255,239,223,208,207,15,192,192,0,8,28,8,28,8,28,8,28,8,28,8,28,8,28,8,28,16,56,16,56,16,56,16,56,16,56,16,56,16,56,16,56,16,0,112,16,255,126,255,254,254,252,254,252,254,188,124,56,62,30,127,62,127,62,255,127,255,127,63,63,63,57,18,16,15,252,28,255,254,255,255,255,255,255,255,255,255,255,31,255,0,0,0,0,0,0,4,0,8,4,240,12,7,252,12,255])
+    p.op([32,16,195,48,12,243,0,255,0,255,16,239,32,207,195,12,4,8,195,12,48,207,0,255,0,255,8,247,4,243,195,48,62,0,31,0,62,0,124,0,62,0,31,0,124,0,62,0,124,0,248,0,124,0,62,0,124,0,248,0,62,0,124,0,96,16,136,112,0,254,1,254,3,252,130,124,2,124,66,56,66,56,129,126,128,127,0,255,0,255,1,62,4,26,10,16,32,28,195,60,0,255,0,255,0,255,0,255,32,223,195,12,0,0,0,0,0,0,0,0,0,0,16,0,32,16,195,48])
+    p.op([79,192,240,207,207,255,255,255,191,255,63,255,112,191,128,63,242,3,15,243,243,255,255,255,253,255,252,255,14,253,1,252,28,62,56,124,28,62,14,31,56,124,28,62,28,62,14,31,56,124,28,62,56,124,112,248,28,62,56,124,56,124,112,248,112,16,248,112,254,254,255,254,255,252,254,124,126,124,122,56,122,56,255,126,255,127,255,255,255,255,63,62,30,26,26,16,79,204,252,223,255,255,255,255,255,255,127,255,126,191,156,63,0,0,0,0,0,0,0,0,64,0,128,64,79,192,240,207])
+    p.op([61,3,195,63,63,255,255,255,254,255,252,255,193,254,2,252,188,192,195,252,252,255,255,255,127,255,63,255,131,127,64,63,28,62,14,31,56,124,28,62,28,62,14,31,28,62,56,124,56,124,112,248,28,62,56,124,56,124,112,248,56,124,28,62,112,16,248,112,254,254,255,254,255,252,254,124,126,124,122,56,122,56,255,126,255,127,255,255,255,255,63,62,30,26,26,16,61,15,223,63,63,255,255,255,255,255,255,255,255,254,30,252,0,0,0,0,0,0,0,0,1,0,2,1,61,3,195,63])
+    p.op([244,12,15,252,252,255,255,255,251,255,243,255,7,251,8,243,47,48,240,63,63,255,255,255,223,255,207,255,224,223,16,207,56,124,28,62,28,62,14,31,28,62,56,124,28,62,14,31,28,62,56,124,56,124,112,248,56,124,28,62,56,124,112,248,112,16,248,112,254,254,255,254,255,252,254,124,126,124,122,56,122,56,255,126,255,127,255,255,255,255,63,62,30,26,26,16,252,12,31,252,254,255,255,255,255,255,255,255,63,255,28,255,0,0,0,0,0,0,0,0,4,0,8,4,244,12,15,252])
+    p.op([0,0,0,0,0,0,0,0,96,0,224,0,192,0,0,0,224,0,192,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,96,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0])
+    p.op([104,16,144,96,80,32,64,0,0,0,0,0,0,0,0,0,0,0,2,0,3,0,7,0,4,3,2,1,3,0,1,0,0,0,0,1,130,65,19,224,32,192,32,192,0,128,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,0,0,0,0,0,0,0,0,16,32,64,48,96,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0])
+    p.op([84,56,96,16,32,0,0,0,0,0,0,0,0,0,0,0,6,1,4,3,2,1,1,0,1,0,0,0,0,0,0,0,69,248,232,240,88,224,16,224,128,64,128,0,0,0,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,0,0,0,0,0,0,64,0,112,8,242,28,188,120,0,0,0,0,32,0,52,24,120,56,58,16,35,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,192,32,129,113,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([255,255,227,28,28,0,0,0,0,0,0,0,0,0,0,0,255,255,254,1,1,0,0,0,0,0,0,0,0,0,0,0,255,255,63,192,192,0,0,0,0,0,0,0,0,0,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,0,0,0,0,0,0,0,0,28,0,227,28,255,255,0,0,0,0,0,0,0,0,0,0,1,0,254,1,255,255,0,0,0,0,0,0,0,0,0,0,192,0,63,192,255,255,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([255,255,31,224,224,0,0,0,0,0,0,0,0,0,0,0,255,255,241,14,14,0,0,0,0,0,0,0,0,0,0,0,255,255,255,0,0,0,0,0,0,0,0,0,0,0,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,31,224,255,255,0,0,0,0,0,0,0,0,0,0,14,0,241,14,255,255,0,0,0,0,0,0,0,0,0,0,0,0,255,0,255,255,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([255,255,255,0,0,0,0,0,0,0,0,0,0,0,0,0,255,255,143,112,112,0,0,0,0,0,0,0,0,0,0,0,255,255,248,7,7,0,0,0,0,0,0,0,0,0,0,0,176,126,22,56,31,56,13,24,12,28,4,8,4,8,4,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,255,255,0,0,0,0,0,0,0,0,0,0,112,0,143,112,255,255,0,0,0,0,0,0,0,0,0,0,7,0,248,7,255,255,32,0,32,16,32,16,48,56,176,24,248,28,104,28,13,126])
+    p.op([255,255,3,255,252,3,3,0,0,0,0,0,0,0,0,0,255,255,128,255,127,128,128,0,0,0,0,0,0,0,0,0,255,255,56,255,199,56,56,0,0,0,0,0,0,0,0,0,176,126,22,56,31,56,13,24,12,28,4,8,4,8,4,0,0,0,0,0,0,0,0,0,3,0,252,3,3,255,255,255,0,0,0,0,0,0,0,0,128,0,127,128,128,255,255,255,0,0,0,0,0,0,0,0,56,0,199,56,56,255,255,255,32,0,32,16,32,16,48,56,176,24,248,28,104,28,13,126])
+    p.op([255,255,227,28,28,0,0,0,0,0,0,0,0,0,0,0,255,255,254,1,1,0,0,0,0,0,0,0,0,0,0,0,255,255,63,192,192,0,0,0,0,0,0,0,0,0,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,0,0,0,0,0,0,0,0,28,0,227,28,255,255,0,0,0,0,0,0,0,0,0,0,1,0,254,1,255,255,0,0,0,0,0,0,0,0,0,0,192,0,63,192,255,255,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([255,255,224,255,31,224,224,0,0,0,0,0,0,0,0,0,255,255,14,255,241,14,14,0,0,0,0,0,0,0,0,0,255,255,0,255,255,0,0,0,0,0,0,0,0,0,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,0,0,0,0,0,0,224,0,31,224,224,255,255,255,0,0,0,0,0,0,0,0,14,0,241,14,14,255,255,255,0,0,0,0,0,0,0,0,0,0,255,0,0,255,255,255,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([255,255,0,255,255,0,0,0,0,0,0,0,0,0,0,0,255,255,112,255,143,112,112,0,0,0,0,0,0,0,0,0,255,255,7,255,248,7,7,0,0,0,0,0,0,0,0,0,176,126,22,56,31,56,13,24,12,28,4,8,4,8,4,0,0,0,0,0,0,0,0,0,0,0,255,0,0,255,255,255,0,0,0,0,0,0,0,0,112,0,143,112,112,255,255,255,0,0,0,0,0,0,0,0,7,0,248,7,7,255,255,255,32,0,32,16,32,16,48,56,176,24,248,28,104,28,13,126])
+    p.op([255,255,255,255,3,255,252,3,3,0,0,0,0,0,0,0,255,255,255,255,128,255,127,128,128,0,0,0,0,0,0,0,255,255,255,255,56,255,199,56,56,0,0,0,0,0,0,0,176,126,22,56,31,56,13,24,12,28,4,8,4,8,4,0,0,0,0,0,0,0,3,0,252,3,3,255,255,255,255,255,0,0,0,0,0,0,128,0,127,128,128,255,255,255,255,255,0,0,0,0,0,0,56,0,199,56,56,255,255,255,255,255,32,0,32,16,32,16,48,56,176,24,248,28,104,28,13,126])
+    p.op([255,255,28,255,227,28,28,0,0,0,0,0,0,0,0,0,119,159,57,207,220,39,14,19,7,9,0,0,0,0,0,0,255,255,192,255,63,192,192,0,0,128,0,0,0,0,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,0,0,0,0,14,19,23,9,227,28,29,254,254,255,0,0,0,0,0,0,0,0,1,128,190,193,193,127,239,63,0,0,0,0,0,0,0,0,192,0,63,192,192,255,255,255,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([255,255,255,255,224,255,31,224,224,0,0,0,0,0,0,0,238,243,247,249,11,252,241,14,14,1,0,0,0,0,0,0,255,255,127,255,128,255,223,96,224,48,112,152,0,0,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,0,0,3,4,225,2,30,225,224,255,255,255,255,255,0,0,0,0,128,192,206,96,225,62,118,159,187,207,221,231,0,0,0,0,0,0,0,0,255,0,0,255,255,255,255,255,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([255,255,255,255,255,255,0,255,255,0,0,0,0,128,0,0,253,254,254,255,255,255,112,255,143,112,112,0,0,0,0,0,223,127,239,63,119,159,59,207,220,39,14,19,7,9,0,0,176,126,22,56,31,56,13,24,12,28,4,8,4,8,4,0,0,0,0,1,0,0,255,0,0,255,255,255,255,255,255,255,0,0,224,48,112,152,187,76,92,231,238,243,247,249,251,252,0,0,0,0,7,0,248,7,7,255,255,255,127,255,191,255,32,0,32,16,32,16,48,56,176,24,248,28,104,28,13,126])
+    p.op([255,255,255,255,255,255,127,255,131,255,220,99,227,48,112,152,255,255,255,255,255,255,255,255,128,255,127,128,128,0,0,0,187,207,221,231,238,243,247,249,59,252,197,58,56,1,0,0,176,126,22,56,31,56,13,24,12,28,4,8,4,8,4,0,0,0,3,0,252,3,3,255,255,255,255,255,255,255,255,255,56,76,156,38,110,147,135,249,251,252,253,254,254,255,255,255,0,0,56,0,199,56,56,255,191,255,223,127,239,63,119,159,32,0,32,16,32,16,48,56,176,24,248,28,104,28,13,126])
+    p.op([127,255,191,255,220,127,227,60,116,152,56,76,0,0,0,0,119,159,187,207,29,231,238,19,7,9,3,4,0,0,0,0,247,249,251,252,193,254,62,193,64,128,128,192,0,0,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,0,0,28,38,14,19,231,25,27,252,253,254,254,255,0,0,0,0,1,2,0,1,126,129,129,255,223,127,239,63,0,0,0,0,192,96,224,48,119,152,184,207,221,231,238,243,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([239,63,119,159,187,207,220,231,14,243,231,9,3,4,0,0,238,243,247,249,251,252,13,254,240,15,14,128,128,192,0,0,254,255,127,255,191,255,192,127,239,48,112,152,56,76,0,0,144,126,62,56,31,56,29,28,12,24,4,8,4,0,0,0,0,0,7,9,227,4,29,226,224,255,127,255,191,255,223,127,0,0,0,128,142,192,209,110,238,63,119,159,187,207,221,231,0,0,112,152,56,76,221,38,14,243,247,249,251,252,253,254,0,0,32,0,32,16,48,24,184,56,248,28,124,28,9,126])
+    p.op([221,231,238,243,247,249,251,252,1,254,254,1,0,128,128,192,253,254,254,255,127,255,191,255,208,127,239,48,112,152,56,76,223,127,239,63,119,159,187,207,29,231,238,19,7,9,3,4,176,126,22,56,31,56,13,24,12,28,4,8,4,8,4,0,1,2,0,1,127,128,128,255,223,127,239,63,119,159,187,207,192,96,224,48,119,152,56,207,221,231,238,243,247,249,251,252,28,38,14,19,247,9,3,252,253,254,254,255,127,255,191,255,32,0,32,16,32,16,48,56,176,24,248,28,104,28,13,126])
+    p.op([251,252,253,254,254,255,127,255,191,255,223,127,224,63,119,152,191,255,223,127,239,63,119,159,187,207,221,231,14,243,247,9,187,207,221,231,238,243,247,249,251,252,253,254,0,255,127,128,176,126,22,56,31,56,13,24,12,28,4,8,4,8,4,0,191,192,192,127,239,63,119,159,187,207,221,231,238,243,247,249,187,76,28,231,238,243,247,249,251,252,253,254,254,255,127,255,251,4,1,254,254,255,127,255,191,255,223,127,239,63,119,159,32,0,32,16,32,16,48,56,176,24,248,28,104,28,13,126])
+    p.op([6,0,14,0,12,0,0,0,0,0,0,0,0,0,0,0,192,0,192,0,128,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,3,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0])
+    p.op([64,0,176,64,128,96,96,128,128,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,24,0,118,8,51,12,32,30,0,60,12,16,16,0,0,0,0,0,48,0,16,96,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,2,12,8,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0])
+    p.op([0,0,192,0,96,128,128,192,0,128,128,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,192,0,160,64,24,224,76,240,224,248,64,240,48,192,96,128,128,0,0,0,128,0,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,3,0,14,1,7,1,7,3,1,7,1,2,2,0,0,0,0,0,8,0,62,8,28,28,12,24,16,0,7,0,3,0,3,0,2,1,0,3,0,1,0,0,0,0,0,0,1,1,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([192,128,192,128,192,128,160,192,160,192,160,192,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,160,192,160,192,160,192,192,128,192,128,192,128,192,128,192,128,192,128,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,3,1,3,1,3,1,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,3,1,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([160,192,160,192,160,192,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,160,192,160,192,160,192,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,160,192,160,192,160,192,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,160,192,160,192,160,192,128,0,0,128,128,224,224,248,56,254,127,136,96,128,48,0,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,5,3,5,3,5,3,12,0,6,1,254,17,28,127,7,31,1,7,0,1,1,0])
+    p.op([160,192,160,192,160,192,160,192,160,192,160,192,208,224,208,224,208,224,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,208,224,208,224,208,224,160,192,160,192,160,192,128,0,0,128,128,224,224,248,56,254,127,136,96,128,48,0,5,3,5,3,5,3,5,3,5,3,5,3,11,7,11,7,11,7,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,11,7,11,7,11,7,5,3,5,3,5,3,12,0,6,1,254,17,28,127,7,31,1,7,0,1,1,0])
+    p.op([192,128,192,128,192,128,160,192,160,192,160,192,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,192,128,160,192,160,192,160,192,192,128,192,128,192,128,192,128,192,128,192,128,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,3,1,3,1,3,1,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,3,1,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,3,1,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([208,224,208,224,208,224,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,208,224,208,224,208,224,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,11,7,11,7,11,7,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,11,7,11,7,11,7,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,208,224,208,224,208,224,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,160,192,208,224,208,224,208,224,128,0,0,128,128,224,224,248,56,254,127,136,96,128,48,0,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,11,7,11,7,11,7,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,5,3,11,7,11,7,11,7,12,0,6,1,254,17,28,127,7,31,1,7,0,1,1,0])
+    p.op([208,224,208,224,208,224,208,224,208,224,208,224,232,240,232,240,232,240,208,224,208,224,208,224,208,224,208,224,208,224,208,224,208,224,208,224,232,240,232,240,232,240,208,224,208,224,208,224,128,0,0,128,128,224,224,248,56,254,127,136,96,128,48,0,11,7,11,7,11,7,11,7,11,7,11,7,23,15,23,15,23,15,11,7,11,7,11,7,11,7,11,7,11,7,11,7,11,7,11,7,23,15,23,15,23,15,11,7,11,7,11,7,12,0,6,1,254,17,28,127,7,31,1,7,0,1,1,0])
+    p.op([160,192,160,192,160,192,208,224,208,224,208,224,160,192,160,192,32,192,160,64,192,32,224,144,112,200,184,224,152,240,200,248,208,232,208,224,160,192,160,192,160,192,160,192,160,192,160,192,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,5,3,5,3,5,3,11,23,19,15,27,7,29,19,14,25,7,12,3,6,5,3,4,3,5,3,5,3,5,3,11,7,11,7,11,7,5,3,5,3,5,3,5,3,5,3,5,3,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([232,240,232,240,232,240,208,224,208,224,208,224,208,224,208,224,208,224,208,224,208,224,80,224,168,112,200,48,232,144,112,200,184,228,220,240,204,248,212,236,208,228,208,224,208,224,208,224,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,23,15,23,15,23,15,11,7,11,7,11,39,43,23,51,15,59,39,29,51,14,25,7,12,19,14,21,15,22,15,11,7,11,7,11,7,11,7,11,7,11,7,11,7,11,7,11,7,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([232,242,232,240,232,240,232,240,232,240,232,240,232,240,232,240,232,240,244,248,244,248,244,248,232,240,232,240,104,240,168,112,200,48,232,144,112,200,184,228,220,242,238,248,246,252,242,254,128,0,0,128,128,224,224,248,56,254,127,136,96,128,48,0,23,15,23,15,23,15,23,15,23,15,23,15,23,15,23,79,87,47,111,31,119,79,59,103,29,51,14,25,23,12,19,14,21,15,22,15,23,15,23,15,23,15,47,31,47,31,47,31,12,0,6,1,254,17,28,127,7,31,1,7,0,1,1,0])
+    p.op([238,249,247,252,243,254,245,251,244,249,244,248,250,252,250,252,250,252,244,248,244,248,244,248,244,248,244,248,244,248,244,248,244,248,116,248,186,124,218,60,234,156,116,200,184,228,220,242,128,0,0,128,128,224,224,248,56,254,127,136,96,128,48,0,47,31,47,31,47,31,47,31,47,31,47,31,95,63,95,63,95,63,47,159,175,95,207,63,239,159,119,207,59,103,29,51,46,25,39,28,91,62,93,63,94,63,47,31,47,31,47,31,12,0,6,1,254,17,28,127,7,31,1,7,0,1,1,0])
+    p.op([112,200,184,228,220,240,236,248,228,252,232,244,208,224,208,224,80,224,144,96,208,32,224,144,112,200,184,228,220,240,236,248,228,252,232,244,208,224,208,224,80,224,144,96,208,32,224,144,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,11,7,11,7,11,39,39,31,55,15,59,39,29,51,14,25,7,12,11,6,9,7,10,7,11,7,11,7,11,39,39,31,55,15,59,39,29,51,14,25,7,12,11,6,9,7,10,7,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([180,120,212,56,228,152,112,200,184,228,220,242,238,248,230,252,234,246,232,242,232,240,104,240,180,120,212,56,228,152,112,200,184,228,220,242,238,248,230,252,234,246,232,242,232,240,104,240,128,0,0,128,64,224,240,248,120,252,126,144,96,128,48,0,43,30,45,31,46,31,23,15,23,79,87,47,103,31,119,79,59,103,29,51,14,25,23,12,43,30,45,31,46,31,23,15,23,79,87,47,103,31,119,79,59,103,29,51,14,25,23,12,12,0,6,1,126,9,30,63,15,31,2,7,0,1,1,0])
+    p.op([245,251,244,249,116,248,180,120,212,56,228,152,116,200,184,228,220,242,238,249,247,252,251,254,245,251,244,249,116,248,180,120,212,56,228,152,116,200,184,228,220,242,238,249,247,252,251,254,128,0,0,128,128,224,224,248,56,254,127,136,96,128,48,0,29,51,46,25,39,28,43,30,45,31,46,31,47,159,175,95,207,63,239,159,119,207,59,103,29,51,46,25,39,28,43,30,45,31,46,31,47,159,175,95,207,63,239,159,119,207,59,103,12,0,6,1,254,17,28,127,7,31,1,7,0,1,1,0])
+    p.op([238,249,247,252,251,254,253,255,252,255,125,254,189,126,221,62,237,158,117,206,185,230,221,242,238,249,247,252,251,254,253,255,252,255,125,254,189,126,221,62,237,158,117,206,185,230,221,242,128,0,0,128,128,224,224,248,56,254,127,136,96,128,48,0,239,159,119,207,187,103,157,115,174,121,183,124,187,126,189,127,190,127,63,255,191,127,223,63,239,159,119,207,187,103,157,115,174,121,183,124,187,126,189,127,190,127,63,255,191,127,223,63,12,0,6,1,254,17,28,127,7,31,1,7,0,1,1,0])
+}
+
+pub const COIL: str = """
+    ................ ................ ................ ................ ................1............... ............33333333............ ............33333333............ ...........1111111111...........
+    ................ ................ ................ ................ ................1............... .............333333............. ............13333331............ .......111122222222221111.......
+    ................ ................ ................ ................ ...............11............... .............333333............. .........11123333332111......... .....1122223333333333222211.....
+    ................ ................ ................ ....1......1.... ..............2222.............. ..........111333333111.......... .......112223333333322211....... ....122333322222222223333221....
+    ................ ................ ......1111...... ...12......21... .............222222............. .........12223333332221......... ......12233323333332333221...... ...12232222..........22223221...
+    ........1....... ................ .....122221..... ..122......221.. ............222332221........... ........1223333333333221........ .....1223222.333333.2223221..... ................................
+    ........1....... ................ ....12233221.... ..123......321.. ........13333333333333311....... .......122333333333333221....... ....12232....333333....23221.... ................................
+    ........1....... ......1111...... ...1223223221... .1232......2321. .....11113333333333333311111.... .......1233..333333..3321....... ....1232.....333333.....2321.... ................................
+    .......111...... .....122221..... ...1232..2321... .1232......2321. ........11122333333221111....... .......1233...3333...3321....... ....1232......3333......2321.... ................................
+    .......133...... ....12233221.... ..1232....2321.. .1232......2321. ...........2223333222........... .......122333.3333.333221....... ....12232.....3333.....23221.... ................................
+    .......133...... ...1223333221... ..1232....2321.. .1232......2321. ............22233222............ ........1223333333333221........ .....1223222..3333..2223221..... ................................
+    ......2233...... ...1233..3321... ..1232....2321.. 1232........2321 .............222222............. .........12223333332221......... ......12233322333322333221...... ...12232222..........22223221...
+    .....222332..... ...1233..3321..3 .1232......23213 1232........2321 ..............2222.............. ..........111233332111.......... .......112223333333322211....... ....122333322222222223333221....
+    ....22233322.... ..1233..33333333 .1232...33333333 1232........2321 ...............11............... .............133331............. .........11122333322111......... .....1122223333333333222211.....
+    ...2223333222... 3333333333333333 3333333333333333 1232........2321 ................1............... ..............3333.............. ............11333311............ .......111122222222221111.......
+    ..122333333221.. 3333333333333333 3333333333333333 1232........2321 ................1............... ..............3333.............. ..............3333.............. ...........1111111111...........
+    1112233333322111 3333333333333333 3333333333333333 1232........2321 ................................ ................................ ................................ ................................
+    ...2223333222... 3333333333333333 3333333333333333 1232........2321 ................................ ................................ ................................ ................................
+    ....22233322.... ..1233..33333333 .1232...33333333 1232........2321 ................................ ................................ ................................ ................................
+    .....222332..... ...1233..3321..3 .1232......23213 1232........2321 ................................ ................................ ................................ ................................
+    ......22331..... ...1233..3321... ..1232....2321.. 1232........2321 ................................ ................................ ................................ ................................
+    .......133...... ...1223333221... ..1232....2321.. .1232......2321. ................................ ................................ ................................ ................................
+    .......133...... ....12233221.... ..1232....2321.. .1232......2321. ................................ ................................ ................................ ................................
+    .......111...... .....122221..... ...1232..2321... .1232......2321. ................................ ................................ ................................ ................................
+    .......111...... ......1111...... ...1223223221... .1232......2321. ................................ ................................ ................................ ................................
+    ........1....... ................ ....12233221.... ..123......321.. ................................ ................................ ................................ ................................
+    ........1....... ................ .....122221..... ..122......221.. ................................ ................................ ................................ ................................
+    ........1....... ................ ......1111...... ...12......21... ................................ ................................ ................................ ................................
+    ................ ................ ................ ....1......1.... ................................ ................................ ................................ ................................
+    ................ ................ ................ ................ ................................ ................................ ................................ ................................
+    ................ ................ ................ ................ ................................ ................................ ................................ ................................
+    ................ ................ ................ ................ ................................ ................................ ................................ ................................
+    """
+pub const BOLTS: str = """
+    ........ ..1331.. ........ .1331... ........ 13311221 ........ .121331. ........ 22333332 ........ 23333321 ........ 12333322 ........ 23333221 ........ ........
+    ........ ..1331.. ........ 1331.... ........ 13311221 ........ ..1331.. .....1.. 22333332 .1...... 3333321. ........ 12333322 ........ 3333221. ........ ........
+    ........ ..1331.. ........ ...1331. ........ 12211331 ........ .133121. ....12.. 22333332 12...... 12233333 .....1.. 12333322 .1...... .1233332 ........ ........
+    ........ ..1331.. ........ ...1331. ........ 12211331 ........ 13311221 111122.. 22333332 22..1111 12233333 ....12.. 12333322 12...... .1233332 ...2.... .3......
+    .....1.. .1331... .1...... ..1331.. 1111...1 .121331. ...11111 13311221 22222311 23333321 23112222 22333332 111123.. 23333221 23..1111 12333322 ..322... ........
+    ....13.. 1331.... 13...... ..1331.. 33221.13 ..1331.. 1.133322 13311221 22223322 3333321. 33222222 22333332 22223311 3333221. 33112222 12333322 .2232... ........
+    111133.. ...1331. 33..1111 ..1331.. 33222133 .133121. 21333322 12211331 33333322 12233333 33223333 22333332 33333322 .1233332 33223333 12333322 ..2322.. ........
+    33333111 ...1331. 31113333 ..1331.. 11111331 13311221 13311111 12211331 33333333 12233333 33333333 22333332 33333333 .1233332 33333333 12333322 ..22322. .....3..
+    33331.33 ..1331.. 1.333333 .1331... 11113311 13311221 33111111 .121331. 33333333 22333332 33333333 23333321 33333233 12333322 32333333 23333221 ..22232. ........
+    1111..33 ..1331.. ..331111 1331.... 22333122 13311221 31222233 ..1331.. 33333233 22333332 32333333 3333321. 33332233 12333322 22333333 3333221. ..332322 ........
+    ......11 ..1331.. ..11.... ...1331. 22331.12 12211331 1.122233 .133121. 33332133 22333332 21333333 12233333 22222133 12333322 21332222 .1233332 .223333. ........
+    ........ ..1331.. ........ ...1331. 1111...1 12211331 ...11111 13311221 22221.33 22333332 1.332222 12233333 22221.22 12333322 1.222222 .1233332 ..22322. ...3....
+    ........ .1331... ........ ..1331.. ........ .121331. ........ 13311221 1111..22 23333321 ..221111 22333332 1111..22 23333221 ..221111 12333322 ...2322. ........
+    ........ 1331.... ........ ..1331.. ........ ..1331.. ........ 13311221 ......11 3333321. ..11.... 22333332 ......11 3333221. ..11.... 12333322 ....2322 ........
+    ........ ...1331. ........ ..1331.. ........ .133121. ........ 12211331 ........ 12233333 ........ 22333332 ........ .1233332 ........ 12333322 ....2232 ........
+    ........ ...1331. ........ ..1331.. ........ 13311221 ........ 12211331 ........ 12233333 ........ 22333332 ........ .1233332 ........ 12333322 .....223 ........
+    """
+fn held(mut p: pepper.sm83.Asm) {
+    let bank = p.rom.len() / pepper.sm83.BANK_SIZE
+    p.data("ray_pose_0",[244,253,0,3,244,5,2,3,244,13,4,3])
+    p.data("ray_pose_1",[228,254,0,3,228,6,2,3,244,254,4,3,244,6,6,3])
+    p.data("ray_pose_2",[13,251,0,67,13,3,2,67,253,251,4,67,253,3,6,67])
+    p.data("ray_pose_3",[244,253,0,3,244,5,2,3,244,13,4,3,244,21,6,3])
+    p.data("ray_pose_4",[244,253,0,3,244,5,2,3,244,13,4,4,244,21,6,4])
+    p.data("ray_pose_5",[228,254,0,4,228,6,2,4,244,254,4,3,244,6,6,3])
+    p.data("ray_pose_6",[13,251,0,68,13,3,2,68,253,251,4,67,253,3,6,67])
+    p.data("ray_pose_7",[244,253,0,4,244,5,2,4,244,13,4,4,244,21,6,4])
+    p.data("ray_pose_8",[228,254,0,4,228,6,2,4,244,254,4,4,244,6,6,4])
+    p.data("ray_pose_9",[13,251,0,68,13,3,2,68,253,251,4,68,253,3,6,68])
+    p.data("ray_pose_10",[249,253,0,3,249,5,2,4,249,13,4,4,249,21,6,4])
+    p.data("ray_pose_11",[228,254,0,4,228,6,2,4,244,254,4,3,244,6,6,4])
+    p.data("ray_pose_12",[253,251,0,4,253,3,2,3,13,251,4,4,13,3,6,4])
+    p.data("ray_pose_13",[249,253,0,3,249,5,2,4,249,13,4,3,249,21,6,3])
+    p.data("ray_pose_14",[228,254,0,3,228,6,2,3,244,254,4,3,244,6,6,4])
+    p.data("ray_pose_15",[253,251,0,4,253,3,2,3,13,251,4,3,13,3,6,3])
+    p.data("ray_pose_16",[249,253,0,3,249,5,2,3,249,13,4,3,249,21,6,3])
+    p.data("ray_pose_17",[253,251,0,3,253,3,2,3,13,251,4,3,13,3,6,3])
+    while p.rom.len()%16 != 0 { p.op([0]) }
+    p.data("ray_frame_106",[32,31,87,56,168,112,223,96,223,103,111,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,255,118,89,54,41,22,41,22,73,54,137,118,31,224,96,128,192,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,255,252,255,255,0,255,0,255,252,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,255,255,31,224,224,0,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_107",[63,31,127,56,248,112,255,96,255,103,127,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,255,118,89,54,41,22,41,22,73,54,137,118,31,224,96,128,192,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,255,3,255,255,255,255,3,255,3,255,253,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,128,224,128,255,255,159,224,224,128,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_108",[0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0,1,0,1,0,3,1,3,1,3,1,3,1,3,1,3,1,192,128,192,128,192,128,192,128,192,128,160,192,160,192,160,192,128,224,128,224,144,224,144,224,144,224,144,224,144,224,144,224,7,0,6,3,6,3,7,0,7,3,14,7,31,6,30,12,94,140,95,140,94,141,63,197,89,231,166,127,95,56,57,0,248,0,8,240,8,240,248,0,8,240,196,56,38,24,18,12,18,12,82,140,178,204,118,200,164,88,152,96,208,224,200,48])
+    p.data("ray_frame_109",[19,12,11,7,25,6,37,26,110,19,77,51,74,49,72,48,72,48,100,24,35,28,16,15,31,0,16,15,16,15,31,0,156,0,250,28,101,254,154,231,252,163,122,177,250,49,122,49,120,48,248,96,112,224,224,192,224,0,96,192,96,192,224,0,9,7,9,7,9,7,9,7,9,7,9,7,1,7,1,7,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,192,128,192,128,192,128,192,128,192,128,192,128,128,0,128,0,128,0,128,0,128,0,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_110",[32,31,87,56,168,112,223,96,223,103,111,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,255,118,89,54,41,22,41,22,73,54,137,118,31,224,96,128,192,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,255,1,255,253,255,251,3,253,3,253,253,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,0,128,0,192,128,224,128,255,223,223,160,224,128,128,0,128,0,0,0,0,0,0,0])
+    p.data("ray_frame_111",[63,31,127,56,248,112,255,96,255,103,127,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,255,118,89,54,41,22,41,22,73,54,137,118,31,224,96,128,192,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,255,3,255,255,255,255,3,255,3,255,253,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,128,0,128,0,192,128,224,128,255,255,223,160,224,128,128,0,128,0,0,0,0,0,0,0])
+    p.data("ray_frame_112",[0,0,0,0,0,0,0,0,0,0,1,0,3,0,15,3,15,3,3,0,3,1,3,1,3,1,3,1,3,1,3,1,192,128,192,128,192,128,192,128,192,128,160,64,224,128,248,224,248,224,224,128,144,96,144,224,144,224,144,224,144,224,144,224,7,0,6,3,6,3,7,0,7,3,14,7,31,6,30,12,94,140,95,140,94,141,63,197,89,231,166,127,95,56,57,0,248,0,8,240,8,240,248,0,8,240,196,56,38,24,18,12,18,12,82,140,178,204,118,200,164,88,152,96,208,224,200,48])
+    p.data("ray_frame_113",[19,12,11,7,25,6,37,26,110,19,77,51,74,49,72,48,72,48,100,24,35,28,16,15,31,0,16,15,16,15,31,0,156,0,250,28,101,254,154,231,252,163,122,177,250,49,122,49,120,48,248,96,112,224,224,192,224,0,96,192,96,192,224,0,9,7,9,7,9,7,9,7,9,7,9,6,7,1,31,7,31,7,7,1,5,2,3,1,3,1,3,1,3,1,3,1,192,128,192,128,192,128,192,128,192,128,192,128,192,0,240,192,240,192,192,0,128,0,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_114",[32,31,87,56,168,112,223,96,223,103,111,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,255,118,89,54,41,22,41,22,73,54,137,118,31,224,96,128,192,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,252,0,255,252,255,255,0,255,0,255,252,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,192,0,224,160,64,255,255,31,224,224,0,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_115",[63,31,127,56,248,112,255,96,255,103,127,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,255,118,89,54,41,22,41,22,73,54,137,118,31,224,96,128,192,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,255,3,255,255,255,255,3,255,3,255,253,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,192,128,224,160,192,255,255,159,224,224,128,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_116",[0,0,0,0,0,0,0,0,0,0,1,2,0,7,1,6,1,4,1,0,3,1,3,1,3,1,3,1,3,1,3,1,192,128,192,128,192,128,192,128,192,128,160,192,160,192,160,192,128,224,128,224,144,224,144,224,144,224,144,224,144,224,144,224,7,0,6,3,6,3,7,0,7,3,14,7,31,6,30,12,94,140,95,140,94,141,63,197,89,231,166,127,95,56,57,0,248,0,8,240,8,240,248,0,8,240,196,56,38,24,18,12,18,12,82,140,178,204,118,200,164,88,152,96,208,224,200,48])
+    p.data("ray_frame_117",[19,12,11,7,25,6,37,26,110,19,77,51,74,49,72,48,72,48,100,24,35,28,16,15,31,0,16,15,16,15,31,0,156,0,250,28,101,254,154,231,252,163,122,177,250,49,122,49,120,48,248,96,112,224,224,192,224,0,96,192,96,192,224,0,9,7,9,7,9,7,9,7,9,7,9,7,1,7,1,7,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,192,128,192,128,192,128,192,128,192,128,192,128,128,0,128,32,128,96,0,224,128,64,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_118",[32,31,87,56,168,112,223,96,223,103,111,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,255,118,89,54,41,22,41,22,73,54,137,118,31,224,96,128,192,0,0,0,0,0,0,0,224,64,112,32,56,16,28,9,254,4,255,250,255,255,7,250,14,245,252,8,56,16,112,32,224,64,0,0,0,0,0,0,0,0,0,0,0,0,0,192,0,224,160,64,255,255,31,224,224,0,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_119",[63,31,127,56,248,112,255,96,255,103,127,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,255,118,89,54,41,22,41,22,73,54,137,118,31,224,96,128,192,0,0,0,0,0,0,0,224,64,113,33,57,17,29,9,255,7,255,251,255,255,7,251,15,247,253,9,57,17,113,33,224,64,0,0,0,0,0,0,0,0,0,0,0,0,0,192,128,224,160,192,255,255,159,224,224,128,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_120",[0,0,0,0,0,0,0,0,0,0,1,2,0,7,1,6,1,4,3,1,7,2,15,5,31,9,59,17,51,33,35,1,192,128,192,128,192,128,192,128,192,128,160,192,160,192,160,192,192,160,224,192,240,160,184,208,156,232,158,228,150,226,146,224,7,0,6,3,6,3,7,0,7,3,14,7,31,6,30,12,94,140,95,140,94,141,63,197,89,231,166,127,95,56,57,0,248,0,8,240,8,240,248,0,8,240,196,56,38,24,18,12,18,12,82,140,178,204,118,200,164,88,152,96,208,224,200,48])
+    p.data("ray_frame_121",[19,12,11,7,25,6,37,26,110,19,77,51,74,49,72,48,72,48,100,24,35,28,16,15,31,0,16,15,16,15,31,0,156,0,250,28,101,254,154,231,252,163,122,177,250,49,122,49,120,48,248,96,112,224,224,192,224,0,96,192,96,192,224,0,73,7,105,71,121,39,57,23,29,11,15,5,7,3,3,5,5,3,5,3,5,3,3,1,3,1,3,1,3,1,3,1,196,128,204,132,220,136,248,144,240,160,224,64,192,128,128,32,128,96,0,224,128,64,0,0,0,0,0,0,0,0,0,0])
+    p.data("ray_frame_122",[32,31,87,56,168,112,223,96,223,103,111,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,254,119,89,55,41,23,41,23,72,55,137,118,31,224,96,128,192,0,0,0,0,0,0,0,3,0,6,4,55,4,206,57,57,255,255,255,255,255,255,255,57,255,206,57,55,4,6,4,3,0,0,0,0,0,0,0,0,0,24,0,152,16,112,160,184,224,230,248,255,255,230,248,184,224,112,160,152,16,24,0,0,0,0,0])
+    p.data("ray_frame_123",[63,31,127,56,248,112,255,96,255,103,127,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,254,119,89,55,41,23,41,23,72,55,137,118,31,224,96,128,192,0,0,0,0,0,0,0,3,0,7,5,55,5,207,57,59,255,255,255,255,255,255,255,59,255,207,57,55,5,7,5,3,0,0,0,0,0,0,0,0,0,24,0,152,16,112,160,184,224,230,248,255,255,230,248,184,224,112,160,152,16,24,0,0,0,0,0])
+    p.data("ray_frame_124",[0,0,1,0,1,0,26,1,30,9,7,7,5,3,11,7,43,7,61,3,29,27,7,7,11,7,11,7,5,3,5,3,128,128,192,128,192,128,172,192,188,200,240,240,208,224,232,240,234,240,222,224,220,236,240,240,232,240,232,240,208,224,208,224,7,0,6,3,6,3,7,0,7,3,14,7,31,6,30,12,94,140,95,140,94,141,63,197,89,231,166,127,95,56,57,0,248,0,8,240,8,240,248,0,8,240,196,56,38,24,18,12,18,12,82,140,178,204,118,200,164,88,152,96,208,224,200,48])
+    p.data("ray_frame_125",[19,12,11,7,25,6,37,26,110,19,77,51,74,49,72,48,72,48,100,24,35,28,16,15,31,0,16,15,16,15,31,0,156,0,250,28,101,254,154,231,252,163,122,177,250,49,122,49,120,48,248,96,112,224,224,192,224,0,96,192,96,192,224,0,11,7,11,7,23,15,23,15,15,15,59,55,123,7,87,15,23,15,11,7,15,15,61,19,53,3,3,1,3,1,1,1,160,192,160,192,208,224,208,224,224,224,184,216,188,192,212,224,208,224,160,192,224,224,120,144,88,128,128,0,128,0,0,0])
+    p.data("ray_frame_126",[32,31,87,56,168,112,223,96,223,103,111,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,254,119,89,55,41,23,41,23,72,55,137,118,31,224,96,128,192,0,0,0,0,0,0,0,1,2,6,7,55,7,207,59,59,255,255,255,255,255,255,255,59,255,207,59,55,7,6,7,1,2,0,0,0,0,0,0,0,0,24,0,24,208,208,224,224,248,250,252,255,255,250,252,224,248,208,224,24,208,24,0,0,0,0,0])
+    p.data("ray_frame_127",[63,31,127,56,248,112,255,96,255,103,127,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,0,0,0,0,192,0,224,128,255,224,254,119,89,55,41,23,41,23,72,55,137,118,31,224,96,128,192,0,0,0,0,0,0,0,1,2,7,7,55,7,207,59,59,255,255,255,255,255,255,255,59,255,207,59,55,7,7,7,1,2,0,0,0,0,0,0,0,0,24,0,24,208,208,224,224,248,250,252,255,255,250,252,224,248,208,224,24,208,24,0,0,0,0,0])
+    p.data("ray_frame_128",[0,0,1,0,0,1,25,3,29,11,3,7,7,15,7,15,47,31,31,63,29,27,7,7,11,7,11,7,5,3,5,3,128,128,192,128,128,192,204,224,220,232,224,240,240,248,240,248,250,252,252,254,220,236,240,240,232,240,232,240,208,224,208,224,7,0,6,3,6,3,7,0,7,3,14,7,31,6,30,12,94,140,95,140,94,141,63,197,89,231,166,127,95,56,57,0,248,0,8,240,8,240,248,0,8,240,196,56,38,24,18,12,18,12,82,140,178,204,118,200,164,88,152,96,208,224,200,48])
+    p.data("ray_frame_129",[19,12,11,7,25,6,37,26,110,19,77,51,74,49,72,48,72,48,100,24,35,28,16,15,31,0,16,15,16,15,31,0,156,0,250,28,101,254,154,231,252,163,122,177,250,49,122,49,120,48,248,96,112,224,224,192,224,0,96,192,96,192,224,0,11,7,11,7,23,15,23,15,15,15,59,55,63,127,95,63,15,31,15,31,7,15,59,23,51,7,1,3,3,1,1,1,160,192,160,192,208,224,208,224,224,224,184,216,248,252,244,248,224,240,224,240,192,224,184,208,152,192,0,128,128,0,0,0])
+    p.data("ray_frame_130",[32,31,87,56,168,112,223,96,223,103,111,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,1,0,0,0,192,1,225,128,255,225,255,119,89,55,41,23,41,23,73,55,137,119,31,224,96,129,192,0,1,0,0,16,1,56,0,156,90,133,255,90,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,90,90,133,0,156,1,56,0,0,0,0,0,128,8,192,192,36,244,206,252,240,254,252,255,255,254,252,252,240,244,206,192,36,8,192,0,128,0,0])
+    p.data("ray_frame_131",[63,31,127,56,248,112,255,96,255,103,127,63,111,48,218,60,244,78,202,124,28,224,111,144,160,31,24,7,15,0,0,0,0,0,1,0,0,0,192,1,225,128,255,225,255,119,89,55,41,23,41,23,73,55,137,119,31,224,96,129,192,0,1,0,0,16,1,56,0,156,91,133,255,91,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,91,91,133,0,156,1,56,0,0,0,0,0,128,8,192,192,36,244,206,252,240,254,252,255,255,254,252,252,240,244,206,192,36,8,192,0,128,0,0])
+    p.data("ray_frame_132",[0,0,1,4,7,13,19,5,7,3,7,11,15,23,15,55,79,23,31,15,15,55,31,111,31,239,15,71,31,15,15,55,128,128,192,144,240,216,228,208,240,224,240,232,248,244,248,246,249,244,252,248,248,246,252,251,252,251,248,241,252,248,248,246,7,0,6,3,6,3,7,0,7,3,14,7,31,6,30,12,94,140,95,140,94,141,63,197,89,231,166,127,95,56,57,0,248,0,8,240,8,240,248,0,8,240,196,56,38,24,18,12,18,12,82,140,178,204,118,200,164,88,152,96,208,224,200,48])
+    p.data("ray_frame_133",[19,12,11,7,25,6,37,26,110,19,77,51,74,49,72,48,72,48,100,24,35,28,16,15,31,0,16,15,16,15,31,0,156,0,250,28,101,254,154,231,252,163,122,177,250,49,122,49,120,48,248,96,112,224,224,192,224,0,96,192,96,192,224,0,31,111,63,31,31,143,63,223,63,223,31,111,63,31,159,47,31,111,31,47,15,23,15,7,39,11,15,27,3,9,1,1,240,236,248,240,240,226,248,247,248,246,240,236,248,240,242,232,240,236,240,232,224,208,224,192,200,160,224,176,128,32,0,0])
+    p.align_page()
+    p.label("ray_rows")
+    p.addr((bank+1).to_u8(),"ray_frame_0",0); p.addr(3,"ray_pose_0",0)
+    p.addr((bank+1).to_u8(),"ray_frame_1",0); p.addr(3,"ray_pose_0",0)
+    p.addr((bank+1).to_u8(),"ray_frame_2",0); p.addr(3,"ray_pose_0",0)
+    p.addr((bank+1).to_u8(),"ray_frame_3",0); p.addr(3,"ray_pose_0",0)
+    p.addr((bank+1).to_u8(),"ray_frame_4",0); p.addr(3,"ray_pose_0",0)
+    p.addr((bank+1).to_u8(),"ray_frame_5",0); p.addr(3,"ray_pose_0",0)
+    p.addr((bank+1).to_u8(),"ray_frame_6",0); p.addr(3,"ray_pose_0",0)
+    p.addr((bank+1).to_u8(),"ray_frame_7",0); p.addr(3,"ray_pose_0",0)
+    p.addr((bank+1).to_u8(),"ray_frame_8",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_9",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_10",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_11",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_12",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_13",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_14",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_15",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_8",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_9",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_10",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_11",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_12",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_13",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_14",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_15",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_16",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_17",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_18",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_19",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_20",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_21",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_22",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_23",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_24",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_25",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_26",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_27",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_28",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_29",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_30",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_31",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_24",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_25",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_26",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_27",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_28",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_29",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_30",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_31",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_32",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_33",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_34",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_35",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_36",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_37",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_38",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_39",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_40",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_41",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_42",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_43",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_44",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_45",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_46",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_47",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_40",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_41",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_42",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_43",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_44",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_45",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_46",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_47",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_48",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_49",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_50",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_51",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_52",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_53",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_54",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_55",0); p.addr(4,"ray_pose_4",0)
+    p.addr((bank+1).to_u8(),"ray_frame_56",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_57",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_58",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_59",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_60",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_61",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_62",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_63",0); p.addr(4,"ray_pose_5",0)
+    p.addr((bank+1).to_u8(),"ray_frame_56",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_57",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_58",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_59",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_60",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_61",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_62",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_63",0); p.addr(4,"ray_pose_6",0)
+    p.addr((bank+1).to_u8(),"ray_frame_64",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_65",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_66",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_67",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_68",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_69",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_70",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_71",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_72",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_73",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_74",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_75",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_76",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_77",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_78",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_79",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_72",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_73",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_74",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_75",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_76",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_77",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_78",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_79",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_80",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_81",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_82",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_83",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_84",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_85",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_86",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_87",0); p.addr(4,"ray_pose_3",0)
+    p.addr((bank+1).to_u8(),"ray_frame_88",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_89",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_90",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_91",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_92",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_93",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_94",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_95",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+1).to_u8(),"ray_frame_88",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_89",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_90",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_91",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_92",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_93",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_94",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_95",0); p.addr(4,"ray_pose_2",0)
+    p.addr((bank+1).to_u8(),"ray_frame_96",0); p.addr(4,"ray_pose_7",0)
+    p.addr((bank+1).to_u8(),"ray_frame_96",0); p.addr(4,"ray_pose_7",0)
+    p.addr((bank+1).to_u8(),"ray_frame_97",0); p.addr(4,"ray_pose_7",0)
+    p.addr((bank+1).to_u8(),"ray_frame_98",0); p.addr(4,"ray_pose_7",0)
+    p.addr((bank+1).to_u8(),"ray_frame_99",0); p.addr(4,"ray_pose_7",0)
+    p.addr((bank+1).to_u8(),"ray_frame_98",0); p.addr(4,"ray_pose_7",0)
+    p.addr((bank+1).to_u8(),"ray_frame_97",0); p.addr(4,"ray_pose_7",0)
+    p.addr((bank+1).to_u8(),"ray_frame_100",0); p.addr(4,"ray_pose_7",0)
+    p.addr((bank+1).to_u8(),"ray_frame_101",0); p.addr(4,"ray_pose_8",0)
+    p.addr((bank+1).to_u8(),"ray_frame_101",0); p.addr(4,"ray_pose_8",0)
+    p.addr((bank+1).to_u8(),"ray_frame_102",0); p.addr(4,"ray_pose_8",0)
+    p.addr((bank+1).to_u8(),"ray_frame_103",0); p.addr(4,"ray_pose_8",0)
+    p.addr((bank+1).to_u8(),"ray_frame_104",0); p.addr(4,"ray_pose_8",0)
+    p.addr((bank+1).to_u8(),"ray_frame_103",0); p.addr(4,"ray_pose_8",0)
+    p.addr((bank+1).to_u8(),"ray_frame_102",0); p.addr(4,"ray_pose_8",0)
+    p.addr((bank+1).to_u8(),"ray_frame_105",0); p.addr(4,"ray_pose_8",0)
+    p.addr((bank+1).to_u8(),"ray_frame_101",0); p.addr(4,"ray_pose_9",0)
+    p.addr((bank+1).to_u8(),"ray_frame_101",0); p.addr(4,"ray_pose_9",0)
+    p.addr((bank+1).to_u8(),"ray_frame_102",0); p.addr(4,"ray_pose_9",0)
+    p.addr((bank+1).to_u8(),"ray_frame_103",0); p.addr(4,"ray_pose_9",0)
+    p.addr((bank+1).to_u8(),"ray_frame_104",0); p.addr(4,"ray_pose_9",0)
+    p.addr((bank+1).to_u8(),"ray_frame_103",0); p.addr(4,"ray_pose_9",0)
+    p.addr((bank+1).to_u8(),"ray_frame_102",0); p.addr(4,"ray_pose_9",0)
+    p.addr((bank+1).to_u8(),"ray_frame_105",0); p.addr(4,"ray_pose_9",0)
+    p.addr((bank+0).to_u8(),"ray_frame_106",0); p.addr(4,"ray_pose_10",0)
+    p.addr((bank+0).to_u8(),"ray_frame_107",0); p.addr(4,"ray_pose_10",0)
+    p.addr((bank+0).to_u8(),"ray_frame_108",0); p.addr(4,"ray_pose_11",0)
+    p.addr((bank+0).to_u8(),"ray_frame_108",0); p.addr(4,"ray_pose_11",0)
+    p.addr((bank+0).to_u8(),"ray_frame_109",0); p.addr(4,"ray_pose_12",0)
+    p.addr((bank+0).to_u8(),"ray_frame_109",0); p.addr(4,"ray_pose_12",0)
+    p.addr((bank+0).to_u8(),"ray_frame_110",0); p.addr(4,"ray_pose_10",0)
+    p.addr((bank+0).to_u8(),"ray_frame_111",0); p.addr(4,"ray_pose_10",0)
+    p.addr((bank+0).to_u8(),"ray_frame_112",0); p.addr(4,"ray_pose_11",0)
+    p.addr((bank+0).to_u8(),"ray_frame_112",0); p.addr(4,"ray_pose_11",0)
+    p.addr((bank+0).to_u8(),"ray_frame_113",0); p.addr(4,"ray_pose_12",0)
+    p.addr((bank+0).to_u8(),"ray_frame_113",0); p.addr(4,"ray_pose_12",0)
+    p.addr((bank+0).to_u8(),"ray_frame_114",0); p.addr(4,"ray_pose_13",0)
+    p.addr((bank+0).to_u8(),"ray_frame_115",0); p.addr(4,"ray_pose_13",0)
+    p.addr((bank+0).to_u8(),"ray_frame_116",0); p.addr(4,"ray_pose_14",0)
+    p.addr((bank+0).to_u8(),"ray_frame_116",0); p.addr(4,"ray_pose_14",0)
+    p.addr((bank+0).to_u8(),"ray_frame_117",0); p.addr(4,"ray_pose_15",0)
+    p.addr((bank+0).to_u8(),"ray_frame_117",0); p.addr(4,"ray_pose_15",0)
+    p.addr((bank+0).to_u8(),"ray_frame_118",0); p.addr(4,"ray_pose_13",0)
+    p.addr((bank+0).to_u8(),"ray_frame_119",0); p.addr(4,"ray_pose_13",0)
+    p.addr((bank+0).to_u8(),"ray_frame_120",0); p.addr(4,"ray_pose_14",0)
+    p.addr((bank+0).to_u8(),"ray_frame_120",0); p.addr(4,"ray_pose_14",0)
+    p.addr((bank+0).to_u8(),"ray_frame_121",0); p.addr(4,"ray_pose_15",0)
+    p.addr((bank+0).to_u8(),"ray_frame_121",0); p.addr(4,"ray_pose_15",0)
+    p.addr((bank+0).to_u8(),"ray_frame_122",0); p.addr(4,"ray_pose_16",0)
+    p.addr((bank+0).to_u8(),"ray_frame_123",0); p.addr(4,"ray_pose_16",0)
+    p.addr((bank+0).to_u8(),"ray_frame_124",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+0).to_u8(),"ray_frame_124",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+0).to_u8(),"ray_frame_125",0); p.addr(4,"ray_pose_17",0)
+    p.addr((bank+0).to_u8(),"ray_frame_125",0); p.addr(4,"ray_pose_17",0)
+    p.addr((bank+0).to_u8(),"ray_frame_126",0); p.addr(4,"ray_pose_16",0)
+    p.addr((bank+0).to_u8(),"ray_frame_127",0); p.addr(4,"ray_pose_16",0)
+    p.addr((bank+0).to_u8(),"ray_frame_128",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+0).to_u8(),"ray_frame_128",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+0).to_u8(),"ray_frame_129",0); p.addr(4,"ray_pose_17",0)
+    p.addr((bank+0).to_u8(),"ray_frame_129",0); p.addr(4,"ray_pose_17",0)
+    p.addr((bank+0).to_u8(),"ray_frame_130",0); p.addr(4,"ray_pose_16",0)
+    p.addr((bank+0).to_u8(),"ray_frame_131",0); p.addr(4,"ray_pose_16",0)
+    p.addr((bank+0).to_u8(),"ray_frame_132",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+0).to_u8(),"ray_frame_132",0); p.addr(4,"ray_pose_1",0)
+    p.addr((bank+0).to_u8(),"ray_frame_133",0); p.addr(4,"ray_pose_17",0)
+    p.addr((bank+0).to_u8(),"ray_frame_133",0); p.addr(4,"ray_pose_17",0)
+    assert p.rom.len() <= (bank+1)*pepper.sm83.BANK_SIZE
+    p.bank(bank+1)
+    p.data("ray_frame_0",[0,0,0,0,0,0,0,0,15,0,31,0,33,31,39,25,79,49,127,1,63,1,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,243,1,207,50,215,40,247,8,255,3,255,1,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,252,252,252,0,252,0,252,204,252,48,252,252,252,0,252,0,0,0,0,0,0,0])
+    p.data("ray_frame_1",[0,0,0,0,0,0,0,0,15,0,31,0,33,31,39,25,79,49,127,1,63,1,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,243,1,207,50,215,40,247,9,255,2,255,1,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,252,252,252,0,252,0,252,152,252,100,252,252,252,0,252,0,0,0,0,0,0,0])
+    p.data("ray_frame_2",[0,0,0,0,0,0,0,0,15,0,31,0,33,31,39,25,79,49,127,1,63,1,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,243,1,207,50,215,40,246,8,255,2,255,1,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,252,252,252,0,252,0,0,0,252,0,252,252,252,0,252,0,0,0,0,0,0,0])
+    p.data("ray_frame_3",[0,0,0,0,0,0,0,0,15,0,31,0,33,31,39,25,79,49,127,1,63,1,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,50,215,40,246,8,253,2,254,1,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,0,252,252,0,252,0,0,0,252,0,0,252,252,0,252,0,0,0,0,0,0,0])
+    p.data("ray_frame_4",[0,0,0,0,0,0,0,0,15,0,31,0,33,31,39,25,79,49,127,1,63,1,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,50,215,40,246,8,253,3,254,1,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,0,252,252,0,252,0,192,192,252,128,0,252,252,0,252,0,0,0,0,0,0,0])
+    p.data("ray_frame_5",[0,0,0,0,0,0,0,0,15,0,31,0,33,31,39,25,79,49,127,1,63,1,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,50,215,40,246,8,253,2,254,1,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,0,252,252,0,252,0,192,192,252,96,0,252,252,0,252,0,0,0,0,0,0,0])
+    p.data("ray_frame_6",[0,0,0,0,0,0,0,0,15,0,31,0,33,31,39,25,79,49,127,1,63,1,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,50,215,40,246,8,253,2,254,1,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,0,252,252,0,252,0,24,24,252,48,0,252,252,0,252,0,0,0,0,0,0,0])
+    p.data("ray_frame_7",[0,0,0,0,0,0,0,0,15,0,31,0,33,31,39,25,79,49,127,1,63,1,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,50,215,40,246,8,253,2,254,1,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,252,0,0,252,252,0,252,0,24,24,252,12,0,252,252,0,252,0,0,0,0,0,0,0])
+    p.data("ray_frame_8",[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,15,4,15,4,15,4,15,4,15,4,15,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,248,160,248,160,248,96,248,96,248,160,248,160,15,4,7,2,3,0,2,1,5,2,12,3,15,0,15,0,15,3,13,2,13,2,12,3,4,3,3,0,0,0,0,0,248,96,240,64,224,0,96,128,240,0,248,0,248,0,248,0,248,224,248,0,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_9",[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,15,4,15,4,15,4,15,4,15,4,15,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,248,96,248,160,248,160,248,96,248,96,248,160,15,4,7,2,3,0,2,1,5,2,12,3,15,0,15,0,15,3,13,2,13,2,12,3,4,3,3,0,0,0,0,0,248,160,240,64,224,0,96,128,240,0,248,0,248,0,248,0,248,224,248,0,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_10",[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,15,4,15,4,15,4,15,4,15,4,15,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,120,32,120,32,120,32,120,32,120,32,120,32,15,4,7,2,3,0,2,1,5,2,12,3,15,0,15,0,15,3,13,2,13,2,12,3,4,3,3,0,0,0,0,0,120,32,240,64,224,0,96,128,240,0,248,0,248,0,248,0,248,224,248,0,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_11",[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,88,32,88,32,88,32,88,32,88,32,88,32,11,4,5,2,3,0,2,1,5,2,12,3,15,0,15,0,15,3,13,2,13,2,12,3,4,3,3,0,0,0,0,0,88,32,176,64,224,0,96,128,240,0,248,0,248,0,248,0,248,224,248,0,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_12",[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,88,32,88,32,88,32,88,32,216,160,216,224,11,4,5,2,3,0,2,1,5,2,12,3,15,0,15,0,15,3,13,2,13,2,12,3,4,3,3,0,0,0,0,0,88,96,176,64,224,0,96,128,240,0,248,0,248,0,248,0,248,224,248,0,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_13",[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,88,32,88,32,88,32,88,96,216,224,216,160,11,4,5,2,3,0,2,1,5,2,12,3,15,0,15,0,15,3,13,2,13,2,12,3,4,3,3,0,0,0,0,0,88,32,176,64,224,0,96,128,240,0,248,0,248,0,248,0,248,224,248,0,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_14",[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,88,32,216,160,216,224,88,96,88,32,88,32,11,4,5,2,3,0,2,1,5,2,12,3,15,0,15,0,15,3,13,2,13,2,12,3,4,3,3,0,0,0,0,0,88,32,176,64,224,0,96,128,240,0,248,0,248,0,248,0,248,224,248,0,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_15",[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,88,96,216,224,216,160,88,32,88,32,88,32,11,4,5,2,3,0,2,1,5,2,12,3,15,0,15,0,15,3,13,2,13,2,12,3,4,3,3,0,0,0,0,0,88,32,176,64,224,0,96,128,240,0,248,0,248,0,248,0,248,224,248,0,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_16",[0,0,0,0,0,0,0,0,15,0,31,0,35,30,39,26,79,50,127,2,63,2,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,243,1,207,178,215,168,247,136,255,131,255,129,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,255,254,255,0,255,0,255,204,255,51,255,254,255,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,240,224,240,224,240,224,224,0,192,192,224,0,240,224,240,224,240,224,224,0,0,0,0,0])
+    p.data("ray_frame_17",[0,0,0,0,0,0,0,0,15,0,31,0,35,30,39,26,79,50,127,2,63,2,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,243,1,207,178,215,168,247,137,255,130,255,129,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,255,254,255,0,255,0,255,153,255,102,255,254,255,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,240,224,240,224,240,224,224,0,192,128,224,64,240,224,240,224,240,224,224,0,0,0,0,0])
+    p.data("ray_frame_18",[0,0,0,0,0,0,0,0,15,0,31,0,35,30,39,26,79,50,127,2,63,2,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,243,1,207,178,215,168,246,136,255,130,255,129,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,255,254,255,0,255,0,0,0,255,0,255,254,255,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,240,224,240,224,240,224,224,0,0,0,224,0,240,224,240,224,240,224,224,0,0,0,0,0])
+    p.data("ray_frame_19",[0,0,0,0,0,0,0,0,15,0,31,0,35,30,39,26,79,50,127,2,63,2,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,50,87,168,118,136,125,130,126,129,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,1,254,255,0,255,0,0,0,255,0,1,254,255,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,112,224,112,224,16,224,224,0,0,0,224,0,112,224,112,224,16,224,224,0,0,0,0,0])
+    p.data("ray_frame_20",[0,0,0,0,0,0,0,0,15,0,31,0,35,30,39,26,79,50,127,2,63,2,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,50,87,168,118,136,125,131,126,129,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,1,254,255,0,255,0,192,192,255,128,1,254,255,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,112,224,112,224,16,224,224,0,0,0,224,0,112,224,112,224,16,224,224,0,0,0,0,0])
+    p.data("ray_frame_21",[0,0,0,0,0,0,0,0,15,0,31,0,35,30,39,26,79,50,127,2,63,2,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,50,87,168,118,136,125,130,126,129,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,1,254,255,0,255,0,48,48,255,24,1,254,255,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,112,224,112,224,16,224,224,0,0,0,224,0,112,224,112,224,16,224,224,0,0,0,0,0])
+    p.data("ray_frame_22",[0,0,0,0,0,0,0,0,15,0,31,0,35,30,39,26,79,50,127,2,63,2,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,178,215,168,246,136,253,130,254,129,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,1,254,255,0,255,0,6,6,255,12,1,254,255,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,112,224,112,224,16,224,224,0,0,0,224,0,112,224,112,224,16,224,224,0,0,0,0,0])
+    p.data("ray_frame_23",[0,0,0,0,0,0,0,0,15,0,31,0,35,30,39,26,79,50,127,2,63,2,63,0,63,0,124,0,120,0,120,0,0,0,0,0,0,0,0,0,225,0,242,1,205,178,215,168,246,136,253,130,254,129,243,0,225,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,255,0,1,254,255,0,255,0,1,1,255,0,1,254,255,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,224,0,112,224,112,224,16,224,224,0,128,128,224,192,112,224,112,224,16,224,224,0,0,0,0,0])
+    p.data("ray_frame_24",[0,0,0,0,0,0,0,0,14,0,31,14,31,14,31,14,15,0,15,4,15,4,15,4,15,4,15,4,15,4,15,4,0,0,0,0,0,0,0,0,56,0,124,56,252,184,252,184,248,64,248,96,248,160,248,160,248,96,248,96,248,160,248,160,15,4,7,2,3,0,2,1,5,2,12,3,15,0,15,3,15,0,15,3,13,2,12,3,4,3,3,0,0,0,0,0,248,96,240,64,224,0,96,128,240,0,248,0,248,0,248,224,248,0,248,224,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_25",[0,0,0,0,0,0,0,0,14,0,31,14,31,14,31,14,15,0,15,4,15,4,15,4,15,4,15,4,15,4,15,4,0,0,0,0,0,0,0,0,56,0,124,56,252,120,252,184,248,128,248,96,248,96,248,160,248,160,248,96,248,96,248,160,15,4,7,2,3,0,2,1,5,2,12,3,15,0,15,3,15,0,15,3,13,2,12,3,4,3,3,0,0,0,0,0,248,160,240,64,224,0,96,128,240,0,248,0,248,0,248,224,248,0,248,224,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_26",[0,0,0,0,0,0,0,0,14,0,31,14,31,14,31,14,15,0,15,4,15,4,15,4,15,4,15,4,15,4,15,4,0,0,0,0,0,0,0,0,56,0,124,56,124,56,124,56,120,0,120,32,120,32,120,32,120,32,120,32,120,32,120,32,15,4,7,2,3,0,2,1,5,2,12,3,15,0,15,3,15,0,15,3,13,2,12,3,4,3,3,0,0,0,0,0,120,32,240,64,224,0,96,128,240,0,248,0,248,0,248,224,248,0,248,224,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_27",[0,0,0,0,0,0,0,0,14,0,29,14,29,14,17,14,15,0,11,4,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,56,0,116,56,116,56,68,56,120,0,88,32,88,32,88,32,88,32,88,32,88,32,88,32,11,4,5,2,3,0,2,1,5,2,12,3,15,0,14,1,15,0,15,3,13,2,12,3,4,3,3,0,0,0,0,0,88,32,176,64,224,0,96,128,240,0,248,0,248,0,24,224,248,0,248,224,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_28",[0,0,0,0,0,0,0,0,14,0,29,14,29,14,17,14,15,0,11,4,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,56,0,116,56,116,56,68,56,120,0,88,32,88,32,88,32,88,32,88,32,216,160,216,224,11,4,5,2,3,0,2,1,5,2,12,3,15,0,14,1,15,0,15,3,13,2,12,3,4,3,3,0,0,0,0,0,88,96,176,64,224,0,96,128,240,0,248,0,248,0,24,224,248,0,248,224,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_29",[0,0,0,0,0,0,0,0,14,0,29,14,29,14,17,14,15,0,11,4,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,56,0,116,56,116,56,68,56,120,0,88,32,88,32,88,96,216,224,216,160,88,32,88,32,11,4,5,2,3,0,2,1,5,2,12,3,15,0,14,1,15,0,15,3,13,2,12,3,4,3,3,0,0,0,0,0,88,32,176,64,224,0,96,128,240,0,248,0,248,0,24,224,248,0,248,224,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_30",[0,0,0,0,0,0,0,0,14,0,29,14,29,14,17,14,15,0,11,4,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,56,0,116,56,116,56,68,56,120,0,216,160,216,224,88,96,88,32,88,32,88,32,88,32,11,4,5,2,3,0,2,1,5,2,12,3,15,0,15,3,15,0,15,3,13,2,12,3,4,3,3,0,0,0,0,0,88,32,176,64,224,0,96,128,240,0,248,0,248,0,248,224,248,0,248,224,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_31",[0,0,0,0,0,0,0,0,14,0,29,14,29,14,17,14,15,0,11,4,11,4,11,4,11,4,11,4,11,4,11,4,0,0,0,0,0,0,0,0,56,0,116,56,116,120,196,248,248,128,88,32,88,32,88,32,88,32,88,32,88,32,88,32,11,4,5,2,3,0,2,1,5,2,12,3,15,0,15,3,15,0,15,3,13,2,12,3,4,3,3,0,0,0,0,0,88,32,176,64,224,0,96,128,240,0,248,0,248,0,248,224,248,0,248,224,252,0,255,0,127,128,127,128,199,0,0,0])
+    p.data("ray_frame_32",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,160,243,174,243,174,243,174,241,174,254,160,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,127,127,255,64,192,255,243,255,255,127,191,127,140,255,128,255,255,64,127,127,127,63,63,0,0,0,15,7,255,15,255,255,255,255,255,7,192,255,243,255,255,255,63,255,12,255,0,255,255,0,255,255,255,255,255,15,15,7])
+    p.data("ray_frame_33",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,160,243,174,243,174,243,174,241,174,254,160,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,127,127,255,64,131,255,207,255,255,127,252,127,176,255,128,255,255,64,127,127,127,63,63,0,0,0,15,7,255,15,255,255,255,255,255,7,3,255,207,255,255,255,252,255,48,255,0,255,255,0,255,255,255,255,255,15,15,7])
+    p.data("ray_frame_34",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,128,243,142,243,142,243,142,241,142,254,128,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,127,127,255,64,192,128,128,128,128,0,128,0,128,128,192,128,255,64,127,127,127,63,63,0,0,0,15,7,255,15,255,255,255,255,255,7,0,0,0,0,0,0,0,0,0,0,0,0,255,0,255,255,255,255,255,15,15,7])
+    p.data("ray_frame_35",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,0,243,14,243,14,243,14,241,14,254,0,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,0,128,128,0,128,0,128,128,64,128,255,64,63,127,64,63,63,0,0,0,8,7,246,15,246,255,0,255,248,7,0,0,0,0,0,0,0,0,0,0,0,0,255,0,246,255,6,255,240,15,8,7])
+    p.data("ray_frame_36",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,0,243,14,243,14,243,14,241,14,254,0,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,64,216,152,48,176,224,96,176,48,152,152,96,224,255,64,63,127,64,63,63,0,0,0,8,7,246,15,246,255,0,255,248,7,0,0,0,0,0,0,0,0,0,0,0,0,255,0,246,255,6,255,240,15,8,7])
+    p.data("ray_frame_37",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,0,243,14,243,14,243,14,241,14,254,0,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,64,204,140,6,134,131,3,140,12,134,134,67,131,255,64,63,127,64,63,63,0,0,0,8,7,246,15,246,255,0,255,248,7,0,0,0,0,0,0,0,0,0,0,0,0,255,0,246,255,6,255,240,15,8,7])
+    p.data("ray_frame_38",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,128,243,142,243,142,243,142,241,142,254,128,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,1,129,128,0,128,0,128,128,65,129,255,64,63,127,64,63,63,0,0,0,8,7,246,15,246,255,0,255,248,7,112,112,192,192,224,224,112,112,224,224,192,192,255,0,246,255,6,255,240,15,8,7])
+    p.data("ray_frame_39",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,160,243,174,243,174,243,174,241,174,254,160,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,0,128,128,0,128,0,128,128,64,128,255,64,63,127,64,63,63,0,0,0,8,7,246,15,246,255,0,255,248,7,28,28,14,14,28,28,56,56,28,28,14,14,255,0,246,255,6,255,240,15,8,7])
+    p.data("ray_frame_40",[251,255,251,255,249,255,249,119,123,55,123,55,127,55,127,55,123,55,123,55,121,55,121,55,123,55,123,55,63,31,15,6,159,239,159,239,223,239,223,238,158,236,158,236,30,236,30,236,158,236,158,236,222,236,222,236,158,236,158,236,28,248,240,96,3,0,7,3,4,3,4,3,15,0,47,7,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,224,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_41",[255,255,255,255,251,255,251,119,121,55,121,55,123,55,123,55,127,55,127,55,123,55,123,55,121,55,121,55,59,31,15,6,31,239,31,239,159,239,159,238,222,236,222,236,158,236,158,236,30,236,30,236,158,236,158,236,222,236,222,236,156,248,240,96,3,0,7,3,4,3,4,3,15,0,47,7,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,224,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_42",[248,248,248,248,248,248,248,112,120,48,120,48,120,48,120,48,120,48,120,48,120,48,120,48,120,48,120,48,60,24,15,6,31,15,31,15,31,15,31,14,30,12,30,12,30,12,30,12,30,12,30,12,30,12,30,12,30,12,30,12,60,24,240,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_43",[0,248,96,248,96,248,136,112,104,48,104,48,104,48,104,48,104,48,104,48,104,48,104,48,104,48,104,48,52,24,13,6,16,15,28,15,28,15,17,14,26,12,26,12,26,12,26,12,26,12,26,12,26,12,26,12,26,12,26,12,52,24,208,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,48,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,0,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_44",[0,248,96,248,96,248,136,112,104,48,104,48,104,48,104,48,104,48,104,48,104,48,108,52,110,54,107,51,53,25,13,6,16,15,28,15,28,15,17,14,26,12,26,12,26,12,26,12,26,12,26,12,26,12,90,76,218,204,186,172,52,56,208,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,48,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,0,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_45",[0,248,96,248,96,248,136,112,104,48,104,48,104,48,104,48,105,49,107,51,110,54,108,52,104,48,104,48,52,24,13,6,16,15,28,15,28,15,17,14,26,12,26,12,26,12,26,12,58,44,122,108,218,204,154,140,26,12,26,12,52,24,208,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,48,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,0,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_46",[0,248,96,248,96,248,136,112,108,52,109,53,111,55,107,51,106,50,104,48,104,48,104,48,104,48,104,48,52,24,13,6,16,15,28,15,28,15,17,14,154,140,218,204,250,236,122,108,58,44,26,12,26,12,26,12,26,12,26,12,52,24,208,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_47",[0,248,98,250,103,255,143,119,109,53,104,48,104,48,104,48,104,48,104,48,104,48,104,48,104,48,104,48,52,24,13,6,16,15,60,47,124,111,241,238,218,204,154,140,26,12,26,12,26,12,26,12,26,12,26,12,26,12,26,12,52,24,208,96,3,0,7,3,4,3,4,3,15,0,47,7,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,224,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_48",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,160,243,174,243,174,243,174,241,174,254,160,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,127,127,255,76,192,255,243,255,255,127,191,127,140,255,128,255,255,76,127,127,127,63,63,0,0,0,15,7,255,15,255,255,255,239,255,199,192,255,243,255,255,255,63,255,12,255,0,255,255,199,255,239,255,255,255,15,15,7])
+    p.data("ray_frame_49",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,160,243,174,243,174,243,174,241,174,254,160,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,127,127,255,76,131,255,207,255,255,127,252,127,176,255,128,255,255,76,127,127,127,63,63,0,0,0,15,7,255,15,255,255,255,239,255,199,3,255,207,255,255,255,252,255,48,255,0,255,255,199,255,239,255,255,255,15,15,7])
+    p.data("ray_frame_50",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,128,243,142,243,142,243,142,241,142,254,128,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,127,127,255,76,204,136,128,128,128,0,128,0,128,128,204,136,255,76,127,127,127,63,63,0,0,0,15,7,255,15,255,255,255,239,255,199,207,131,7,1,0,0,0,0,7,1,207,131,255,199,255,239,255,255,255,15,15,7])
+    p.data("ray_frame_51",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,0,243,14,243,14,243,14,241,14,254,0,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,76,204,136,0,128,128,0,128,0,128,128,76,136,255,76,63,127,64,63,63,0,0,0,8,7,246,15,246,255,17,239,249,199,205,131,7,1,0,0,0,0,7,1,205,131,249,199,241,239,6,255,240,15,8,7])
+    p.data("ray_frame_52",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,0,243,14,243,14,243,14,241,14,254,0,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,76,220,152,48,176,224,96,176,48,152,152,108,232,255,76,63,127,64,63,63,0,0,0,8,7,246,15,246,255,17,239,249,199,205,131,7,1,0,0,0,0,7,1,205,131,249,199,241,239,6,255,240,15,8,7])
+    p.data("ray_frame_53",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,0,243,14,243,14,243,14,241,14,254,0,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,76,204,140,6,134,131,3,140,12,134,134,79,139,255,76,63,127,64,63,63,0,0,0,8,7,246,15,246,255,17,239,249,199,205,131,7,1,0,0,0,0,7,1,205,131,249,199,241,239,6,255,240,15,8,7])
+    p.data("ray_frame_54",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,128,243,142,243,142,243,142,241,142,254,128,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,76,204,136,1,129,128,0,128,0,128,128,77,137,255,76,63,127,64,63,63,0,0,0,8,7,246,15,246,255,17,239,249,199,253,243,199,193,224,224,112,112,231,225,205,195,249,199,241,239,6,255,240,15,8,7])
+    p.data("ray_frame_55",[0,0,31,0,39,31,94,63,95,56,183,122,167,122,135,122,135,122,135,122,71,58,51,12,35,28,34,28,68,56,120,0,0,0,192,0,32,192,64,128,240,0,254,160,243,174,243,174,243,174,241,174,254,160,240,0,240,0,0,0,0,0,0,0,0,0,63,0,127,63,64,127,191,76,204,136,0,128,128,0,128,0,128,128,76,136,255,76,63,127,64,63,63,0,0,0,8,7,246,15,246,255,17,239,249,199,221,159,15,15,28,28,56,56,31,29,207,143,249,199,241,239,6,255,240,15,8,7])
+    p.data("ray_frame_56",[251,255,251,255,249,255,249,119,123,39,123,55,127,63,127,63,123,55,123,55,121,63,121,63,123,55,123,55,63,31,15,6,159,255,159,255,223,255,223,238,158,228,158,236,30,252,30,252,158,236,158,236,222,252,222,252,158,236,158,236,28,248,240,96,3,0,7,3,4,3,4,3,15,0,47,7,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,224,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_57",[255,255,255,255,251,255,251,119,121,39,121,55,123,63,123,63,127,55,127,55,123,63,123,63,121,55,121,55,59,31,15,6,31,255,31,255,159,255,159,238,222,228,222,236,158,252,158,252,30,236,30,236,158,252,158,252,222,236,222,236,156,248,240,96,3,0,7,3,4,3,4,3,15,0,47,7,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,224,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_58",[254,254,254,252,254,248,252,112,120,32,120,48,124,56,124,60,120,48,120,48,124,56,124,60,120,48,120,48,60,24,15,6,127,127,127,63,127,31,63,14,30,4,30,12,62,28,62,60,30,12,30,12,62,28,62,60,30,12,30,12,60,24,240,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_59",[30,254,98,252,102,248,140,112,120,32,104,48,108,56,108,60,104,48,104,48,108,56,108,60,104,48,104,48,52,24,13,6,120,127,68,63,100,31,49,14,26,4,26,12,58,28,58,60,26,12,26,12,58,28,58,60,26,12,26,12,52,24,208,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,48,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,0,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_60",[30,254,98,252,102,248,140,112,120,32,104,48,108,56,108,60,104,48,104,48,108,56,108,60,110,54,107,51,53,25,13,6,120,127,68,63,100,31,49,14,26,4,26,12,58,28,58,60,26,12,26,12,58,28,122,124,218,204,186,172,52,56,208,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,48,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,0,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_61",[30,254,98,252,102,248,140,112,120,32,104,48,108,56,108,60,105,49,107,51,110,62,108,60,104,48,104,48,52,24,13,6,120,127,68,63,100,31,49,14,26,4,26,12,58,28,58,60,58,44,122,108,250,220,186,188,26,12,26,12,52,24,208,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,48,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,0,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_62",[30,254,98,252,102,248,140,112,124,36,109,53,111,63,111,63,106,50,104,48,108,56,108,60,104,48,104,48,52,24,13,6,120,127,68,63,100,31,49,14,154,132,218,204,250,252,122,124,58,44,26,12,58,28,58,60,26,12,26,12,52,24,208,96,3,0,7,3,4,3,4,3,15,0,47,0,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,0,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_63",[30,254,98,254,103,255,143,119,125,37,104,48,108,56,108,60,104,48,104,48,108,56,108,60,104,48,104,48,52,24,13,6,120,127,100,63,100,127,241,238,218,196,154,140,58,28,58,60,26,12,26,12,58,28,58,60,26,12,26,12,52,24,208,96,3,0,7,3,4,3,4,3,15,0,47,7,95,32,79,55,111,48,127,55,127,48,88,63,92,63,38,31,24,7,7,0,192,0,160,192,32,192,32,192,248,0,248,224,248,0,248,224,248,0,252,224,226,28,1,254,17,238,29,226,35,192,192,0])
+    p.data("ray_frame_64",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,78,255,78,255,78,255,78,245,78,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,127,127,255,64,255,204,255,179,255,0,255,255,255,255,255,0,255,204,255,179,255,64,127,127,127,63,63,0,224,0,240,240,240,240,224,0,255,204,255,51,255,24,255,255,255,255,255,24,255,204,255,51,224,0,240,240,240,240,224,0])
+    p.data("ray_frame_65",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,78,255,78,255,78,255,78,245,78,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,127,127,255,64,255,153,255,230,255,0,255,255,255,255,255,0,255,153,255,230,255,64,127,127,127,63,63,0,224,0,240,240,240,240,224,0,255,153,255,102,255,24,255,255,255,255,255,24,255,153,255,102,224,0,240,240,240,240,224,0])
+    p.data("ray_frame_66",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,127,127,255,64,192,128,128,128,255,0,255,255,255,255,255,0,128,128,192,128,255,64,127,127,127,63,63,0,224,0,240,240,240,240,224,0,0,0,24,0,255,24,255,255,255,255,255,24,24,0,0,0,224,0,240,240,240,240,224,0])
+    p.data("ray_frame_67",[0,0,31,0,63,31,127,63,127,48,255,116,255,116,255,116,255,116,159,116,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,0,128,255,0,255,255,0,255,255,0,128,128,64,128,255,64,63,127,64,63,63,0,224,0,240,240,0,240,224,0,0,0,24,0,255,24,255,255,31,255,255,24,24,0,0,0,224,0,240,240,0,240,224,0])
+    p.data("ray_frame_68",[0,0,31,0,63,31,127,63,127,48,255,116,255,116,255,116,255,116,159,116,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,240,176,96,224,255,0,255,255,0,255,255,0,176,176,96,224,255,64,63,127,64,63,63,0,224,0,240,240,0,240,224,0,0,0,24,0,255,24,255,255,31,255,255,24,24,0,0,0,224,0,240,240,0,240,224,0])
+    p.data("ray_frame_69",[0,0,31,0,63,31,127,63,127,48,255,116,255,116,255,116,255,116,159,116,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,198,134,3,131,255,0,255,255,0,255,255,0,134,134,67,131,255,64,63,127,64,63,63,0,224,0,240,240,0,240,224,0,0,0,24,0,255,24,255,255,31,255,255,24,24,0,0,0,224,0,240,240,0,240,224,0])
+    p.data("ray_frame_70",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,0,128,255,0,255,255,0,255,255,0,128,128,64,128,255,64,63,127,64,63,63,0,224,0,240,240,0,240,224,0,48,48,120,96,255,24,255,255,31,255,255,24,56,48,96,96,224,0,240,240,0,240,224,0])
+    p.data("ray_frame_71",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,78,255,78,255,78,255,78,245,78,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,0,128,255,0,255,255,0,255,255,0,128,128,64,128,255,64,63,127,64,63,63,0,224,0,240,240,0,240,224,0,6,6,27,3,255,24,255,255,31,255,255,24,30,6,3,3,224,0,240,240,0,240,224,0])
+    p.data("ray_frame_72",[15,5,15,5,15,9,15,11,111,103,255,101,255,105,255,105,255,101,255,101,255,105,255,105,255,101,255,101,127,57,31,13,240,144,240,144,240,160,240,224,246,214,255,150,255,166,255,166,255,150,255,150,255,166,255,166,255,150,255,150,254,172,248,176,15,0,15,7,15,7,31,7,63,24,127,48,127,55,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,216,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_73",[15,9,15,5,15,5,15,11,111,107,255,101,255,101,255,105,255,105,255,101,255,101,255,105,255,105,255,101,127,53,31,13,240,160,240,144,240,144,240,224,246,230,255,150,255,150,255,166,255,166,255,150,255,150,255,166,255,166,255,150,254,156,248,176,15,0,15,7,15,7,31,7,63,24,127,48,127,55,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,216,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_74",[3,1,3,1,3,1,7,3,103,99,243,97,243,97,243,97,243,97,243,97,243,97,243,97,243,97,243,97,123,49,31,13,192,128,192,128,192,128,224,192,230,198,207,134,207,134,207,134,207,134,207,134,207,134,207,134,207,134,207,134,222,140,248,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_75",[3,1,3,1,3,1,7,3,71,99,211,97,211,97,211,97,211,97,211,97,211,97,211,97,211,97,211,97,107,49,27,13,192,128,192,128,192,128,224,192,228,198,77,134,77,134,77,134,77,134,77,134,77,134,77,134,77,134,77,134,90,140,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,48,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,24,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_76",[3,1,3,1,3,1,7,3,71,99,211,97,211,97,211,97,211,97,211,97,211,97,211,97,219,105,223,109,111,53,27,13,192,128,192,128,192,128,224,192,228,198,77,134,77,134,77,134,77,134,77,134,77,134,77,134,109,166,125,182,90,156,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,48,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,24,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_77",[3,1,3,1,3,1,7,3,71,99,211,97,211,97,211,97,215,101,223,109,219,105,211,97,211,97,211,97,107,49,27,13,192,128,192,128,192,128,224,192,228,198,77,134,77,134,77,134,93,150,125,182,109,166,77,134,77,134,77,134,90,140,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,48,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,24,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_78",[3,1,3,1,3,1,7,3,79,107,223,109,215,101,211,97,211,97,211,97,211,97,211,97,211,97,211,97,107,49,27,13,192,128,192,128,192,128,224,192,228,230,125,182,93,150,77,134,77,134,77,134,77,134,77,134,77,134,77,134,90,140,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_79",[7,5,15,13,11,9,7,3,71,99,211,97,211,97,211,97,211,97,211,97,211,97,211,97,211,97,211,97,107,49,27,13,208,144,240,176,224,160,224,192,228,198,77,134,77,134,77,134,77,134,77,134,77,134,77,134,77,134,77,134,90,140,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,55,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,216,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_80",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,78,255,78,255,78,255,78,245,78,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,127,127,255,64,255,204,255,179,255,0,255,255,255,255,255,0,255,204,255,179,255,64,127,127,127,63,63,0,254,0,255,255,255,255,254,0,255,204,255,51,255,252,255,255,255,255,255,252,255,204,255,51,254,0,255,255,255,255,254,0])
+    p.data("ray_frame_81",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,78,255,78,255,78,255,78,245,78,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,127,127,255,64,255,153,255,230,255,0,255,255,255,255,255,0,255,153,255,230,255,64,127,127,127,63,63,0,254,0,255,255,255,255,254,0,255,153,255,102,255,252,255,255,255,255,255,252,255,153,255,102,254,0,255,255,255,255,254,0])
+    p.data("ray_frame_82",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,127,127,255,64,192,128,128,128,255,0,255,255,255,255,255,0,128,128,192,128,255,64,127,127,127,63,63,0,254,0,255,255,255,255,254,0,240,192,252,240,255,252,255,255,255,255,255,252,252,240,240,192,254,0,255,255,255,255,254,0])
+    p.data("ray_frame_83",[0,0,31,0,63,31,127,63,127,48,255,116,255,116,255,116,255,116,159,116,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,0,128,255,0,255,255,0,255,255,0,128,128,64,128,255,64,63,127,64,63,63,0,254,0,255,255,0,255,254,0,240,192,252,240,255,252,255,255,255,255,255,252,252,240,240,192,254,0,255,255,0,255,254,0])
+    p.data("ray_frame_84",[0,0,31,0,63,31,127,63,127,48,255,116,255,116,255,116,255,116,159,116,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,240,176,96,224,255,0,255,255,0,255,255,0,176,176,96,224,255,64,63,127,64,63,63,0,254,0,255,255,0,255,254,0,240,192,252,240,255,252,255,255,255,255,255,252,252,240,240,192,254,0,255,255,0,255,254,0])
+    p.data("ray_frame_85",[0,0,31,0,63,31,127,63,127,48,255,116,255,116,255,116,255,116,159,116,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,198,134,3,131,255,0,255,255,0,255,255,0,134,134,67,131,255,64,63,127,64,63,63,0,254,0,255,255,0,255,254,0,240,192,252,240,255,252,255,255,255,255,255,252,252,240,240,192,254,0,255,255,0,255,254,0])
+    p.data("ray_frame_86",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,14,255,14,255,14,255,14,245,14,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,0,128,255,0,255,255,0,255,255,0,128,128,64,128,255,64,63,127,64,63,63,0,254,0,255,255,0,255,254,0,240,240,252,240,255,252,255,255,255,255,255,252,252,240,240,224,254,0,255,255,0,255,254,0])
+    p.data("ray_frame_87",[0,0,31,0,63,31,127,63,127,48,255,117,255,117,255,117,255,117,159,117,79,48,64,63,48,15,35,28,68,56,124,0,0,0,224,0,240,224,248,240,255,16,255,78,255,78,255,78,255,78,245,78,239,16,8,240,16,224,224,0,0,0,0,0,63,0,127,63,64,127,191,64,192,128,0,128,255,0,255,255,0,255,255,0,128,128,64,128,255,64,63,127,64,63,63,0,254,0,255,255,0,255,254,0,246,198,255,243,255,252,255,255,255,255,255,252,254,246,243,195,254,0,255,255,0,255,254,0])
+    p.data("ray_frame_88",[111,101,255,101,255,107,255,107,255,103,255,103,255,107,255,107,255,101,255,101,255,105,255,105,255,101,255,101,127,57,31,13,246,150,255,150,255,230,255,230,255,214,255,214,255,230,255,230,255,150,255,150,255,166,255,166,255,150,255,150,254,172,248,176,15,0,15,7,15,7,31,7,63,24,127,48,127,55,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,216,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_89",[111,105,255,101,255,103,255,107,255,107,255,103,255,103,255,107,255,105,255,101,255,101,255,105,255,105,255,101,127,53,31,13,246,166,255,150,255,214,255,230,255,230,255,214,255,214,255,230,255,166,255,150,255,150,255,166,255,166,255,150,254,156,248,176,15,0,15,7,15,7,31,7,63,24,127,48,127,55,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,216,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_90",[99,97,243,97,247,99,247,99,255,103,255,103,255,111,255,111,243,97,243,97,243,97,243,97,243,97,243,97,123,49,31,13,198,134,207,134,239,198,239,198,255,230,255,230,255,246,255,246,207,134,207,134,207,134,207,134,207,134,207,134,222,140,248,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_91",[67,97,211,97,215,99,215,99,223,103,223,103,223,111,223,111,211,97,211,97,211,97,211,97,211,97,211,97,107,49,27,13,196,134,205,134,237,198,237,198,253,230,253,230,253,246,253,246,77,134,77,134,77,134,77,134,77,134,77,134,90,140,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,48,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,24,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_92",[67,97,211,97,215,99,215,99,223,103,223,103,223,111,223,111,211,97,211,97,211,97,211,97,219,105,223,109,111,53,27,13,196,134,205,134,237,198,237,198,253,230,253,230,253,246,253,246,77,134,77,134,77,134,77,134,109,166,125,182,90,156,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,48,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,24,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_93",[67,97,211,97,215,99,215,99,223,103,223,103,223,111,223,111,215,101,223,109,219,105,211,97,211,97,211,97,107,49,27,13,196,134,205,134,237,198,237,198,253,230,253,230,253,246,253,246,93,150,125,182,109,166,77,134,77,134,77,134,90,140,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,48,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,24,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_94",[67,97,211,97,215,99,215,99,223,111,223,111,223,111,223,111,211,97,211,97,211,97,211,97,211,97,211,97,107,49,27,13,196,134,205,134,237,198,237,198,253,230,253,246,253,246,253,246,77,134,77,134,77,134,77,134,77,134,77,134,90,140,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,48,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,24,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_95",[71,101,223,109,223,107,215,99,223,103,223,103,223,111,223,111,211,97,211,97,211,97,211,97,211,97,211,97,107,49,27,13,212,150,253,182,237,230,237,198,253,230,253,230,253,246,253,246,77,134,77,134,77,134,77,134,77,134,77,134,90,140,104,176,15,0,15,7,15,7,31,7,63,24,127,48,127,55,127,48,127,55,127,48,127,55,127,48,127,63,63,31,31,7,7,0,224,0,160,192,224,192,176,192,200,48,228,24,228,216,228,24,228,216,228,24,227,220,225,30,201,246,141,242,179,192,192,0])
+    p.data("ray_frame_96",[0,0,0,31,31,96,63,78,127,152,127,149,127,165,127,165,127,133,127,133,63,64,63,64,15,48,28,35,56,68,0,124,0,0,0,192,192,48,224,24,248,7,239,83,238,83,238,83,238,83,238,83,248,7,248,6,192,48,0,224,0,0,0,0,7,0,31,7,63,31,120,63,231,120,203,115,147,99,167,71,167,71,151,103,139,115,199,122,96,63,63,31,24,7,7,0,224,0,254,224,255,254,7,252,190,64,248,248,192,255,255,255,255,255,192,255,248,248,190,72,7,252,255,254,30,224,224,0])
+    p.data("ray_frame_97",[0,0,0,31,31,96,63,78,127,152,127,149,127,165,127,165,127,133,127,133,63,64,63,64,15,48,28,35,56,68,0,124,0,0,0,192,192,48,224,24,248,7,175,83,174,83,174,83,174,83,174,83,248,7,248,6,192,48,0,224,0,0,0,0,7,0,31,7,63,31,120,63,231,120,202,114,144,97,161,65,161,71,145,97,136,113,199,122,96,63,63,31,24,7,7,0,224,0,254,224,255,254,7,252,190,64,8,72,224,240,240,240,240,252,240,240,224,240,190,72,7,252,255,254,30,224,224,0])
+    p.data("ray_frame_98",[0,0,0,31,31,96,63,78,127,152,126,149,126,165,126,165,126,133,126,133,63,64,63,64,15,48,28,35,56,68,0,124,0,0,0,192,192,48,224,24,248,7,175,83,174,83,174,83,174,83,174,83,248,7,248,6,192,48,0,224,0,0,0,0,7,0,31,7,63,31,120,63,231,120,200,113,145,99,161,67,163,67,145,99,137,115,199,122,96,63,63,31,24,7,7,0,224,0,254,224,255,254,7,252,190,64,64,240,240,248,240,248,248,248,240,248,240,248,190,72,7,252,255,254,30,224,224,0])
+    p.data("ray_frame_99",[0,0,0,31,31,96,63,78,127,152,126,149,126,165,126,165,126,133,126,133,63,64,63,64,15,48,28,35,56,68,0,124,0,0,0,192,192,48,224,24,248,7,175,83,174,83,174,83,174,83,174,83,248,7,248,6,192,48,0,224,0,0,0,0,7,0,31,7,63,31,120,63,231,120,202,114,144,97,161,65,161,71,145,97,136,113,199,122,96,63,63,31,24,7,7,0,224,0,254,224,255,254,7,252,190,64,8,72,224,240,240,240,240,252,240,240,224,240,190,72,7,252,255,254,30,224,224,0])
+    p.data("ray_frame_100",[0,0,0,31,31,96,63,78,127,152,127,149,127,165,127,165,127,133,127,133,63,64,63,64,15,48,28,35,56,68,0,124,0,0,0,192,192,48,224,24,248,7,239,83,238,83,238,83,238,83,238,83,248,7,248,6,192,48,0,224,0,0,0,0,7,0,31,7,63,31,120,63,231,120,200,113,145,99,161,67,163,67,145,99,137,115,199,122,96,63,63,31,24,7,7,0,224,0,254,224,255,254,7,252,190,64,64,240,240,248,240,248,248,248,240,248,240,248,190,72,7,252,255,254,30,224,224,0])
+    p.data("ray_frame_101",[49,3,121,35,121,51,109,55,109,55,237,119,231,127,239,119,239,119,239,119,233,113,116,56,114,60,57,30,28,15,15,0,140,192,158,196,158,204,182,252,182,236,181,238,229,254,245,238,245,238,245,254,213,206,38,28,70,60,140,120,24,240,240,0,4,15,7,15,7,8,15,16,8,55,31,32,63,71,63,64,63,71,63,80,63,87,63,88,63,76,31,35,15,48,0,15,0,224,192,240,192,48,240,0,48,200,240,12,248,196,248,4,248,196,248,4,252,195,254,1,246,9,242,13,192,51,0,192])
+    p.data("ray_frame_102",[48,0,120,32,120,48,108,52,105,51,235,115,227,127,235,115,233,115,236,116,232,112,116,56,114,60,57,30,28,15,15,0,12,0,30,4,30,140,22,156,214,236,245,238,229,254,245,238,213,238,21,158,21,142,38,28,70,60,140,120,24,240,240,0,4,15,7,15,7,8,15,16,8,55,31,32,56,71,63,64,63,71,63,80,63,87,63,88,63,76,31,35,15,48,0,15,0,224,192,240,192,48,240,0,48,200,240,12,56,196,248,4,248,196,248,4,252,195,254,1,246,9,242,13,192,51,0,192])
+    p.data("ray_frame_103",[48,0,120,32,120,48,104,51,107,55,235,119,231,127,235,119,235,119,232,115,232,112,116,56,114,60,57,30,28,15,15,0,12,0,30,4,30,12,150,252,246,236,245,238,229,254,245,238,245,238,149,254,21,14,38,28,70,60,140,120,24,240,240,0,4,15,7,15,7,8,15,16,8,55,31,32,56,71,63,64,56,71,63,80,63,87,63,88,63,76,31,35,15,48,0,15,0,224,192,240,192,48,240,0,48,200,240,12,56,196,248,4,56,196,248,4,252,195,254,1,246,9,242,13,192,51,0,192])
+    p.data("ray_frame_104",[48,0,120,32,120,48,108,52,105,51,235,115,227,127,235,115,233,115,236,116,232,112,116,56,114,60,57,30,28,15,15,0,12,0,30,4,30,140,22,156,214,236,245,238,229,254,245,238,213,238,21,158,21,142,38,28,70,60,140,120,24,240,240,0,4,15,7,15,7,8,15,16,8,55,31,32,56,71,63,64,56,71,63,80,63,87,63,88,63,76,31,35,15,48,0,15,0,224,192,240,192,48,240,0,48,200,240,12,56,196,248,4,56,196,248,4,252,195,254,1,246,9,242,13,192,51,0,192])
+    p.data("ray_frame_105",[48,0,120,32,120,48,104,51,107,55,235,119,231,127,235,119,235,119,232,115,232,112,116,56,114,60,57,30,28,15,15,0,12,0,30,4,30,12,150,252,246,236,245,238,229,254,245,238,245,238,149,254,21,14,38,28,70,60,140,120,24,240,240,0,4,15,7,15,7,8,15,16,8,55,31,32,63,71,63,64,63,71,63,80,63,87,63,88,63,76,31,35,15,48,0,15,0,224,192,240,192,48,240,0,48,200,240,12,248,196,248,4,248,196,248,4,252,195,254,1,246,9,242,13,192,51,0,192])
+    assert p.rom.len() <= (bank+2)*pepper.sm83.BANK_SIZE
+}

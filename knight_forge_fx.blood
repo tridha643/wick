@@ -140,26 +140,6 @@ pub const BELL: str = """
 ........11133321
 """
 
-// Two jointed horizontal pieces, a diagonal and a vertical stroke.
-const LINK: str = """
-........ ........ ........ ...122..
-........ ........ ........ ..12321.
-........ ........ ........ .123321.
-........ ..11.... ........ 123321..
-.....111 .12211.. ......11 12331...
-...11222 12332211 .....122 .1233211
-..123333 23333322 ....1233 ..123332
-11233332 33323333 ...12333 ...12332
-22333321 33212233 ..123332 ..123321
-3333221. 221.1122 .1233321 .123321.
-33221... 11....11 1233321. .12331..
-2211.... ........ 233321.. .123321.
-11...... ........ 33321... ..123321
-........ ........ 3321.... ..123321
-........ ........ 221..... ...12321
-........ ........ 11...... ...1221.
-"""
-
 const SPLIT: str = """
 ........ .......3 ........ ........
 ....2... ...3...3 .....111 ........
@@ -199,8 +179,6 @@ pub fn tiles(mut p: pepper.sm83.Asm, art: str) {
 }
 
 pub fn data(mut p: pepper.sm83.Asm) {
-    p.place("forge_arc_dx",0xDF40)
-    p.place("forge_arc_dy",0xDF41)
     p.label("forge_marks_0")
     tiles(mut p,WAVE)
     p.label("forge_marks_1")
@@ -231,9 +209,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     let guns = pepper.knight_rooms.place(p,"gun_tiles")
     let wax = pepper.knight_rooms.place(p,"wax_tiles")
     p.label("forge_gun_tiles")
-    for i in 0..6*32u64 { p.op([p.rom[guns+i]]) }
-    tiles(mut p,LINK)
-    for i in 10*32u64..576u64 { p.op([p.rom[guns+i]]) }
+    for i in 0..576u64 { p.op([p.rom[guns+i]]) }
     for g in 1..6u64 {
         let first = guns+g*576
         pepper.knight_forge_guns.art(mut p,g,first)
@@ -246,7 +222,6 @@ pub fn data(mut p: pepper.sm83.Asm) {
     tiles(mut p,pepper.knight_forge_guns.WINGS)
     draw(mut p)
     crests(mut p)
-    links(mut p)
     lumps(mut p)
     lakes(mut p)
     p.label("forge_fx_end")
@@ -412,56 +387,6 @@ fn crests(mut p: pepper.sm83.Asm) {
             for age in 1..11u64 { point(mut p,"${name}_${side}_$age") }
         }
     }
-}
-
-fn links(mut p: pepper.sm83.Asm) {
-    p.label("forge_link")
-    p.load("forge_arc_x")
-    p.add(6)
-    p.op([0x47])
-    p.load("forge_arc_y")
-    p.sub(22)
-    p.op([0x4F])
-    p.call("to_screen")
-    p.load("forge_arc_dy")
-    p.op([0x57,0x87,0x87,0x87,0x87,0x92])
-    p.add_var("forge_arc_dx")
-    p.hl("forge_links")
-    p.jump("forge_picture")
-    // Endpoints are rounded to a half sprite each way. A raised spine
-    // clears the bodies that have already taken places on their line.
-    for j in 0..11u64 {
-        for i in 0..15u64 {
-            p.label("link_${j}_$i")
-            let x = i.to_i64()-7
-            let y = j.to_i64()-5
-            let dx = if x<0 { -x } else { x }
-            let dy = if y<0 { -y } else { y }
-            let n = if dx>dy { dx } else { dy }
-            for k in 0..n.to_u64() {
-                let a = k.to_i64()
-                let u = x*8*a/n
-                let v = y*8*a/n
-                let du = x*8*(a+1)/n-u
-                let dv = y*8*(a+1)/n-v
-                if dx>=dy {
-                    let mirrored: u8 = if du*dv>0 { 32 } else { 0 }
-                    let tile: u8 = if dv>3 || dv < -3 { 98 } else if k%2==0 { 94 } else { 96 }
-                    spot(mut p,u+du/2,v+dv/2-12,tile,12+mirrored)
-                } else {
-                    spot(mut p,u+du/2,v+dv/2-10,100,12)
-                }
-            }
-            for q in [0i64,1] {
-                spot(mut p,x*8*q,y*8*q-11,pepper.knight_art.sprite("glint"),2)
-                spot(mut p,x*8*q,y*8*q-2,100,10)
-                spot(mut p,x*8*q,y*8*q+12,100,10)
-            }
-            p.op([128])
-        }
-    }
-    p.label("forge_links")
-    for j in 0..11u64 { for i in 0..15u64 { point(mut p,"link_${j}_$i") } }
 }
 
 fn lumps(mut p: pepper.sm83.Asm) {

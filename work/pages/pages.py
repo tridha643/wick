@@ -1819,7 +1819,8 @@ def stock():
         weapon(g,item)
         tap(g,'start')
         shot(g,CARD)
-        assert line(g,10)[1:10].strip()==('PIN' if item<8 else 'SPARK')
+        assert line(g,10)[1:10].strip()==('PIN' if item<8 else 'LIGHTNING')
+        if item>=8: assert line(g,12)[1:10].strip()=='FORK'
         assert line(g,14)[16:19]=='III' and line(g,4)[8:12]=='TAKE'
         for x in (13,17):
             assert line(g,7)[x:x+2]=='__'

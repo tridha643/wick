@@ -1427,9 +1427,7 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.load("smoke_due")
     p.test_a()
     p.jump_if(.NZ, "send_smoke")
-    p.load("gun_left")
-    p.test_a()
-    p.when(.NZ) { p => p.call("gun_vblank") }
+    pepper.knight_gun_ray.blank(mut p)
 
     // Whole rows of the map at once: a boss's background changes between two frames.
     p.load("send_rows")
@@ -1749,7 +1747,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     // Nothing reaches the screen yet.
     p.label("load_room")
     p.call("forget_targets")
-    zero(mut p, "drain_page fire_age jump_left shots_n forge_arc carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
+    zero(mut p, "drain_page fire_age jump_left shots_n ray_slot ray_time ray_due ray_n ray_dirty ray_streak ray_window carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
     p.op([0x0E, 0])
     p.call("power_reset")
     p.assign("room_flip", "run_flip")
@@ -2531,7 +2529,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     p.de("w_damage")
     copy(mut p, BLADE_BYTES)
     for name in ["w_damage", "w_heavy"] { level(mut p, name, "run_blade_level") }
-    zero(mut p, "cut cut_next heavy chain_wait forge_age forge_arc")
+    zero(mut p, "cut cut_next heavy chain_wait forge_age")
     p.load("blade")
     p.op([0x4F])
     p.call("arm_look")
@@ -6656,7 +6654,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.dec("embers")
     p.label("free_blast")
     zero(mut p, "cut arrival")
-    p.load("ember")
+    pepper.knight_gun_ray.voice(mut p)
     p.call("say_attack")
 
     // Sends out the ember's pellets without charging for them.
@@ -6730,7 +6728,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("shots_update")
-    p.tick_down("forge_arc")
+    zero(mut p, "ray_slot")
     pepper.knight_wax.update(mut p)
     p.assign("shots_n", "sky_hit")
     p.hl("shots")
@@ -6738,11 +6736,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.label("shots_loop")
     p.op([0x7E, 0xB7])
     p.when(.NZ) { p =>
-        p.cp(127)
-        p.when(.Z) { p => p.op([0xE5]); p.jump("shot_pinned") }
-        // Only a redirected Spark has life 224..236 (the original victim's slot).
-        p.cp(224)
-        p.when(.NC) { p => p.op([0xC5,0xE5]); p.call("forge_jump"); p.op([0xE1,0xC1]) }
+        pepper.knight_gun_ray.stationary(mut p)
         p.load("ember")
         p.cp(pepper.knight_weapons.GOB_EMBER)
         p.when(.NC) { p =>
@@ -7308,7 +7302,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.hl("shots")
     p.load("arm_blast")
     p.test_a()
-    p.jump_if(.NZ, "arm_wave")
+    p.when(.NZ) { p => pepper.knight_gun_ray.meet(mut p) }
     // Test each slot directly. The common miss avoids pointer arithmetic.
     for i in 0..SHOT_SLOTS.to_u64() {
         let at = i * SHOT_BYTES.to_u64()
@@ -7332,11 +7326,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.label("shot_lands")
     p.load("ember")
     p.cp(pepper.knight_weapons.SPARK_EMBER)
-    p.when(.Z) { p =>
-        p.load("run_ember_level")
-        p.and(pepper.knight_forge.MOVE)
-        p.jump_if(.NZ, "native_shot")
-    }
+    p.jump_if(.Z, "native_shot")
     p.load("power_pierce")
     p.test_a()
     p.jump_if(.Z, "native_shot")
@@ -7402,7 +7392,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.when(.NZ) { p => p.a(1) }
             p.store("crit")
             p.assign("wound_by", "ember")
-            p.load("e_damage")
+            pepper.knight_gun_ray.damage(mut p)
             p.call("wound")
             p.load("k_traits")
             p.and(ALIVE)
@@ -7413,6 +7403,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
                 p.and(8)
                 p.when(.NZ) { p => p.op([0xCB, 0x21]) }
                 p.call("flinch")
+                pepper.knight_gun_ray.pin(mut p)
             }
         }
     })
@@ -7705,7 +7696,10 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     }
     p.load("m_flash")
     p.cp(3)
-    p.when(.NC) { p => p.op([0x1E, 2]) }
+    p.when(.NC) { p =>
+        p.op([0x1E, 2])
+        pepper.knight_gun_ray.jolt(mut p)
+    }
     p.op([0x7A, 0xB3, 0x5F, 0x50, 0x41])
     p.load("m_y")
     p.op([0x4F])
@@ -8822,6 +8816,7 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.load("e_damage")
     p.op([0x47])
     p.call("bow_tames")
+    pepper.knight_gun_ray.boss(mut p)
     p.load("crit")
     p.op([0x4F, 0x1E, 1])
     p.jump("tell_boss")
@@ -10646,8 +10641,11 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
             p.op([0x5F])
             p.call("attach")
             p.load_at("body", hand.0 + 2)
+            let done = p.fresh()
+            pepper.knight_gun_ray.hand(mut p, hand.1, done)
             pepper.knight_arms.hand(mut p)
             show_picture(mut p, hand.1)
+            p.label(done)
         }
     }
     p.ret()
@@ -11948,9 +11946,6 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.load("forge_age")
         p.test_a()
         p.addr(0xC4, "forge_draw", 0)
-        p.load("forge_arc")
-        p.test_a()
-        p.when(.NZ) { p => call_far(mut p, "forge_link") }
         p.assign("arm_extras", "oam_i")
         p.call("draw_shots")
         // Any more would make this frame late. The effects hold for one.
@@ -11974,9 +11969,6 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.load("forge_age")
         p.test_a()
         p.addr(0xC4, "forge_draw", 0)
-        p.load("forge_arc")
-        p.test_a()
-        p.when(.NZ) { p => call_far(mut p, "forge_link") }
         p.call("draw_shots")
         p.call("draw_fx")
         p.call("boss_lines")
@@ -12026,6 +12018,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.cp(altar_room)
     p.when(.Z) { p => call_far(mut p, "bow_altar") }
     p.call("arm_lines")
+    pepper.knight_gun_ray.picture(mut p)
     p.jump("hide_rest")
 
     p.label("draw_threads")
@@ -13563,6 +13556,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_forge_guns.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_smith.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_gun_ray.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

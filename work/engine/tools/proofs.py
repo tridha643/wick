@@ -1114,14 +1114,17 @@ def every_place_has_its_song():
 def hits_on_one_frame_share_one_sound():
     "three shots reach three brutes at once: each is hurt and flashes, and one sound and one burst go with it. The next ones have their own"
     g=arena(x=40); n={'burst':0,'say_hit':0}
-    for i in range(3): g.put(i,BRUTE,80+i*30,80,200,1,rest=250)
-    g.step(2); hp=[g.a(i,'hits') for i in range(3)]
+    # Just outside the Lightning fork's reach. Spread their slots so all three settle on the same tick.
+    targets=[(0,6),(4,72),(8,138)]
+    for i,x in targets: g.put(i,BRUTE,x,80,200,1,rest=250)
+    g.step(2); hp=[g.a(i,'hits') for i,_ in targets]
     for name in n: g.p.hook_register(BANK[name],SYM[name],lambda _,k=name:n.__setitem__(k,n[k]+1),None)
     def shoot():
-        for k in range(3): [g.w('shots',v,k*8+j) for j,v in enumerate((9,84+k*30,86,0,0))]
-        g.step(2); return [g.a(i,'flash') for i in range(3)]
+        for k,(_,x) in enumerate(targets):
+            for j,v in enumerate((9,x+4,86,0,0,0,0,0)): g.w('shots',v,k*8+j)
+        g.step(2); return [g.a(i,'flash') for i,_ in targets]
     flash=shoot()
-    lost=[a-g.a(i,'hits') for i,a in enumerate(hp)]; assert all(lost) and all(flash),(lost,flash)
+    lost=[a-g.a(i,'hits') for (i,_),a in zip(targets,hp)]; assert all(lost) and all(flash),(lost,flash)
     eq(n,{'burst':1,'say_hit':1}); g.step(8); shoot(); eq(n,{'burst':2,'say_hit':2})
 @proof
 def every_boss_exit_is_safe():
