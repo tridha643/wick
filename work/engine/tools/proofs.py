@@ -1667,9 +1667,9 @@ def old_candle(g):
 @proof
 def the_old_candle_says_how_it_ended():
     "a line for each way a run can end, and he picks the right one"
-    src=open(os.path.join(os.environ['WORK'],'knight_rooms.blood')).read(); lines=re.findall(r'\("([^"]*)", "([^"]*)"\)',src[src.index('pub const ELDER_LINES'):src.index('pub const ELDER_LETTERS')]); eq(len(set(lines)),13)
+    src=open(os.path.join(os.environ['WORK'],'knight_rooms.blood')).read(); lines=re.findall(r'\("([^"]*)", "([^"]*)"\)',src[src.index('pub const ELDER_LINES'):src.index('pub const ELDER_LETTERS')]); eq(len(set(lines)),14)
     g=G(); g.walk(0x80); g.step(30)
-    ends=[(0,0,0)]+[(a,1,a) for a in range(1,6)]+[(6,1,0)]+[(max(1,b),0x41+b,6+b) for b in range(6)]+[(5,0xFE,12)]
+    ends=[(0,0,0)]+[(a,1,a) for a in range(1,6)]+[(6,1,0)]+[(max(1,b),0x41+b,6+b) for b in range(6)]+[(2,0x47,12),(5,0xFE,13)]
     for area,killer,n in ends:
         g.w('run_shelf',area*16+3); g.w('run_shelf',killer,1); old_candle(g); g.step(90); eq(words(g),lines[n],f'{area} {killer:x}')
 @proof

@@ -333,12 +333,13 @@ pub fn elder() -> Vec<u8> {
 
 /// What he says of how the last run ended. First of nobody's, then by the area a candle went out in, by the boss that beat
 /// it, and of one that came home. They go between two ledges, so 14 letters are the most.
-pub const ELDER_LINES: [(str, str); 13] = [
+pub const ELDER_LINES: [(str, str); 14] = [
     ("NEW HERE?", "KEEP MOVING."),
     ("LOST TO ROOTS?", "IT HAPPENS."), ("A LONG WAY UP.", "A QUICK FALL."), ("WICKS HATE", "COLD WATER."),
     ("MOTHS LOVE", "A FLAME."), ("SO FAR UP.", "FEW GET THERE."),
     ("WATCH THE HUSK", "IT WARNS YOU."), ("THAT WORM IS", "OLDER THAN ME."), ("I HEARD A BELL", "THEN NOTHING."),
     ("THE DRAIN WON.", "IT OFTEN DOES."), ("THE MOTH ONLY", "WANTED LIGHT."), ("THE DARK WON.", "NOT FOR GOOD."),
+    ("THE SHADE?", "SLOW DOWN."),
     ("YOU LIT IT ALL", "REST A MOMENT."),
 ]
 /// Each line in 512 bytes: `ELDER_LETTERS` tiles, one row's letters after the other's, then which of them goes where in two

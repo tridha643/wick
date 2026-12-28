@@ -308,6 +308,14 @@ priv fn daze(mut p: pepper.sm83.Asm) {
     p.store("m_x")
     p.op([0x79])
     p.store("at_y")
+    // Follow the hood as he bends, even when the first soft part is his heart.
+    p.load("boss")
+    p.cp(pepper.knight_shade.BOSS)
+    p.when(.Z) { p =>
+        p.load_at("rig_parts", 11)
+        p.sub(32)
+        p.store("at_y")
+    }
     p.load("frame")
     p.and(31)
     p.when(.Z) { p =>
