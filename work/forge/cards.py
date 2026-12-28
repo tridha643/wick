@@ -66,7 +66,7 @@ def check():
         (9, "BANK", "BANK OFF WALLS"),
         (10, "POOL", "LEAVE A HOT POOL"),
         (11, "REEL", "FIRE AGAIN TO REEL"),
-        (12, "SPLIT", "BURSTS INTO THREE"),
+        (12, "SPLIT", "HOOK A SECOND ROW"),
         (13, "TWIN", "TWO RINGS"),
         (14, "FORK", "FORK THE STREAM"),
         (15, "DIVE", "RELEASE TO DIVE"),

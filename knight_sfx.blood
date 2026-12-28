@@ -786,15 +786,7 @@ priv fn scripts(mut p: pepper.sm83.Asm) {
         (1, 1, 0x71, 330), (1, 0, 0x61, 1760), (2, 0, 0x41, 1976), (TAIL + 5, 0, 0x32, 2217),
     ], [(1, 0x61, 0x45), (2, 0x41, 0x24), (2, 0x31, 0x14)])
 
-    // Wax mines: a safety catch and arming chirp, then two shock waves.
-    effect(mut p, "mines", 2, [
-        (1, 1, 0x71, 175), (4, 1, 8, 175), (2, 2, 0x61, 1175), (2, 0, 0x41, 1175),
-    ], [(1, 0x91, 0x4B), (2, 0x51, 0x54)])
-    effect(mut p, "hit_mines", 4, [
-        (1, 2, 0x71, 87), (1, 2, 8, 87), (1, 2, 0x71, 196),
-        (2, 2, 0x51, 98), (TAIL + 2, 2, 0x41, 131), (4, 1, 0x31, 73),
-    ], [(1, 0x71, 0x33), (1, 8, 0x33), (2, 0x41, 0x55), (2, 0x51, 0x54),
-        (TAIL + 2, 0x41, 0x55), (2, 0x31, 0x63), (3, 0x21, 0x65)])
+    pepper.knight_gun_chain.sounds(mut p)
 
     // Halo: a rotating octave that folds back on itself.
     effect(mut p, "halo", 2, [

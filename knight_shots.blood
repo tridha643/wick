@@ -212,6 +212,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     // A third of the gun's tiles in each blank after it's taken in hand, when nothing big goes. The mines and the
     // swarm have theirs in knight_wax, and the bow sends its own. Any other's are in the sheet all of video memory starts with.
     p.label("gun_vblank")
+    pepper.knight_gun_chain.sheet(mut p)
     p.dec("gun_left")
     p.load("gun_left")
     p.op([0x47])
@@ -261,6 +262,7 @@ const MEMORY: u64 = 0xC3A8
 
 /// Gun B is taken in hand: its tiles are on their way, and it hasn't fired yet. The bow sends its own.
 pub fn taken(mut p: pepper.sm83.Asm) {
+    pepper.knight_gun_chain.put_away(mut p)
     p.set("gun_n", 0xFF)
     p.op([0x78])
     for g in 0..GUNS {

@@ -765,6 +765,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("words arrival sputter shelf_wait bar_late part_late")
     p.array("room_beams", 2)
     pepper.knight_wax.memory(mut p)
+    pepper.knight_gun_chain.memory(mut p)
     p.place("words_say", 0xCC00)
     // A kill can refund `dashed` while the current dash is still in the air.
     // Append the flag so masks and glow keep their old addresses.
@@ -1448,6 +1449,7 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
         p.ret()
     }
 
+    pepper.knight_gun_chain.overlay(mut p)
     // One changed block a frame, from the copy of the map in work memory.
     p.label("send_redraw")
     p.hl("q_read")
@@ -1748,8 +1750,9 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     // Unpacks room `run_room` into work memory, turned round when `run_flip` says so, and wakes what lives there.
     // Nothing reaches the screen yet.
     p.label("load_room")
+    pepper.knight_gun_chain.enter(mut p)
     p.call("forget_targets")
-    zero(mut p, "drain_page fire_age jump_left shots_n forge_arc carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
+    zero(mut p, "wax_first wax_pass drain_page fire_age jump_left shots_n forge_arc carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
     p.op([0x0E, 0])
     p.call("power_reset")
     p.assign("room_flip", "run_flip")
@@ -7413,6 +7416,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
                 p.and(8)
                 p.when(.NZ) { p => p.op([0xCB, 0x21]) }
                 p.call("flinch")
+                pepper.knight_gun_chain.still(mut p)
             }
         }
     })
@@ -7431,6 +7435,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
 
     // A body in flight: up a little, then down, until it hits a wall, the floor or another creature.
     p.label("fling")
+    pepper.knight_gun_chain.body(mut p)
     // Aim on the first flying tick, when the other victims of this
     // swing have all been settled. The kill and its rewards stay immediate.
     p.load("m_wait")
@@ -10634,6 +10639,7 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
     }
     p.load_at("body", 14)
     p.call("face_by")
+    pepper.knight_gun_chain.hand(mut p)
     p.call("bow_held")
     p.ret_if(.C)
     for hand in [(8u64, HAND), (11, PALM)] {
@@ -11879,7 +11885,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.when(.NZ) { p => p.load("bx_art"); p.op([0x3C]) }
         p.addr(0xCC, "draw_front", 0)
     }
-    pepper.knight_wax.front(mut p)
+    pepper.knight_gun_chain.front(mut p)
     call_far(mut p, "hero_draw")
     call_far(mut p, "draw_marks")
     p.load("shots_n")
@@ -13541,6 +13547,7 @@ pub fn program() -> pepper.sm83.Asm {
     // Shortcut notices borrow the exact icons from the pages.
     let ui_bank = next_bank(mut p)
     pepper.knight_ui.art(mut p, ui_bank)
+    pepper.knight_gun_chain.cards(mut p)
     let power_bank = next_bank(mut p)
     p.bank(power_bank)
     pepper.knight_power.data(mut p)
@@ -13563,6 +13570,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_forge_guns.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_smith.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_gun_chain.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

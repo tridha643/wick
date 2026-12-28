@@ -1,4 +1,5 @@
 from proofs import *
+AIMS = {12: (22, 45)}
 
 # PyBoy may report a callback error as unraisable and continue ticking.
 hook_errors=[]
@@ -32,16 +33,21 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
  g.put(0,k,x,80,240,1-d)
  g.w('inv',100);g.w('pin_flash',0);g.step(2)
  return x
-def bench(i,d=0):
+def bench(i,d=0,targets=1):
  g=equip(i,d);x=practice(g,i,d)
+ xs=[x+j*14*(1-2*d) for j in range(targets)]
+ for j in range(1,targets):g.put(j,BRUTE,xs[j],80,240,1-d)
+ if targets>1:g.step(2)
  # Strength runs out in ten seconds, so what's lost is counted and given back each frame.
  lost=[0]
  def count(_):
-  at=0xC400+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
+  for j in range(targets):
+   at=0xC400+16*j+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
  register(g,BANK['camera'],SYM['camera'],count,None)
  for f in range(600):
   for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
-  for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(0,n,v)
+  for j,x in enumerate(xs):
+   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(j,n,v)
   if i in BLADES:
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
@@ -122,9 +128,8 @@ def rule(i,d,yes):
  if i==8:g.q.append((0xdc0f,55 if yes else 0))
  if i==11 and yes:g.put(1,BRUTE,72+51*s,80,200,1-d);g.a(1,'open',30)
  if i==12 and yes:
-  # Strike a planted mine into a brute standing beyond the Pin's reach.
-  g.a(0,'x',72+52*s)
-  for a,v in enumerate([40,76+24*s,80,0,0,0,0,0]):g.w('shots',v,a)
+  # Catch it mid-rush, beyond the reach of the sword.
+  g.a(0,'x',72+52*s);g.a(0,'state',2);g.a(0,'wait',20)
  if i==13 and yes:
   for j,v in enumerate([90,72+18*s,0,72,0,0,0,0,56,1]):g.q.append((0xda80+j,v))
  if i==14 and yes:g.w('cells',128,80+((x+16 if not d else x-1)//16))
@@ -139,7 +144,7 @@ def rule(i,d,yes):
   hits=[b for _,b,_ in calls(log,'power_hit') if b&127<4]
   assert len(hits)==6 and [bool(b&128) for b in hits]==[False]*5+[yes],(i,d,yes,hits,g.r('streak'))
   return
- shoot(g,0 if i==12 and yes else i)
+ shoot(g,i)
  if i==4 and yes:
   assert g.a(0,'x')!=x,(i,d,x,'no drag')
   palette(g,i,d,True)
@@ -276,12 +281,11 @@ def path(i,d):
  if i==10:
   assert min(y)<y[0]<y[-1] and frames[-1][0][7]&128,(i,d,x,y,frames[-1])
  if i==12:
-  assert len(x)==30 and 0<x[0]<x[12] and min(y)<y[0]<y[-1]==80,(i,d,x,y)
-  assert len(set(x[12:]))==1 and len(set(y[12:]))==1,(i,d,x,y)
-  g.step(42)
-  assert g.r('shots',7)&128 and g.r('shots') and g.r('shake'), 'the fuse lights the blast'
-  g.step(23)
-  assert not g.r('shots')
+  turn=x.index(max(x))
+  assert 0<x[0]<x[turn] and x[turn]>=40 and len(x)<23,(i,d,x,y)
+  assert all(b-a==10 for a,b in zip(x,x[1:turn+1])) and len(set(y))==1,(i,d,x,y)
+  assert 0<=x[-1]<=10 and all(a>=b for a,b in zip(x[turn:],x[turn+1:])),(i,d,x)
+  assert not g.r('shots') and not g.r('wax_first'), 'the chain and its shadow retract'
  if i==13:
   assert x[0]<max(x) and x[-1]<=4 and len(x)<30 and y[-1]==80,(i,d,x,y)
  if i==15:
@@ -367,6 +371,9 @@ def one_test(i):
  icons(i)
  peak=max(crowd(i,slots) for slots in ((0,1,3,6,9,11),range(6)))
  rates=[bench(i,d) for d in (0,1)]
+ if i in AIMS:
+  for aim,actual in zip(AIMS[i],(rates,[bench(i,d,3) for d in (0,1)])):
+   assert all(0.95*aim<=v<=1.05*aim for v in actual),(i,aim,actual)
  check_hooks()
  print('PASS',i,'DPS',*rates,'max consecutive misses',peak,flush=True)
  return rates
@@ -378,7 +385,7 @@ if __name__=='__main__':
  middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
  print('the Match against the middle blade',max(rates[2])/middle)
  assert max(rates[2])<=1.35*middle
- for name,group in [('blades',rates[:2]+rates[3:8]),('embers',rates[8:])]:
+ for name,group in [('blades',rates[:2]+rates[3:8]),('embers',[rates[i] for i in range(8,16) if i not in AIMS])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)
