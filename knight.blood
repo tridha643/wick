@@ -9423,6 +9423,8 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.dec("boss_wait")
     p.ret_if(.NZ)
     zero(mut p, "boss_phase split")
+    // The spear's rows for the wall share the boss's memory. None wait there now.
+    p.op([0xEA, 0, 0xCE])
     call_far(mut p, "boss_over")
     p.ret()
 }
@@ -10826,7 +10828,11 @@ priv fn emit_gifts(mut p: pepper.sm83.Asm) {
     p.call("equip")
     p.call("lay_out")
     p.call("set_doors")
-    p.jump("save_room") // A spare shard can put wax in the bank.
+    // The save waits for the next frame: with a new weapon in a full fight both don't fit in one. A new coat saves twice anyway.
+    p.hl("run_new_outfit")
+    p.op([0x7E, 0xB7])
+    p.when(.Z) { p => p.op([0x35]) }
+    p.ret()
 }
 
 // ---- camera ----
@@ -12402,6 +12408,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.assign("pips_to", "oam_i")
         call_far(mut p, "bow_show")
         p.call("draw_fists")
+        call_far(mut p, "match_floor")
         // A full list advances the effects without adding sprites.
         p.op([0xF0, 0x44])
         p.cp(pepper.knight_bow.HEADS_ONLY)

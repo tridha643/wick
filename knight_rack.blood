@@ -145,7 +145,7 @@ pub fn send(mut p: pepper.sm83.Asm) {
             p.op([0x3D, 0x87, 0x87, 0xC6, own, 0x57, 0x06, (FIRST_EXTRA + i).to_u8()])
             p.load("run_level")
             p.op([0x4F])
-            pepper.knight.call_far(mut p, "looks_icon_dma")
+            pepper.knight.call_far(mut p, "looks_floor_dma")
         }
     }
     p.io(0x4F, 0)
