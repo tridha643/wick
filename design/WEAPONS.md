@@ -53,7 +53,7 @@ Looks only: `knight_shots.blood` reads the shots and never changes them. The art
 | Ember | Muzzle | Shot | Hit |
 |---|---|---|---|
 | Spark | white burst with loose arcs | a crackling bolt that forks as it goes | lightning forks over the body and breaks into bits |
-| Scatter | a big fan of fire | lumps of coal, cooling from white to ash | a ragged star that comes apart into four |
+| Scatter | a blinding barrel core | steel barrels growing across all seven levels (1, 2, 3, then 4 in a spiked iron crown); blast grows from one tongue of fire to two, three as a wall, and a roar that leaves the floor burning | throws light enemies off their feet and into those behind; point blank turns white-gold with a held frame |
 | Gob | a slow spit | a glob with a hot belly, longer the faster it falls | a splat with fingers, then a spout that comes down as drops |
 | Long needle | a thin cross | a white needle with a glint running down it | a tall thin gleam, while the needle goes on through |
 | Halo | an arc that spreads | a ring that turns over, its near edge bright | rings out like a bell and breaks into arcs |

@@ -2,6 +2,7 @@
 import proofs
 from proofs import *
 ALL=[*range(16),FISTS]    # work/weapons/fists.py has what is only the fists'
+AIMS={9:(19.2,56.0)}
 
 def hit_log(g):
  log=[];r=g.p.register_file
@@ -35,6 +36,21 @@ def bench(i,d=0):
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
   g.step()
+ return lost[0]/Q/10
+def bench3(i,d=0):
+ g=equip(i,d);xs=[72+dist*(1-2*d) for dist in (20,32,44)]
+ for j,x in enumerate(xs):g.put(j,BRUTE,x,80,240,1-d)
+ g.w('inv',100);g.w('pin_flash',0);g.step(2)
+ lost=[0]
+ def count(_):
+  for j in range(3):
+   at=0xC400+j*16+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
+ g.p.hook_register(BANK['camera'],SYM['camera'],count,None)
+ for f in range(600):
+  for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
+  for j,x in enumerate(xs):
+   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(j,n,v)
+  g.hold('b');g.step()
  return lost[0]/Q/10
 def lines(g):
  # What didn't fit is after the end, where it only shows on lines with room.
@@ -206,6 +222,18 @@ def crowd(i,slots):
 
 def path(i,d):
  g=equip(i,d);s=1-2*d
+ if i==9:
+  # Rebuilt Scatter fires a solid BG+OBJ cone blast instead of 3 pellets in `shots`.
+  g.step(15);g.press('b',n=2)
+  seen_cone=False;seen_bg=False;max_len=0
+  for _ in range(20):
+   g.step()
+   if g.r('sc_mode'):
+    seen_cone=True;max_len=max(max_len,g.r('sc_len'))
+    if g.r('sc_bg_on')&1:seen_bg=True
+  assert seen_cone and seen_bg and max_len>=48,(i,d,seen_cone,seen_bg,max_len)
+  assert not g.r('sc_mode') and not (g.r('sc_bg_on')&1),(i,d,g.r('sc_mode'),g.r('sc_bg_on'))
+  return
  if i==15:
   g.put(0,FLY,72+48*s,52,200,1-d);g.a(0,'open',100)
  g.step(15);g.press('b',n=2)
@@ -336,8 +364,13 @@ if __name__=='__main__':
  middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
  print('the Match against the middle blade',max(rates[2])/middle)
  assert max(rates[2])<=1.35*middle
- for name,group in [('blades',rates[:2]+rates[3:8]+rates[16:]),('embers',rates[8:16])]:
+ for name,group in [('blades',rates[:2]+rates[3:8]+rates[16:]),('embers',[rates[i] for i in range(8,16) if i not in AIMS])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)
   assert ratio<1.25
+ for i,(one,three) in AIMS.items():
+  assert all(one*0.95<=v<=one*1.05 for v in rates[i]),(i,rates[i],one)
+  three_rates=[bench3(i,d) for d in (0,1)]
+  print('aim',i,'one',rates[i],'three',three_rates)
+  assert all(three*0.95<=v<=three*1.05 for v in three_rates),(i,three_rates,three)

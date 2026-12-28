@@ -100,7 +100,7 @@ def scan(m, group=None):
     return max(lines), requested - visible
 
 
-MINES, BOW = 12, 16
+SCATTER, MINES, BOW = 9, 12, 16
 SPOT = (60, 80)
 game = start = None
 
@@ -269,7 +269,7 @@ def fight(number, flip, frames, blade, ember, offset=0, seed=None, flare=None, o
             "sfx_attack",
             *combat,
             "throw",
-            "bow_add" if ember == BOW else "arm_shot",
+            "bow_add" if ember == BOW else "sc_fire" if ember == SCATTER else "arm_shot",
             "arm_start",
             "say_fizzle",
         ):
@@ -485,7 +485,7 @@ def main(quick, wide=False):
         check("area", test)
         assert test["counts"]["wait_frame"] and test["peak"][0] > 0
         # In water a gun only fizzles.
-        shot = "say_fizzle" if test["counts"].get("say_fizzle") else "bow_add" if hands[1] == BOW else "arm_shot"
+        shot = "say_fizzle" if test["counts"].get("say_fizzle") else "bow_add" if hands[1] == BOW else "sc_fire" if hands[1] == SCATTER else "arm_shot"
         for key in (
             "music_tick",
             "playing",
