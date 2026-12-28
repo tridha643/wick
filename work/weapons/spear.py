@@ -437,7 +437,7 @@ def record_films(out_dir):
 
 
 if __name__ == '__main__':
-    out_dir = '/tmp/claude-1000/-home-exedev--t3-worktrees-wick-main/e69a0d2c-2927-4c0c-85d1-9ad2ab3780bc/scratchpad/build/spear'
+    out_dir = os.environ.get('OUT', os.path.join(os.environ['WORK'], 'build'))
     if '--film' in sys.argv:
         record_films(out_dir)
     elif '--bench' in sys.argv:
