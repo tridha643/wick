@@ -73,7 +73,8 @@ fn poses(mut p: pepper.sm83.Asm) {
     // the blade. Keep the longer one behind as the arms swap on the run.
     let first=place(p,"hero_frames")
     p.label("twin_grips")
-    for i in 0..(place(p,"hero_flames")-first)/16 {
+    // The last ones are only for the rocket hammer.
+    for i in 0..(place(p,"hero_flames")-first)/16-pepper.knight_hammer_poses.poses().len() {
         let at=first+i*16
         let fx=signed(p.rom[at+6])
         let (ax,ay)=(signed(p.rom[at+8]),signed(p.rom[at+9]))

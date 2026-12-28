@@ -9,12 +9,22 @@ import functools,math,os,random,sys
 import numpy as np
 
 # ---- heads ----
-# A war hammer: a flat face ahead, a spike behind, and rockets strapped along both sides of it.
+# A war hammer: a flat face ahead, its engine roaring out of the back, and rockets strapped along both sides of it.
 D=13;L=20                                                  # how far ahead its face is, and how far out from his hand
-CARRY=-108                                                 # on his shoulder it has an angle of its own, a longer haft and his glove at its foot
-def reach(th):return L+(15 if th%22.5 else 0)
+# On his shoulder the haft is longer, and leans with him: up while he falls, level, back while he climbs or runs. The last has
+# no gaps for his fists, for when his hands are busy. His hand is then the haft's foot.
+CARRY=(-126,-134,-146,-133);PLAIN=3
+def reach(th):return 30 if th%22.5 else L
+def grips(th,s=1):
+    "where his two fists are on the haft, from his hand, the lower one first"
+    a=math.radians(th);up,side=((2.6,8.2),0) if th%22.5 else ((1.2,7),1.5*s)
+    return [(round(math.cos(a)*q-math.sin(a)*side),round(math.sin(a)*q+math.cos(a)*side)) for q in up]
+def open_hands(th):
+    "whether the haft has gaps for his fists: not when they're busy, nor behind his back"
+    return abs(th) not in(-CARRY[PLAIN],180+CARRY[PLAIN],67.5,112.5) or th==-67.5
 R=(0,5,5.4,6,6,6.6,7,7.4)                                  # half the height of its block
-SPIKE=(0,6,8,14,14,14,19,20)
+ENGINE=(0,0,3,3.4,3.6,3.8,4.3,5);END=9                       # half as wide as the engine's mouth is, and how far back
+ROAR=(0,0,8,12,13,16,20,25)                                # how long its fire is while he carries it
 JETS_AT={1:(6.2,),2:(6.4,),3:(-6.4,6.4),4:(-6.8,6.8),5:(-6.6,6.6,11.4),6:(-7.4,7.4,13),7:(-11.6,-6.8,6.8,11.6)}
 JET=(0,2.3,2.3,2.4,2.4,2.3,2.8,2.3)                        # half as wide as each rocket is
 BACK=7                                                     # where they end
@@ -34,23 +44,30 @@ def part(lv,p,q):
         if -BACK<=q<-4.6 and a<=w-.2+(-4.6-q)*.45:return('lip%d'%i,'lip' if q<1-BACK else 'iron' if lv in(5,7) else 'steel')
     if abs(q-1)<=2.6 and r-2.6<=p<=r+1.5:return('cap','iron' if lv==7 else 'steel')
     if -3<=q<5 and abs(p)<=3.6:return('neck','iron' if iron else 'steel')
-    u=(-3-q)/SPIKE[lv]
-    if 0<u<=1:
-        if lv==1:mid,half=0,2.6                            # a blunt back
-        else:mid,half=-2.6*u*u,3.3*(1-u**1.3)+.5
-        if abs(p-mid)<=half:return('spike','white' if lv==7 else 'spike')
+    if lv==1 and -9<q<-3 and abs(p)<=2.6:return('back','spike')      # a blunt back, no engine yet
+    if lv>1 and -END<=q<-3 and abs(p)<=2.4+(ENGINE[lv]-2.4)*((-3-q)/6)**1.5:return('mouth','lip' if q<1-END else 'white' if lv==7 and q<2.4-END else 'iron' if iron else 'steel')
     return None
-def flame(lv,p,q,f,burn):
-    "fire out of the rockets: a small one at rest, long when they push"
-    for i,c in enumerate(JETS_AT[lv]):
-        z=-q-BACK;ln=4+(f+i)%2 if not burn else (9+lv*(.8 if lv<7 else 1.3))*burn+(f*3+i*2)%4
+def flame(lv,p,q,f,burn,rise=0,size=1,small=True):
+    "fire out of the rockets: a small one at rest, long when they push. Out of the engine it never stops, and curls up at rest"
+    best=None
+    for i,c in enumerate(JETS_AT[lv] if small else ()):
+        z=-q-BACK;ln=4+(f+i)%2 if not burn else ((9+lv*(.8 if lv<7 else 1.3))*burn+(f*3+i*2)%4)*size**3     # these give way first
         if not -.6<=z<=ln:continue
         w=JET[lv]+.8;u=max(0,z)/ln;b=(w*.6*(1-u*u) if not burn else w*(1.05-u**1.4))
         x=abs(p-c-(math.sin(z*.9+f*2+i)*.8 if u>.35 else 0))
-        if x<=b:return 6 if x<=b*.45 and u<.5 else 5 if x<=b*.8 and u<.8 else 4
-    return None
+        if x<=b:best=6 if x<=b*.45 and u<.5 else 5 if x<=b*.8 and u<.8 else 4
+    z=-q-END
+    if lv==1 or z<-.6:return best
+    long=size*ROAR[lv]*(1+.45*burn)*(1,.84,1.08,.92)[f%4];w=ENGINE[lv]+.7
+    for i,(off,l,wide) in enumerate(((0,1,1),(-.55,(.5,.72,.6,.8)[f%4],.6),(.55,(.78,.55,.7,.48)[f%4],.6))):
+        u=max(0,z)/(long*l)
+        if u>1:continue
+        mid=off*w*(1+.5*u)+math.sin(z*.6-f*1.57+i*2)*1.6*u+(0 if burn else rise*z*z*.014)
+        half=w*wide*(1-u**1.6)*(1+.18*math.sin(z*1.5+f*1.9+i*2.3))+.25;x=abs(p-mid)/half
+        if x<=1:best=max(best or 0,6 if x<.56-.5*u and u<.55 else 5 if x<.8-.15*u and u<.8 else 4)
+    return best
 @functools.cache
-def hammer(lv,th,s=1,f=0,burn=0,shaft=True,lit=True):
+def hammer(lv,th,s=1,f=0,burn=0,shaft=True,lit=True,size=1,small=True):
     """{(x,y): ink} from his hand. th is where the shaft points, 0 ahead and 90 down; s=1 strikes clockwise."""
     a=math.radians(th);c,d=math.cos(a),math.sin(a);tx,ty=-d*s,c*s;l=reach(th);n=l+34
     P={};G={}
@@ -60,12 +77,11 @@ def hammer(lv,th,s=1,f=0,burn=0,shaft=True,lit=True):
             for i in(-.33,0,.33) if -26<q<D+2 and -6<p<l+18 else ():
                 for j in(-.33,0,.33):
                     X=x+i;Y=y+j;p=X*c+Y*d;q=X*tx+Y*ty;v=part(lv,p-l,q)
-                    if th%22.5 and .4<=p<=4.6 and -1<=q<=3.6-(p>3.6):v=('glove','band' if 2.1<=p<=2.9 and q>1 else 'white')   # fingers round it
-                    if v is None and shaft and abs(q-1.5)<=1.45 and (-3.6 if th%22.5 else -1)<=p<=l:v=('shaft','grip' if p<1.5 and int(p*2+99)%4<2 else 'iron' if lv==7 else 'steel')
+                    if v is None and shaft and abs(q-(0 if th%22.5 else 1.5))<=1.45 and -1<=p<=l:v=('shaft','grip' if p<1.5 and int(p*2+99)%4<2 else 'iron' if lv==7 else 'steel')
                     if v:hit[v]=hit.get(v,0)+1
             if hit and sum(hit.values())>=5:P[x,y]=max(hit,key=hit.get)
             else:
-                v=flame(lv,p-l,q,f,burn) if lit else None
+                v=flame(lv,p-l,q,f,burn,-d,size,small) if lit else None
                 if v:G[x,y]=v
     out={}
     def same(x,y,k):return (x,y) in P and P[x,y][0]==k
@@ -85,7 +101,12 @@ def hammer(lv,th,s=1,f=0,burn=0,shaft=True,lit=True):
         if out[x,y]==2 and any((x+i,y+j) in P and P[x+i,y+j][0]!=k and P[x+i,y+j][0]<k for i,j in((0,1),(1,0),(0,-1),(-1,0))) and k!='shaft':out[x,y]=1
     edge=[(x+i,y+j) for x,y in P for i,j in((1,0),(-1,0),(0,1),(0,-1))]
     o={q:1 for q in edge if q not in P}
-    o.update({q:v for q,v in G.items()});o.update(out);return o
+    o.update({q:v for q,v in G.items()});o.update(out)
+    if open_hands(th):
+        for x,y in grips(th,s):
+            for i in(-1,0,1):
+                for j in(-1,0,1):o.pop((x+i,y+j),None)
+    return o
 
 # ---- big fire: 1 orange, 2 black, 3 cream, 0 the room ----
 def paint(w,h,fn):
@@ -265,21 +286,23 @@ def swing(lv):
     return dict(arcs(lv,142,-88,w,h,24,h*8-14,lv,name=f'arc{lv}'),cx=24,cy=h*8-14)
 
 # ---- where it is: shaft angle, blow, his hand from the middle of him and from the floor, burn ----
-HOT,FLY,WARM,OUT=1.35,1.3,.7,None
+HOT,FLY,WARM=1.35,1.3,.7
 LOW=-(D+1)                                                 # his hand when the face stands on the floor
-REST=(CARRY,1,-5,-9,0)                                    # always on his shoulder, its face up and ahead
+REST=[(th,1,4,-9,0) for th in CARRY]                       # on his shoulder. Where his hand is comes with the pose
+FLICKER=((0,1,0,1),(0,1,2,3),(0,1,2,1),(0,1,2,3))         # the pictures of its fire that take turns, by lean
 def moves(lv):
     "five blows of twelve frames, then the ride twice. Every blow ends on his shoulder"
-    held=(*REST[:4],OUT)
-    lift=[(67.5,-1,4,-15,HOT),(22.5,-1,7,-17,HOT),(-22.5,-1,8,-20,HOT),(-67.5,-1,6,-23,HOT),(-90,-1,4,-24,WARM),(-90,-1,3,-25,WARM),(-90,-1,3,-25,OUT),(-90,-1,2,-24,OUT)]+[held]*4
-    ram=[(-90,1,6,-6,HOT),(-90,1,9,-6,HOT),(-67.5,1,10,-8,HOT),(-45,1,10,-11,WARM),(-45,1,9,-13,WARM),(-67.5,1,7,-16,OUT),(-90,1,3,-19,OUT)]+[held]*5
-    down=(0,1,8,LOW);rise=[(*down,OUT),(-22.5,1,8,-16,OUT),(-67.5,1,4,-19,OUT)]+[held]*2
+    held=REST[1]
+    lift=[(67.5,-1,4,-15,HOT),(22.5,-1,7,-17,HOT),(-22.5,-1,8,-20,HOT),(-67.5,-1,6,-23,HOT),(-90,-1,4,-24,WARM),(-90,-1,3,-25,WARM),(-90,-1,3,-25,WARM),(-90,-1,2,-24,WARM)]+[held]*4
+    ram=[(-90,1,6,-6,HOT),(-90,1,9,-6,HOT),(-67.5,1,10,-8,HOT),(-45,1,10,-11,WARM),(-45,1,9,-13,WARM),(-67.5,1,7,-16,WARM),(-90,1,3,-19,WARM)]+[held]*5
+    down=(0,1,8,LOW);rise=[(*down,WARM),(-22.5,1,8,-16,WARM),(-67.5,1,4,-19,WARM)]+[held]*2
     slam=[(112.5,1,3,-29,HOT),(202.5,1,-2,-41,HOT),(292.5,1,2,-38,HOT)]+[(*down,HOT)]*2+[(*down,WARM)]*2+rise
-    up=[(22.5,-1,5,-14,HOT)]+[(0,-1,3,-24,HOT)]*6+[(-22.5,-1,3,-24,WARM),(-67.5,-1,3,-25,OUT),(-90,-1,3,-25,OUT)]+[held]*2
+    up=[(22.5,-1,5,-14,HOT)]+[(0,-1,3,-24,HOT)]*6+[(-22.5,-1,3,-24,WARM),(-67.5,-1,3,-25,WARM),(-90,-1,3,-25,WARM)]+[held]*2
     dive=[(0,1,0,LOW+4,HOT)]*3+[(0,1,0,LOW,HOT)]*2+[(0,1,0,LOW,WARM)]*2+rise
     ride=[(-90,1,12,-5,FLY)]*2
     return [lift,ram,slam,up,dive,ride]
 TIER4={1:1,2:1,3:3,4:3,5:5,6:6,7:7}                         # whose fire it burns with
+CALM={**TIER4,2:2}                                         # and at rest, for the first has no engine
 
 # ---- into sprites of 8x16 ----
 def load(spots):
@@ -362,18 +385,39 @@ class Book:
             s.bounds.append(bytes(v&255 for v in(l+6,r-l+5,u+14,d-u+5)));s.memo[key]=len(s.steel)-1
         return s.memo[key]
     def flame(s,lv,th,k,burn,f,hand):
-        real=lv;lv=TIER4[lv];key=('fire',lv,burn,f)+s.view(lv,th,k)[:2];HAND[key]=max(HAND.get(key,-99),hand)
+        real=lv;tier=TIER4 if burn else CALM;lv=tier[lv]
+        if th==CARRY[PLAIN]:th=CARRY[1]                       # as good as the same angle
+        key=('fire',lv,burn,f)+s.view(lv,th,k)[:2];HAND[key]=max(HAND.get(key,-99),hand)
         # A jet that would go into the floor needs a picture of its own.
         if not burn or max((y for (_,y),v in hammer(lv,*key[-2:],f,burn).items() if v>3),default=-99)+hand<0:hand=None
         key=(hand,)+key
         if key not in s.memo:
-            t,z=key[-2:];P={};same=[l for l in TIER4 if TIER4[l]==lv]
-            for l in same[::-1]:                              # two levels share it: under the steel it may be too wide
-                P.update({q:v-3 for q,v in hammer(l,t,z,f,burn or 0,lit=burn is not None).items() if v>3})
-            if hand is not None:P=splash(P,-hand)
-            # With the head six or seven on a line, for he has three or four. More in a view of two frames, fewer in a ride.
+            t,z=key[-2:];same=[l for l in tier if tier[l]==lv];best=None
+            # With the head six or seven on a line, for he has three or four. More in a view of two frames, fewer in a ride
+            # and when the head is on the floor beside him.
+            if burn==FLY:lines=5
+            else:lines={-90:8,0:6}.get(t,7)
             glow=[(l,q) for l in same for q,v in hammer(l,t,z,0,0,lit=False).items() if v>3]
-            spots=cover(P,6,5 if burn==FLY else 8 if t==-90 else 7,s.spots[real,t,z],t<=-45,{q:4 for _,q in glow},-26-HAND.get(key[1:],99))
+            def fit(f,size,small):
+                "how many of its pixels have no sprite, its pixels and its sprites"
+                P={}                                          # two levels share it: under the steel it may be too wide
+                for l in same[::-1]:P.update({q:v-3 for q,v in hammer(l,t,z,f,burn,size=size,small=small).items() if v>3})
+                if hand is not None:P=splash(P,-hand)
+                spots=cover(P,6,lines,s.spots[real,t,z],t<=-45,{q:4 for _,q in glow},-26-HAND.get(key[1:],99))
+                return sum(q not in steel and not any(X<=q[0]<X+8 and Y<=q[1]<Y+16 for X,Y in spots) for q in P),P,spots
+            steel=hammer(real,t,z,0,0,lit=False)
+            if burn==HOT and t==0 and hand is None:
+                # Straight up it stands still long enough to see: the two that take turns, the first and last picture, are one size.
+                def missing(size):return sum(fit(i,size,True)[0] for i in(0,3))/size**2
+                best=fit(f*3,min((1,.92,.88,.84,.76,.68,.6),key=missing),True)
+            else:
+                # Never cut off square: what has no sprite burns shorter instead.
+                tries=[(size,small) for size in(1,.92,.84,.76,.68,.6) for small in(True,False) if small or not burn and size>.6]
+                for size,small in tries:
+                    now=fit(f,size,small)
+                    if best is None or now[0]<best[0]-3:best=now
+                    if now[0]<4:break
+            _,P,spots=best
             DARK.update((l,t,z,x,y) for l,(x,y) in glow if not any(X<=x<X+8 and Y<=y<Y+16 for X,Y in spots))
             spots.sort(key=lambda q:-sum(q[0]<=x<q[0]+8 and q[1]<=y<q[1]+16 for x,y in P))
             s.memo[key]=len(s.fire)
@@ -438,7 +482,7 @@ def build():
         out=b''
         for m in moves(lv):
             c=[b.cel(lv,q,i%2 if q[4] in(HOT,FLY) and m.count(q)>1 else 0) for i,q in enumerate(m)];out+=b''.join(c)
-        cels.append(out);c=b.cel(lv,REST,0);d=b.cel(lv,REST,1);rests.append(c[:2]+d[1:2])
+        cels.append(out);rests.append(b''.join(b.cel(lv,q,0)[:1]+b''.join(b.cel(lv,q,f%2 if lv==1 else f)[1:2] for f in turns) for q,turns in zip(REST,FLICKER)))
     fx=fires(b);return b,cels,rests,fx
 def write():
     b,cels,rests,fx=build();x=lambda b:b.hex();out='// Drawn by work/art/draw/rocket_hammer.py. Change it there.\nnamespace pepper.knight_hammer_art\n\n'
@@ -448,7 +492,7 @@ def write():
     out+=many('BOUNDS','What each head hits, from his hand: x, width, y, height.',[x(v) for v in b.bounds])
     out+=many('FIRE','The fire out of its bells and the glow inside, three sprites at most. 01 at the end: the next one belongs to it.',['%04x%s%s'%(r[0],x(r[1]),'01' if r[2] else '') for r in b.fire])
     out+=many('CELS','By level, five blows of twelve frames and then two of the ride: the head, 128 more when it is turned round, the fire, and where his hand is.',[x(v) for v in cels])
-    out+=many('REST','By level, on his shoulder: the head, and the fire twice.',[x(v) for v in rests])
+    out+=many('REST','By level, on his shoulder, once for each lean and once without gaps for his fists: the head, and the fire four times.',[x(v) for v in rests])
     shapes=[]
     for e,*_ in fx:
         if e not in shapes:shapes.append(e)

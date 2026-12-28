@@ -78,47 +78,6 @@ pub const QUAKE: str = """
 21233212 .123321. .123321. .123321. ........
 """
 
-// Two brutes and two pillars take six places. Brace in the narrow
-// two-sprite stance so both halves of the bell fit beside his boots.
-pub fn brace(mut p: pepper.sm83.Asm) {
-    let id = pepper.knight_hero.frame_id("settle")
-    p.load("forge_age")
-    p.test_a()
-    p.when(.NZ) { p =>
-        p.load("anim_now")
-        p.cp(pepper.knight_hero.animation_id("hammer_a"))
-        p.when(.NZ) { p => p.cp(pepper.knight_hero.animation_id("hammer_c")) }
-        p.when(.Z) { p =>
-            p.load("anim_shown")
-            p.cp((id & 255).to_u8())
-            p.when(.NZ) { p =>
-                p.op([0x16,(id >> 8).to_u8(),0x3E,(id & 255).to_u8()])
-                p.call("hero_pose")
-            }
-        }
-    }
-}
-
-// Only Quake braces during a hammer stroke. Its pose stays through
-// the hold, after the last pillar sets forge_age back to zero.
-pub fn slam(mut p: pepper.sm83.Asm) {
-    p.cp(pepper.knight_weapons.HAMMER)
-    p.when(.Z) { p =>
-        p.load("anim_shown")
-        p.cp((pepper.knight_hero.frame_id("settle") & 255).to_u8())
-        p.when(.Z) { p =>
-            p.load("forge_age")
-            p.op([0x3D])
-            p.cp(3)
-            p.when(.C) { p => p.a(247); p.jump("arm_shown") }
-            p.cp(6)
-            p.a(248)
-            p.when(.NC) { p => p.a(249) }
-            p.jump("arm_shown")
-        }
-    }
-}
-
 pub const BELL: str = """
 .11.............
 13311.....11....

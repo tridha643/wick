@@ -114,6 +114,8 @@ pub fn active(mut p: pepper.sm83.Asm) {
             jp c,.box
             ld a,3
             ld [cut],a
+            ld hl,anim_left
+            inc [hl]
         .box:")
         pepper.knight.call_far(mut p,"rocket_box")
         p.ret()
@@ -185,6 +187,13 @@ pub fn pose(mut p: pepper.sm83.Asm) {
     }
 }
 
+/// B and D = the pose he's to show, low and high. With both hands free they go to the haft.
+pub fn twin(mut p: pepper.sm83.Asm) {
+    p.load("blade")
+    p.cp(HAMMER)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"rocket_twin") }
+}
+
 /// NZ sends the hammer behind a crowd. A blow or a shot has set it already, and a dash with it on his shoulder does too.
 pub fn dashes(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
@@ -219,6 +228,8 @@ pub fn sound(mut p: pepper.sm83.Asm) {
 pub fn data(mut p: pepper.sm83.Asm) {
     stash(mut p)
     while !stashed(p) { p.bank(p.rom.len()/0x4000+1) ; stash(mut p) }
+    if p.rom.len()%0x4000 > 0x3E00 { p.bank(p.rom.len()/0x4000+1) }
+    twins(mut p)
     if p.rom.len()%0x4000 > 0x900 { p.bank(p.rom.len()/0x4000+1) }
     let at = 0xC5FAu64
     for name in ["rocket_owner","rocket_captive","rocket_dive","rocket_view","rocket_dx","rocket_dy"] {
@@ -369,6 +380,50 @@ pub fn data(mut p: pepper.sm83.Asm) {
     flight(mut p)
     exhaust(mut p)
     pictures(mut p)
+}
+
+/// The first pose with both hands on it.
+fn first_twin() -> u64 { pepper.knight_hero.pose_names().len() - pepper.knight_hammer_poses.poses().len() }
+
+fn twins(mut p: pepper.sm83.Asm) {
+    let twins = first_twin()
+    let slam = pepper.knight_hero.frame_id(pepper.knight_hammer_poses.SLAM)
+    code(mut p,"
+        ; `twin`. A blow has its own poses for twelve frames, and a ride that has landed stands as the slam does.
+        rocket_twin:
+            ld a,[cut]
+            or a
+            jp z,.free
+            cp 13
+            jp nc,.free
+            ld a,[arm_arc]
+            cp ${RIDE + 5}
+            ret c
+            ld b,${slam%256}
+            ld d,${slam/256}
+            ret
+        .free:
+            push bc
+            ld c,b
+            ld b,d
+            ld hl,rocket_twins
+            add hl,bc
+            pop bc
+            ld a,[hl]
+            or a
+            ret z
+            add ${(twins-1)%256}
+            ld b,a
+            ld a,0
+            adc ${(twins-1)/256}
+            ld d,a
+            ret")
+    p.label("rocket_twins")
+    for name in pepper.knight_hero.pose_names() {
+        let with = 0u8
+        for pair in pepper.knight_hammer_poses.TWINS { if pair.0 == name { with = pair.1+1 } }
+        p.op([with])
+    }
 }
 
 fn flight(mut p: pepper.sm83.Asm) {
@@ -664,14 +719,14 @@ const BLACK: [(u64,u64,u64); 3] = [(1,1,4),(28,13,3),(31,31,30)]
 
 pub const ICON: str = """
 .............11.
-......1111..1331
-.....13333111321
-...1133222213321
-.113332222213321
-1333332222233321
-.113322222213321
-...1122222213221
-.....122221.1221
+...2..1111..1331
+.2..213333111321
+..22333222213321
+2..2333222213321
+.233333222233321
+..22333222213321
+.2..233222213221
+2..2.122221.1221
 ......1331..1221
 ......1321...11.
 ......1321......
@@ -745,6 +800,7 @@ fn picture(p: pepper.sm83.Asm, n: u64) -> Vec<u8> {
 }
 
 fn pictures(mut p: pepper.sm83.Asm) {
+    let twins = first_twin()
     code(mut p,"
         ; This frame's head, fire and hand, out of the table. D = its fire.
         rocket_cel:
@@ -767,6 +823,13 @@ fn pictures(mut p: pepper.sm83.Asm) {
             add hl,bc
             jp .there
         .lands:
+            ; On its last frame he's to take another pose.
+            ld a,[cut]
+            cp 12
+            jp nz,.down
+            ld a,255
+            ld [anim_now],a
+        .down:
             ld b,2
             ld c,3
             jp .find
@@ -841,7 +904,11 @@ fn pictures(mut p: pepper.sm83.Asm) {
             ld a,[rocket_dy]
             ld e,a
             cp $SHOULDER
-            call z,rocket_perch
+            jp nz,.strikes
+            pop af
+            clr kick_left
+            jp rocket_carry
+        .strikes:
             call attach
             ; The face stays in front of a crowd.
             ld a,[oam_i]
@@ -878,23 +945,35 @@ fn pictures(mut p: pepper.sm83.Asm) {
             clr p_paint
             ; The dust of his heels has the same tiles.
             ld [kick_left],a
+
+        ; It leans as his pose has it, with the haft's foot where the pose has it.
+        rocket_carry:
             ld a,[body+14]
             call face_by
+            call rocket_lean
+            ld b,a
             call rocket_level
+            add a
+            add a
+            add b
             ld c,a
+            add a
             add a
             add c
             at rocket_rests
             ld a,[hl+]
             push af
             ld a,[frame]
-            and 8
-            ld a,[hl+]
-            jp z,.flame
-            ld a,[hl]
+            srl a
+            srl a
+            and 3
+            add l
+            ld l,a
+            jp nc,.flame
+            inc h
         .flame:
+            ld a,[hl]
             push af
-            call rocket_perch
             call attach
             pop bc
             pop af
@@ -905,7 +984,7 @@ fn pictures(mut p: pepper.sm83.Asm) {
             or a
             jp z,.lit
             ld a,[frame]
-            and 4
+            and 2
             jp nz,.lit
             ld hl,p_y
             dec [hl]
@@ -913,14 +992,40 @@ fn pictures(mut p: pepper.sm83.Asm) {
             pop af
             jp rocket_burn
 
-        ; DE = its place on his shoulder: behind his head, whatever he does with it.
-        rocket_perch:
+        ; A = how the haft leans, DE = where its foot is. Without his hands on it that hangs from his head, but
+        ; never into the floor when he rolls.
+        rocket_lean:
+            ld a,[anim_shown+1]
+            ld d,a
+            ld a,[anim_shown]
+            sub ${twins%256}
+            ld e,a
+            ld a,d
+            sbc ${twins/256}
+            jp c,.busy
+            ld a,e
+            cp ${pepper.knight_hammer_poses.LEANS.len()}
+            jp nc,.busy
+            ld a,[body+11]
+            ld d,a
+            ld a,e
+            at rocket_leans
+            ld a,[body+12]
+            ld e,a
+            ld a,[hl]
+            ret
+        .busy:
             ld a,[body+6]
-            sub 7
+            add 3
             ld d,a
             ld a,[body+7]
-            add 19
+            add 16
+            bit 7,a
+            jp nz,.hung
+            ld a,250
+        .hung:
             ld e,a
+            ld a,3
             ret
 
         ; A = how high a move's name goes, for `pw_name`: B over his flame, and over the hammer too when he carries it.
@@ -1054,6 +1159,8 @@ fn pictures(mut p: pepper.sm83.Asm) {
     for level in pepper.knight_hammer_art.CELS { p.op(hex(level[480..496].clone())) }
     p.label("rocket_rests")
     for level in pepper.knight_hammer_art.REST { p.op(hex(level)) }
+    p.label("rocket_leans")
+    for lean in pepper.knight_hammer_poses.LEANS { p.op([lean]) }
     p.label("rocket_tints")
     for metal in [STEEL,STEEL,BLUE,BLUE,GOLD,GOLD,BLACK] {
         p.op([0,0])
@@ -1739,36 +1846,36 @@ fn exhaust(mut p: pepper.sm83.Asm) {
 }
 
 const SLAB: str = """
-    ...........1....................
-    ..........1211111111............
-    .........222333313331......11...
-    ......2223323333133331....1331..
-    .......233322122122231.11133331.
-    ........222211211111311333332331
-    ..........1211113333311333232231
-    ........113333333333333222232221
-    ......11333333133333333222232221
-    ....1133333333122222221222232221
-    ..113333333333122222221222232221
-    .1333333333333122222221222232221
-    13322333333333122222221222232221
-    12211222222122111111111222232221
-    .11..111111213311333111222232221
-    ........222233331333311112232211
-    .....22233323123123331.11113211.
-    ......2222222122122221...11111..
-    .......2..121111121111.....11...
-    ..........12111111331...........
-    ...........1.....1221...........
-    .................1221...........
-    .................1221...........
-    .................1221...........
-    .................1221...........
-    .................1221...........
-    .................1221...........
-    .................1221...........
-    .................1221...........
-    .................1111...........
-    .................1221...........
-    .................1111...........
+    ................................
+    ............1...................
+    ...........1211111111...........
+    ...........12333313331......11..
+    ......2....123333133331....1331.
+    ...2..23...122122122231.11133331
+    ....2.232..121111111131133333233
+    .2...2333.1121111333331133323223
+    ..23.233312311113333333322223222
+    ...23333312333333333333322223222
+    2..23333312233331222222122223222
+    .2333333312222221222222122223222
+    ..223333312222221222222122223222
+    ....2333312211111222222122223222
+    ..2.2333312111111111111122223222
+    .2.23233331121111133311122223222
+    ....2.233..123333133331111223221
+    ...2..22...123333123331.11113211
+    ......2....122122122221...11111.
+    ...........121111121111.....11..
+    ...........12111111331..........
+    ............1.....1221..........
+    ..................1221..........
+    ..................1221..........
+    ..................1221..........
+    ..................1221..........
+    ..................1221..........
+    ..................1221..........
+    ..................1221..........
+    ..................1221..........
+    ..................1111..........
+    ..................1221..........
     """

@@ -10,6 +10,8 @@ namespace pepper.knight_power
 pub const SUPPLIES: u8 = 7
 /// From this line of the screen on a frame has no time left for a move's name.
 const NAMES_BY: u8 = 107
+/// And past this one the wax drops and a loose flare stay where they are for a frame.
+const STILL_BY: u8 = 141
 const ABILITY: u8 = 8
 const GIFTS: [str;4] = ["AIR DASH","WALL CLING","WINGS","FLARE"]
 
@@ -764,6 +766,8 @@ priv fn fight(mut p: pepper.sm83.Asm) {
         p.dec("pw_settle")
         p.when(.Z) { p => p.call("pw_purse") }
     }
+    pepper.knight_shots.late(mut p,STILL_BY)
+    p.ret_if(.C)
     p.call("pw_walk_flare")
     p.jump("pw_beads")
 

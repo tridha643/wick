@@ -174,21 +174,23 @@ def pixels(i,d):
  eq(seen,{i*5+j for j in range(5)}|({40,41} if i==1 else set()),f'poses {i}/{d}')
 def palette(g,i,d,ready):
  # Read the palette in actual handheld OAM on both halves of the pulse.
- colours=set();pilots=set()
+ colours=set();pilots={}
  for t in range(64 if i==FISTS else 10):
   g.w('inv',129)
-  g.step()
+  g.step();fire=[];art=b''
   for j in range(0,160,4):
    y,x,tile,attr=g.p.memory[0xFE00+j:0xFE04+j]
    if 0<y<160 and 0<x<168 and 200<=tile<212:
     colours.add(attr&7)
-    if i==6:pilots.add(y)
+    fire.append(y);art+=bytes(g.p.memory[attr>>3&1,0x8000+tile*16:0x8020+tile*16])
    if i==6 and 0<y<160 and 0<x<168 and 218<=tile<240:
     assert attr&7!=2, 'white steel flash'
+  # A few pictures of its fire take turns. Ready, one and the same picture jumps.
+  if i==6:pilots.setdefault(art,set()).add(fire[0])
  # The Match's head burns in FIRE over a shaft in STEEL.
  if i==6:
   eq(colours,{3},'pilot stays FIRE')
-  eq(len(pilots),2 if ready else 1,'pilot flares when ready')
+  eq(max(map(len,pilots.values())),2 if ready else 1,'pilot flares when ready')
   return
  own={3,4} if i==2 else {4}
  eq(colours,own|{2} if ready else own,f'held blade {i}/{d} ready={ready}')

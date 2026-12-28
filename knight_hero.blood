@@ -45,7 +45,7 @@ pub const STEEL: u8 = 3
 /// 0 the black suit, 1 plain wax, 2 beeswax, 3 the bell ringer, 4 the moth cloak, 5 burnt out.
 pub const OUTFITS: u64 = 6
 /// How many banks one outfit's poses fill.
-pub const FRAME_BANKS: u64 = 4
+pub const FRAME_BANKS: u64 = 5
 /// Nothing in this hand, no arc, no mood.
 pub const NONE: u8 = 255
 /// Added to a `hero_guns` row when a hand holds the gun.
@@ -13775,14 +13775,14 @@ fn animations() -> Vec<Animation> {
         Animation { name: "whip_air_c", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("whip_w1", 4), ("whip_w2", 3), ("whip_air_c", 13)] },
         Animation { name: "whip_up", mood: "rise", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("whip_up", 10), ("up_3", 6)] },
         Animation { name: "whip_down", mood: "fall", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("whip_down", 12)] },
-        Animation { name: "hammer_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_a1", 1), ("ham_b1", 2), ("ham_b2", 6), ("ham_a2", 4)] },
-        Animation { name: "hammer_air_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_a1", 1), ("ham_b1", 2), ("ham_b2", 6), ("ham_a2", 4)] },
-        Animation { name: "hammer_b", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_b1", 1), ("ham_a1", 4), ("ham_a2", 6)] },
-        Animation { name: "hammer_air_b", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_b1", 1), ("ham_a1", 4), ("ham_a2", 6)] },
-        Animation { name: "hammer_c", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("flip_1", 1), ("flip_2", 1), ("flip_3", 1), ("ham_c1", 5), ("ham_c2", 5)] },
-        Animation { name: "hammer_air_c", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("flip_1", 1), ("flip_2", 1), ("flip_3", 1), ("ham_c1", 5), ("ham_c2", 5)] },
-        Animation { name: "hammer_up", mood: "rise", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_b1", 9), ("up_3", 5)] },
-        Animation { name: "hammer_down", mood: "fall", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_air_a", 5), ("ham_c1", 6)] },
+        Animation { name: "hammer_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_a1", 1), ("blow_1", 1), ("blow_2", 1), ("blow_3", 1), ("blow_4", 1), ("blow_5", 2), ("blow_6", 1), ("hold_idle_1", 5)] },
+        Animation { name: "hammer_air_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_a1", 1), ("blow_1", 1), ("blow_2", 1), ("blow_3", 1), ("blow_4", 1), ("blow_5", 2), ("blow_6", 1), ("hold_fall_1", 5)] },
+        Animation { name: "hammer_b", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("blow_7", 1), ("blow_8", 1), ("blow_9", 1), ("blow_10", 1), ("blow_11", 1), ("blow_12", 1), ("blow_13", 1), ("hold_idle_1", 5)] },
+        Animation { name: "hammer_air_b", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("blow_7", 1), ("blow_8", 1), ("blow_9", 1), ("blow_10", 1), ("blow_11", 1), ("blow_12", 1), ("blow_13", 1), ("hold_fall_1", 5)] },
+        Animation { name: "hammer_c", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("flip_1", 1), ("flip_2", 1), ("flip_3", 1), ("blow_14", 5), ("blow_15", 1), ("blow_16", 1), ("hold_land_2", 3)] },
+        Animation { name: "hammer_air_c", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("flip_1", 1), ("flip_2", 1), ("flip_3", 1), ("blow_14", 5), ("blow_15", 1), ("blow_16", 1), ("hold_fall_1", 3)] },
+        Animation { name: "hammer_up", mood: "rise", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("blow_17", 1), ("blow_18", 6), ("blow_19", 1), ("blow_20", 1), ("blow_21", 1), ("hold_fall_1", 4)] },
+        Animation { name: "hammer_down", mood: "fall", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("blow_22", 3), ("blow_23", 2), ("blow_24", 2), ("blow_14", 1), ("blow_25", 1), ("blow_26", 1), ("hold_land_2", 2)] },
         Animation { name: "scissors_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("snip_a1", 3), ("snip_a2", 7)] },
         Animation { name: "scissors_air_a", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("snip_air_a", 10)] },
         Animation { name: "scissors_b", mood: "swing", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("snip_b1", 3), ("snip_b2", 7)] },
@@ -13809,7 +13809,7 @@ fn animations() -> Vec<Animation> {
         Animation { name: "sweep_blaze_2", mood: "streak", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("blaze_2", 3)] },
         Animation { name: "sweep_ham_w1", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_b1", 3)] },
         Animation { name: "sweep_ham_w3", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_w3", 3)] },
-        Animation { name: "sweep_ham_b1", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_a1", 3)] },
+        Animation { name: "sweep_ham_b1", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("blow_27", 3)] },
         Animation { name: "sweep_ham_c1", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_c1", 3)] },
         Animation { name: "sweep_ham_c2", mood: "flare", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("ham_c2", 3)] },
         Animation { name: "sweep_cap_a1", mood: "streak", loops: false, arc: NONE, strike: 0, kick: NONE, steps: [("cap_a1", 3)] },
@@ -13850,13 +13850,29 @@ pub fn palettes(outfit: u64) -> Vec<u8> {
 
 // ---- into the cartridge ----
 
+/// His own poses, then the same with both hands on the rocket hammer.
+fn every_pose() -> Vec<Frame> {
+    let all = frames()
+    let worn = pepper.knight_hammer_poses.looks(0)
+    let i: u64 = 0
+    for q in pepper.knight_hammer_poses.poses() {
+        let l = worn[i]
+        all.push(frame(q.name, [part(HEAD, l.head, l.head_x, l.head_y, q.head_spots.clone()), part(BODY, l.body, l.x, l.y, q.spots.clone())], q.flame, q.hand, NONE, q.foot, NONE, q.neck, q.waits))
+        i += 1
+    }
+    all
+}
+
 /// Row of a pose in `hero_frames`.
 pub fn frame_id(name: str) -> u64 {
-    let all = frames()
+    let all = every_pose()
     for i in 0..all.len() { if all[i].name == name { return i } }
     assert false
     0
 }
+
+/// Every pose, by its row.
+pub fn pose_names() -> Vec<str> { [q.name.clone() for q in every_pose()] }
 
 /// Row in `hero_animations`.
 pub fn animation_id(name: str) -> u8 {
@@ -13925,9 +13941,10 @@ fn worn(q: Part, l: pepper.knight_outfits.Look) -> Part {
 
 /// Every pose in an outfit.
 fn dressed(outfit: u64) -> Vec<Frame> {
-    let all = frames()
+    let all = every_pose()
     if outfit == 0 { return all }
     let looks = pepper.knight_outfits.looks(outfit)
+    for l in pepper.knight_hammer_poses.looks(outfit) { looks.push(l.clone()) }
     assert looks.len() == all.len()
     let out: Vec<Frame> = []
     for i in 0..all.len() {
@@ -13960,7 +13977,7 @@ fn things() -> Vec<(str, Vec<Part>)> {
 fn pictures() -> Vec<(str, Vec<Part>)> {
     let out: Vec<(str, Vec<Part>)> = []
     let i: u64 = 0
-    for f in frames() {
+    for f in every_pose() {
         out.push(("frame$i", f.parts.clone()))
         i += 1
     }
@@ -14031,7 +14048,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.label("hero_lists")
     // Many pictures lie the same way, so a list that is already there, whole or inside another, is used again.
     let lists = p.rom.len()
-    let poses = frames()
+    let poses = every_pose()
     assert_hero_pose_ids_fit(poses.len())
     let n: u64 = 0
     for picture in pictures() {
@@ -14078,7 +14095,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         }
     }
     p.label("hero_frames")
-    let all = frames()
+    let all = every_pose()
     for i in 0..all.len() {
         row(mut p, "frame$i", count(all[i].parts) + all[i].loose * 16)
         for at in [all[i].flame, all[i].hand] { p.op([signed(at.0), signed(at.1)]) }
@@ -14124,7 +14141,7 @@ test "every pixel is under a sprite" {
 }
 
 test "he fits the tiles set aside, and rolls under a 14 pixel gap" {
-    for f in frames() {
+    for f in every_pose() {
         assert count(f.parts) <= MOST_FRAME
         if f.name.starts_with("roll") { for q in f.parts { assert q.y >= -14 && q.y + (q.px.len() / q.w).to_i64() <= 0 } }
     }
@@ -14164,7 +14181,7 @@ test "each size of flame stands clear of the next" {
 }
 
 test "never more than seven sprites on a line, or eight in a dash" {
-    let poses = frames()
+    let poses = every_pose()
     let flame = flames()
     for a in animations() {
         let time: u64 = 0
@@ -14215,7 +14232,7 @@ test "the tables and tiles land where the engine looks" {
     assert p.rom.len() < (3 + used) * pepper.sm83.BANK_SIZE
     for picture in pictures() { assert (p.labels.get_cloned("hero_tiles_${picture.0}") ?? 1) % 16 == 0 }
     let rom = p.finish("HERO")?
-    let last = frames().len() - 1
+    let last = every_pose().len() - 1
     let row = (p.banks.get_cloned("hero_frames") ?? 0) * 0x4000 + (p.labels.get_cloned("hero_frames") ?? 0) % 0x4000 + last * 16
     assert rom[row].to_u64() == (p.banks.get_cloned("hero_tiles_frame$last") ?? 0)
     assert rom[row + 1].to_u64() + rom[row + 2].to_u64() * 256 == (p.labels.get_cloned("hero_tiles_frame$last") ?? 0)

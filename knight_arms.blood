@@ -316,6 +316,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.call("spear_drop")
         // Pictures are known by an address alone, and two weapons may have one each at the same.
         for i in 0..3u64 { p.store_at("pictures",i*6+1) }
+        // And his hands may have to take the next one another way.
+        p.set("anim_now",255)
         p.ret()
     }
     p.sub(pepper.knight_weapons.SPARK_EMBER)
@@ -660,7 +662,6 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.jump_if(.Z,"match_pose")
-    pepper.knight_forge_fx.slam(mut p)
     p.load("cut")
     p.op([0x3D,0x47])
     // After eight frames of it, a run or a fall may have taken him out of the pose that holds the blade.
@@ -2526,7 +2527,14 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.load("arm_count")
         p.cp(3)
-        p.when(.Z) { p => p.load("throws_n"); p.test_a(); p.ret_if(.Z) }
+        p.when(.Z) { p =>
+            // As it swings round from the floor its fire would cover all three, so they take turns.
+            p.load("cut")
+            p.op([0x3D])
+            p.cp(3)
+            p.when(.C) { p => p.load("frame"); p.op([0x0F,0x3F]) }
+            p.when(.NC) { p => p.load("throws_n"); p.test_a(); p.ret_if(.Z) }
+        }
         // His dash is long already. On his shoulder it goes behind the crowd.
         p.load("cut")
         p.test_a()

@@ -11162,7 +11162,6 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.call("kick_step")
         p.call("animate")
-        pepper.knight_forge_fx.brace(mut p)
         pepper.knight_wax.pose(mut p)
     }
     p.call("flame_step")
@@ -11545,6 +11544,7 @@ priv fn emit_hero(mut p: pepper.sm83.Asm) {
     p.store_at("anim_at", 1)
     p.op([0x2A, 0x47, 0x2A, 0x57, 0x7E])
     p.store("anim_left")
+    pepper.knight_hammer.twin(mut p)
     p.op([0x78])
     // A low, D high. The Chain spear also picks a pose by number.
     p.label("hero_pose")
