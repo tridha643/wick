@@ -10983,6 +10983,15 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
             p.load_at("body", hand.0 + 2)
             let done = p.fresh()
             pepper.knight_gun_ray.hand(mut p, hand.1, done)
+            // The Whip's and the Cap's own pictures, unless he holds a gun.
+            let other = p.fresh()
+            p.op([0xCB, 0x6F])
+            p.jump_if(.NZ, other)
+            p.op([0x47, 0x0E, hand.1.to_u8()])
+            call_far(mut p, "looks_wc_held")
+            p.jump_if(.C, done)
+            p.load_at("body", hand.0 + 2)
+            p.label(other)
             pepper.knight_blade_looks.hand(mut p, hand.1) { p =>
                 pepper.knight_arms.hand(mut p)
                 show_picture(mut p, hand.1)
@@ -13675,6 +13684,7 @@ pub fn program() -> pepper.sm83.Asm {
     emit_main(mut p)
     pepper.knight_pages.hints(mut p, rooms, baked)
     pepper.knight_arms.fixed(mut p)
+    pepper.knight_level_looks.fixed(mut p)
     pepper.knight_shots.fixed(mut p)
     emit_pictures(mut p)
     emit_shared(mut p)
@@ -13947,6 +13957,7 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_gun_chain.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_blade_looks.data(mut p)
+    pepper.knight_level_looks.data(mut p, next_bank(mut p))
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

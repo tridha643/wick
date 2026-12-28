@@ -2792,6 +2792,7 @@ fn choices(mut p: pepper.sm83.Asm) {
         }
         p.label(skip)
     }
+    pepper.knight.call_far(mut p,"looks_ui_shelves")
     p.load("pg_item")
     p.cp(33)
     p.when(.Z) { p => text(mut p,1,12,3,"EMPTY SLOT"); p.ret() }
@@ -3215,6 +3216,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         tint(mut p,x,y,2,(n/2).to_u8())
     }
     pepper.knight.call_far(mut p,"blade_rack")
+    pepper.knight.call_far(mut p,"looks_ui_rack")
     // One tile of a bare slab, turned four ways.
     copy(mut p,"pg_bare",48,PICS+79*16,1)
     for id in RACK..ALL.to_u64() {
@@ -3273,6 +3275,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     })
     p.op([0xF5])
     tint(mut p,BOARD_X,BOARD_Y,6,8)
+    pepper.knight.call_far(mut p,"looks_ui_wbig")
     p.op([0xF1])
     p.or(8)
     p.store("pg_color")
@@ -3452,6 +3455,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.set("pg_slot",if i==0 { 24 } else { 36 })
         p.call("pg_badges")
     }
+    pepper.knight.call_far(mut p,"looks_ui_cards")
     p.call("pg_boss_row")
     for i in 0..2u64 {
         p.load(if i==0 { "pg_high" } else { "pg_low" })
