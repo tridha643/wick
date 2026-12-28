@@ -1,4 +1,5 @@
 from proofs import *
+AIMS={13:(21,42)}         # gun id: (damage a second on one, on three), ±5%
 
 # PyBoy may report a callback error as unraisable and continue ticking.
 hook_errors=[]
@@ -46,6 +47,24 @@ def bench(i,d=0):
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
   g.step()
+ return lost[0]/Q/10
+
+def bench3(i,d=0):
+ g=equip(i,d);s=1-2*d
+ xs=[72+(24+16*k)*s for k in range(3)]
+ for k,x in enumerate(xs):g.put(k,BRUTE,x,80,240,1-d)
+ g.w('inv',100);g.w('pin_flash',0);g.step(2)
+ lost=[0]
+ def count(_):
+  for k in range(3):
+   at=0xC400+k*16+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
+ register(g,BANK['camera'],SYM['camera'],count,None)
+ for f in range(600):
+  for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
+  for k,x in enumerate(xs):
+   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(k,n,v)
+  g.hold('b');g.step()
+ check_hooks()
  return lost[0]/Q/10
 
 def dash_bench(i,d):
@@ -378,8 +397,14 @@ if __name__=='__main__':
  middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
  print('the Match against the middle blade',max(rates[2])/middle)
  assert max(rates[2])<=1.35*middle
- for name,group in [('blades',rates[:2]+rates[3:8]),('embers',rates[8:])]:
+ for name,group in [('blades',rates[:2]+rates[3:8]),('embers',[rates[i] for i in range(8,16) if i not in AIMS])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)
   assert ratio<1.25
+ for i,(one,three) in AIMS.items():
+  r1=rates[i]
+  r3=[bench3(i,d) for d in (0,1)]
+  print('aim',i,'one',r1,'three',r3,flush=True)
+  assert all(0.95*one<=v<=1.05*one for v in r1),(i,'one',one,r1)
+  assert all(0.95*three<=v<=1.05*three for v in r3),(i,'three',three,r3)

@@ -628,6 +628,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     pepper.knight_run.memory(mut p, 0xC800)
     pepper.knight_bow.memory(mut p)
     pepper.knight_fists.memory(mut p)
+    pepper.knight_gun_halo.memory(mut p)
 
     p.vars("bank_now bank_next")
     p.vars("keys press frame stop shake seed resting saved lost asleep")
@@ -1430,6 +1431,17 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.load("gun_left")
     p.test_a()
     p.when(.NZ) { p => p.call("gun_vblank") }
+    p.load("halo_owner")
+    p.cp(pepper.knight_gun_halo.OWNER)
+    p.when(.Z) { p =>
+        p.load("halo_bg_due")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.hl("halo_vblank")
+            p.bank_of("halo_vblank")
+            p.jump("far")
+        }
+    }
 
     // Whole rows of the map at once: a boss's background changes between two frames.
     p.load("send_rows")
@@ -1749,6 +1761,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     // Nothing reaches the screen yet.
     p.label("load_room")
     p.call("forget_targets")
+    call_far(mut p, "halo_reset")
     zero(mut p, "drain_page fire_age jump_left shots_n forge_arc carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
     p.op([0x0E, 0])
     p.call("power_reset")
@@ -6732,6 +6745,9 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.label("shots_update")
     p.tick_down("forge_arc")
     pepper.knight_wax.update(mut p)
+    p.load("halo_owner")
+    p.cp(pepper.knight_gun_halo.OWNER)
+    p.when(.Z) { p => call_far(mut p, "halo_tick") }
     p.assign("shots_n", "sky_hit")
     p.hl("shots")
     p.op([0x0E, SHOT_SLOTS])
@@ -7404,6 +7420,9 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.assign("wound_by", "ember")
             p.load("e_damage")
             p.call("wound")
+            p.load("halo_owner")
+            p.cp(pepper.knight_gun_halo.OWNER)
+            p.when(.Z) { p => call_far(mut p, "halo_post_hit") }
             p.load("k_traits")
             p.and(ALIVE)
             p.when(.NZ) { p =>
@@ -10636,6 +10655,12 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
     p.call("face_by")
     p.call("bow_held")
     p.ret_if(.C)
+    p.load("ember")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p =>
+        call_far(mut p, "halo_held")
+        p.ret_if(.C)
+    }
     for hand in [(8u64, HAND), (11, PALM)] {
         p.load_at("body", hand.0 + 2)
         p.op([0x3C])
@@ -12324,6 +12349,12 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     // The candle's own shots.
     p.label("draw_cut")
     p.label("draw_shots")
+    p.load("ember")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p =>
+        call_far(mut p, "halo_draw_shots")
+        p.ret()
+    }
     pepper.knight_shots.ours(mut p)
     p.when(.NZ) { p =>
         p.load("shots_n")
@@ -13541,6 +13572,7 @@ pub fn program() -> pepper.sm83.Asm {
     // Shortcut notices borrow the exact icons from the pages.
     let ui_bank = next_bank(mut p)
     pepper.knight_ui.art(mut p, ui_bank)
+    pepper.knight_gun_halo.patch_ui(mut p)
     let power_bank = next_bank(mut p)
     p.bank(power_bank)
     pepper.knight_power.data(mut p)
@@ -13563,6 +13595,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_forge_guns.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_smith.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_gun_halo.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

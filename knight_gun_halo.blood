@@ -1,0 +1,4055 @@
+/// Rebuilt Halo (weapon 13): an upright spinning round saw that lodges into enemies,
+/// stays in front of the body grinding with vivid arterial blood jets, lights enemies
+/// in roaring 16-24px flames across upgrades (I blood only, III into 2 & wound burns,
+/// V into 3 & fire jumps ahead, VII everyone erupts from first bite), splits killed
+/// bodies in their own colours, and flies back to his hand (thick fire trail at V/VII).
+/// Forge move TWIN launches two saws (one high, one low).
+///
+/// Memory:
+///   - WRAM bank 0: shared gun block 0xC5EA..0xC5F9 (16 bytes; first byte is owner = 14).
+///   - WRAM bank 4: 0xD000..0xD13F (jets, kill gush, split corpses, floor pools, BG flames & blit ops).
+///   - VRAM bank 1: tiles 82..117 (only the level he currently carries, 576 bytes via gun_vblank).
+///   - VRAM bank 0: BG tiles 74..81 (3 floor pool tiles on BG pal 6 + 5 roaring flame tiles on BG pal 7).
+namespace pepper.knight_gun_halo
+
+pub const HALO: u8 = pepper.knight_weapons.HALO_EMBER
+pub const OWNER: u8 = HALO + 1
+
+const SOLID: u8 = pepper.knight_rooms.SOLID
+const LEDGE: u8 = pepper.knight_rooms.LEDGE
+const WATER: u8 = pepper.knight_rooms.WATER
+const ALIVE: u8 = pepper.knight.ALIVE
+const SOFT: u8 = pepper.knight.SOFT
+const FLUNG: u8 = pepper.knight.FLUNG
+const BURST: u8 = pepper.knight.BURST
+const TALL: u8 = pepper.knight.TALL
+const PART_SOFT: u8 = pepper.knight.PART_SOFT
+const MOVE: u8 = pepper.knight_forge.MOVE
+const LEVEL_MASK: u8 = pepper.knight_forge.LEVEL
+
+/// Sprite tiles in VRAM bank 1 (shared gun sheet 82..117, 18 8x16 sprites).
+///   82..105: 3 spin phases x 4 saw sprites
+///   106..109: 2 trail / thick fire-tail sprites
+///   110..117: 4 varied ragged multi-chunk blood sprites (116 also crisp spark in PAL_WHITE)
+const TILES: u8 = 82
+/// OBJ palettes (bit 3 = VRAM bank 1):
+const PAL_WHITE: u8 = 10   // pal 2 | 8
+const PAL_FIRE: u8  = 11   // pal 3 | 8 (colour 1 tinted to Chain red 0x185C while blood flies!)
+const PAL_STEEL: u8 = 12   // pal 4 | 8
+const PAL_HEAD: u8  = 15   // pal 7 | 8 (black iron + white-hot hooks + orange fire cracks!)
+
+/// BG tiles 74..81 in VRAM bank 0: 74..76 floor pool (BG pal 6), 77..81 roaring flames (BG pal 7).
+const BG_TILE: u8 = 74
+const BG_PAL_BLOOD: u8 = 6
+const BG_PAL_FIRE: u8  = 7
+
+/// WRAM bank 4 layout (0xD000..0xD13F, unused by engine, fists, or pages).
+const WRAM_BANK: u8       = 4
+const HB_JET0: u64        = 0xD000  // 4B: timer (16..0), x, y, dir
+const HB_JET1: u64        = 0xD004  // 4B: timer (16..0), x, y, dir (overlapping previous bite!)
+const HB_GUSH: u64        = 0xD008  // 5B: timer (22..0), x, y, dir, count (8/10/12)
+const HB_SPLITS: u64      = 0xD010  // 2 x 10B = 20B: timer, x, y, tile, pal(k_colour), dir, slot, tall, pad, pad
+const HB_POOLS: u64       = 0xD024  // 2 x 5B = 10B: timer(120..0), vram_lo, vram_hi, width(3..6), dirty
+const HB_BURN_T: u64      = 0xD030  // 12B: visual BG flame timer per actor 0..11
+const HB_BOSS_BURN: u64   = 0xD03C  // 1B: visual BG flame timer for boss
+const HB_FLAME_PN: u64    = 0xD03D  // 1B: count of prev painted BG flame cells (0..18)
+const HB_FLAME_P: u64     = 0xD03E  // 18 x 2B = 36B: prev (vram_lo, vram_hi)
+const HB_FLAME_CN: u64    = 0xD062  // 1B: count of cur BG flame cells (0..18)
+const HB_FLAME_C: u64     = 0xD063  // 18 x 4B = 72B: cur (vram_lo, vram_hi, tile, attr)
+const HB_TILES_OK: u64    = 0xD0AC  // 1B: 1 if BG tiles 74..81 DMA'd in this room
+const HB_FRONT_DONE: u64  = 0xD0AD  // 1B: 1 if gun_front already drew saws this frame
+const HB_PAL_ON: u64      = 0xD0AE  // 1B: bit 0 = BG pal 6/7 active, bit 1 = OBJ pal 3 red active
+const HB_RESTORE_PAL: u64 = 0xD0AF  // 1B: 1 -> VBlank sets palette_dirty = 1
+const HB_OPS_N: u64       = 0xD0B0  // 1B: VBlank BG blit count (0..32)
+const HB_OPS: u64         = 0xD0B1  // 32 x 4B = 128B: (vram_lo, vram_hi, tile, attr)
+const HB_TMP: u64         = 0xD131
+const HB_TMP2: u64        = 0xD132
+const HB_TMP3: u64        = 0xD133
+const HB_TMP4: u64        = 0xD134
+const HB_TMP5: u64        = 0xD135
+const HB_TMP6: u64        = 0xD136
+
+/// Combat tuning (approved & locked): fast throw (2f press-to-hit), 15f grind (4 bites), crisp return!
+const OUT_SPEED: u8 = 6
+const OUT_TIME: u8 = 10
+const SEEK_TIME: u8 = 10
+const GRIND_FRAMES: u8 = 15
+const RET_SPEED: u8 = 7
+const RET_MAX: u8 = 24
+
+fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
+
+fn byte(x: i64) -> u8 { ((x + 256) % 256).to_u8() }
+
+fn hex_bytes(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let hi: i64 = -1
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let v: i64 = if c >= '0' && c <= '9' { (c - '0').to_i64() }
+            else if c >= 'A' && c <= 'F' { (c - 'A' + 10).to_i64() }
+            else if c >= 'a' && c <= 'f' { (c - 'a' + 10).to_i64() }
+            else { -1 }
+        if v < 0 { continue }
+        if hi < 0 { hi = v } else { out.push((hi * 16 + v).to_u8()); hi = -1 }
+    }
+    out
+}
+
+/// Shared gun work memory: 0xC5EA..0xC5F9 (16 bytes). First byte is owner (HALO + 1 = 14).
+pub fn memory(mut p: pepper.sm83.Asm) {
+    let at: u64 = 0xC5EA
+    for name in [
+        "halo_owner", "halo_lv",
+        "halo_s0_state", "halo_s0_timer",
+        "halo_s1_state", "halo_s1_timer",
+        "halo_s0_dir", "halo_s1_dir",
+        "halo_fx", "halo_fx_x", "halo_fx_y",
+        "halo_splits_on", "halo_blood_on", "halo_bg_due",
+        "halo_tmp", "halo_tmp2",
+    ] {
+        p.place(name, at)
+        at += 1
+    }
+    assert at == 0xC5FA
+}
+
+/// Patch Halo's UI art (weapon 13) in ui_slots, ui_big, and ui_arms without editing knight_ui.blood.
+pub fn patch_ui(mut p: pepper.sm83.Asm) {
+    let id = HALO.to_u64()
+    let slots_at = pepper.knight_rooms.place(p, "ui_slots") + id * 64
+    let slot_b = hex_bytes(SLOT_HEX)
+    assert slot_b.len() == 64
+    for i in 0..64u64 { p.rom.items.set(slots_at + i, slot_b[i]) }
+
+    let big_at = pepper.knight_rooms.place(p, "ui_big") + id * 256
+    let big_b = hex_bytes(BIG_HEX)
+    assert big_b.len() == 256
+    for i in 0..256u64 { p.rom.items.set(big_at + i, big_b[i]) }
+
+    let arms_at = pepper.knight_rooms.place(p, "ui_arms") + id * 128
+    let arms_b = hex_bytes(ARMS_HEX)
+    assert arms_b.len() == 128
+    for i in 0..128u64 { p.rom.items.set(arms_at + i, arms_b[i]) }
+}
+
+/// Patch Halo's 16x16 floor pick-up icon in arc_data without editing knight_weapons.blood.
+pub fn patch_icon(mut p: pepper.sm83.Asm) {
+    let at = pepper.knight_rooms.place(p, "arc_data") + pepper.knight_arms.ICON.to_u64() * 16 + HALO.to_u64() * 64
+    let icon_b = hex_bytes(ICON_HEX)
+    assert icon_b.len() == 64
+    for i in 0..64u64 { p.rom.items.set(at + i, icon_b[i]) }
+}
+
+/// Everything in one dedicated ROM bank.
+pub fn data(mut p: pepper.sm83.Asm) {
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("halo_lv_tiles")
+    let lv_b = hex_bytes(LV_TILES_HEX)
+    assert lv_b.len() == 7 * 576
+    p.op(lv_b)
+
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("halo_bg_blood")
+    let bg_b = hex_bytes(BG_BLOOD_HEX)
+    assert bg_b.len() == 8 * 16
+    p.op(bg_b)
+
+    lifecycle(mut p)
+    combat_logic(mut p)
+    blood_and_splits(mut p)
+    draw_all(mut p)
+    vblank_bg(mut p)
+    blood_tables(mut p)
+    p.label("halo_end")
+}
+
+fn lifecycle(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        halo_ensure:
+            ld a,[halo_owner]
+            cp $OWNER
+            ret z
+            jp halo_zero_all
+
+        ; Called on room load / death (room redraws VRAM cleanly).
+        halo_reset:
+            ld a,[halo_owner]
+            cp $OWNER
+            ret nz
+            xor a
+            ld [halo_bg_due],a
+            jp halo_zero_all
+
+        ; Called from arms_look when any ember is equipped or swapped.
+        halo_equip:
+            ld a,[ember]
+            cp $HALO
+            jp z,.is_halo
+            ld a,[halo_owner]
+            cp $OWNER
+            ret nz
+            xor a
+            ld [shots],a
+            ld [shots+8],a
+            ld [halo_s0_state],a
+            ld [halo_s1_state],a
+            ld [halo_fx],a
+            ld [halo_splits_on],a
+            call halo_queue_clear_all
+            ld a,[halo_bg_due]
+            or a
+            ret nz
+            xor a
+            ld [halo_owner],a
+            ret
+        .is_halo:
+            call halo_ensure
+            xor a
+            ld [halo_lv],a
+            ret
+
+        halo_zero_all:
+            ld a,$OWNER
+            ld [halo_owner],a
+            xor a
+            ld hl,halo_lv
+            ld b,15
+        .z0:
+            ld [hl+],a
+            dec b
+            jp nz,.z0
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld hl,0xD000
+            ld bc,0x0140
+        .z4:
+            xor a
+            ld [hl+],a
+            dec bc
+            ld a,b
+            or c
+            jp nz,.z4
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        ; Returns current Halo level 1..7 in A (clamped).
+        halo_cur_lv:
+            ld a,[run_ember_level]
+            and $LEVEL_MASK
+            or a
+            jp nz,.ok_lo
+            inc a
+        .ok_lo:
+            cp 8
+            ret c
+            ld a,7
+            ret
+
+        ; Returns saw OBJ palette (with VRAM bank 1 bit 3) in A for current level.
+        halo_saw_pal:
+            call halo_cur_lv
+            cp 5
+            jp c,.pal_steel
+            cp 7
+            jp c,.pal_fire
+            ld a,$PAL_HEAD
+            ret
+        .pal_steel:
+            ld a,$PAL_STEEL
+            ret
+        .pal_fire:
+            ld a,$PAL_FIRE
+            ret
+
+        ; Returns max enemies to lodge into per throw (1 for I-II, 2 for III-IV, 3 for V-VII).
+        halo_max_bites:
+            call halo_cur_lv
+            cp 3
+            jp c,.mb1
+            cp 5
+            jp c,.mb2
+            ld a,3
+            ret
+        .mb1:
+            ld a,1
+            ret
+        .mb2:
+            ld a,2
+            ret
+
+        ; Called once per frame from shots_update when ember == HALO or halo_owner == OWNER.
+        halo_tick:
+            ld a,[ember]
+            cp $HALO
+            jp z,.tick_owned
+            ld a,[halo_owner]
+            cp $OWNER
+            ret nz
+            ld a,[halo_bg_due]
+            or a
+            ret nz
+            xor a
+            ld [halo_owner],a
+            ret
+        .tick_owned:
+            call halo_ensure
+            ; Reset per-frame front-draw marker
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            xor a
+            ld [$HB_FRONT_DONE],a
+            ld a,1
+            ld [0xFF70],a
+            ; Reload level tiles via gun_vblank if level changed
+            call halo_cur_lv
+            ld hl,halo_lv
+            cp [hl]
+            jp z,.lv_ok
+            ld [hl],a
+            ld a,3
+            ld [gun_left],a
+        .lv_ok:
+            ; Keep gun_wait >= 2 while Saw 0 is still out
+            ld a,[shots]
+            or a
+            jp z,.s0_idle
+            ld a,[gun_wait]
+            cp 2
+            jp nc,.s0_idle
+            ld a,2
+            ld [gun_wait],a
+        .s0_idle:
+            ; Tick catch/swat/wall/fire-jump FX timer
+            ld a,[halo_fx]
+            and 15
+            jp z,.no_fx
+            dec a
+            ld b,a
+            ld a,[halo_fx]
+            and 0xF0
+            or b
+            ld [halo_fx],a
+        .no_fx:
+            ; Tick jets, kill gush, split corpses, burn timers & floor pools!
+            call halo_step_fx
+            ; Update BG floor pools & roaring 16-24px BG flames at 15Hz (7.5Hz in 5+ packed ambushes)!
+            ld a,[halo_bg_due]
+            or a
+            ret nz
+            ld a,[arm_count]
+            cp 5
+            ld a,[frame]
+            jp c,.bg_norm
+            and 7
+            ret nz
+            jp .do_bg
+        .bg_norm:
+            and 3
+            jp z,.do_bg
+            ; Also run immediately if a pool was just spawned or expired
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[${HB_POOLS + 4}]
+            ld hl,${HB_POOLS + 9}
+            or [hl]
+            ld b,a
+            ld a,1
+            ld [0xFF70],a
+            ld a,b
+            or a
+            ret z
+        .do_bg:
+            call lines_gone
+            cp 52
+            ret nc
+            jp halo_step_bg
+    ")
+}
+
+fn combat_logic(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Called from arms_shot when ember == HALO. Returns Carry set (handled).
+        halo_shoot:
+            call halo_ensure
+            ld a,[shots]
+            or a
+            jp nz,.done
+            ld a,[gun_aim]
+            cp 1
+            jp z,.aim_up
+            cp 2
+            jp z,.aim_down
+            ld a,[face]
+            ld c,a
+            or a
+            ld d,12
+            ld b,$OUT_SPEED
+            jp z,.side_r
+            ld d,252
+            ld b,${256 - OUT_SPEED.to_u64()}
+        .side_r:
+            ld a,[px]
+            add d
+            ld [shot_x],a
+            ld a,[py]
+            sub 8
+            ld [shot_y],a
+            ld a,b
+            ld [shot_vx],a
+            xor a
+            ld [shot_vy],a
+            jp .spawn
+        .aim_up:
+            ld c,2
+            ld a,[px]
+            add 4
+            ld [shot_x],a
+            ld a,[py]
+            sub 18
+            ld [shot_y],a
+            xor a
+            ld [shot_vx],a
+            ld a,${256 - OUT_SPEED.to_u64()}
+            ld [shot_vy],a
+            jp .spawn
+        .aim_down:
+            ld c,3
+            ld a,[px]
+            add 4
+            ld [shot_x],a
+            ld a,[py]
+            add 10
+            ld [shot_y],a
+            xor a
+            ld [shot_vx],a
+            ld a,$OUT_SPEED
+            ld [shot_vy],a
+        .spawn:
+            ld a,c
+            ld [halo_tmp],a
+            call halo_past_edge
+            jp c,.done
+            ld a,[run_ember_level]
+            and $MOVE
+            jp z,.single
+            ld a,[halo_tmp]
+            cp 2
+            jp nc,.twin_vert
+            ld a,[shot_y]
+            sub 6
+            ld [shot_y],a
+            jp .add_s0
+        .twin_vert:
+            ld a,[shot_x]
+            sub 6
+            ld [shot_x],a
+        .add_s0:
+            call .launch_slot0
+            ld a,[halo_tmp]
+            cp 2
+            jp nc,.twin_v2
+            ld a,[shot_y]
+            add 12
+            ld [shot_y],a
+            jp .add_s1
+        .twin_v2:
+            ld a,[shot_x]
+            add 12
+            ld [shot_x],a
+        .add_s1:
+            call halo_past_edge
+            jp c,.after_spawn
+            ld a,60
+            ld [shot_life],a
+            call add_shot
+            ld hl,shots+15
+            ld [hl],128
+            ld a,0xF0
+            ld [halo_s1_state],a
+            ld a,$OUT_TIME
+            ld [halo_s1_timer],a
+            ld a,[halo_tmp]
+            ld [halo_s1_dir],a
+            jp .after_spawn
+        .single:
+            call .launch_slot0
+        .after_spawn:
+            ld a,2
+            ld [arm_blast],a
+            ld a,16
+            ld [gun_wait],a
+        .done:
+            scf
+            ret
+
+        .launch_slot0:
+            xor a
+            ld [shots],a
+            ld [shots+8],a
+            ld a,60
+            ld [shot_life],a
+            call add_shot
+            ld hl,shots+7
+            ld [hl],128
+            ld a,0xF0
+            ld [halo_s0_state],a
+            ld a,$OUT_TIME
+            ld [halo_s0_timer],a
+            ld a,[halo_tmp]
+            ld [halo_s0_dir],a
+            ret
+
+        halo_idx:
+            ld a,[arm_slot]
+            sub 0x80
+            srl a
+            srl a
+            srl a
+            cp 2
+            ccf
+            ret
+
+        halo_ptrs:
+            or a
+            jp nz,.p1
+            ld hl,halo_s0_state
+            ld de,halo_s0_dir
+            ret
+        .p1:
+            ld hl,halo_s1_state
+            ld de,halo_s1_dir
+            ret
+
+        halo_fly:
+            call halo_ensure
+            call halo_idx
+            jp c,.kill_stray
+            ld [halo_tmp],a
+            call halo_swat
+            ld a,[arm_slot]
+            add 7
+            ld l,a
+            ld h,0xC6
+            ld a,[hl]
+            or 128
+            ld [hl],a
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[hl]
+            and 3
+            or a
+            jp z,.phase_out
+            cp 1
+            jp z,.phase_grind
+            jp .phase_back
+
+        .kill_stray:
+            ld a,[arm_slot]
+            ld l,a
+            ld h,0xC6
+            ld [hl],1
+            ret
+
+        .phase_out:
+            ld a,2
+            ld [arm_blast],a
+            ld a,[arm_slot]
+            ld l,a
+            ld h,0xC6
+            ld [hl],50
+            inc l
+            ld a,[hl+]
+            ld b,a
+            ld c,[hl]
+            ld a,[cam_x]
+            ld d,a
+            ld a,b
+            sub d
+            add 8
+            cp 176
+            jp nc,.go_back
+            ld a,[cam_y]
+            ld d,a
+            ld a,c
+            sub d
+            add 8
+            cp 160
+            jp nc,.go_back
+            ld a,[halo_tmp]
+            call halo_ptrs
+            inc hl
+            dec [hl]
+            jp z,.go_back
+            dec hl
+            ld a,[hl]
+            and 12
+            ret z
+            call halo_seek_next
+            ret
+
+        .phase_grind:
+            ld a,2
+            ld [arm_blast],a
+            ld a,[arm_slot]
+            ld l,a
+            ld h,0xC6
+            ld [hl],40
+            inc l
+            inc l
+            inc l
+            xor a
+            ld [hl+],a
+            ld [hl],a
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[de]
+            and 0x77
+            ld [de],a
+            ld a,[hl]
+            swap a
+            and 15
+            cp 12
+            jp z,.grind_boss
+            cp 12
+            jp nc,.rip_out
+            swap a
+            ld l,a
+            ld h,0xC4
+            ld a,[hl]
+            or a
+            jp z,.rip_out
+            ld a,l
+            add 4
+            ld l,a
+            ld a,[hl]
+            or a
+            jp z,.rip_out
+            inc l
+            inc l
+            ld a,[hl]
+            cp $FLUNG
+            jp nc,.rip_out
+            ld a,l
+            sub 5
+            ld l,a
+            ld b,[hl]
+            inc l
+            ld c,[hl]
+            ld a,[de]
+            and 3
+            cp 1
+            ld a,6
+            jp nz,.gx_r
+            ld a,2
+        .gx_r:
+            add b
+            ld b,a
+            ld a,[frame]
+            and 1
+            add b
+            ld b,a
+            ld a,c
+            sub 2
+            ld c,a
+            jp .anchor_pos
+
+        .grind_boss:
+            ld a,[boss_phase]
+            cp 2
+            jp nz,.rip_out
+            ld a,[de]
+            swap a
+            and 7
+            add a
+            add a
+            add a
+            add 0xC0
+            ld l,a
+            ld h,0xC4
+            ld a,[hl+]
+            and $PART_SOFT
+            jp z,.rip_out
+            ld b,[hl]
+            inc l
+            ld c,[hl]
+            inc l
+            ld a,[hl+]
+            srl a
+            add b
+            sub 4
+            ld b,a
+            ld a,[hl]
+            srl a
+            add c
+            sub 4
+            ld c,a
+            ld a,[frame]
+            and 1
+            add b
+            ld b,a
+
+        .anchor_pos:
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld [hl],b
+            inc l
+            ld [hl],c
+            ld a,[halo_tmp]
+            call halo_ptrs
+            inc hl
+            dec [hl]
+            ld a,[hl]
+            jp z,.rip_out
+            ; Bite ticks on lodged target at timer == 11, 7, 3; neighbor cleave staggered at 14, 10, 6, 2!
+            cp 11
+            jp z,.do_bite
+            cp 7
+            jp z,.do_bite
+            cp 3
+            jp z,.do_bite
+            cp 14
+            jp z,.do_cleave
+            cp 10
+            jp z,.do_cleave
+            cp 6
+            jp z,.do_cleave
+            cp 2
+            ret nz
+        .do_cleave:
+            ld a,[de]
+            or 8
+            ld [de],a
+            jp .clr_mask
+        .do_bite:
+            ld a,[de]
+            or 128
+            ld [de],a
+        .clr_mask:
+            ld a,[arm_slot]
+            add 6
+            ld l,a
+            ld h,0xC6
+            xor a
+            ld [hl+],a
+            ld [hl],128
+            ret
+
+        .rip_out:
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[hl]
+            swap a
+            and 15
+            ld [halo_tmp2],a
+            ld a,[hl]
+            and 12
+            add 4
+            ld b,a
+            ld a,[halo_tmp2]
+            cp 12
+            jp z,.go_back
+            push bc
+            call halo_max_bites
+            add a
+            add a
+            ld d,a
+            pop bc
+            ld a,b
+            cp d
+            jp nc,.go_back
+            push bc
+            call halo_has_next
+            pop bc
+            jp nc,.go_back
+            push bc
+            ld a,[halo_tmp]
+            call halo_ptrs
+            pop bc
+            ld a,b
+            or 0xF0
+            ld [hl+],a
+            ld [hl],$SEEK_TIME
+            ld a,[de]
+            and 3
+            ld b,$OUT_SPEED
+            ld c,0
+            or a
+            jp z,.rv_set
+            cp 1
+            jp nz,.rv_vert
+            ld b,${256 - OUT_SPEED.to_u64()}
+            jp .rv_set
+        .rv_vert:
+            ld b,0
+            cp 2
+            ld c,${256 - OUT_SPEED.to_u64()}
+            jp z,.rv_set
+            ld c,$OUT_SPEED
+        .rv_set:
+            ld a,[arm_slot]
+            add 3
+            ld l,a
+            ld h,0xC6
+            ld [hl],b
+            inc l
+            ld [hl],c
+            inc l
+            inc l
+            xor a
+            ld [hl+],a
+            ld [hl],128
+            ld a,[halo_tmp2]
+            cp 12
+            ret nc
+            call halo_set_mask_bit
+            ret
+
+        .go_back:
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[hl]
+            and 12
+            or 0xF2
+            ld [hl+],a
+            ld [hl],$RET_MAX
+            ld a,[de]
+            and 0x77
+            ld [de],a
+            ld a,[arm_slot]
+            add 6
+            ld l,a
+            ld h,0xC6
+            ld a,0xFF
+            ld [hl+],a
+            ld [hl],a
+            ret
+
+        .phase_back:
+            ld a,[arm_slot]
+            ld l,a
+            ld h,0xC6
+            ld a,[hl]
+            cp 4
+            jp nc,.pb_life
+            ld [hl],4
+        .pb_life:
+            ld a,[halo_tmp]
+            call halo_ptrs
+            inc hl
+            dec [hl]
+            jp z,.snap_home
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld a,[px]
+            add 4
+            ld d,a
+            sub [hl]
+            add 4
+            cp 9
+            jp nc,.steer
+            inc l
+            ld a,[py]
+            ld e,a
+            sub [hl]
+            add 6
+            cp 13
+            jp nc,.steer
+            ld a,[arm_slot]
+            ld l,a
+            ld h,0xC6
+            ld [hl],1
+            inc l
+            ld [hl],d
+            inc l
+            ld [hl],e
+            inc l
+            xor a
+            ld [hl+],a
+            ld [hl],a
+            ld a,[halo_tmp]
+            or a
+            ret nz
+            ld a,3
+            ld [gun_wait],a
+            ld a,[face]
+            or a
+            ld b,10
+            jp z,.cf_r
+            ld b,254
+        .cf_r:
+            ld a,[px]
+            add b
+            ld [halo_fx_x],a
+            ld a,[py]
+            sub 6
+            ld [halo_fx_y],a
+            ld a,6
+            ld [halo_fx],a
+            jp say_ready
+        .snap_home:
+            ld a,[arm_slot]
+            ld l,a
+            ld h,0xC6
+            ld [hl],1
+            inc l
+            inc l
+            inc l
+            xor a
+            ld [hl+],a
+            ld [hl],a
+            ld a,[halo_tmp]
+            or a
+            ret nz
+            ld a,1
+            ld [gun_wait],a
+            ret
+        .steer:
+            ld a,[px]
+            add 4
+            ld d,a
+            ld a,[py]
+            ld e,a
+            ld b,$RET_SPEED
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld a,d
+            sub [hl]
+            call .clamp
+            ld d,a
+            inc l
+            ld a,e
+            sub [hl]
+            call .clamp
+            inc l
+            ld [hl],d
+            inc l
+            ld [hl],a
+            ret
+        .clamp:
+            bit 7,a
+            jp nz,.c_neg
+            cp b
+            ret c
+            ld a,b
+            ret
+        .c_neg:
+            cpl
+            inc a
+            cp b
+            jp c,.c_neg_ok
+            ld a,b
+        .c_neg_ok:
+            cpl
+            inc a
+            ret
+
+        halo_has_next:
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[de]
+            and 3
+            ld b,a
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld d,[hl]
+            ld hl,actors
+            ld c,0
+        .hn_lp:
+            ld a,[hl]
+            or a
+            jp z,.hn_nx
+            cp ${pepper.knight.kind_of("smoke")}
+            jp nc,.hn_nx
+            ld a,[halo_tmp2]
+            cp c
+            jp z,.hn_nx
+            ld a,l
+            add 6
+            ld l,a
+            ld a,[hl]
+            cp $FLUNG
+            jp nc,.hn_fix
+            ld a,l
+            sub 5
+            ld l,a
+            ld a,[hl]
+            sub d
+            bit 1,b
+            jp nz,.hn_yes
+            bit 0,b
+            jp nz,.hn_left
+            bit 7,a
+            jp nz,.hn_fix
+            cp 76
+            jp c,.hn_yes
+            jp .hn_fix
+        .hn_left:
+            bit 7,a
+            jp z,.hn_fix
+            cpl
+            inc a
+            cp 76
+            jp c,.hn_yes
+        .hn_fix:
+            ld a,l
+            and 0xF0
+            ld l,a
+        .hn_nx:
+            ld a,l
+            add 16
+            ld l,a
+            inc c
+            ld a,c
+            cp 12
+            jp c,.hn_lp
+            or a
+            ret
+        .hn_yes:
+            scf
+            ret
+
+        halo_seek_next:
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[de]
+            and 3
+            cp 2
+            ret nc
+            ld b,a
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld d,[hl]
+            inc l
+            ld e,[hl]
+            ld hl,actors
+            ld c,0
+        .sk_lp:
+            ld a,[hl]
+            or a
+            jp z,.sk_nx
+            cp ${pepper.knight.kind_of("smoke")}
+            jp nc,.sk_nx
+            ld a,l
+            add 6
+            ld l,a
+            ld a,[hl]
+            cp $FLUNG
+            jp nc,.sk_nx_fix
+            push hl
+            push bc
+            ld a,c
+            call halo_test_mask_bit
+            pop bc
+            pop hl
+            jp nz,.sk_nx_fix
+            ld a,l
+            sub 5
+            ld l,a
+            ld a,[hl+]
+            sub d
+            bit 0,b
+            jp nz,.sk_left
+            bit 7,a
+            jp nz,.sk_nx_at2
+            cp 72
+            jp nc,.sk_nx_at2
+            jp .sk_aim
+        .sk_left:
+            bit 7,a
+            jp z,.sk_nx_at2
+            cpl
+            inc a
+            cp 72
+            jp nc,.sk_nx_at2
+        .sk_aim:
+            ld a,[hl]
+            sub 4
+            sub e
+            ld b,0
+            or a
+            jp z,.sk_set_vy
+            bit 7,a
+            jp nz,.sk_up
+            ld b,2
+            cp 2
+            jp nc,.sk_set_vy
+            ld b,1
+            jp .sk_set_vy
+        .sk_up:
+            ld b,254
+            cp 254
+            jp c,.sk_set_vy
+            ld b,255
+        .sk_set_vy:
+            ld a,[arm_slot]
+            add 4
+            ld l,a
+            ld h,0xC6
+            ld [hl],b
+            ret
+        .sk_nx_at2:
+            ld a,l
+            and 0xF0
+            ld l,a
+            jp .sk_nx
+        .sk_nx_fix:
+            ld a,l
+            and 0xF0
+            ld l,a
+        .sk_nx:
+            ld a,l
+            add 16
+            ld l,a
+            inc c
+            ld a,c
+            cp 12
+            jp c,.sk_lp
+            ret
+
+        halo_set_mask_bit:
+            ld b,a
+            ld a,[arm_slot]
+            add 6
+            ld l,a
+            ld h,0xC6
+            ld a,b
+            cp 8
+            jp c,.smb_lo
+            inc l
+            sub 8
+        .smb_lo:
+            ld b,a
+            inc b
+            ld a,128
+        .smb_rot:
+            rlca
+            dec b
+            jp nz,.smb_rot
+            or [hl]
+            ld [hl],a
+            ret
+
+        halo_test_mask_bit:
+            ld b,a
+            ld a,[arm_slot]
+            add 6
+            ld l,a
+            ld h,0xC6
+            ld a,b
+            cp 8
+            jp c,.tmb_lo
+            inc l
+            sub 8
+        .tmb_lo:
+            ld b,a
+            inc b
+            ld a,128
+        .tmb_rot:
+            rlca
+            dec b
+            jp nz,.tmb_rot
+            and [hl]
+            ret
+
+        halo_swat:
+            ld a,[throws_n]
+            or a
+            ret z
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld d,[hl]
+            inc l
+            ld e,[hl]
+            ld hl,throws
+        .sw_lp:
+            ld a,[hl]
+            or a
+            jp z,.sw_nx
+            inc l
+            ld a,[hl]
+            sub d
+            add 16
+            cp 33
+            jp nc,.sw_nx
+            inc l
+            inc l
+            ld a,[hl]
+            sub e
+            add 16
+            cp 33
+            jp nc,.sw_nx
+            ld a,l
+            or 7
+            ld l,a
+            bit 3,[hl]
+            jp nz,.sw_nx
+            ld a,l
+            and 0xF0
+            ld l,a
+            ld [hl],0
+            inc l
+            ld a,[hl+]
+            ld [qx],a
+            ld [halo_fx_x],a
+            inc l
+            ld a,[hl]
+            ld [qy],a
+            ld [halo_fx_y],a
+            ld a,180
+            ld [arm_halo],a
+            ld a,24
+            ld [halo_fx],a
+            push hl
+            push de
+            call burst
+            ld a,[qx]
+            ld [fx_x],a
+            ld a,[qy]
+            ld [fx_y],a
+            ld a,2
+            ld [fx_kind],a
+            call add_fx
+            call say_clink
+            pop de
+            pop hl
+        .sw_nx:
+            ld a,l
+            and 0xF0
+            add 16
+            ld l,a
+            jp nz,.sw_lp
+            ret
+
+        halo_ground:
+            call halo_ensure
+            call halo_idx
+            ret c
+            ld [halo_tmp],a
+            call halo_ptrs
+            ld a,[hl]
+            and 3
+            or a
+            ret nz
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld a,[hl+]
+            ld [qx],a
+            ld [halo_fx_x],a
+            ld a,[hl]
+            ld [qy],a
+            ld [halo_fx_y],a
+            ld a,38
+            ld [halo_fx],a
+            call burst
+            call say_clink
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[hl]
+            and 12
+            or 0xF2
+            ld [hl+],a
+            ld [hl],$RET_MAX
+            ld a,[arm_slot]
+            add 6
+            ld l,a
+            ld h,0xC6
+            ld a,0xFF
+            ld [hl+],a
+            ld [hl],a
+            ret
+
+        halo_touch:
+            call halo_ensure
+            call halo_idx
+            jp c,.miss
+            ld [halo_tmp],a
+            call halo_ptrs
+            ld a,[hl]
+            and 3
+            cp 2
+            jp nc,.miss
+            ld a,[m_i]
+            cp 192
+            jp z,.t_boss
+            swap a
+            and 15
+            jp .t_got
+        .t_boss:
+            ld a,12
+        .t_got:
+            ld [halo_tmp2],a
+            call halo_test_mask_bit
+            jp nz,.miss
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[hl]
+            and 3
+            or a
+            jp z,.lodge_check
+            ld a,[hl]
+            swap a
+            and 15
+            ld b,a
+            ld a,[halo_tmp2]
+            cp b
+            jp nz,.chk_cleave
+            ld a,[de]
+            bit 7,a
+            jp z,.miss
+            call shot_waits
+            jp c,.miss
+            ld a,[halo_tmp2]
+            call halo_set_mask_bit
+            ; Throw a fresh directional arterial blood jet away from hero on every bite!
+            call halo_start_jet_wound
+            call halo_cur_lv
+            cp 3
+            jp c,.accept
+            ld a,[halo_tmp2]
+            cp 12
+            jp z,.grind_boss_fire
+            call halo_ignite_slot
+            jp .accept
+        .chk_cleave:
+            ld a,[de]
+            bit 3,a
+            jp z,.miss
+            call shot_waits
+            jp c,.miss
+            ld a,[halo_tmp2]
+            call halo_set_mask_bit
+            jp .accept
+        .grind_boss_fire:
+            call halo_set_boss_burn
+            jp .accept
+
+        .lodge_check:
+            call shot_waits
+            jp c,.miss
+            ld a,[halo_tmp2]
+            call halo_set_mask_bit
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[halo_tmp2]
+            swap a
+            and 0xF0
+            ld b,a
+            ld a,[hl]
+            and 12
+            or b
+            or 1
+            ld [hl+],a
+            ld [hl],$GRIND_FRAMES
+            ld a,[halo_tmp2]
+            cp 12
+            jp nz,.no_bpart
+            ld a,[part_i]
+            swap a
+            and 0x70
+            ld b,a
+            ld a,[de]
+            and 0x8F
+            or b
+            ld [de],a
+        .no_bpart:
+            ld a,[halo_tmp2]
+            cp 12
+            jp nc,.lodge_vel0
+            ld a,[de]
+            and 3
+            cp 1
+            ld a,6
+            jp nz,.lx_r
+            ld a,2
+        .lx_r:
+            ld hl,m_x
+            add [hl]
+            ld b,a
+            ld a,[m_y]
+            sub 2
+            ld c,a
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld [hl],b
+            inc l
+            ld [hl],c
+        .lodge_vel0:
+            ld a,[arm_slot]
+            add 3
+            ld l,a
+            ld h,0xC6
+            xor a
+            ld [hl+],a
+            ld [hl],a
+            ; Directional arterial blood jet + staying 3-tile floor pool under the wound!
+            call halo_start_jet_wound
+            ld a,[halo_tmp2]
+            cp 12
+            jp nc,.fire_check
+            ld a,[m_x]
+            add 8
+            ld b,a
+            ld a,[m_y]
+            add 8
+            ld c,a
+            ld d,3
+            call halo_spawn_pool
+        .fire_check:
+            call halo_cur_lv
+            cp 3
+            jp c,.accept
+            cp 5
+            jp c,.fire_lv3
+            cp 7
+            jp c,.fire_lv5
+            call halo_ignite_all
+            jp .accept
+        .fire_lv5:
+            call halo_ignite_cur
+            call halo_fire_jump
+            jp .accept
+        .fire_lv3:
+            call halo_ignite_cur
+        .accept:
+            ld h,0xC6
+            or a
+            ret
+        .miss:
+            scf
+            ret
+
+        halo_ignite_cur:
+            ld a,[halo_tmp2]
+            cp 12
+            jp z,halo_set_boss_burn
+            jp halo_ignite_slot
+
+        ; Ignite actor slot A (0..11): keeps M_BURNS = 5 (approved DPS untouched!) + sets visual BG flame timer!
+        halo_ignite_slot:
+            push af
+            swap a
+            add 14
+            ld l,a
+            ld h,0xDC
+            ld a,[hl]
+            cp 5
+            jp nc,.is_vis
+            ld [hl],5
+        .is_vis:
+            call halo_cur_lv
+            cp 5
+            ld b,40
+            jp c,.iv_set
+            cp 7
+            ld b,56
+            jp c,.iv_set
+            ld b,72
+        .iv_set:
+            pop af
+            ld c,a
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,c
+            add ${HB_BURN_T & 255}
+            ld l,a
+            ld h,${HB_BURN_T >> 8}
+            ld a,[hl]
+            cp b
+            jp nc,.iv_done
+            ld [hl],b
+        .iv_done:
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        halo_set_boss_burn:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,52
+            ld [$HB_BOSS_BURN],a
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        halo_fire_jump:
+            ld a,[halo_tmp2]
+            cp 12
+            ret nc
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[de]
+            and 3
+            ld b,a
+            ld a,[m_x]
+            ld d,a
+            ld hl,actors
+            ld c,0
+        .fj_lp:
+            ld a,[hl]
+            or a
+            jp z,.fj_nx
+            cp ${pepper.knight.kind_of("smoke")}
+            jp nc,.fj_nx
+            ld a,c
+            ld e,a
+            ld a,[halo_tmp2]
+            cp e
+            jp z,.fj_nx
+            ld a,l
+            add 6
+            ld l,a
+            ld a,[hl]
+            cp $FLUNG
+            jp nc,.fj_fix
+            ld a,l
+            sub 5
+            ld l,a
+            ld a,[hl+]
+            ld e,a
+            sub d
+            bit 0,b
+            jp nz,.fj_left
+            bit 7,a
+            jp nz,.fj_fix2
+            cp 80
+            jp nc,.fj_fix2
+            jp .fj_hit
+        .fj_left:
+            bit 7,a
+            jp z,.fj_fix2
+            cpl
+            inc a
+            cp 80
+            jp nc,.fj_fix2
+        .fj_hit:
+            ld a,e
+            add 4
+            ld [halo_fx_x],a
+            ld a,[hl]
+            ld [halo_fx_y],a
+            ld a,55
+            ld [halo_fx],a
+            ld a,c
+            jp halo_ignite_slot
+        .fj_fix2:
+            ld a,l
+            and 0xF0
+            ld l,a
+            jp .fj_nx
+        .fj_fix:
+            ld a,l
+            and 0xF0
+            ld l,a
+        .fj_nx:
+            ld a,l
+            add 16
+            ld l,a
+            inc c
+            ld a,c
+            cp 12
+            jp c,.fj_lp
+            ret
+
+        halo_ignite_all:
+            call halo_set_boss_burn
+            ld hl,actors
+            ld c,0
+        .ia_lp:
+            ld a,[hl]
+            or a
+            jp z,.ia_nx
+            cp ${pepper.knight.kind_of("smoke")}
+            jp nc,.ia_nx
+            ld a,l
+            add 6
+            ld l,a
+            ld a,[hl]
+            cp $FLUNG
+            jp nc,.ia_fix
+            ld a,l
+            sub 5
+            ld l,a
+            ld a,[hl]
+            ld d,a
+            ld a,[cam_x]
+            ld e,a
+            ld a,d
+            sub e
+            add 12
+            cp 180
+            jp nc,.ia_fix
+            push hl
+            ld a,c
+            call halo_ignite_slot
+            pop hl
+        .ia_fix:
+            ld a,l
+            and 0xF0
+            ld l,a
+        .ia_nx:
+            ld a,l
+            add 16
+            ld l,a
+            inc c
+            ld a,c
+            cp 12
+            jp c,.ia_lp
+            ret
+
+        ; Called right after `wound` inside `shot_lands` when halo_owner == OWNER.
+        halo_post_hit:
+            ; Ignore non-Halo raw shots (e.g. engine synthetic multi-shot proof lacking bit 7 tag)
+            ld a,[arm_slot]
+            add 7
+            ld l,a
+            ld h,0xC6
+            bit 7,[hl]
+            ret z
+            ld a,[m_state]
+            cp $FLUNG
+            jp z,.killed
+            ; Alive: zero knockback AND crisp 1-2 frame impact flash (NEVER a constant pale blob!)
+            xor a
+            ld [m_knock],a
+            ld a,2
+            ld [m_flash],a
+            ret
+        .killed:
+            ; Killing hit! Split body in its OWN colours + massive 55-65px arterial gush + wide staying pool!
+            call halo_spawn_split
+            call halo_start_gush_kill
+            call halo_cur_lv
+            cp 5
+            ld d,4
+            jp c,.kp_w
+            cp 7
+            ld d,5
+            jp c,.kp_w
+            ld d,6
+        .kp_w:
+            ld a,[m_x]
+            add 8
+            ld b,a
+            ld a,[m_y]
+            add 8
+            ld c,a
+            call halo_spawn_pool
+            ld a,$BURST
+            ld [m_state],a
+            ld a,1
+            ld [m_wait],a
+            ret
+    ")
+    p.label("halo_past_edge")
+    pepper.knight.call_far(mut p, "past_edge")
+    p.ret()
+}
+
+fn blood_and_splits(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; ---- SPLIT CORPSE IN CREATURE'S OWN COLOURS (k_colour, NEVER white flash!) ----
+        halo_spawn_split:
+            ld a,[m_i]
+            cp 192
+            ret nc
+            ld e,a
+            add 12
+            ld l,a
+            ld h,0xDC
+            ld b,[hl]       ; real creature VRAM tile
+            inc l
+            ld c,[hl]       ; attr (only need TALL bit 4!)
+            ld a,c
+            cp 255
+            ret z
+            ; Read m_x, m_y, m_knock_dir, AND k_colour (true creature palette!) while WRAM bank 1 is mapped!
+            ld a,[m_x]
+            ld [halo_tmp],a
+            ld a,[m_y]
+            ld [halo_tmp2],a
+            ld a,[k_colour]
+            and 7
+            ld d,a          ; D = true creature palette (purple/etc., never white!)
+            ld a,[m_knock_dir]
+            push af
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            pop af
+            ld [$HB_TMP],a  ; knock dir
+            ld hl,$HB_SPLITS
+            ld a,[hl]
+            or a
+            jp z,.sp_use
+            ld hl,${HB_SPLITS + 10}
+        .sp_use:
+            ld a,22         ; 22 frames matching kill blood gush!
+            ld [hl+],a
+            ld a,[halo_tmp]
+            ld [hl+],a      ; x
+            ld a,[halo_tmp2]
+            ld [hl+],a      ; y
+            ld a,b
+            ld [hl+],a      ; tile
+            ld a,d
+            ld [hl+],a      ; TRUE creature palette (k_colour)!
+            ld a,[$HB_TMP]
+            ld [hl+],a      ; dir
+            ld a,e
+            ld [hl+],a      ; actor slot*16
+            ld a,c
+            and $TALL
+            ld [hl+],a      ; tall flag
+            ld a,1
+            ld [0xFF70],a
+            ld [halo_splits_on],a
+            ret
+
+        ; ---- START DIRECTIONAL ARTERIAL BLOOD JET FROM WOUND (AWAY FROM HERO!) ----
+        halo_start_jet_wound:
+            ld a,[halo_tmp]
+            call halo_ptrs
+            ld a,[de]
+            and 3
+            ld d,a          ; 0=R, 1=L, 2=U, 3=D
+            ; Wound origin = (m_x + 8, m_y + 4) for actors, or (saw_x + 4, saw_y + 4) for boss!
+            ld a,[halo_tmp2]
+            cp 12
+            jp z,.jw_boss
+            ld a,[m_x]
+            add 8
+            ld b,a
+            ld a,[m_y]
+            add 4
+            ld c,a
+            jp .jw_go
+        .jw_boss:
+            ld a,[arm_slot]
+            inc a
+            ld l,a
+            ld h,0xC6
+            ld a,[hl+]
+            add 4
+            ld b,a
+            ld a,[hl]
+            add 4
+            ld c,a
+        .jw_go:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ; Shift previous JET0 -> JET1 so rapid bites create a continuous overlapping crimson stream!
+            ld hl,$HB_JET0
+            ld de,$HB_JET1
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            ld a,[hl]
+            ld [de],a
+            ; Write fresh 16-frame JET0!
+            ld hl,$HB_JET0
+            ld a,16
+            ld [hl+],a
+            ld a,b
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            ld a,d
+            ld [hl],a
+            ; Enable OBJ pal 3 vivid Chain blood red (bit 1 of HB_PAL_ON)!
+            ld a,[$HB_PAL_ON]
+            or 2
+            ld [$HB_PAL_ON],a
+            ld a,1
+            ld [halo_blood_on],a
+            ld a,[halo_bg_due]
+            or a
+            jp nz,.jw_ret
+            ld a,1
+            ld [halo_bg_due],a
+        .jw_ret:
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        ; ---- START MASSIVE 55-65PX DIRECTIONAL KILL BLOOD GUSH (8/10/12 MULTI-CHUNK SPRITES!) ----
+        halo_start_gush_kill:
+            ; Direction away from hero: if m_x >= px -> right (0), else left (1)
+            ld a,[m_x]
+            ld b,a
+            ld a,[px]
+            cp b
+            ld d,0
+            jp c,.gk_d
+            jp z,.gk_d
+            ld d,1
+        .gk_d:
+            ld a,[m_x]
+            add 8
+            ld b,a
+            ld a,[m_y]
+            add 4
+            ld c,a
+            ; Sprite count by level: Lv I-IV = 8 (~24 chunks), Lv V-VI = 10 (~30 chunks), Lv VII = 12 (~36 chunks + fire burst!)
+            call halo_cur_lv
+            cp 5
+            ld e,8
+            jp c,.gk_cnt
+            cp 7
+            ld e,10
+            jp c,.gk_cnt
+            ld e,12
+        .gk_cnt:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld hl,$HB_GUSH
+            ld a,22
+            ld [hl+],a
+            ld a,b
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            ld a,d
+            ld [hl+],a
+            ld a,e
+            ld [hl],a
+            ld a,[$HB_PAL_ON]
+            or 2
+            ld [$HB_PAL_ON],a
+            ld a,1
+            ld [halo_blood_on],a
+            ld a,[halo_bg_due]
+            or a
+            jp nz,.gk_ret
+            ld a,1
+            ld [halo_bg_due],a
+        .gk_ret:
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        ; ---- SPAWN STAYING RAGGED RED BG FLOOR POOL (3..6 TILES WIDE, 120 FRAMES = 2s!) ----
+        ; Input: B = center x, C = y, D = width (3..6).
+        halo_spawn_pool:
+            ld a,[fi_up]
+            or a
+            ret nz
+            ld a,[boss_phase]
+            or a
+            jp z,.sp_ok
+            ld a,[bx_art]
+            cp ${pepper.knight_boss_art.DRAIN}
+            ret z
+            cp ${pepper.knight_boss_art.SNUFFER}
+            ret z
+        .sp_ok:
+            ; Walk down from y=C in steps of 8 to find air row right above SOLID or LEDGE floor!
+            ld e,4          ; max 4 steps (32px)
+        .sp_down:
+            ld a,c
+            cp 232
+            ret nc
+            ; Check cell at (B, C+8)
+            add 8
+            and 0xF0
+            ld l,a
+            ld a,b
+            swap a
+            and 15
+            or l
+            ld l,a
+            ld h,0xC7
+            ld a,[hl]
+            cp $SOLID
+            jp nc,.sp_found
+            cp $LEDGE
+            jp z,.sp_found
+            ld a,c
+            add 8
+            ld c,a
+            dec e
+            jp nz,.sp_down
+            ret
+        .sp_found:
+            ; Align row to bottom 8px strip directly above the 16px floor cell: ((C+8) & 0xF0) - 8!
+            ld a,c
+            add 8
+            and 0xF0
+            sub 8
+            ret c
+            ld c,a
+            ; Verify center cell at (B, C) is air (0)
+            and 0xF0
+            ld l,a
+            ld a,b
+            swap a
+            and 15
+            or l
+            ld l,a
+            ld h,0xC7
+            ld a,[hl]
+            or a
+            ret nz
+            ; Compute left column = (B >> 3) - (D >> 1), clamped to 1..(31 - D)
+            ld a,d
+            srl a
+            ld e,a
+            ld a,b
+            srl a
+            srl a
+            srl a
+            sub e
+            jp nc,.sp_c0
+            ld a,1
+        .sp_c0:
+            or a
+            jp nz,.sp_c1
+            inc a
+        .sp_c1:
+            ld e,a
+            add d
+            cp 31
+            jp c,.sp_colok
+            ld a,31
+            sub d
+            ld e,a
+        .sp_colok:
+            ; VRAM addr = 0x9800 + (C/8)*32 + col(E)
+            ld a,c
+            srl a
+            srl a
+            srl a
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,l
+            add e
+            ld e,a
+            ld a,h
+            add 0x98
+            ld b,a          ; (E=vram_lo, B=vram_hi), D=width
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ; Reuse slot with same addr, or free slot, or slot 0 (if slot 0 active, mark it dirty-replace? Wait: only overwrite free slot so we never leak!)
+            ld hl,$HB_POOLS
+            ld a,[hl]
+            or a
+            jp z,.sp_put
+            ; Check if slot 0 is at same row/col -> refresh & widen!
+            inc hl
+            ld a,[hl+]
+            cp e
+            jp nz,.sp_try1
+            ld a,[hl+]
+            cp b
+            jp nz,.sp_try1
+            ; Same slot 0! Widen if D > cur width and refresh timer!
+            ld a,d
+            cp [hl]
+            jp c,.sp_ref0
+            ld [hl],a
+        .sp_ref0:
+            inc hl
+            ld [hl],1       ; dirty!
+            ld hl,$HB_POOLS
+            ld [hl],120
+            jp .sp_done
+        .sp_try1:
+            ld hl,${HB_POOLS + 5}
+            ld a,[hl]
+            or a
+            jp z,.sp_put
+            inc hl
+            ld a,[hl+]
+            cp e
+            jp nz,.sp_done  ; both pool slots full -> keep existing pools clean, zero leak!
+            ld a,[hl+]
+            cp b
+            jp nz,.sp_done
+            ld a,d
+            cp [hl]
+            jp c,.sp_ref1
+            ld [hl],a
+        .sp_ref1:
+            inc hl
+            ld [hl],1
+            ld hl,${HB_POOLS + 5}
+            ld [hl],120
+            jp .sp_done
+        .sp_put:
+            ld [hl],120     ; 120 frames = 2 full seconds!
+            inc hl
+            ld [hl],e       ; vram_lo
+            inc hl
+            ld [hl],b       ; vram_hi
+            inc hl
+            ld [hl],d       ; width (3..6)
+            inc hl
+            ld [hl],1       ; dirty = 1 -> paint immediately!
+        .sp_done:
+            ld a,1
+            ld [halo_blood_on],a
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        ; ---- TICK ALL TIMERS (60Hz: jets, kill gush, split corpses, burn timers, floor pools) ----
+        halo_step_fx:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            xor a
+            ld [$HB_TMP4],a ; any sprite blood active
+            ; Tick JET0 & JET1
+            ld hl,$HB_JET0
+            ld a,[hl]
+            or a
+            jp z,.sf_j1
+            dec [hl]
+            jp z,.sf_j1
+            ld a,1
+            ld [$HB_TMP4],a
+        .sf_j1:
+            ld hl,$HB_JET1
+            ld a,[hl]
+            or a
+            jp z,.sf_gu
+            dec [hl]
+            jp z,.sf_gu
+            ld a,1
+            ld [$HB_TMP4],a
+        .sf_gu:
+            ld hl,$HB_GUSH
+            ld a,[hl]
+            or a
+            jp z,.sf_sp
+            dec [hl]
+            jp z,.sf_sp
+            ld a,1
+            ld [$HB_TMP4],a
+        .sf_sp:
+            ; Tick 2 split corpses
+            ld c,0
+            ld hl,$HB_SPLITS
+            ld a,[hl]
+            or a
+            jp z,.sf_s1
+            dec [hl]
+            jp z,.sf_s1
+            inc c
+        .sf_s1:
+            ld hl,${HB_SPLITS + 10}
+            ld a,[hl]
+            or a
+            jp z,.sf_sd
+            dec [hl]
+            jp z,.sf_sd
+            inc c
+        .sf_sd:
+            ld a,c
+            ld [halo_splits_on],a
+            ; Tick 12 actor visual burn timers + boss burn timer
+            ld hl,$HB_BURN_T
+            ld b,13
+        .sf_bn:
+            ld a,[hl]
+            or a
+            jp z,.sf_bnx
+            dec [hl]
+        .sf_bnx:
+            inc hl
+            dec b
+            jp nz,.sf_bn
+            ; Tick 2 floor pools (when timer reaches 1, mark dirty = 2 so halo_step_bg restores it!)
+            ld hl,$HB_POOLS
+            call .sf_pool
+            ld hl,${HB_POOLS + 5}
+            call .sf_pool
+            ; Update OBJ pal 3 blood-red bit in HB_PAL_ON & halo_blood_on
+            ld a,[$HB_TMP4]
+            or a
+            jp nz,.sf_on
+            ld a,[$HB_POOLS]
+            ld hl,${HB_POOLS + 5}
+            or [hl]
+            jp nz,.sf_bgonly
+            xor a
+            ld [halo_blood_on],a
+        .sf_bgonly:
+            ; If OBJ red bit (bit 1) was on and sprite blood just finished, restore OBJ pal 3!
+            ld a,[$HB_PAL_ON]
+            bit 1,a
+            jp z,.sf_ret
+            and 1
+            ld [$HB_PAL_ON],a
+            ld a,1
+            ld [$HB_RESTORE_PAL],a
+            ld a,[halo_bg_due]
+            or a
+            jp nz,.sf_ret
+            ld a,2
+            ld [halo_bg_due],a
+            jp .sf_ret
+        .sf_on:
+            ld a,1
+            ld [halo_blood_on],a
+        .sf_ret:
+            ld a,1
+            ld [0xFF70],a
+            ret
+        .sf_pool:
+            ld a,[hl]
+            cp 2
+            ret c
+            dec [hl]
+            ld a,[hl]
+            cp 1
+            ret nz
+            ld a,l
+            add 4
+            ld l,a
+            ld [hl],2       ; dirty = 2 -> expire & restore!
+            ret
+
+        ; ---- BUILD BG DIFF FOR FLOOR POOLS (BG PAL 6) & TOWERING 16-24PX ROARING FLAMES (BG PAL 7) ----
+        halo_step_bg:
+            ld a,[fi_up]
+            or a
+            jp nz,halo_queue_clear_all
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            xor a
+            ld [$HB_OPS_N],a
+            ld [$HB_FLAME_CN],a
+            ld [$HB_TMP5],a ; any_bg_active flag
+
+            ; 1) Handle floor pools: restore expired (dirty==2) or paint new/widened (dirty==1)!
+            ld hl,$HB_POOLS
+            call .bg_pool
+            ld hl,${HB_POOLS + 5}
+            call .bg_pool
+
+            ; 2) Build current roaring BG flames for up to 3 burning living enemies (and boss)!
+            call halo_cur_lv
+            cp 3
+            jp c,.bg_diff
+            ; Flame height in HB_TMP6: 2 rows (16px) for Lv III-IV, 3 rows (24px) for Lv V-VII!
+            cp 5
+            ld a,2
+            jp c,.bg_fh
+            ld a,3
+        .bg_fh:
+            ld [$HB_TMP6],a
+            ; Scan actors 0..11 for HB_BURN_T[i] > 0 (up to 3 enemies -> max 18 tiles!)
+            ld c,0
+            ld b,0          ; burning enemy count (cap 3)
+        .bf_lp:
+            ld a,b
+            cp 3
+            jp nc,.bf_boss
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,c
+            add ${HB_BURN_T & 255}
+            ld l,a
+            ld h,${HB_BURN_T >> 8}
+            ld a,[hl]
+            or a
+            jp z,.bf_nx
+            ; Check actor C is still alive in WRAM bank 0 (0xC400)
+            ld a,c
+            swap a
+            ld l,a
+            ld h,0xC4
+            ld a,[hl]
+            or a
+            jp z,.bf_clr
+            ld a,l
+            add 6
+            ld l,a
+            ld a,[hl]
+            cp $FLUNG
+            jp nc,.bf_clr
+            ; Living burning enemy! Read (ax, ay)
+            ld a,l
+            sub 5
+            ld l,a
+            ld d,[hl]       ; ax
+            inc l
+            ld e,[hl]       ; ay
+            push bc
+            call halo_add_flame_col
+            pop bc
+            inc b
+            jp .bf_nx
+        .bf_clr:
+            ld a,c
+            add ${HB_BURN_T & 255}
+            ld l,a
+            ld h,${HB_BURN_T >> 8}
+            ld [hl],0
+        .bf_nx:
+            inc c
+            ld a,c
+            cp 12
+            jp c,.bf_lp
+        .bf_boss:
+            ld a,[boss_phase]
+            cp 2
+            jp nz,.bg_diff
+            ld a,[$HB_BOSS_BURN]
+            or a
+            jp z,.bg_diff
+            ld a,[boss_x]
+            ld d,a
+            ld a,[boss_y]
+            sub 16
+            ld e,a
+            call halo_add_flame_col
+
+        .bg_diff:
+            ; 3) Emit restore ops for any HB_FLAME_P cell NOT present in HB_FLAME_C!
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[$HB_FLAME_PN]
+            or a
+            jp z,.bd_draw
+            ld c,a
+            ld hl,$HB_FLAME_P
+        .bd_rlp:
+            ld e,[hl]
+            inc hl
+            ld d,[hl]
+            inc hl
+            push hl
+            push bc
+            call halo_in_cur_flames
+            jp c,.bd_skip
+            call halo_emit_restore
+        .bd_skip:
+            pop bc
+            pop hl
+            dec c
+            jp nz,.bd_rlp
+
+        .bd_draw:
+            ; 4) Emit draw ops for all HB_FLAME_C cells AND copy their addresses to HB_FLAME_P!
+            ld a,[$HB_FLAME_CN]
+            ld [$HB_FLAME_PN],a
+            or a
+            jp z,.bd_fin
+            ld [$HB_TMP5],a ; BG active!
+            ld c,a
+            ld hl,$HB_FLAME_C
+            ld de,$HB_FLAME_P
+        .bd_dlp:
+            push bc
+            push de
+            ld e,[hl]       ; vram_lo
+            inc hl
+            ld d,[hl]       ; vram_hi
+            inc hl
+            ld b,[hl]       ; tile
+            inc hl
+            ld a,[hl+]      ; attr
+            push hl
+            call halo_append_op
+            pop hl
+            ; Store (E, D) into HB_FLAME_P
+            pop de
+            ; Re-read vram_lo, vram_hi from hl-4, hl-3
+            dec hl
+            dec hl
+            dec hl
+            dec hl
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            inc hl
+            inc hl
+            pop bc
+            dec c
+            jp nz,.bd_dlp
+
+        .bd_fin:
+            ; Trigger VBlank if we have BG ops or need to restore palettes!
+            ld a,[$HB_TMP5]
+            or a
+            jp nz,.bd_bgon
+            ; Check if BG pal (bit 0 of HB_PAL_ON) was active and just turned off!
+            ld a,[$HB_PAL_ON]
+            bit 0,a
+            jp z,.bd_chkops
+            and 2
+            ld [$HB_PAL_ON],a
+            ld a,1
+            ld [$HB_RESTORE_PAL],a
+        .bd_chkops:
+            ld a,[$HB_OPS_N]
+            or a
+            jp z,.bd_ret
+            ld a,2
+            ld [halo_bg_due],a
+            jp .bd_ret
+        .bd_bgon:
+            ld a,[$HB_PAL_ON]
+            or 1
+            ld [$HB_PAL_ON],a
+            ld a,[$HB_OPS_N]
+            or a
+            jp z,.bd_ret
+            ld a,[$HB_TILES_OK]
+            or a
+            ld a,1
+            jp nz,.bd_due
+            ld a,3
+        .bd_due:
+            ld [halo_bg_due],a
+        .bd_ret:
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        ; Helper for one pool slot at HL (WRAM bank 4 active):
+        .bg_pool:
+            ld a,[hl]
+            or a
+            ret z
+            push hl
+            inc hl
+            ld e,[hl]       ; vram_lo
+            inc hl
+            ld d,[hl]       ; vram_hi
+            inc hl
+            ld b,[hl]       ; width (3..6)
+            inc hl
+            ld c,[hl]       ; dirty (0=steady, 1=paint, 2=restore&free)
+            ld [hl],0
+            ld a,c
+            cp 2
+            jp z,.bp_exp
+            ld a,1
+            ld [$HB_TMP5],a ; pool alive -> keep BG pal 6 active!
+            ld a,c
+            cp 1
+            jp nz,.bp_done
+            ; Paint W ragged crimson pool tiles (74 left, 75 center, 76 right), checking air cell!
+            ld a,b
+            ld [$HB_TMP3],a ; total width
+            ld c,0          ; index 0..W-1
+        .bp_plp:
+            push bc
+            ; Check tile index: 0 -> 74, W-1 -> 76, mid -> 75
+            ld a,c
+            or a
+            jp z,.bp_left
+            ld a,[$HB_TMP3]
+            dec a
+            cp c
+            jp z,.bp_right
+            ld b,${BG_TILE + 1}
+            ld a,c
+            and 1
+            ld a,$BG_PAL_BLOOD
+            jp z,.bp_go
+            or 0x20
+            jp .bp_go
+        .bp_left:
+            ld b,$BG_TILE
+            ld a,$BG_PAL_BLOOD
+            jp .bp_go
+        .bp_right:
+            ld b,${BG_TILE + 2}
+            ld a,$BG_PAL_BLOOD
+        .bp_go:
+            push de
+            call halo_append_op
+            pop de
+            inc de
+            pop bc
+            inc c
+            ld a,[$HB_TMP3]
+            cp c
+            jp nz,.bp_plp
+            jp .bp_done
+        .bp_exp:
+            ; Restore all B tiles of expired pool & free slot!
+            ld c,b
+        .bp_rlp:
+            push bc
+            push de
+            call halo_emit_restore
+            pop de
+            inc de
+            pop bc
+            dec c
+            jp nz,.bp_rlp
+            pop hl
+            ld [hl],0       ; free slot!
+            ret
+        .bp_done:
+            pop hl
+            ret
+
+        ; Add a 2-col x (HB_TMP6=2 or 3)-row roaring BG flame at actor (D=ax, E=ay) into HB_FLAME_C!
+        ; WRAM bank 4 is active.
+        halo_add_flame_col:
+            ; Center 2 columns on the 16px creature: col0 = (D + 2) >> 3; row0 = (E + 12) >> 3
+            ld a,d
+            add 2
+            srl a
+            srl a
+            srl a
+            cp 30
+            ret nc
+            ld [$HB_TMP],a  ; col0
+            ld a,e
+            add 12
+            srl a
+            srl a
+            srl a
+            cp 30
+            ret nc
+            ld [$HB_TMP2],a ; row0 (bottom)
+            ; Animation phase bit (frame >> 2) & 1 in HB_TMP3
+            ld a,[frame]
+            rrc a
+            rrc a
+            and 1
+            ld [$HB_TMP3],a
+            ; Loop r = 0..(height-1) going UP from row0!
+            ld c,0
+        .fc_rlp:
+            ld a,[$HB_TMP2]
+            sub c
+            ret c
+            ld b,a          ; cur row
+            ; Pick tile & attr for left col (col0) and right col (col0+1)
+            push bc
+            ld a,[$HB_TMP]
+            ld d,a          ; col0
+            ld e,b          ; row
+            call .fc_emit_cell
+            ld a,[$HB_TMP]
+            inc a
+            ld d,a          ; col0 + 1
+            pop bc
+            push bc
+            ld e,b
+            ld a,c
+            or 128
+            ld c,a          ; mark right col for H-flip!
+            call .fc_emit_cell
+            pop bc
+            inc c
+            ld a,[$HB_TMP6]
+            cp c
+            jp nz,.fc_rlp
+            ret
+
+        ; Emit one flame cell at tile coords (D=col, E=row), C = r (bit 7 = right col).
+        .fc_emit_cell:
+            ld a,[$HB_FLAME_CN]
+            cp 18
+            ret nc
+            ; Check air cell in 0xC700: cell = ((row >> 1) << 4) | (col >> 1)
+            ld a,e
+            srl a
+            swap a
+            and 0xF0
+            ld l,a
+            ld a,d
+            srl a
+            and 15
+            or l
+            ld l,a
+            ld h,0xC7
+            ld a,[hl]
+            or a
+            ret nz          ; never overwrite solid floor/wall/hazard!
+            ; Compute VRAM addr = 0x9800 + E*32 + D
+            ld l,e
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,l
+            add d
+            ld e,a
+            ld a,h
+            add 0x98
+            ld d,a          ; DE = VRAM addr
+            ; Pick animated tile from r = (C & 7), right_bit = (C & 128), anim = HB_TMP3
+            ld a,c
+            and 7
+            or a
+            jp z,.fc_base
+            ld b,a
+            ld a,[$HB_TMP6]
+            dec a
+            cp b
+            jp z,.fc_tip
+            ; Mid roaring column (tile 79, H-flips dynamically!)
+            ld b,${BG_TILE + 5}
+            ld a,[$HB_TMP3]
+            xor c
+            and 1
+            ld a,$BG_PAL_FIRE
+            jp z,.fc_put
+            or 0x20
+            jp .fc_put
+        .fc_base:
+            ; Base A/B (77/78)
+            ld a,[$HB_TMP3]
+            bit 7,c
+            jp z,.fcb_l
+            xor 1
+        .fcb_l:
+            add ${BG_TILE + 3}
+            ld b,a
+            ld a,$BG_PAL_FIRE
+            bit 7,c
+            jp z,.fc_put
+            or 0x20
+            jp .fc_put
+        .fc_tip:
+            ; Leaping tip A/B (80/81)
+            ld a,[$HB_TMP3]
+            bit 7,c
+            jp z,.fct_l
+            xor 1
+        .fct_l:
+            add ${BG_TILE + 6}
+            ld b,a
+            ld a,$BG_PAL_FIRE
+            bit 7,c
+            jp z,.fc_put
+            or 0x20
+        .fc_put:
+            ld [$HB_TMP4],a ; attr
+            ld a,[$HB_FLAME_CN]
+            push af
+            inc a
+            ld [$HB_FLAME_CN],a
+            pop af
+            add a
+            add a
+            ld l,a
+            ld h,0
+            push de
+            ld de,$HB_FLAME_C
+            add hl,de
+            pop de
+            ld [hl],e
+            inc hl
+            ld [hl],d
+            inc hl
+            ld [hl],b
+            inc hl
+            ld a,[$HB_TMP4]
+            ld [hl],a
+            ret
+
+        ; Check if VRAM addr (E=lo, D=hi) is in HB_FLAME_C or inside an active pool. Carry set if YES!
+        halo_in_cur_flames:
+            ld a,[$HB_FLAME_CN]
+            or a
+            jp z,.icf_pool
+            ld b,a
+            ld hl,$HB_FLAME_C
+        .icf_lp:
+            ld a,[hl+]
+            cp e
+            jp nz,.icf_n1
+            ld a,[hl+]
+            cp d
+            jp z,.icf_yes
+            inc hl
+            inc hl
+            jp .icf_nx
+        .icf_n1:
+            inc hl
+            inc hl
+            inc hl
+        .icf_nx:
+            dec b
+            jp nz,.icf_lp
+        .icf_pool:
+            ; Also don't erase an active floor pool tile!
+            ld hl,$HB_POOLS
+            call .icf_p1
+            ret c
+            ld hl,${HB_POOLS + 5}
+        .icf_p1:
+            ld a,[hl+]
+            or a
+            ret z
+            ld a,[hl+]      ; pool lo
+            ld b,a
+            ld a,[hl+]      ; pool hi
+            cp d
+            jp nz,.icf_no
+            ld a,e
+            sub b
+            cp [hl]         ; < width?
+            ret c
+        .icf_no:
+            or a
+            ret
+        .icf_yes:
+            scf
+            ret
+
+        ; WRAM bank 4 selected! Emit restore op for VRAM cell (E=lo, D=hi) from WRAM bank 1 map copy.
+        halo_emit_restore:
+            ld a,1
+            ld [0xFF70],a
+            ld l,e
+            ld a,d
+            add 0x38
+            ld h,a
+            ld b,[hl]
+            ld a,h
+            add 4
+            ld h,a
+            ld a,[hl]
+            push af
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            pop af
+            jp halo_append_op
+
+        ; WRAM bank 4 selected! Append (E=lo, D=hi, B=tile, A=attr) to HB_OPS if < 32.
+        halo_append_op:
+            ld [$HB_TMP4],a
+            ld a,[$HB_OPS_N]
+            cp 32
+            ret nc
+            push af
+            inc a
+            ld [$HB_OPS_N],a
+            pop af
+            add a
+            add a
+            ld l,a
+            ld h,0
+            push de
+            ld de,$HB_OPS
+            add hl,de
+            pop de
+            ld [hl],e
+            inc hl
+            ld [hl],d
+            inc hl
+            ld [hl],b
+            inc hl
+            ld a,[$HB_TMP4]
+            ld [hl],a
+            ret
+
+        ; Queue immediate restore of ALL painted BG flames & floor pools (on swap or Wax Fists ring!).
+        halo_queue_clear_all:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            xor a
+            ld [$HB_OPS_N],a
+            ld [$HB_JET0],a
+            ld [$HB_JET1],a
+            ld [$HB_GUSH],a
+            ld [$HB_BOSS_BURN],a
+            ; Zero all 12 burn timers
+            ld hl,$HB_BURN_T
+            ld b,12
+        .qc_bn:
+            ld [hl+],a
+            dec b
+            jp nz,.qc_bn
+            ; Restore all HB_FLAME_P cells
+            ld a,[$HB_FLAME_PN]
+            or a
+            jp z,.qc_pools
+            ld c,a
+            xor a
+            ld [$HB_FLAME_PN],a
+            ld hl,$HB_FLAME_P
+        .qc_flp:
+            ld e,[hl]
+            inc hl
+            ld d,[hl]
+            inc hl
+            push hl
+            push bc
+            call halo_emit_restore
+            pop bc
+            pop hl
+            dec c
+            jp nz,.qc_flp
+        .qc_pools:
+            ld hl,$HB_POOLS
+            call .qc_p1
+            ld hl,${HB_POOLS + 5}
+            call .qc_p1
+            xor a
+            ld [halo_blood_on],a
+            ld a,[$HB_PAL_ON]
+            or a
+            jp nz,.qc_pal
+            ld a,[$HB_OPS_N]
+            or a
+            jp z,.qc_ret
+        .qc_pal:
+            xor a
+            ld [$HB_PAL_ON],a
+            ld a,1
+            ld [$HB_RESTORE_PAL],a
+            ld a,2
+            ld [halo_bg_due],a
+        .qc_ret:
+            ld a,1
+            ld [0xFF70],a
+            ret
+        .qc_p1:
+            ld a,[hl]
+            or a
+            ret z
+            ld [hl],0
+            inc hl
+            ld e,[hl]
+            inc hl
+            ld d,[hl]
+            inc hl
+            ld c,[hl]
+            inc hl
+            ld [hl],0
+        .qc_pr:
+            push bc
+            push de
+            call halo_emit_restore
+            pop de
+            inc de
+            pop bc
+            dec c
+            jp nz,.qc_pr
+            ret
+    ")
+}
+
+fn draw_all(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; ---- HELD GUN (4 sprites of 8x16 from VRAM bank 1 tiles 82..89, drawn BEFORE creatures!) ----
+        halo_held:
+            ld a,[ember]
+            cp $HALO
+            jp nz,.not_halo
+            ld a,[body+10]
+            cp 255
+            jp z,.chk_h2
+            bit 5,a
+            jp nz,.is_gun_pose
+        .chk_h2:
+            ld a,[body+13]
+            cp 255
+            jp z,.not_halo
+            bit 5,a
+            jp z,.not_halo
+        .is_gun_pose:
+            ld a,[shots]
+            or a
+            jp nz,.handled
+            ld a,[gun_left]
+            or a
+            jp nz,.handled
+            ld a,[body+15]
+            ld b,a
+            ld a,[body+14]
+            ld c,a
+            ld a,b
+            cp 1
+            jp z,.h_up
+            cp 2
+            jp z,.h_down
+            ld a,c
+            or a
+            ld a,15
+            jp z,.hx_ok
+            ld a,241
+        .hx_ok:
+            ld hl,feet_x
+            add [hl]
+            ld b,a
+            ld a,[feet_y]
+            sub 15
+            ld c,a
+            jp .h_draw
+        .h_up:
+            ld a,[feet_x]
+            ld b,a
+            ld a,[feet_y]
+            sub 27
+            ld c,a
+            jp .h_draw
+        .h_down:
+            ld a,[feet_x]
+            ld b,a
+            ld a,[feet_y]
+            sub 4
+            ld c,a
+        .h_draw:
+            call halo_saw_pal
+            ld e,a
+            ld a,[p_paint]
+            cp 2
+            jp z,.h_white
+            ld a,[arm_halo]
+            or a
+            jp z,.h_pal_ok
+            ld a,[frame]
+            and 4
+            jp nz,.h_pal_ok
+        .h_white:
+            ld e,$PAL_WHITE
+        .h_pal_ok:
+            ld a,[body+14]
+            or a
+            ld d,0
+            jp z,.h_emit
+            ld a,e
+            or 0x20
+            ld e,a
+        .h_emit:
+            call halo_emit_saw_oam
+        .handled:
+            scf
+            ret
+        .not_halo:
+            or a
+            ret
+
+        ; ---- FIRST-PRIORITY SAW DRAW (called from gun_front BEFORE draw_crowd!) ----
+        ; Keeps the whole spinning saw crisp IN FRONT OF the lodged body and never hidden by 3 creatures!
+        halo_draw_front:
+            call halo_ensure
+            ld a,[gun_left]
+            or a
+            ret nz
+            ; Suppress the 14-frame white glow-refund hero silhouette while blood is flying (same as Chain!)
+            ld a,[halo_blood_on]
+            or a
+            jp z,.df_go
+            xor a
+            ld [pin_flash],a
+        .df_go:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,1
+            ld [$HB_FRONT_DONE],a
+            ld a,1
+            ld [0xFF70],a
+            jp halo_draw_saws_only
+
+        halo_draw_saws_only:
+            call halo_saw_pal
+            ld [halo_tmp2],a
+            ld a,[arm_halo]
+            or a
+            jp z,.no_crit_pal
+            ld a,[frame]
+            and 2
+            jp nz,.no_crit_pal
+            ld a,$PAL_WHITE
+            ld [halo_tmp2],a
+        .no_crit_pal:
+            ld c,0
+            call halo_draw_one_saw
+            ld c,1
+            jp halo_draw_one_saw
+
+        ; ---- LOW-PRIORITY DECORATIONS (called from draw_shots AFTER draw_crowd!) ----
+        ; Draws fallback saws if front skipped, thick fire trails, teeth sparks, coloured split halves,
+        ; massive vivid-red kill gush, continuous bite blood jets, and Lv VII extra rising flames!
+        halo_draw_shots:
+            call halo_ensure
+            ld a,[gun_left]
+            or a
+            ret nz
+            ; Fallback if gun_front didn't run this frame (e.g. boss room or rare late frame)
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[$HB_FRONT_DONE]
+            ld b,a
+            ld a,1
+            ld [0xFF70],a
+            ld a,b
+            or a
+            call z,halo_draw_saws_only
+            ; 1) Thick fire / steel motion trails & grinding teeth sparks!
+            ld c,0
+            call halo_draw_saw_trail
+            ld c,1
+            call halo_draw_saw_trail
+            ; 2) Catch / swat / wall / fire-jump spark burst!
+            ld a,[halo_fx]
+            and 15
+            jp z,.ds_splits
+            ld a,[halo_fx_x]
+            sub 4
+            ld b,a
+            ld a,[halo_fx_y]
+            sub 8
+            ld c,a
+            ld d,${TILES + 34} ; crisp spark cluster (116)
+            ld e,$PAL_WHITE
+            call halo_spot
+        .ds_splits:
+            ; 3) Coloured 2-half Split Corpses (creature's OWN palette, high & wide arc!)
+            ld a,[halo_splits_on]
+            or a
+            jp z,.ds_blood
+            ld a,[arm_count]
+            cp 5
+            ld b,116
+            jp c,.ds_sp_ly
+            ld b,88
+        .ds_sp_ly:
+            ld a,[0xFF44]
+            cp b
+            jp nc,.ds_blood
+            call halo_draw_splits
+        .ds_blood:
+            ; 4) Massive vivid-red Kill Gush + continuous directional Bite Blood Jets!
+            ; In a packed 5+ creature ambush, defer low-priority blood sprites earlier so logic stays <= 145!
+            ld a,[arm_count]
+            cp 5
+            ld b,118
+            jp c,.ds_bl_ly
+            ld b,92
+        .ds_bl_ly:
+            ld a,[0xFF44]
+            cp b
+            ret nc
+            call halo_draw_gush
+            call halo_draw_jets
+            ; 5) At Lv VII, add rising fiery sprite flame tongues on top of the 24px BG flames so VII crushes V!
+            call halo_cur_lv
+            cp 7
+            ret c
+            ld a,[arm_count]
+            cp 5
+            ret nc
+            ld a,[0xFF44]
+            cp 104
+            ret nc
+            jp halo_draw_lv7_flames
+
+        ; Draw Saw C (0 or 1) — 4 sprites of 8x16 (main shape ONLY; trail & sparks come after creatures!)
+        halo_draw_one_saw:
+            ld a,c
+            add a
+            add a
+            add a
+            add 0x80
+            ld l,a
+            ld h,0xC6
+            ld a,[hl]
+            or a
+            ret z
+            push bc
+            inc l
+            ld b,[hl]       ; shot x
+            inc l
+            ld c,[hl]       ; shot y
+            ld a,b
+            add 12
+            ld hl,cam_x
+            sub [hl]
+            ld b,a
+            ld a,c
+            add 24
+            ld hl,cam_y
+            sub [hl]
+            ld c,a
+            ; 3-frame spin phase ((frame >> 1) % 3) * 8
+            ld a,[frame]
+            srl a
+        .mod3:
+            cp 3
+            jp c,.m3_ok
+            sub 3
+            jp .mod3
+        .m3_ok:
+            add a
+            add a
+            add a
+            ld d,a
+            ld a,[halo_tmp2]
+            ld e,a
+            pop hl
+            push hl
+            ld a,l
+            or a
+            ld a,[halo_s0_dir]
+            jp z,.sd_ok
+            ld a,[halo_s1_dir]
+        .sd_ok:
+            and 3
+            cp 1
+            jp nz,.emit_s
+            ld a,e
+            or 0x20
+            ld e,a
+        .emit_s:
+            call halo_emit_saw_oam
+            pop bc
+            ret
+
+        ; Draw thick fire/steel trail behind flying/returning Saw C, OR teeth-grind sparks while lodged!
+        halo_draw_saw_trail:
+            ld a,c
+            add a
+            add a
+            add a
+            add 0x80
+            ld l,a
+            ld h,0xC6
+            ld a,[hl]
+            or a
+            ret z
+            push bc
+            inc l
+            ld b,[hl]       ; shot x
+            inc l
+            ld c,[hl]       ; shot y
+            inc l
+            ld d,[hl]       ; shot vx
+            inc l
+            ld e,[hl]       ; shot vy
+            ; If vx == 0 && vy == 0 -> GRINDING! Emit crisp white-gold teeth sparks on alternating frames!
+            ld a,d
+            or e
+            jp nz,.tr_fly
+            ld a,[frame]
+            and 1
+            jp nz,.tr_done
+            ld a,b
+            add 2
+            ld b,a
+            ld a,c
+            sub 4
+            ld c,a
+            ld d,${TILES + 34} ; crisp spark cluster (116)
+            ld e,$PAL_WHITE
+            call halo_spot
+            jp .tr_done
+        .tr_fly:
+            ld a,[arm_count]
+            cp 5
+            jp nc,.tr_done
+            ld a,[0xFF44]
+            cp 112
+            jp nc,.tr_done
+            ; Compute step vector opposite velocity: step_x = -sign(vx)*9, step_y = -sign(vy)*9
+            ld a,d
+            or a
+            jp z,.tx0
+            bit 7,a
+            ld d,247        ; -9 (moving right -> trail left)
+            jp z,.tx_ok
+            ld d,9          ; +9 (moving left -> trail right)
+            jp .tx_ok
+        .tx0:
+            ld d,0
+        .tx_ok:
+            ld a,e
+            or a
+            jp z,.ty0
+            bit 7,a
+            ld e,247        ; -9 (moving down -> trail up)
+            jp z,.ty_ok
+            ld e,9          ; +9 (moving up -> trail down)
+            jp .ty_ok
+        .ty0:
+            ld e,0
+        .ty_ok:
+            ; Save step (D, E) in halo_tmp, halo_tmp2
+            ld a,d
+            ld [halo_tmp],a
+            ld a,e
+            ld [halo_tmp2],a
+            ; Trail count & palette by level: Lv I-IV = 1 steel streak, Lv V-VI = 2 thick fire plumes, Lv VII = 3 thick fire plumes!
+            ; Skip extra puffs on frame 1 right at hero's chest (|shot_x - px| < 18) so trail never clips behind his head!
+            call halo_cur_lv
+            cp 5
+            jp c,.tr_steel
+            cp 7
+            ld a,2
+            jp c,.tr_fcap
+            ld a,3
+        .tr_fcap:
+            ld d,a          ; desired count (2 or 3)
+            ld a,[px]
+            sub b
+            bit 7,a
+            jp z,.tr_abs
+            cpl
+            inc a
+        .tr_abs:
+            cp 18
+            jp nc,.tr_fire
+            ld d,1          ; close to hero on launch/catch: 1 puff only
+        .tr_fire:
+            ld e,$PAL_FIRE
+            jp .tr_loop
+        .tr_steel:
+            ld d,1
+            ld e,$PAL_STEEL
+            ld a,[halo_tmp]
+            bit 7,a
+            jp nz,.tr_loop
+            ld a,e
+            or 0x20
+            ld e,a
+        .tr_loop:
+            ; Step behind saw by (halo_tmp, halo_tmp2) each puff!
+            push de
+            ld a,[halo_tmp]
+            add b
+            ld b,a
+            ld a,[halo_tmp2]
+            add c
+            ld c,a
+            ; Alternate trail tiles 106 / 108 by frame + puff index!
+            ld a,[frame]
+            rrc a
+            xor d
+            and 1
+            ld d,${TILES + 24}
+            jp z,.tr_emit
+            ld d,${TILES + 26}
+        .tr_emit:
+            push bc
+            call halo_spot
+            pop bc
+            pop de
+            dec d
+            jp nz,.tr_loop
+        .tr_done:
+            pop bc
+            ret
+
+        ; ---- DRAW MASSIVE KILL BLOOD GUSH (8/10/12 MULTI-CHUNK RAGGED SPRITES, 60Hz ROM TABLE!) ----
+        halo_draw_gush:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld hl,$HB_GUSH
+            ld a,[hl+]      ; timer (22..0)
+            or a
+            jp z,.dg_ret
+            ld d,a          ; timer
+            ld b,[hl]       ; x
+            inc hl
+            ld c,[hl]       ; y
+            inc hl
+            ld e,[hl]       ; dir (0=R, 1=L)
+            inc hl
+            ld a,[hl]       ; count (8, 10, or 12)
+            ld [$HB_TMP],a
+            ld a,1
+            ld [0xFF70],a
+            ; Convert room (B, C) -> OAM screen (B, C)
+            ld a,b
+            ld hl,cam_x
+            sub [hl]
+            add 8
+            ld b,a
+            ld a,c
+            ld hl,cam_y
+            sub [hl]
+            add 16
+            ld c,a
+            ; Lv VII bonus: for first 8 frames (timer >= 15), add 3 fiery explosion plumes so VII visibly beats V!
+            ld a,d
+            cp 15
+            jp c,.dg_tbl
+            push bc
+            push de
+            call halo_cur_lv
+            cp 7
+            pop de
+            pop bc
+            jp c,.dg_tbl
+            push bc
+            push de
+            ld a,b
+            sub 10
+            ld b,a
+            ld a,c
+            sub 14
+            ld c,a
+            ld d,${TILES + 24}
+            ld e,$PAL_FIRE
+            call halo_oam_one
+            ld a,b
+            add 10
+            ld b,a
+            ld a,c
+            sub 6
+            ld c,a
+            ld d,${TILES + 26}
+            ld e,$PAL_FIRE
+            call halo_oam_one
+            ld a,b
+            add 10
+            ld b,a
+            ld a,c
+            add 6
+            ld c,a
+            ld d,${TILES + 24}
+            ld e,${PAL_FIRE | 0x20}
+            call halo_oam_one
+            pop de
+            pop bc
+        .dg_tbl:
+            ; Frame index = 22 - timer (0..21), each frame = 48 bytes (12 entries x 4B)!
+            ld a,22
+            sub d
+            ld l,a
+            ld h,0
+            add hl,hl       ; *2
+            add hl,hl       ; *4
+            add hl,hl       ; *8
+            add hl,hl       ; *16
+            ld d,h
+            ld a,l
+            push de
+            push af
+            add hl,hl       ; *32
+            pop af
+            pop de
+            add l
+            ld l,a
+            ld a,h
+            adc d
+            ld h,a          ; HL = idx * 48
+            ld a,e
+            or a
+            ld de,halo_gush_right
+            jp z,.dg_add
+            ld de,halo_gush_left
+        .dg_add:
+            add hl,de
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[$HB_TMP]
+            ld e,a          ; count (8/10/12)
+            ld a,1
+            ld [0xFF70],a
+            ld a,e
+            jp halo_draw_blood_list
+        .dg_ret:
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        ; ---- DRAW CONTINUOUS DIRECTIONAL BITE BLOOD JETS (JET0 = 4 sprites + JET1 = 3 sprites!) ----
+        halo_draw_jets:
+            ld hl,$HB_JET0
+            ld a,4
+            call .dj_one
+            ld hl,$HB_JET1
+            ld a,3
+        .dj_one:
+            push af         ; count
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[hl+]      ; timer (16..0)
+            or a
+            jp z,.dj_none
+            ld d,a
+            ld b,[hl]       ; x
+            inc hl
+            ld c,[hl]       ; y
+            inc hl
+            ld e,[hl]       ; dir (0..3)
+            ld a,1
+            ld [0xFF70],a
+            ; Convert room (B, C) -> OAM screen (B, C)
+            ld a,b
+            ld hl,cam_x
+            sub [hl]
+            add 8
+            ld b,a
+            ld a,c
+            ld hl,cam_y
+            sub [hl]
+            add 16
+            ld c,a
+            ; Frame index = 16 - timer (0..15), each frame = 16 bytes (4 entries x 4B)!
+            ld a,16
+            sub d
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,e
+            or a
+            ld de,halo_jet_right
+            jp z,.dj_go
+            cp 1
+            ld de,halo_jet_left
+            jp z,.dj_go
+            cp 2
+            ld de,halo_jet_up
+            jp z,.dj_go
+            ld de,halo_jet_down
+        .dj_go:
+            add hl,de
+            pop af
+            jp halo_draw_blood_list
+        .dj_none:
+            ld a,1
+            ld [0xFF70],a
+            pop af
+            ret
+
+        ; Walk A entries at HL of (dx, dy, tile, attr) from OAM origin (B, C). Guards LY < 120 & OAM < 160!
+        halo_draw_blood_list:
+            push af
+            ld a,[0xFF44]
+            cp 120
+            jp nc,.bl_stop
+            ld a,[oam_i]
+            cp 160
+            jp nc,.bl_stop
+            push bc
+            ld a,[hl+]
+            add b
+            ld b,a
+            ld a,[hl+]
+            add c
+            ld c,a
+            ld d,[hl]
+            inc hl
+            ld e,[hl]
+            inc hl
+            ld a,d
+            cp 255
+            jp z,.bl_skip
+            push hl
+            call halo_oam_one
+            pop hl
+        .bl_skip:
+            pop bc
+            pop af
+            dec a
+            jp nz,halo_draw_blood_list
+            ret
+        .bl_stop:
+            pop af
+            ret
+
+        ; ---- LV VII EXTRA RISING SPRITE FLAME TONGUES ABOVE BURNING ENEMIES ----
+        halo_draw_lv7_flames:
+            ld a,[frame]
+            and 4
+            ld d,${TILES + 24} ; roaring fire plume A (106)
+            jp z,.f7_t
+            ld d,${TILES + 26} ; roaring fire plume B (108)
+        .f7_t:
+            ld a,d
+            ld [halo_tmp],a
+            ld c,0
+            ld b,0
+        .f7_lp:
+            ld a,b
+            cp 3
+            ret nc
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,c
+            add ${HB_BURN_T & 255}
+            ld l,a
+            ld h,${HB_BURN_T >> 8}
+            ld a,[hl]
+            ld e,a
+            ld a,1
+            ld [0xFF70],a
+            ld a,e
+            or a
+            jp z,.f7_nx
+            ld a,c
+            swap a
+            ld l,a
+            ld h,0xC4
+            ld a,[hl]
+            or a
+            jp z,.f7_nx
+            ld a,l
+            add 6
+            ld l,a
+            ld a,[hl]
+            cp $FLUNG
+            jp nc,.f7_nx
+            push bc
+            ld a,l
+            sub 5
+            ld l,a
+            ld a,[hl+]
+            add 4
+            ld b,a
+            ld a,[hl]
+            sub 14          ; rising 16-24px flame crest above the enemy's head!
+            ld c,a
+            ld a,[halo_tmp]
+            ld d,a
+            ld e,$PAL_FIRE
+            call halo_spot
+            pop bc
+            inc b
+        .f7_nx:
+            inc c
+            ld a,c
+            cp 12
+            jp c,.f7_lp
+            ret
+
+        halo_emit_saw_oam:
+            ld a,b
+            cp 180
+            ret nc
+            ld a,c
+            cp 176
+            ret nc
+            ld a,d
+            add $TILES
+            ld d,a
+            bit 5,e
+            jp nz,.flip_x
+            push bc
+            ld a,b
+            sub 12
+            ld b,a
+            ld a,c
+            sub 8
+            ld c,a
+            call halo_oam_one
+            pop bc
+            inc d
+            inc d
+            push bc
+            ld a,b
+            sub 4
+            ld b,a
+            ld a,c
+            sub 11
+            ld c,a
+            call halo_oam_one
+            pop bc
+            inc d
+            inc d
+            push bc
+            ld a,b
+            sub 4
+            ld b,a
+            ld a,c
+            add 5
+            ld c,a
+            call halo_oam_one
+            pop bc
+            inc d
+            inc d
+            ld a,b
+            add 4
+            ld b,a
+            ld a,c
+            sub 8
+            ld c,a
+            jp halo_oam_one
+
+        .flip_x:
+            push bc
+            ld a,b
+            add 4
+            ld b,a
+            ld a,c
+            sub 8
+            ld c,a
+            call halo_oam_one
+            pop bc
+            inc d
+            inc d
+            push bc
+            ld a,b
+            sub 4
+            ld b,a
+            ld a,c
+            sub 11
+            ld c,a
+            call halo_oam_one
+            pop bc
+            inc d
+            inc d
+            push bc
+            ld a,b
+            sub 4
+            ld b,a
+            ld a,c
+            add 5
+            ld c,a
+            call halo_oam_one
+            pop bc
+            inc d
+            inc d
+            ld a,b
+            sub 12
+            ld b,a
+            ld a,c
+            sub 8
+            ld c,a
+            jp halo_oam_one
+
+        halo_oam_one:
+            ld a,c
+            dec a
+            cp 159
+            ret nc
+            ld a,b
+            dec a
+            cp 167
+            ret nc
+            ld a,[oam_i]
+            cp 160
+            ret z
+            ld l,a
+            ld h,0xC0
+            ld [hl],c
+            inc l
+            ld [hl],b
+            inc l
+            ld [hl],d
+            inc l
+            ld [hl],e
+            inc l
+            ld a,l
+            ld [oam_i],a
+            ret
+
+        halo_spot:
+            ld a,b
+            ld hl,cam_x
+            sub [hl]
+            add 8
+            ld b,a
+            ld a,c
+            ld hl,cam_y
+            sub [hl]
+            add 16
+            ld c,a
+            jp halo_oam_one
+
+        ; ---- DRAW COLOURED 2-HALF SPLIT CORPSES (TRUE k_colour PALETTE, THROWN HIGH UP & WIDE APART!) ----
+        halo_draw_splits:
+            ld c,0
+            call .ds_one
+            ld c,10
+        .ds_one:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld l,c
+            ld h,0
+            ld de,$HB_SPLITS
+            add hl,de
+            ld a,[hl]
+            or a
+            jp z,.ds_ret
+            ld [$HB_TMP],a  ; timer (22..1)
+            cp 5
+            jp nc,.ds_vis
+            ld a,[frame]
+            and 1
+            jp nz,.ds_ret
+        .ds_vis:
+            inc hl
+            ld a,[hl+]
+            ld [$HB_TMP2],a ; x
+            ld a,[hl+]
+            ld [$HB_TMP3],a ; y
+            ld a,[hl+]
+            ld [$HB_TMP4],a ; tile
+            ld a,[hl+]
+            ld [$HB_TMP5],a ; TRUE creature palette (k_colour)!
+            inc hl          ; skip dir
+            ld b,[hl]       ; actor slot*16
+            inc hl
+            ld d,[hl]       ; tall flag
+            ld a,1
+            ld [0xFF70],a
+            ld l,b
+            ld h,0xC4
+            ld a,[hl]
+            or a
+            jp z,.ds_ok
+            ld a,l
+            add 6
+            ld l,a
+            ld a,[hl]
+            cp $FLUNG
+            jp nc,.ds_ok
+            ret
+        .ds_ok:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[$HB_TMP]
+            ld b,a
+            ld a,22
+            sub b
+            ld c,a          ; elapsed (0..21)
+            ld a,[$HB_TMP5]
+            ld e,a          ; ALWAYS genuine creature palette (never flat white!)
+            push de
+            ld hl,halo_arc_dy
+            ld a,c
+            add l
+            ld l,a
+            jp nc,.arc_nc
+            inc h
+        .arc_nc:
+            ld h,[hl]       ; H = high upward launch arc (0..22 px!)
+            ld a,c
+            add 2
+            ld l,a          ; L = wide separation (2..23 px!)
+            ld a,[$HB_TMP2]
+            ld b,a
+            ld a,[$HB_TMP3]
+            ld c,a
+            ld a,[$HB_TMP4]
+            push af
+            ld a,1
+            ld [0xFF70],a
+            pop af
+            pop de          ; D = tall flag, E = real pal
+            ld [halo_tmp],a
+            ld a,d
+            or a
+            jp nz,.ds_tall
+            ; 16x16 creature: split cleanly at the cut, thrown HIGH UP & WIDE APART!
+            push bc
+            push hl
+            ld a,l
+            srl a
+            ld d,a
+            ld a,b
+            sub d
+            ld b,a          ; left half flies up & back
+            ld a,c
+            sub h
+            ld c,a
+            ld a,[halo_tmp]
+            ld d,a
+            ld a,l
+            cp 8
+            jp c,.ds_lgo
+            ld a,e
+            or 0x40         ; tumble!
+            ld e,a
+        .ds_lgo:
+            call halo_spot
+            pop hl
+            pop bc
+            ; Right half thrown forward & up-outward!
+            ld a,b
+            add 8
+            add l
+            ld b,a
+            ld a,h
+            srl a
+            ld d,a
+            ld a,c
+            sub d
+            ld c,a
+            ld a,[halo_tmp]
+            add 2
+            ld d,a
+            ld a,l
+            cp 5
+            jp c,.ds_rgo
+            ld a,e
+            or 0x60         ; flip & tumble!
+            ld e,a
+        .ds_rgo:
+            jp halo_spot
+
+        .ds_tall:
+            ; 16x32 tall creature: split at waist — upper torso blasted HIGH UP & AWAY, lower body kicked apart!
+            push bc
+            push hl
+            ld a,b
+            add l
+            ld b,a
+            ld a,c
+            sub 16
+            sub h
+            ld c,a
+            ld a,[halo_tmp]
+            ld d,a
+            push bc
+            call halo_spot
+            pop bc
+            ld a,b
+            add 8
+            ld b,a
+            ld a,[halo_tmp]
+            add 2
+            ld d,a
+            call halo_spot
+            pop hl
+            pop bc
+            ld a,l
+            srl a
+            ld l,a
+            ld a,b
+            sub l
+            ld b,a
+            ld a,[halo_tmp]
+            add 4
+            ld d,a
+            push bc
+            call halo_spot
+            pop bc
+            ld a,b
+            add 8
+            ld b,a
+            ld a,[halo_tmp]
+            add 6
+            ld d,a
+            jp halo_spot
+        .ds_ret:
+            ld a,1
+            ld [0xFF70],a
+            ret
+    ")
+    p.data("halo_arc_dy", [3, 7, 11, 15, 18, 20, 21, 22, 22, 21, 20, 18, 15, 12, 9, 6, 4, 2, 1, 0, 0, 0])
+}
+
+fn vblank_bg(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; Called from VBlank in bank 0 ONLY when halo_owner == OWNER && halo_bg_due != 0!
+        ; Copies BG pal 0 colour 0 into BG pal 6 & 7 colour 0 -> ZERO wrongly coloured box in any room!
+        ; Writes Chain's exact vivid red (0x185C) into BG pal 6 AND OBJ pal 3 colour 1 (0x9A)!
+        halo_vblank:
+            ld a,[0xFF44]
+            cp 149
+            ret nc
+            ld a,[halo_bg_due]
+            ld b,a
+            xor a
+            ld [halo_bg_due],a
+            ; If B == 3: DMA 8 BG tiles (74..81: 3 pool + 5 flame tiles) to VRAM bank 0 at 0x94A0!
+            ld a,b
+            cp 3
+            jp nz,.no_dma
+            ld hl,halo_bg_blood
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,0x14
+            ld [0xFF53],a
+            ld a,0xA0
+            ld [0xFF54],a
+            ld a,7
+            ld [0xFF55],a
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,1
+            ld [$HB_TILES_OK],a
+            ld a,1
+            ld [0xFF70],a
+        .no_dma:
+            ld a,b
+            cp 2
+            jp z,.blit
+            ; Read HB_PAL_ON from WRAM bank 4
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[$HB_PAL_ON]
+            ld d,a
+            ld a,1
+            ld [0xFF70],a
+            bit 0,d
+            jp z,.chk_obj_pal
+            ; Copy BG pal 0 colour 0 -> B, C so BG pal 6 & 7 match the room backdrop seamlessly (ZERO box!)
+            xor a
+            ld [0xFF68],a
+            ld a,[0xFF69]
+            ld b,a
+            ld a,1
+            ld [0xFF68],a
+            ld a,[0xFF69]
+            ld c,a
+            ; Write BG palette 6 (0x80 | 48 = 0xB0): blood pool (Chain vivid red 0x185C!)
+            ld a,0xB0
+            ld [0xFF68],a
+            ld a,b
+            ld [0xFF69],a
+            ld a,c
+            ld [0xFF69],a
+            ; Colour 1: deep crimson shadow (120, 8, 24) -> 0x0C2F
+            ld a,0x2F
+            ld [0xFF69],a
+            ld a,0x0C
+            ld [0xFF69],a
+            ; Colour 2: Chain vivid blood red (224, 16, 48) -> 0x185C
+            ld a,0x5C
+            ld [0xFF69],a
+            ld a,0x18
+            ld [0xFF69],a
+            ; Colour 3: wet arterial highlight (248, 48, 56) -> 0x1CDF
+            ld a,0xDF
+            ld [0xFF69],a
+            ld a,0x1C
+            ld [0xFF69],a
+            ; Write BG palette 7 (0x80 | 56 = 0xB8): towering 16-24px roaring flames!
+            ld a,0xB8
+            ld [0xFF68],a
+            ld a,b
+            ld [0xFF69],a
+            ld a,c
+            ld [0xFF69],a
+            ; Colour 1: deep ember red (208, 32, 16) -> 0x089A
+            ld a,0x9A
+            ld [0xFF69],a
+            ld a,0x08
+            ld [0xFF69],a
+            ; Colour 2: bright flame orange (248, 128, 16) -> 0x0A1F
+            ld a,0x1F
+            ld [0xFF69],a
+            ld a,0x0A
+            ld [0xFF69],a
+            ; Colour 3: white-gold core (248, 240, 144) -> 0x4BDF
+            ld a,0xDF
+            ld [0xFF69],a
+            ld a,0x4B
+            ld [0xFF69],a
+        .chk_obj_pal:
+            bit 1,d
+            jp z,.blit
+            ; Write Chain's exact vivid red (0x185C) into OBJ pal 3 (FIRE) colour 1 (0x9A)!
+            ld a,0x9A
+            ld [0xFF6A],a
+            ld a,0x5C
+            ld [0xFF6B],a
+            ld a,0x18
+            ld [0xFF6B],a
+        .blit:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[$HB_OPS_N]
+            or a
+            jp z,.vb_done
+            ld c,a
+            xor a
+            ld [$HB_OPS_N],a
+            ld hl,$HB_OPS
+        .vb_lp:
+            ld e,[hl]
+            inc hl
+            ld d,[hl]
+            inc hl
+            ld b,[hl]
+            inc hl
+            ld a,[hl+]
+            push af
+            ld a,b
+            ld [de],a
+            ld a,1
+            ld [0xFF4F],a
+            pop af
+            ld [de],a
+            xor a
+            ld [0xFF4F],a
+            dec c
+            jp nz,.vb_lp
+        .vb_done:
+            ld a,[$HB_RESTORE_PAL]
+            or a
+            jp z,.vb_ret
+            xor a
+            ld [$HB_RESTORE_PAL],a
+            ld a,1
+            ld [palette_dirty],a
+        .vb_ret:
+            ld a,1
+            ld [0xFF70],a
+            ret
+    ")
+}
+
+/// Pre-baked 60Hz parabolic ROM tables for vivid red multi-chunk blood jets & massive kill gushes!
+/// Every chunk starts at the wound, flies AWAY from him, moves every frame, and vanishes cleanly at floor level.
+fn blood_tables(mut p: pepper.sm83.Asm) {
+    let tiles: [u8; 4] = [110, 112, 114, 116]
+    // 4 directional bite jets (16 frames x 4 multi-chunk sprites x 4 bytes = 256 bytes each)
+    // Immediate vigorous spray from the spinning teeth, ALWAYS moving away from him!
+    let jv: [(i64, i64); 4] = [(6, 11), (10, 6), (4, 14), (8, 9)]
+    for dir in 0..4u64 {
+        p.label(["halo_jet_right", "halo_jet_left", "halo_jet_up", "halo_jet_down"][dir])
+        for t in 0..16i64 {
+            for k in 0..4u64 {
+                let vx = jv[k].0
+                let vy = jv[k].1
+                let along = vx * (t + 2) / 2
+                let across = vy * (t + 2) / 2
+                let x = if dir == 0 { along } else if dir == 1 { -along } else { (vy - 9) * (t + 2) / 2 }
+                let y = if dir < 2 { -across + (t + 1) * (t + 1) * 3 / 7 } else if dir == 2 { -along + t * t / 3 } else { along }
+                let tile: u8 = if y > 12 { 255 } else { tiles[(k + t.to_u64() / 5) % 4] }
+                let attr: u8 = if x < 0 { PAL_FIRE | 0x20 } else { PAL_FIRE }
+                p.op([byte(x - 4), byte(y - 8), tile, attr])
+            }
+        }
+    }
+    // Massive 60px wide x 38px high explosive kill fountain (22 frames x 12 multi-chunk sprites x 4B = 1056B each)!
+    // Wide fan around & past the split halves (never reaches back to the hero!), 25-36 ragged bright-red chunks!
+    let gv: [(i64, i64, u64); 12] = [
+        ( 6, 14, 0), (-3, 13, 0), (10, 10, 2), ( 2, 16, 1),
+        (-2, 10, 1), ( 8, 12, 2), ( 4,  9, 3), (12,  7, 2),
+        (-1, 15, 0), ( 9, 14, 1), ( 5, 11, 3), (11, 11, 0),
+    ]
+    for dir in 0..2u64 {
+        p.label(["halo_gush_right", "halo_gush_left"][dir])
+        for t in 0..22i64 {
+            for k in 0..12u64 {
+                let vx = gv[k].0
+                let vy = gv[k].1
+                let along = vx * (t + 2) / 3
+                let x = if dir == 0 { along } else { -along }
+                let y = (t + 1) * (t + 1) * 2 / 5 - vy * (t + 2) / 2
+                let tile: u8 = if y > 12 { 255 } else { tiles[(gv[k].2 + k) % 4] }
+                let attr: u8 = if x < 0 { PAL_FIRE | 0x20 } else { PAL_FIRE }
+                p.op([byte(x - 4), byte(y - 8), tile, attr])
+            }
+        }
+    }
+}
+
+const LV_TILES_HEX: str = """
+    000001000000030007020C071C0F180F0F000601060106030603030103010100000000000000F800FDF086798679FC3F7CC3FE81E681E7817E813CC313FC619E
+    619EBF0F1F0000000000000000000000000000000000000000000000000000008000C080C08060C060C060806080F00018F038F030E0E040C000000080000000
+    00000000030007030C070807070007000C030C070C070C070D060600000000000000000018003C18E61CE31CA1DE3FFC7CC3FE81E681E6817F813CC3E03F857B
+    C73867383C181800000000000000000000000000000000000000000000000000000000006000B06030E030E030E030C0E000E00010E030E0E0C0C00000000000
+    0000030007030201030007000E050C071C0F180F1F080B0003000100010000000000000006004F06FB47F9C718E73CFFFF42FE81E681E6817E81FF4200FF18E7
+    9FE3DFE2F2606000000000000000000000000000000000000000000000000000000080008000C000D000F81018F038F030E070A0E000C0004080E0C0C0000000
+    000000001F3F403F000000003F7F807F000000001F3F403F000000000000000000000000070F100F000000001F3F403F00000000070F100F0000000000000000
+    38007C00FE00FC007E003C001800000006000E000C000000600070002000000018003C007C003E001C0000006000F0007000200006000E000C00000030000000
+    06000F001E003C007800E000C6000E000000300070002000060002000000000030007000200006000E00040000006000700020000C001C000800000040000000
+    07000F07040306010F001D0F391F311F1F010D030C070C070C070D060F04040000000C001E0CF70EF3CE11EE7FFEFCC3FE81C300C300C300C3007E813CC3907F
+    8877CF73EF7078303000000000000000000000000000000000000000000000002000F020B06030E030E030E030C078808CF81CF838F0F000608020C0F0E0E000
+    0100010007000E07180F311F1D030F011907190F180F1B0C0E0103010301010000000200F702FDE30CF38877FE7FFCC3FE81C300C300C300C3007E813CC361FE
+    11EE30CFBFC7EF404000000000000000000000000000000000000000000000008000C080C0807080D83018F018F018E07080B8C08CF818F070E0E00080008000
+    000007000F07180F0C030F011D03190F311F331D1E010C030603060306030301000030007C30CF38C738629D7EFFFFC3FE81C300C300C300C3007F81FDC300FF
+    46B9E31CF31C3E0C0C0000000000000000000000000000000000000000000000C08060C060C060C030C078804CB80CF818F038C0708030C018F0F0E0E0000000
+    000000001F3F403F000000003F7F807F000000001F3F403F000000000000000000000000070F100F000000001F3F403F00000000070F100F0000000000000000
+    38007C00FE00FC007E003C001800000006000E000C000000600070002000000018003C007C003E001C0000006000F0007000200006000E000C00000030000000
+    06000F001E003C007800E000C6000E000000300070002000060002000000000030007000200006000E00040000006000700020000C001C000800000040000000
+    0F001F0F180F0C031F013B1F331F633F3F031B071A0F301F331C1E01030103014100FB41BF71CC33C43B7EFFFCFFFE81FF00C300C300C300C300FF007E8110FF
+    30FF23DC33CCFD8EDF8282000000000000000000000000000000000000000000C080C0807880CC380CF818F018E03CC0C6FC4CF81CF8788030C018F0F8F0F000
+    0F0704030E011F08391F733F3B071F03330F331F321F3E111C030C070603060318003C18EE1CE39C23DC7EFFFEFFFE81FF00C300C300C300C300FF007E8160FF
+    60FFC43BC73977383C181800000000000000000000000000000000000000000060C060C030E038C07C880CF80CF80CF038C0DCE0CEFC1CF8F810708020C0F0E0
+    01000F001F0C381F110F0F031B07331F733F673B3E031807180F190E0F0405000400EE04FBC639E709F6FF7EFDFFFF81FF00C300C300C300C300FF00FF8180FF
+    817E906F9CE7DF63772020000000000000000000000000000000000000000000A000F020987018F018E03CC026DC0EFC0CF818E030C088F01CF8F830F0008000
+    000000001F3F403F000000003F7F807F000000001F3F403F000000000000000000000000070F100F000000001F3F403F00000000070F100F0000000000000000
+    38007C00FE00FC007E003C001800000006000E000C000000600070002000000018003C007C003E001C0000006000F0007000200006000E000C00000030000000
+    06000F001E003C007800E000C6000E000000300070002000060002000000000030007000200006000E00040000006000700020000C001C000800000040000000
+    0F001F0F180F0C031F013B1F331F633F3F031B071A0F301F331C1E01030103014100FB41BF71CC33C43B7EFFFCFFFE81CF30FF30FD1EFD1EFF30CF307E8110FF
+    30FF23DC33CCFD8EDF8282000000000000000000000000000000000000000000C080C0807880CC380CF818F018E03CC0C6FC4CF81CF8788030C018F0F8F0F000
+    0F0704030E011F08391F733F3B071F03330F331F321F3E111C030C070603060318003C18EE1CE39C23DC7EFFFEFFFE81CF30FF38FF1CFD3EBD72DF207E8160FF
+    60FFC43BC73977383C181800000000000000000000000000000000000000000060C060C030E038C07C880CF80CF80CF038C0DCE0CEFC1CF8F810708020C0F0E0
+    01000F001F0C381F110F0F031B07331F733F673B3E031807180F190E0F0405000400EE04FBC639E709F6FF7EFDFFFF81E718FF18FF18BD7EBD66FF00FF8180FF
+    817E906F9CE7DF63772020000000000000000000000000000000000000000000A000F020987018F018E03CC026DC0EFC0CF818E030C088F01CF8F830F0008000
+    000000001F3F403F000000003F7F807F000000001F3F403F000000000000000000000000070F100F000000001F3F403F00000000070F100F0000000000000000
+    38007C00FE00FC007E003C001800000006000E000C000000600070002000000018003C007C003E001C0000006000F0007000200006000E000C00000030000000
+    06000F001E003C007800E000C6000E000000300070002000060002000000000030007000200006000E00040000006000700020000C001C000800000040000000
+    00000F0E000F00030F01131F233F233F0F030B07120F101F131C121102010101000061611971043BC43B7EFFFEFFFCC3C281810081008100810042813CC310FF
+    30FF23DC20DC988E868600000000000000000000000000000000000000000000808040804888C83808F808F010E030C0C4FC44FC08F8708000C000F0F0700000
+    0707000302010F00111F233F03070F03130F131F323F2631040304030407020300001818041CE29C23DC7EFFFEFFFCC3C281810081008100810042813CC360FF
+    60FFC43B4739203818180000000000000000000000000000000000000000000040C020E020C020C0648C0CFC08F808F030C0C0E0C4FC08F8F000408000C0E0E0
+    000001000F0C303F010F0F031B07131F233F273B0E030807080F090E090C000000000606E3C719E608F7FF7EFFFFFFC3C28181008100810081004381FDC380FF
+    817E10EF9867C7E360600000000000000000000000000000000000000000000000009030907010F010E030C024DC04FC08F818E030C080F00CFCF03080000000
+    180024185A3CB97EBC7F9C7F5C3FBC7FB87F997E493E423C2418180024000000200014084A3C997EBD7E5C3FB87F9D7E593E251E423C24181800080000000000
+    38007C00FE00FC007E003C001800000006000E000C000000600070002000000018003C007C003E001C0000006000F0007000200006000E000C00000030000000
+    06000F001E003C007800E000C6000E000000300070002000060002000000000030007000200006000E00040000006000700020000C001C000800000040000000
+    0003000100010F00191F213F637F07030F030B07101F101F111E11181110010004040606C1C731C718E73CFFFEFFFCC3C2B1B1309D1EBD3EB13042B13CC330FF
+    20FF18E78CE383E3606020200000000000000000000000000000000000000000800088088818887808F808F810E030C0A0C0C6FE04FC18F8F0000080008000C0
+    000003000E0D303F011F01070F031B07131F333F203F263104030601020302030000E0E038F10C71847BBC7FFEFFFEC3C2B999189D1CBD3EB57643A17CC340FF
+    01FE21DE308E1C8F07070000000000000000000000000000000000000000000040C040C0608020C0648C04FC0CFC08F818E030C080E000F80CFC70B0C0000000
+    03021C1F000F000307010B05131F233F233F47630C0308070807080F0406040620201838041CC21C619E3FFCFFFFFFC3C29999189918BD7EA5664381FDC380FF
+    C03F867943382038181C040400000000000000000000000000000000000000002060206010F010E010E030C022C604FC04FC08F850A0E08000C000F038F8C040
+    180024185A3CB97EBC7F9C7F5C3FBC7FB87F997E493E423C2418180024000000200014084A3C997EBD7E5C3FB87F9D7E593E251E423C24181800080000000000
+    38007C00FE00FC007E003C001800000006000E000C000000600070002000000018003C007C003E001C0000006000F0007000200006000E000C00000030000000
+    06000F001E003C007800E000C6000E000000300070002000060002000000000030007000200006000E00040000006000700020000C001C000800000040000000
+    0403030107011B06231C473C8F7C7F0117081708271C271F271E27192A1111000A04C90638C70CF7FEC7FF80FF88FF7CFF43C381C381C381C381FFC2FF3EFF11
+    FF017FE330EF1CE393605020200000000000000000000000000000000000000088005488E498E478E4F8E438E810E810FE80F13EE23CC438D860E080C08020C0
+    00000F00110F231E2F1C1F0717081708271827194F3E4F303702050304030403C00031C00EF1C37DFF43FF42FF22FF3CFF42C381C381C381C381FF42FF3CFF44
+    FF42FFC2C3BE708F8C030300000000000000000000000000000000000000000020C020C0A0C0EC40F20CF27CE498E418E810E810F8E0F438C47888F0F0000000
+    1C03201F130F0F020B05170C271847384F3F9F606F04130C130E130F0906090658204438A21C719E7ED3FF10FF11FF3EFFC2C381C381C381C381FF43FF7CFF88
+    FF087ECB8E794538221C1A04040000000000000000000000000000000000000090609060C8F0C870C830F620F906F2FCE21CE418E830D0A0F040C8F004F838C0
+    180024185A3CB97EBC7F9C7F5C3FBC7FB87F997E493E423C2418180024000000200014084A3C997EBD7E5C3FB87F9D7E593E251E423C24181800080000000000
+    38007C00FE00FC007E003C001800000006000E000C000000600070002000000018003C007C003E001C0000006000F0007000200006000E000C00000030000000
+    06000F001E003C007800E000C6000E000000300070002000060002000000000030007000200006000E00040000006000700020000C001C000800000040000000
+    """
+
+const BG_BLOOD_HEX: str = """
+    00000000000400000A04201F483F807F000000200000412214E320FF04FF817E0000000000200000502004F824F808F04438927CB97EBD7EBD7E9D7E997E423C
+    221C493E9D7EBD7EBD7EB97E997E423C281054385A3C997EBD7EB97E997E927C00082000100824182A1C5A3C593E997E00200400201048305438B478B27C997E
+    """
+
+const ICON_HEX: str = """
+    00000E001F0E1F0E3F077F3CFF787E183E087F38733C68373C070F06070202004000E040F060FCE0D6ECC63CE61C6C106618E71ECE3C1CE08870F87070000000
+    """
+
+const SLOT_HEX: str = """
+    00002E001F0EBF0E3F07FF3CFF78FE185500EA40F560FEE0D7ECC73CE71CEF103F08FF38733CE8377C07AF065702EF006718E71ECF3C1FE08D70FF707D00FF00
+    """
+
+const BIG_HEX: str = """
+    0100AA004400AA001100AB014500AA001100AA004500AA00FF00FFF8FFF8FF7F1100AA007500FA60FD70FE78FF7CFE785500AA005500AE005500AA007500FE20
+    1100AB004702AF071F0FBF1F7F1FBF00FF3FFF1FFF7CFFF0FFE0FAE0FDC0FAC0FFF8F3FCE23DF00FF807B8075C03FC03F5603BE035E03EE035E07B8075806F80
+    1701AF015F01AF071F07AE075C07AF06FDC0FAC0DDE09FE00FF043BCC03FE01F5C03BC035807F807F00FC13E07F803FCFD000FF81DF83FF075E0FB40D500FF00
+    5F04AE005500AE005500AA005500EE00611EF13E791EFD0E5F06BF005500EF0001FEE11FFF1FFF005500BB005500FF005500BF00D580FF005500FF005500FF00
+    """
+
+const ARMS_HEX: str = """
+    FF00FF00FF0EFF0EFF07FF3CFF78FF18FF00FF40FF60FFE0D7ECC73CE71CEF10FF08FF38F33CE837FC07FF06FF02FF00E718E71ECF3C1FE08F70FF70FF00FF00
+    FF00FF00FF0EFF0EFF07FF3CFF78FF18FF00FF40FF60FFE0FFECFF3CFF1CFF10FF08FF38FF3CFF37FF07FF06FF02FF00FF18FF1EFF3CFFE0FF70FF70FF00FF00
+    """

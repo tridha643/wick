@@ -237,7 +237,7 @@ pub fn embers() -> Vec<pepper.knight.Ember> {
         pepper.knight.Ember { id: pepper.knight_weapons.GOB_EMBER, name: "Gob", says: "DROP IT ON HEADS", crit: "arm_falling", damage: 3, every: 21, shots_per_glow: 2, speed: 3, life: 46, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.NEEDLE_EMBER, name: "Long needle", says: "LINE UP TWO", crit: "arm_lined", damage: 6, every: 26, shots_per_glow: 1, speed: 7, life: 30 },
         pepper.knight.Ember { id: pepper.knight_weapons.MINES, name: "Wax mines", says: "SLASH THE MINE", crit: "wax_batted", damage: 6, every: 22, shots_per_glow: 1, speed: 3, life: 88, knock: 12 },
-        pepper.knight.Ember { id: pepper.knight_weapons.HALO_EMBER, name: "Halo", says: "SWAT A SHOT FIRST", crit: "arm_swat", damage: 4, every: 17, shots_per_glow: 2, speed: 3, life: 38, knock: 2 },
+        pepper.knight.Ember { id: pepper.knight_weapons.HALO_EMBER, name: "Halo", says: "SWAT A SHOT FIRST", crit: "arm_swat", damage: 2, every: 17, shots_per_glow: 2, speed: 6, life: 38, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.JET_EMBER, name: "Drain jet", says: "PIN TO A WALL", crit: "arm_wall", damage: 1, every: 4, shots_per_glow: 6, speed: 3, life: 13, knock: 5 },
         pepper.knight.Ember { id: pepper.knight_weapons.MOTHS, name: "Moth swarm", says: "DURING A KILL RUSH", crit: "arm_rush", damage: 1, every: 12, shots_per_glow: 2, speed: 4, life: 48, pellets: 3 },
         pepper.knight.Ember { id: pepper.knight_bow.BOW, name: "Dawn bow", says: "NEVER RUNS OUT", crit: "arm_lined", damage: 4, every: 6, shots_per_glow: 1, speed: 10, life: 26 },
@@ -325,6 +325,9 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     for i in 0..6u64 { p.store_at("shots", i * 8) }
     p.hl("bow_equip")
     p.bank_of("bow_equip")
+    p.call("far")
+    p.hl("halo_equip")
+    p.bank_of("halo_equip")
     p.jump("far")
 
     p.label("arm_ready")
@@ -543,6 +546,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         let icon = pepper.knight_weapons.icon(i.to_u8(), false)
         for k in 0..64u64 { p.rom.items.set(sheet + i*64 + k, icon[k]) }
     }
+    pepper.knight_gun_halo.patch_icon(mut p)
     let tile = sheet + 1024
     for effect in [0u64,10,12,17,21,26,28,34,2,10,13,19,22,27,30,35,14,23] {
         let at = pepper.knight_rooms.place(p,"weapon_tiles_effects$effect")
@@ -1971,6 +1975,8 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.jump_if(.Z,"wax_launch")
     p.cp(pepper.knight_weapons.MOTHS)
     p.jump_if(.Z,"swarm_launch")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"halo_shoot"); p.ret() }
     p.op([0xAF,0xC9])
     pepper.knight_wax.combat(mut p)
     p.label("arm_launch")
@@ -1985,6 +1991,8 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.op([0x7D])
     p.store("arm_slot")
     p.load("ember")
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.ret_if(.C)
     p.cp(pepper.knight_bow.BOW)
     p.jump_if(.Z,"bow_fly")
     p.cp(pepper.knight_weapons.GOB_EMBER)
@@ -2022,12 +2030,10 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     }
     p.cp(pepper.knight_weapons.HALO_EMBER)
     p.when(.Z) { p =>
-        p.op([0x7E])
-        p.cp(39)
-        p.jump_if(.C,"arm_return")
-        p.hl("forge_orbit")
-        p.bank_of("forge_orbit")
-        p.jump("far")
+        p.op([0x7D, 0xC6, 7, 0x6F, 0x46, 0x7D, 0xD6, 7, 0x6F, 0xCB, 0x78])
+        p.jump_if(.Z, "arm_return")
+        pepper.knight.call_far(mut p,"halo_fly")
+        p.ret()
     }
     p.cp(pepper.knight_weapons.NEEDLE_EMBER)
     p.when(.Z) { p =>
@@ -2099,6 +2105,15 @@ fn projectiles(mut p: pepper.sm83.Asm) {
 
     // A = blocking cell, HL = shot. Water always wins.
     p.label("arm_ground")
+    p.op([0xF5])
+    p.load("ember")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p =>
+        p.op([0xF1])
+        pepper.knight.call_far(mut p,"halo_ground")
+        p.ret()
+    }
+    p.op([0xF1])
     p.cp(pepper.knight_rooms.WATER)
     p.jump_if(.Z,"arm_burst")
     p.load("ember")
@@ -3173,7 +3188,7 @@ fn contact(mut p: pepper.sm83.Asm) {
             p.jump_if(.NC,"arm_missed")
             p.jump("arm_mask")
         }
-        p.load("ember")
+        p.jump("arm_single")
     }
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.jump_if(.Z,"arm_mask")
@@ -3203,7 +3218,14 @@ fn contact(mut p: pepper.sm83.Asm) {
         p.jump("arm_mask")
     }
     p.cp(pepper.knight_weapons.HALO_EMBER)
-    p.jump_if(.Z,"arm_mask")
+    p.when(.Z) { p =>
+        p.op([0x7D, 0xC6, 7, 0x6F, 0x46, 0x7D, 0xD6, 7, 0x6F, 0xCB, 0x78])
+        p.jump_if(.Z, "arm_mask")
+        pepper.knight.call_far(mut p,"halo_touch")
+        p.jump_if(.C,"arm_missed")
+        p.op([0x26, 0xC6])
+        p.jump("arm_accepted")
+    }
     p.label("arm_single")
     p.call("shot_waits")
     p.jump_if(.C,"arm_missed")
