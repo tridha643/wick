@@ -147,11 +147,40 @@ def scatter():
     look = age(9, lambda a: '.aBCDEFGH'[a], 'IIG')
     return dict(art=s, side=look, up=look, tail=age(9, lambda a: '.JJJKKKKK'[a], '..K'), tail_up=age(9, lambda a: '.LLLMMMMM'[a], '..M'), hit='NNOOPPPQQ', hot=1, on=8, sink=6)
 
-def gob():
+# Each pair adds a fitting: the lip, the cap on the bulb, the side tank.
+GOB_POTS = '''
+...1111..111.... ...11111........ ...11111.....1.. .111...111111... .111...111111... .11....1...11...
+.11333111331.... ..1333331....... ..1333331...131. 1333111322231... 1333111322231111 1331..131.1331..
+133322221231.... ...12221..11.... ...12221...1331. .12333222231.... .123332222313331 .1231133313321..
+132222221231.... .11333331131.... .1133333111321.. 1322221133311... 1322221133311221 1323332122223111
+122222221221.... 133322222231.... 1333222222321... 13223133122231.. 1322313312221121 1322123333312331
+.11222211221.... 132222222221.... 132222222221.... .122211122221... .122211122211221 .12312222221321.
+12111111.111.... 122222222111.... 122222222111.... 122111222211.... 122111222211331. 12231133333111..
+11.............. .11111111....... .11111111....... 11....1111...... 11....1111.111.. 11..11122211....
+'''
+
+def gob(level=1):
     "a fat glob with a hot belly, longer the faster it falls. It stands up in a crown, whose points come off as drops"
     def wax(k):
         rx, ry, y, tail, lean = ((4.2, 4, 9, 0, 0), (3.7, 4.8, 9, 0, 0), (4.1, 4.5, 9, 0, 0), (4, 4.6, 10, 2, -1), (3.8, 4.8, 11, 4, 0), (3.5, 5, 11, 6, 1))[k]; p = cell()
+        if level >= 3:
+            # The tear stretches as it falls. Higher ranks split the tail, then crown it.
+            top = max(0, y - 8 - tail)
+            if level < 5:
+                p.tongue(3.5, y, 4, top, 3.5, core=1.4)
+                if level == 4: p.glow(1.5, top+2, 1.9, 2.1, .8, .5)
+            else:
+                for x in (0,7):
+                    p.tongue(3.5, y-1, x, top+2, 2.5, .35 if x else -.35)
+                if level == 6: p.glow(3.5, top+1, 1.9, 1.9, .8, .6)
+                if level == 7: p.tongue(3.5, y, 3.5, top, 2, core=1.6)
+            p.glow(3.5, y, rx, ry, .82, .64 if level >= 5 else .4)
+            if level == 7:
+                p.line(2,y,5,y,1).line(3,y-1,4,y+1,1)
+            return p
         if tail: p.tongue(3.5, y - ry * .3, 3.5 + lean, y - ry - tail, rx * .8, 0, 0, 2)
+        if level == 2:
+            p.glow(3.5,y-6,2,2.3,.8,.4)
         return p.blob(3.5, y, rx, ry, 1).blob(3.5, y, rx - .8, ry - .8, 2).blob(3.7, y + .8, rx - 1.7, ry - 2, 3).dot(2, y - 2, 3)
     def drip(k): return cell().dots(*(((3, 8, 3), (3, 9, 2), (4, 9, 2), (3, 7, 2), (4, 8, 2)), ((3, 10, 2), (4, 10, 1), (5, 5, 2), (5, 6, 1)))[k])
     def splash(k):
@@ -168,10 +197,30 @@ def gob():
             p.tongue(x, 24, x, 5, 6, 0, 1.5); drop(x, 2, 1.9)
             p.blob(x, 24.4, 11, 6, 1).blob(x, 24.4, 9.6, 5, 2).blob(x, 23.8, 7.6, 4.2, 3)
         if k == 2: drop(2, 19, 1.9); drop(9, 10, 2); drop(14.5, 3, 1.8); drop(6, 14, 1.4); drop(12, 17, 1.6); drop(13, 27, 1.9); drop(8, 24, 1.7); drop(4, 28, 1.5); drop(10, 30, 1)
+        if level >= 2:
+            if k == 0:
+                p.tongue(11,25,2,17,3.8,1,1.6)
+                if level >= 5: p.tongue(14,24,10,16,4,0,1.4)
+            if k == 1:
+                if level >= 3:
+                    p = Pic(16,32).glow(x,24,13,6,.86,.72)
+                    p.tongue(12,23,1,6 if level < 5 else 12,5,-2,1.5)
+                    if level >= 5: p.tongue(13,21,7,2,4.6,-2,1.6)
+                    if level == 7:
+                        p.tongue(x,21,x,0,5,0,1.8).tongue(8,22,0,18,3.6,0,1.6)
+                    elif level < 5: drop(x,11,3.4)
+                if level in (2,4,6): drop(x,4,3)
+                if level == 2: drop(5,5,2)
+                if level in (3,4,6): p.glow(x, 11 if level == 3 else 4, 3, 3, .85, .58)
+                if level == 4: p.tongue(x,22,x,9,4,0,1.5)
+                if level == 6: p.tongue(x,21,x,11,3.4,0,1.6)
+            if k == 2:
+                for j in range(level-1): drop(2+j*2, 4+(j*7)%20, 2.2)
         return p.a
     # Above, then below. The inner column first.
+    splashes = [splash(k) for k in range(3)]
     pieces = [Pic(8, 16) for _ in range(10)]
-    for q, (k, row, col) in zip(pieces, ((0, 16, 8), (0, 16, 0), (1, 0, 8), (1, 0, 0), (1, 16, 8), (1, 16, 0), (2, 0, 8), (2, 0, 0), (2, 16, 8), (2, 16, 0))): q.a = splash(k)[row:row + 16, col:col + 8].copy()
+    for q, (k, row, col) in zip(pieces, ((0, 16, 8), (0, 16, 0), (1, 0, 8), (1, 0, 0), (1, 16, 8), (1, 16, 0), (2, 0, 8), (2, 0, 0), (2, 16, 8), (2, 16, 0))): q.a = splashes[k][row:row + 16, col:col + 8].copy()
     # By how fast it falls, -8 to 7, and then again for its other wobble.
     side = 'AAAAAABABCDDEEFF' + 'BBBBBABACCDDEEFF'
     tail = '......GGH.GGGGGG' + '......HHG.HHHHHH'
@@ -391,8 +440,21 @@ def text(pics):
     for r in range(h): rows.append('    ' + ' '.join(''.join('.123abc'[v] for v in a[r]) if r < a.shape[0] else '.' * a.shape[1] for a in pics))
     return '"""\n' + '\n'.join(rows) + '\n    """'
 
+def gob_levels():
+    out = []
+    pots = [np.array([[int(c) if c != '.' else 0 for c in row] for row in rows], np.uint8)
+            for rows in zip(*(line.split() for line in GOB_POTS.strip().splitlines()))]
+    for i,pot in enumerate(pots,2):
+        assert pot.shape == (8,16)
+        # The candle and his coat put their brightest colour in slot two.
+        inks = np.array({4: [0,1,3,2], 6: [0,3,1,2]}.get(i, [0,1,2,3]))
+        pots[i-2] = inks[pot]
+        out.append('const GOB_%d: str = %s\n' % (i, text([inks[p.a] for p in gob(i)['art']])))
+    out.append('const GOB_POTS: str = %s\n' % text([a for p in pots for a in (p[:,:8],p[:,8:],np.rot90(p),np.rot90(p,-1))]))
+    return out
+
 def emit():
-    out = []; look = {}
+    out = gob_levels(); look = {}
     for g in GUNS:
         s = SHOTS[g](); look[g] = s; assert len(s['art']) <= 18, (g, len(s['art'])); G = g.upper()
         for key in ('side', 'up', 'tail', 'tail_up'): assert len(s[key]) == 64, (g, key, len(s[key]))

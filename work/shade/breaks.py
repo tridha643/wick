@@ -23,6 +23,10 @@ for mark in (False, True):
             m[SYM["sh_turning"]] = 0
 
     g.p.hook_register(BANK["sh_act"], SYM["sh_act"], guard, None)
+    # The first slash in a break can recover a flame, unless a weapon is Brittle.
+    g.w("masks", 5)
+    if not mark:
+        g.w("power_ember", 128)
     g.w("px", 159 if mark else 115)
     if mark:
         hp = word("break_at") + 1
@@ -38,6 +42,7 @@ for mark in (False, True):
             assert word("boss_hp") == word("boss_most")
             assert g.r("sh_crack") == (0, 20, 24)[g.r("sh_hits") // 3]
     assert m[SYM["boss_broken"]] == 150 and g.r("sh_bare")
+    assert g.r("masks") == 5 and bool(g.r("smoulder")) == mark
     assert word("boss_hp") <= word("break_at") if mark else g.r("sh_hits") == 9
     last = word("boss_hp")
     turns = best = 0
@@ -50,6 +55,7 @@ for mark in (False, True):
         best = max(best, last - word("boss_hp"))
         last = word("boss_hp")
     assert turns == 150 and best >= 16 and len(stars) >= 440 and max(stars) < 80, (turns, best, len(stars))
+    assert g.r("masks") == (6 if mark else 5)
     assert word("break_at") == word("boss_hp") - word("boss_most") // 4
     print("mark" if mark else "shield", turns, "turns", best, "blow", len(stars), "stars")
     g.p.stop(False)

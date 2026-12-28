@@ -268,8 +268,8 @@ def the_bell_takes_a_body():
 def the_drains_arms_take_a_body(): _one_blow_each(3,2,8)
 def the_moths_wings_take_a_body(): _one_blow_each(4,2,8)
 def the_snuffers_cap_and_hands_take_a_body(): _one_blow_each(5,2,8)
-def the_snuffers_cloak_takes_half():
-    took,_,_,by=_throws_at(5,8,only=(6,)); cloth=[q for p,q in took if p==6]; other=[q for p,q in took if p!=6]; assert len(cloth)>2 and set(cloth)=={4*by} and min(other,default=8*by)>=8*by,took
+def the_snuffers_cloak_takes_three_quarters():
+    took,_,_,by=_throws_at(5,8,only=(6,)); cloth=[q for p,q in took if p==6]; other=[q for p,q in took if p!=6]; assert len(cloth)>2 and set(cloth)=={6*by} and min(other,default=8*by)>=8*by,took
 def _draws(g,n,s,keys=('b',)):
     "with the bow drawn for `n` frames he dashes into somebody dazed"
     g.w('abilities',1); g.w('dash_rest',0); g.s=s; g.calm=set(); g.put(0,CRAWLER,g.r('px')+(1-2*s)*26,g.r('py'),240,1-s,rest=250); g.step(1); g.w('dazed',45,0); g.a(0,'open',45); play(g,[keys]*n)

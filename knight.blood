@@ -357,10 +357,10 @@ pub struct Creature {
 pub fn creatures() -> Vec<Creature> {
     let all = [
         Creature { letter: ' ', name: "nothing" },
-        Creature { letter: 'c', name: "crawler", hits: 6, wax: 2, think: "think_creeper", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
-        Creature { letter: 'f', name: "fly", hits: 4, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
-        Creature { letter: 'C', name: "brute", hits: 20, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
-        Creature { letter: 'F', name: "needle fly", hits: 14, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
+        Creature { letter: 'c', name: "crawler", hits: 10, wax: 2, think: "think_creeper", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
+        Creature { letter: 'f', name: "fly", hits: 7, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
+        Creature { letter: 'C', name: "brute", hits: 30, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
+        Creature { letter: 'F', name: "needle fly", hits: 21, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
     ]
     // The opening's brute never drops loot. Give the hook to the Cistern's lunger.
     for row in pepper.knight_beasts.creatures() {
@@ -377,7 +377,7 @@ pub fn creatures() -> Vec<Creature> {
         all.push(move c)
     }
     for c in [
-        Creature { letter: ' ', name: "smoke", hits: 8, think: "think_smoke", look: "look_smoke", dies: "die_smoke", body: Body { x: 2, w: 12, y: 2, h: 12 }, traits: HURTS | SOFT | ALIVE },
+        Creature { letter: ' ', name: "smoke", hits: 12, think: "think_smoke", look: "look_smoke", dies: "die_smoke", body: Body { x: 2, w: 12, y: 2, h: 12 }, traits: HURTS | SOFT | ALIVE },
         Creature { letter: ' ', name: "weapon", think: "think_weapon", look: "look_weapon", traits: FALLS },
         // Where a reward stands, and one that isn't a weapon.
         Creature { letter: '*', name: "stand" },
@@ -385,7 +385,7 @@ pub fn creatures() -> Vec<Creature> {
         Creature { letter: 'L', name: "lamp", think: "think_lamp", remembered: true },
         Creature { letter: 'G', name: "great lamp", dies: "die_great_lamp", body: Body { x: 0xF8, w: 32, y: 0xD0, h: 60 }, traits: SOFT | HEAVY, when_lit: "great lamp fire" },
         Creature { letter: ' ', name: "great lamp fire" },
-        Creature { letter: '$', name: "wax cache", hits: 6, wax: 4, look: "look_cache", dies: "die_cache", body: Body { x: 0, w: 16, y: 2, h: 14 }, traits: SOFT | HEAVY | PAYS, remembered: true },
+        Creature { letter: '$', name: "wax cache", hits: 5, wax: 4, look: "look_cache", dies: "die_cache", body: Body { x: 0, w: 16, y: 2, h: 14 }, traits: SOFT | HEAVY | PAYS, remembered: true },
         Creature { letter: 'b', name: "bell", think: "think_bell", struck: "struck_bell", body: Body { x: 0xFA, w: 28, y: 0, h: 36 }, traits: SOFT | HEAVY },
         Creature { letter: '!', name: "lever", struck: "struck_lever", body: Body { x: 0, w: 16, y: 0, h: 16 }, traits: SOFT | HEAVY, remembered: true },
         Creature { letter: 'N', name: "old candle", think: "think_old_candle", look: "look_old_candle" },
@@ -8331,7 +8331,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
 
     // Takes A off the actor's hits, or twice that when `crit` is set. `wound_by` is the weapon, for its sound.
     p.label("wound")
-    p.store("count")
+    p.op([0x4F])
     p.assign("fx_x", "m_x")
     p.assign("fx_y", "m_y")
     p.load("k_traits")
@@ -8340,12 +8340,13 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
         p.a(CLINK)
         p.jump("ladder")
     }
-    p.load("count")
-    p.op([0x4F])
     p.call("weigh")
-    p.store("count")
+    p.op([0x4F])
+    p.load("run_night")
+    p.test_a()
+    p.when(.NZ) { p => call_far(mut p, "cold_blow") }
     p.load("m_hits")
-    p.sub_var("count")
+    p.op([0x91])
     p.when(.C) { p => p.a(0) }
     p.store("m_hits")
     p.op([0xF5])

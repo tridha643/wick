@@ -168,7 +168,7 @@ Shades go from 3 (normal) to 0 (black). For a dark room with everything alive st
 Add a row to `creatures()` and its routine to `emit()`. The name is what everyone else finds it by. FULL.md has the letters.
 ```
 pepper.knight.Creature {
-    letter: 'h', name: "hopper", hits: 4, wax: 1, think: "think_hopper", art: 'h',
+    letter: 'h', name: "hopper", hits: 10, wax: 1, think: "think_hopper", art: 'h',
     body: pepper.knight.Body { x: 1, w: 14, y: 4, h: 11 },
     traits: pepper.knight.HURTS | pepper.knight.SOFT | pepper.knight.FALLS | pepper.knight.ALIVE,
     rush: 60, tired: 30, rest: 60,
@@ -477,7 +477,7 @@ Cells: 0 air, 1 ledge, 2 spikes, 3 hot wax, 4 black water, 5 web that holds, 0x8
 - **Dying:** in the opening the room starts again at the door, with everything kept. Anywhere else `run_die` ends the run at once, and the next candle wakes where `run_arrive` says.
 - Rooms turn round when `run_flip` is 1: cells, picture, creatures, waves and the boss. A boss must work from both sides, so use `boss_x` and `room_right`, not fixed numbers.
 - Doors: a doorway is open when `run_exits` for its side leads somewhere and `run_locks` for it is 0. Sides are 0 left, 1 right, 2 up, 3 down. Call `call_far "set_doors"` after changing either. A fight shuts all of them. An area's first door has shut behind him, so its cells are rock again and he still comes in through it.
-- **Health and damage count in quarters** of a flame, or of a plain hit. Rows are written in plain hits, and the engine turns them into quarters as a creature or a boss appears (`run_hits`, more in later areas) and as a weapon is taken in hand (`run_power`, more for its level). `m_hits`, `boss_hp`, `w_damage` and `e_damage` hold quarters. So does any number you compare with those in code: a plain hit is 8, a thrown body 16, a burn 4. `run_pain` is what a touch costs him.
+- **Health and damage count in quarters** of a flame, or of a plain hit. Rows are written in plain hits, and the engine turns them into quarters as a creature or a boss appears (`run_hits`, more in later areas) and as a weapon is taken in hand (`run_power`, more for its level). `m_hits`, `boss_hp`, `w_damage` and `e_damage` hold quarters. So does any number you compare with those in code: a plain hit is 8, a thrown body 16, a burn 4. `run_pain` is what a touch costs him. Creature health caps at 255 quarters. On Normal even the Hall's tough acolyte fits at 240. For `ALIVE | HEAVY`, `wound` subtracts `run_night * floor(damage / 8)` from the blow after criticals. A burn still takes 4. Direct writes to `m_hits` skip that reduction. To guarantee an execute, set `m_hits` to 1 before a damaging hit, as the Cap does.
 
 ### The run
 `knight_run` is wired in. RUN.md has every entry point, its registers and its variables. How to call one:

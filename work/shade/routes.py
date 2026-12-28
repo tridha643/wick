@@ -12,9 +12,9 @@ counts = Counter()
 
 
 def boundary(side):
-    """At six seconds a room he's lost the scent, even after a warning."""
+    """At seven seconds a room he's lost the scent, even after a warning."""
     snap = s.state()
-    for seconds, lit, expected in [(5, 1, False), (6, 3, False), (5, 3, True)]:
+    for seconds, lit, expected in [(6, 1, False), (7, 3, False), (6, 3, True)]:
         s.restore(snap)
         m[SYM["lit"]] = lit
         m[SYM["run_area_time"]] = seconds
@@ -22,11 +22,11 @@ def boundary(side):
         assert bool(r("sold") & 32) == expected
         if expected:
             warned = s.state()
-            for total in (11, 12, 256):
+            for total in (13, 14, 256):
                 s.restore(warned)
                 m[SYM["run_area_time"] : SYM["run_area_time"] + 2] = total.to_bytes(2, "little")
                 go(r("leave"))
-                assert (r("room") == SYM["sh_room"]) == (total < 12)
+                assert (r("room") == SYM["sh_room"]) == (total < 14)
                 assert not r("sold") & 32
     s.restore(snap)
 

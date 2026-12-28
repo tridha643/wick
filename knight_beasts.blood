@@ -49,74 +49,74 @@ const HEAVY: u8 = WEAK | pepper.knight.HEAVY
 pub fn creatures() -> Vec<pepper.knight.Creature> {
     [
         pepper.knight.Creature {
-            letter: 'h', name: "hopper", hits: 5, wax: 1, think: "think_hopper", art: 'h',
+            letter: 'h', name: "hopper", hits: 10, wax: 1, think: "think_hopper", art: 'h',
             body: pepper.knight.Body { x: 1, w: 14, y: 4, h: 11 }, traits: WEAK, tired: 30, rest: 50,
         },
         pepper.knight.Creature {
-            letter: 'H', name: "tough hopper", hits: 20, wax: 8, think: "think_hopper", art: 'H', colour: pepper.knight.GRAND,
+            letter: 'H', name: "tough hopper", hits: 30, wax: 8, think: "think_hopper", art: 'H', colour: pepper.knight.GRAND,
             body: pepper.knight.Body { x: 1, w: 14, y: 0xFE, h: 17 }, traits: HEAVY, tired: 44, rest: 50, drops: "Twin needles",
         },
         pepper.knight.Creature {
-            letter: 'x', name: "charger", hits: 6, wax: 1, think: "think_charger", art: 'x',
+            letter: 'x', name: "charger", hits: 10, wax: 1, think: "think_charger", art: 'x',
             body: pepper.knight.Body { x: 1, w: 14, y: 4, h: 11 }, traits: WEAK, rush: 90, tired: 36, rest: 60,
         },
         pepper.knight.Creature {
-            letter: 'X', name: "tough charger", hits: 20, wax: 8, think: "think_charger", art: 'X', colour: pepper.knight.GRAND,
+            letter: 'X', name: "tough charger", hits: 30, wax: 8, think: "think_charger", art: 'X', colour: pepper.knight.GRAND,
             body: pepper.knight.Body { x: 0, w: 16, y: 0xFC, h: 19 }, traits: HEAVY, rush: 100, tired: 40, rest: 60, drops: "Scatter",
         },
         pepper.knight.Creature {
-            letter: 's', name: "spitter", hits: 4, wax: 1, think: "think_spitter", art: 's',
+            letter: 's', name: "spitter", hits: 7, wax: 1, think: "think_spitter", art: 's',
             body: pepper.knight.Body { x: 1, w: 14, y: 2, h: 13 }, traits: WEAK, rush: 16, tired: 30, rest: 80,
         },
         pepper.knight.Creature {
-            letter: 'k', name: "shield bearer", hits: 3, wax: 1, think: "think_shield", struck: "struck_shield", art: 'k',
+            letter: 'k', name: "shield bearer", hits: 7, wax: 1, think: "think_shield", struck: "struck_shield", art: 'k',
             body: pepper.knight.Body { x: 1, w: 14, y: 2, h: 13 }, traits: WEAK, rush: 14, tired: 40, rest: 60,
         },
         pepper.knight.Creature {
-            letter: 'K', name: "tough shield bearer", hits: 16, wax: 8, think: "think_shield", struck: "struck_shield", art: 'K',
+            letter: 'K', name: "tough shield bearer", hits: 24, wax: 8, think: "think_shield", struck: "struck_shield", art: 'K',
             colour: pepper.knight.GRAND, body: pepper.knight.Body { x: 0, w: 16, y: 0xFC, h: 19 }, traits: HEAVY, rush: 14, tired: 50, rest: 50,
             drops: "Match spear",
         },
         pepper.knight.Creature {
-            letter: 'w', name: "wisp", hits: 4, wax: 1, think: "think_wisp", art: 'w', colour: pepper.knight.COLD,
+            letter: 'w', name: "wisp", hits: 7, wax: 1, think: "think_wisp", art: 'w', colour: pepper.knight.COLD,
             body: pepper.knight.Body { x: 2, w: 12, y: 2, h: 12 }, traits: HOVERS, rush: 34, tired: 40, rest: 60, when_lit: "lit wisp",
         },
         // By lamplight it can't go through walls.
         pepper.knight.Creature {
-            letter: ' ', name: "lit wisp", hits: 4, wax: 1, think: "think_wisp", art: 'w',
+            letter: ' ', name: "lit wisp", hits: 7, wax: 1, think: "think_wisp", art: 'w',
             body: pepper.knight.Body { x: 2, w: 12, y: 2, h: 12 }, traits: HOVERS, rush: 34, tired: 40, rest: 60,
         },
         pepper.knight.Creature {
-            letter: 'd', name: "diver", hits: 5, wax: 1, think: "think_diver", art: 'd',
+            letter: 'd', name: "diver", hits: 8, wax: 1, think: "think_diver", art: 'd',
             body: pepper.knight.Body { x: 2, w: 12, y: 0, h: 15 }, traits: HOVERS, rush: 60, tired: 56, rest: 40,
         },
         pepper.knight.Creature {
-            letter: 'e', name: "lunger", hits: 5, wax: 1, think: "think_lunger", struck: "struck_lunger", art: 'e',
+            letter: 'e', name: "lunger", hits: 8, wax: 1, think: "think_lunger", struck: "struck_lunger", art: 'e',
             body: pepper.knight.Body { x: 1, w: 14, y: 5, h: 10 }, traits: WEAK, tired: 36, rest: 40,
         },
         pepper.knight.Creature {
-            letter: 'p', name: "dropper", hits: 4, wax: 1, think: "think_dropper", spawn: "spawn_dropper", struck: "struck_dropper", art: 'p',
+            letter: 'p', name: "dropper", hits: 7, wax: 1, think: "think_dropper", spawn: "spawn_dropper", struck: "struck_dropper", art: 'p',
             body: pepper.knight.Body { x: 2, w: 12, y: 3, h: 12 }, pace: 0, traits: WEAK, rush: 90, tired: 22, rest: 24,
         },
         pepper.knight.Creature {
-            letter: 'P', name: "tough dropper", hits: 12, wax: 8, think: "think_dropper", spawn: "spawn_dropper", struck: "struck_dropper", art: 'P',
+            letter: 'P', name: "tough dropper", hits: 18, wax: 8, think: "think_dropper", spawn: "spawn_dropper", struck: "struck_dropper", art: 'P',
             colour: pepper.knight.GRAND, body: pepper.knight.Body { x: 1, w: 14, y: 1, h: 14 }, pace: 0, traits: HEAVY, rush: 90, tired: 40, rest: 20,
             drops: "Twin needles",
         },
         pepper.knight.Creature {
-            letter: 'a', name: "acolyte", hits: 3, wax: 1, think: "think_acolyte", struck: "struck_acolyte", art: 'a',
+            letter: 'a', name: "acolyte", hits: 6, wax: 1, think: "think_acolyte", struck: "struck_acolyte", art: 'a',
             body: pepper.knight.Body { x: 2, w: 12, y: 0xFA, h: 21 }, traits: WEAK, rush: 14, tired: 40, rest: 60,
         },
         pepper.knight.Creature {
-            letter: 'A', name: "tough acolyte", hits: 10, wax: 8, think: "think_acolyte", struck: "struck_acolyte", art: 'A', colour: pepper.knight.GRAND,
+            letter: 'A', name: "tough acolyte", hits: 15, wax: 8, think: "think_acolyte", struck: "struck_acolyte", art: 'A', colour: pepper.knight.GRAND,
             body: pepper.knight.Body { x: 1, w: 14, y: 0xF8, h: 23 }, traits: HEAVY, rush: 16, tired: 44, rest: 50, drops: "Scatter",
         },
         pepper.knight.Creature {
-            letter: 'q', name: "gunner", hits: 3, wax: 1, think: "think_gunner", struck: "struck_gunner", art: 'q',
+            letter: 'q', name: "gunner", hits: 6, wax: 1, think: "think_gunner", struck: "struck_gunner", art: 'q',
             body: pepper.knight.Body { x: 2, w: 12, y: 0xFC, h: 19 }, traits: WEAK, rush: 36, tired: 76, rest: 40,
         },
         pepper.knight.Creature {
-            letter: 'R', name: "ringer", hits: 16, wax: 8, think: "think_ringer", art: 'R', colour: pepper.knight.GRAND,
+            letter: 'R', name: "ringer", hits: 24, wax: 8, think: "think_ringer", art: 'R', colour: pepper.knight.GRAND,
             body: pepper.knight.Body { x: 1, w: 14, y: 0xF6, h: 25 }, pace: 3, traits: HEAVY, rush: 22, tired: 50, rest: 50, drops: "Scatter",
         },
         // It isn't alive: no glow, no wax, and no fight waits for it. Its letter goes two cells above the floor.

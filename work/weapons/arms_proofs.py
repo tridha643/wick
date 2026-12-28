@@ -353,14 +353,14 @@ def icons(i):
  m=g.p.memory
  g.w('run_found',255,i//8)
  hand='blade' if i in BLADES else 'ember'
- def picture(x,y,w,h,label,offset):
+ def picture(x,y,w,h,label,offset,further=0):
   # Follow the visible window cells, including their VRAM bank.
   for j in range(w*h):
    cell=0x9c00+(y+j//w)*32+x+j%w
    tile=m[0,cell]
    dest=0x9000+16*(tile if tile<128 else tile-256)
    source=SYM[label]+offset+j*16
-   eq(m[(m[1,cell]>>3)&1,dest:dest+16],m[BANK[label],source:source+16],f'pause icon {i} {label} tile {j}')
+   eq(m[(m[1,cell]>>3)&1,dest:dest+16],[m[BANK[label]+further,source+k] for k in range(16)],f'pause icon {i} {label} tile {j}')
  for equipped in (i,i^1):
   g.w(hand,equipped)
   g.step(4)
@@ -372,7 +372,12 @@ def icons(i):
   x,y=1+3*(i//4),28+20*(i%4)
   if i%2:picture(x,y//8,2,2,'ui_slots',64*i)
   else:picture(x,y//8,2,3,'ui_rack',96*(i//2))
-  picture(14,5,4,4,'ui_big',256*i)
+  row=m[BANK['portrait_rows'],SYM['portrait_rows']+i]
+  if row==255:picture(14,5,4,4,'ui_big',256*i)
+  else:
+   # The weapon in hand shows its own level, any other the first. 64 pictures fill a bank.
+   n=row+max(g.r(f'run_{hand}_level')&127,1)-1 if equipped==i else row
+   picture(14,5,4,4,'portrait_tiles',n%64*256,n//64)
   flame=0xfe10+4*(i//8)
   eq(m[flame:flame+2]==[y+24,x*8+17],equipped==i,f'in hand {i}')
   g.p.button('b',delay=2)

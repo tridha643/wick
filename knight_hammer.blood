@@ -119,6 +119,7 @@ pub fn active(mut p: pepper.sm83.Asm) {
         .box:")
         pepper.knight.call_far(mut p,"rocket_box")
         p.ret()
+        priority(mut p)
         p.label("rocket_end")
         pepper.knight.call_far(mut p,"rocket_burst")
         p.ret()
@@ -185,6 +186,71 @@ pub fn pose(mut p: pepper.sm83.Asm) {
         pepper.knight.call_far(mut p,"rocket_swing")
         p.ret()
     }
+}
+
+/// The first ram poses pass right over Wick. Trade the first two firm slots of
+/// the head for his face and flame before the line budget, keeping all four.
+pub fn ram(mut p: pepper.sm83.Asm) {
+    p.load("arm_arc")
+    p.cp(93)
+    p.addr(0xCC, "rocket_priority", 0)
+}
+
+fn priority(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        rocket_priority:
+            ; In a late ambush the frozen redraw has time for the swap.
+            ld a,[0xFF44]
+            sub $FIRE_BY
+            cp ${144-FIRE_BY}
+            ret c
+            ld a,[cut]
+            dec a
+            cp 4
+            ret nc
+            ld a,[blade]
+            cp $HAMMER
+            ret nz
+            ld a,[arm_gives]
+            sub 12
+            ret c
+            ld e,a
+            ld d,192
+            ld a,[arm_body]
+            add 2
+            ld l,a
+            ld h,d
+            ld a,[oam_i]
+            ld b,a
+        .next:
+            ld a,l
+            cp b
+            ret nc
+            ld a,[hl]
+            cp 240
+            jp z,.swap
+            cp 212
+            jp z,.swap
+            inc l
+            inc l
+            inc l
+            inc l
+            jp .next
+        .swap:
+            dec l
+            dec l
+    ")
+    // Keep enough time for arm_lines on the first hit, even facing left.
+    for _ in 0..4u64 { code(mut p,"
+        ld a,[de]
+        ld c,[hl]
+        ld [hl+],a
+        ld a,c
+        ld [de],a
+        inc e
+    ") }
+    p.op([0x2C,0x2C])
+    p.jump("rocket_priority.next")
 }
 
 /// B and D = the pose he's to show, low and high. With both hands free they go to the haft.

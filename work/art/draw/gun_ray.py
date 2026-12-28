@@ -289,17 +289,23 @@ def needle(level, flash):
             for k in range(6):
                 pic[8+s*(k+1)][21-k:24-k] = 'aca'
     elif level == 6:
-        # A broad gold spearhead in front of the two barbs.
-        for x in range(22,32):
-            for y in range(16):
-                r = abs(y-8)
-                if r <= (31-x)*2//3:
-                    pic[y][x] = 'b' if r and r == (31-x)*2//3 else 'c'
+        # Leave air on both sides of the shaft, even at full flash.
+        for y in range(16):
+            r = abs(y-8)
+            pic[y][15:] = '.'*17
+            if r <= 2:
+                pic[y][15:25] = ('a' if r==2 else 'b' if r else 'c')*10
+            if 1 <= r <= 7:
+                x = 21-r
+                pic[y][x:x+4] = 'abca' if r < 7 else 'ba..'
+            if r <= 6:
+                w = 9-r
+                pic[y][23:23+w] = 'b' + ('c' if flash or r < 3 else 'b')*(w-2) + 'a'
     if flash:
         for y in range(6):
             pic[y][:8] = ['c' if c=='b' else c for c in pic[y][:8]]
         for y in range(3,14):
-            x = 23
+            x = 25 if level == 6 else 23
             w = 3 if y==8 else 1 if abs(y-8)<3 else 0
             pic[y][x-w:x+w+1] = ('3' if level<=2 else 'c')*(2*w+1)
     return pic

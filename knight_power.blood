@@ -2557,7 +2557,8 @@ priv fn keen(mut p: pepper.sm83.Asm) {
         p.ret_if(.C)
         p.op([0xB9])
         p.ret_if(.NC)
-        p.set("pw_damage",255)
+        // Same finish as the ordinary Cap, even when the blow is reduced.
+        p.set("m_hits",1)
         p.jump("pw_yes")
     }
     p.cp(pepper.knight_weapons.SPARK_EMBER)

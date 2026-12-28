@@ -1871,6 +1871,7 @@ fn marks(mut p: pepper.sm83.Asm) {
     // In a crowd the cuts come behind the creatures. `arm_count` is the last picture's, so let two cuts yield too:
     // their four sprites can hide a new arrival behind the stroke before the crowd gets its turn.
     p.label("draw_marks")
+    pepper.knight_hammer.ram(mut p)
     p.load("sewn")
     p.test_a()
     p.addr(0xC4,"sew_front",0)
@@ -2660,8 +2661,22 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
-/// The fire's floor, out of the fight's bank, which is full.
+/// The fire's floor and what a cold night does to a blow, out of the fight's bank, which is full.
 pub fn floor(mut p: pepper.sm83.Asm) {
+    // Normal fights fit in a byte. On colder nights tough creatures reach 255, so C, a blow to one, loses an eighth for each.
+    p.label("cold_blow")
+    p.load("k_traits")
+    p.and(pepper.knight.ALIVE | pepper.knight.HEAVY)
+    p.cp(pepper.knight.ALIVE | pepper.knight.HEAVY)
+    p.ret_if(.NZ)
+    p.load("run_night")
+    p.op([0x47])
+    p.op([0x79, 0x0F, 0x0F, 0x0F, 0xE6, 31, 0x57, 0x79])
+    p.label("cold_eighth")
+    p.op([0x92, 0x05])
+    p.jump_if(.NZ, "cold_eighth")
+    p.op([0x4F])
+    p.ret()
     // Draws what burns on the floor after everything else, so a full line drops a flame and never a creature.
     p.label("match_floor")
     p.load("blade")

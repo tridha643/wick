@@ -1,5 +1,5 @@
 """The Dawn Bow on the joined ROM: how it's earned, what it does and what it leaves alone. ./py bow.py [names]"""
-import proofs
+import itertools, proofs
 from proofs import *
 T=proofs.T; T.clear()
 BOW=16; WOKEN=0x80
@@ -282,8 +282,8 @@ def duel(area):
     g=G(boot=150); g.crossing(area); g.walk(node_of(g,BOSS)); g.w('layout',1); g.step(20); g.put(0,WEAPON,g.r('px'),g.r('py'),BOW); g.q.append((0xDD02,1)); g.step(3); g.press('select',n=2); g.step(4); eq(g.r('ember'),BOW)
     if area==3:
         # Replay the Drain's hardware timer samples from f1f3195. A few cycles change its attack
-        # order and this archer can miss the 70 s limit on either ROM. Keep the same fight and limit.
-        samples=iter(bytes.fromhex(
+        # order and so how long this archer takes. Keep the same fight.
+        samples=itertools.cycle(bytes.fromhex(
             "dd9001968596800c812a71bfdea66cdfe04d4e1212333355567b7ba1a2dbdce8e8242530314a4a69"
             "6a8e8fb3b4d8d9fdfe24255bef7d10a235c75aec7f12a436c95bee8214a739cb5df08216a83acd5ff2"))
         mixed=SYM['random']+12
@@ -291,7 +291,7 @@ def duel(area):
         g.p.hook_register(BANK['random'],mixed,lambda _:setattr(g.p.register_file,'A',next(samples)),None)
     g.hold('right' if g.r('px')<100 else 'left'); n=0; low=0; air=None
     while g.r('boss_phase')!=2 and n<200: g.w('inv',99); g.step(1); n+=1
-    for f in range(60*70):
+    for f in range(60*(120 if area==3 else 70)):  # A level I bow against the Drain's far bigger health.
         parts=[[g.p.memory[0xC4C0+i*8+j] for j in range(5)] for i in range(8)]; x=g.r('px'); y=g.r('py'); mid=lambda p:p[1]+p[3]//2-8
         t=min([p for p in parts if p[0]&2 and p[3]] or [p for p in parts if p[3]] or [[0,128,y,8,8]],key=lambda p:abs(mid(p)-x)); d=mid(t)-x; keys=['b']
         if abs(d)>60 or g.r('dir')!=(d<0) and abs(d)>6: keys.append('right' if d>0 else 'left')

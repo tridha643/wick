@@ -220,13 +220,13 @@ const MOST_LEVEL: u8 = 7
 /// `area` 0 to 5, `night` 0 to 3. `level` is a weapon's that's found there: one better than `rx_sharpen` leaves him with. His
 /// grow a little faster than the creatures' health, so an area on they still die in fewer blows if he looks after them.
 priv fn hardship(area: u64, night: u64) -> Hardship {
-    let health: [u8; 6] = [4, 4, 6, 7, 9, 12]
+    let health: [u8; 6] = [4, 4, 8, 9, 12, 16]
     let level: [u8; 6] = [1, 1, 3, 3, 5, 6]
     let pain: [[u8; 6]; 4] = [[1, 1, 1, 1, 1, 2], [1, 1, 1, 1, 2, 2], [1, 1, 2, 2, 2, 2], [1, 2, 2, 2, 2, 3]]
     let better: [u8; 4] = [0, 1, 1, 2]
     let heal: [u8; 4] = [3, 4, 4, 5]
     Hardship {
-        health: health[area] + 2 * night.to_u8(),
+        health: health[area] + 3 * night.to_u8(),
         pain: pain[night][area],
         level: std.num.min(MOST_LEVEL, level[area] + better[night]),
         heal: heal[night],
@@ -245,10 +245,10 @@ struct Graph {
 
 priv fn graphs() -> [Graph; 5] {
     [
-        Graph { path: "entrance fight fight fork ambush shrine lamp boss rest", treasure: 0, trial: NOTHING, boss_weapon: pepper.knight_weapons.WHIP, target: 240 },
-        Graph { path: "entrance fight climb fork ambush shrine fight lamp boss rest", treasure: DASH, trial: WINGS, boss_weapon: pepper.knight_weapons.HAMMER, target: 300 },
-        Graph { path: "entrance fight drop fork ambush shrine fight lamp boss rest", treasure: DASH, trial: CLING, boss_weapon: pepper.knight_weapons.JET_EMBER, target: 300 },
-        Graph { path: "entrance fight fight fork ambush shrine fight ambush lamp boss rest", treasure: CLING, trial: WINGS, boss_weapon: pepper.knight_weapons.MOTHS, target: 330 },
+        Graph { path: "entrance fight fight fork ambush shrine lamp boss rest", treasure: 0, trial: NOTHING, boss_weapon: pepper.knight_weapons.WHIP, target: 300 },
+        Graph { path: "entrance fight climb fork ambush shrine fight lamp boss rest", treasure: DASH, trial: WINGS, boss_weapon: pepper.knight_weapons.HAMMER, target: 390 },
+        Graph { path: "entrance fight drop fork ambush shrine fight lamp boss rest", treasure: DASH, trial: CLING, boss_weapon: pepper.knight_weapons.JET_EMBER, target: 390 },
+        Graph { path: "entrance fight fight fork ambush shrine fight ambush lamp boss rest", treasure: CLING, trial: WINGS, boss_weapon: pepper.knight_weapons.MOTHS, target: 420 },
         Graph { path: "entrance chase fight ambush chase lamp boss", treasure: FLARE, trial: NOTHING, boss_weapon: pepper.knight_weapons.CAP, target: 0 },
     ]
 }

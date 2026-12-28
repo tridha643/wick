@@ -76,7 +76,7 @@ def start(boss, weapon, seed):
     g.step(3)
     assert m[SYM["boss_phase"]] == 2
     assert g.r("blade") == gear[weapon] and g.r("w_damage") == [2, 1, 2][gear[weapon]] * (3 + levels[boss])
-    assert g.r("ember") == 8 and g.r("e_damage") == 2 * (3 + levels[boss])
+    assert g.r("ember") == 8 and g.r("e_damage") == 3 * (3 + levels[boss])
     assert all(g.r("run_oils", i) == 255 for i in range(3))
     g.p.hook_deregister(BANK["equip"], SYM["equip"])
     g.p.hook_deregister(0, SYM["after_vblank"])

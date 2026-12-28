@@ -6,7 +6,7 @@ pub const BOSS: u8 = 7
 pub const ART: u8 = pepper.knight_boss_art.SHADE
 pub const HALL: str = "the shadow hall"
 const FLOOR: u8 = 160
-const HITS: [u8; 3] = [126, 111, 113]
+const HITS: [u8; 3] = [190, 174, 170]
 
 pub fn room() -> pepper.knight_rooms.Room {
     pepper.knight_rooms.Room { name: HALL, area: 2, map_x: 0, map_y: 0, left: "", right: "", up: "", down: "",
@@ -341,7 +341,9 @@ priv fn brain(mut p: pepper.sm83.Asm) {
             ld [sh_pose],a
             clr bg_left
             ret
-        sh_think:
+        sh_think:")
+    pepper.knight_bosses.rally(mut p)
+    pepper.knight_run.code(mut p, "
             call sh_act
             call sh_wall
             call sh_bits
@@ -873,6 +875,12 @@ priv fn contact(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("sh_hit")
+    // Shots lose half their force against the Shade, rounded up.
+    p.op([0x7B, 0xB7])
+    p.when(.NZ) { p =>
+        p.op([0xCB, 0x38])
+        p.when(.C) { p => p.op([0x04]) }
+    }
     pepper.knight_rig.breaks(mut p, { p => p.jump("sh_break") })
     p.op([0xCB, 0x49])
     p.when(.NZ) { p =>
@@ -928,7 +936,7 @@ priv fn contact(mut p: pepper.sm83.Asm) {
     p.op([0x06, 0])
     p.ret()
     p.label("sh_break")
-    p.set("boss_broken", 150)
+    pepper.knight_bosses.guard_break(mut p)
     p.set("sh_bare", 1)
     p.set("boss_state", 5)
     p.a(0)

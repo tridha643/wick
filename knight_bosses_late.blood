@@ -135,7 +135,7 @@ priv fn moth_move(name: str) -> Vec<pepper.knight_rig.Step> {
         if name == "dive" && i == 4 { s.hurts = 0; s.vy = -38 }
         // Two showers leave room to get back under a wing before the next dive.
         if name == "dust" && i == 14 { s.cue = 0 }
-        if s.flags & pepper.knight_rig.OPEN != 0 { s.frames = 12 }
+        if s.flags & pepper.knight_rig.OPEN != 0 { s.frames = 16 }
         if name == "hover" || name == "gust" {
             if s.vy < -58 { s.vy += 14 }
         }
@@ -206,6 +206,7 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     p.jump("moth_cues")
 
     p.label("moth_think")
+    pepper.knight_bosses.rally(mut p)
     p.call("moth_motes")
     p.load("boss_phase")
     p.cp(2)
@@ -689,7 +690,7 @@ priv fn moth_moves(mut p: pepper.sm83.Asm) {
     p.store("late_burn_ok")
     p.ret()
 
-    // In flight a blow half counts. Knocked down, or by its own burning dust, it counts whole.
+    // A blade reaches the wings. Shots lose half their force in flight.
     p.label("moth_hit")
     p.op([0xCB, 0x49])
     p.when(.NZ) { p =>
@@ -701,7 +702,7 @@ priv fn moth_moves(mut p: pepper.sm83.Asm) {
     }
     pepper.knight_rig.breaks(mut p) { p =>
         p.call("moth_drops")
-        p.set("boss_broken", pepper.knight.BREAK)
+        pepper.knight_bosses.guard_break(mut p)
         pepper.knight_rig.play(mut p, moth_rig(), "broken")
     }
     p.load("late_burn_ok")
@@ -717,7 +718,10 @@ priv fn moth_moves(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.twice(mut p)
         p.ret()
     }
-    p.op([0x04, 0xCB, 0x38])
+    p.op([0x7B, 0xB7])
+    p.ret_if(.Z)
+    p.op([0xCB, 0x38])
+    p.when(.C) { p => p.op([0x04]) }
     p.ret()
 
     // Out of the air, and nothing of it hurts any more.
@@ -1735,6 +1739,11 @@ const SENT_BACK: u8 = 10 * HIT
 
 priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
     p.label("snuf_hit")
+    // Keep the relight check off the cloak's frame budget. The first slash
+    // has already counted in fan_mask, leaving one more to earn.
+    p.load("relight")
+    p.cp(2)
+    p.when(.Z) { p => p.dec("relight") }
     p.load("snuf_end")
     p.cp(BLIND)
     p.when(.Z) { p =>
@@ -1764,7 +1773,11 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
         p.store("snuf_reach")
         p.load("rig_x_2")
         p.store("rig_spot")
-        p.set("boss_broken", pepper.knight.BREAK)
+        pepper.knight_bosses.guard_break(mut p)
+        // An echo already on its way mustn't hit him during the opening.
+        p.op([0xAF])
+        p.store("snuf_echo")
+        for i in 0..8u64 { p.store_at("throws", i * 16) }
         pepper.knight_rig.play(mut p, snuffer_rig(), "broken")
         p.jump("snuf_untouchable")
     }
@@ -1779,9 +1792,8 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.op([0x7B, 0xB7])
         p.when(.Z) { p =>
-            // A blade cuts through cloth for half, rounded up. The fallen cap and hands reward a direct hit.
-            p.op([0xCB, 0x38])
-            p.when(.C) { p => p.op([0x04]) }
+            // A blade cuts through cloth for three quarters, rounded up. The fallen cap and hands reward a direct hit.
+            p.op([0x78, 0xCB, 0x3F, 0xCB, 0x3F, 0x57, 0x78, 0x92, 0x47])
             p.jump("snuf_landed")
         }
         p.op([0x06, HIT])

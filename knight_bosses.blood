@@ -36,16 +36,42 @@ pub fn emit(mut p: pepper.sm83.Asm) {
 // ---- how much they take ----
 
 // Health, in plain hits. The engine turns a row's `hits` into quarters itself.
-// Rootwell x1, Belfry x1.5, Cistern x1.75, Mothwood x2.25, Hall x3 on Normal.
-const WORM_HITS: u64 = 184
-const BELL_HITS: u64 = 214
-const DRAIN_HITS: u64 = 312
-pub const MOTH_HITS: u64 = 106
-pub const SNUFFER_HITS: u64 = 172
+// Rootwell x1, Belfry x2, Cistern x2.25, Mothwood x3, Hall x4 on Normal.
+const WORM_HITS: u64 = 368
+const BELL_HITS: u64 = 336
+const DRAIN_HITS: u64 = 486
+pub const MOTH_HITS: u64 = 168
+pub const SNUFFER_HITS: u64 = 264
 /// What a plain hit of one is worth when it gets to a boss's `hit`: damage is in quarters.
 const WHOLE: u8 = 4
 
 // ---- what they share ----
+
+// In a boss fight two quick cuts can recover a flame before the next attack.
+pub fn rally(mut p: pepper.sm83.Asm) {
+    p.load("relight")
+    p.cp(3)
+    p.when(.Z) { p => p.dec("relight") }
+}
+
+// Breaking its guard gives one more chance to relight a lost flame with a slash.
+// As after a hit, Brittle prevents smouldering and fan_mask checks the Cap.
+pub fn guard_break(mut p: pepper.sm83.Asm) {
+    p.set("boss_broken", pepper.knight.BREAK)
+    p.load("power_ember")
+    p.hl("power_blade")
+    p.op([0xB6, 0xE6, 128])
+    p.when(.Z) { p =>
+        p.load("masks")
+        p.cp_var("masks_max")
+        p.when(.C) { p =>
+            p.set("relight", 1)
+            p.load("smoulder")
+            p.cp(pepper.knight.BREAK)
+            p.when(.C) { p => p.set("smoulder", pepper.knight.BREAK) }
+        }
+    }
+}
 
 // In `boss_ram` of each: the last attack, and how many since the last opening.
 const LAST: u64 = 0
@@ -461,7 +487,7 @@ priv fn worm(mut p: pepper.sm83.Asm) {
     p.set("rig_wince", 8)
     pepper.knight_rig.breaks(mut p) { p =>
         p.set("boss_state", W_CLASHED)
-        p.set("boss_broken", pepper.knight.BREAK)
+        guard_break(mut p)
         pepper.knight_rig.play(mut p, r, "broken")
     }
     p.load("part_hit")
@@ -744,14 +770,14 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, hurts: LIP, cue: C_LANDS })
     slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN - 7, ay: 1, flags: pepper.knight_rig.REACH })
     slam.push(pepper.knight_rig.Step { pose: CALM, frames: 14, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH })
-    for s in bell_tips(84, 96, pepper.knight_rig.OPEN) { slam.push(s.clone()) }
+    for s in bell_tips(104, 116, pepper.knight_rig.OPEN) { slam.push(s.clone()) }
     pepper.knight_rig.move_table(mut p, r, "slam", slam)
     pepper.knight_rig.move_table(mut p, r, "call", [
         bell_still(RING, 9, C_CALLS), bell_still(RING_BACK, 9, 0), bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0),
         bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0), bell_still(GLARE, 14, C_FLIES), bell_still(CALM, 30, 0),
     ])
     let clashed: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: HIT, frames: 10, vy: AWAY, ay: 2, flags: pepper.knight_rig.REACH, cue: C_TOLLS }]
-    for s in bell_tips(72, 72, 0) { clashed.push(s.clone()) }
+    for s in bell_tips(72, 72, pepper.knight_rig.OPEN) { clashed.push(s.clone()) }
     pepper.knight_rig.move_table(mut p, r, "clashed", clashed)
     let broken: Vec<pepper.knight_rig.Step> = [pepper.knight_rig.Step { pose: HIT, frames: 12, vy: AWAY, ay: 2, flags: pepper.knight_rig.REACH, soft: CLAPPER, cue: C_TOLLS }]
     for s in bell_tips(pepper.knight.BREAK - 26, pepper.knight.BREAK - 26, 0) { broken.push(s.clone()) }
@@ -787,6 +813,7 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.jump("bell_cue")
 
     p.label("bell_think")
+    rally(mut p)
     p.call("bell_swung")
     p.call("bell_rig")
     p.load("boss_reply")
@@ -928,19 +955,10 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     pepper.knight_rig.play(mut p, r, "slam")
     p.ret()
 
-    // Two flies about are enough: then it swings.
+    // The bell has tiles and frame time for three creatures. Both flies must fit.
     p.label("bell_go_${B_CALLS}")
-    p.op([0x21, 0x00, 0xC4, 0x01, 0, 12])
-    p.label("bell_count")
-    p.load_at("boss_ram", B_FLY)
-    p.op([0xB7])
-    p.when(.NZ) { p =>
-        p.op([0xBE])
-        p.when(.Z) { p => p.op([0x0C]) }
-    }
-    p.op([0x7D, 0xC6, 16, 0x6F, 0x05])
-    p.jump_if(.NZ, "bell_count")
-    p.op([0x79, 0xFE, 2])
+    pepper.knight.call_far(mut p, "count_living")
+    p.cp(2)
     p.jump_if(.NC, "bell_go_${B_SWINGS}")
     p.a(B_CALLS)
     p.call("bell_note")
@@ -1071,7 +1089,7 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     }
     pepper.knight_rig.breaks(mut p) { p =>
         p.call("bell_felled")
-        p.set("boss_broken", pepper.knight.BREAK)
+        guard_break(mut p)
         pepper.knight_rig.play(mut p, r, "broken")
     }
     p.load("part_hit")
@@ -1186,7 +1204,7 @@ priv fn bell(mut p: pepper.sm83.Asm) {
 //
 // Something lives behind the grate of a great pipe, with two long arms. One arm scrapes along the floor through the whole room: over
 // it, through it with a roll, or a slash that stops it dead. The other hangs a fist over the candle and drops it. That hand
-// sticks, and hurt enough it drags the head out, which takes double. Or it breathes in, and everything slides towards its mouth.
+// sticks, and hurt enough it drags the head out, which takes four times the blow. Or it breathes in, and everything slides towards its mouth.
 // Below half health the black water rises, and only the ledges are dry.
 
 const DRAIN_FLOOR: u8 = 160
@@ -1202,7 +1220,7 @@ const LEAVES: u8 = 14
 const HAND_MIN: u8 = 24
 const HAND_MAX: u8 = 232
 /// What the stuck hand takes before the head comes out.
-const YIELDS: u8 = 4 * WHOLE
+const YIELDS: u8 = 3 * WHOLE
 
 // Its poses: the art's, then our own. A hand in these counts from `rig_spot`, which the brain moves along.
 const DP_WATCH: u64 = 0
@@ -1379,6 +1397,7 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("drain_think")
+    rally(mut p)
     p.load_at("boss_ram", D_PLACED)
     p.test_a()
     p.when(.Z) { p =>
@@ -1715,7 +1734,7 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     p.jump("burst")
 
     // A slash into the scraping arm throws it back, and it lies there. The stuck hand can only take so much before the rest of
-    // it is pulled out. Out there blows count double.
+    // it is pulled out. Its exposed head takes four times the blow.
     p.label("drain_hit")
     p.op([0xCB, 0x49])
     p.when(.NZ) { p =>
@@ -1734,19 +1753,25 @@ priv fn drain(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.play(mut p, r, "limp_shallow")
         p.ret()
     }
-    pepper.knight_rig.breaks(mut p) { p =>
+    p.op([0xCB, 0x51])
+    p.when(.NZ) { p =>
         p.call("drain_pulled")
-        p.set("boss_broken", pepper.knight.BREAK)
+        guard_break(mut p)
         pepper.knight_rig.play(mut p, r, "broken")
+        p.ret()
     }
     p.load("boss_state")
     p.cp(DS_STUNNED)
     p.when(.Z) { p =>
         pepper.knight_rig.twice(mut p)
+        pepper.knight_rig.twice(mut p)
         p.ret()
     }
+    // A limp arm or standing against the pull earns double.
+    p.cp(DS_CLASHED)
+    p.when(.NZ) { p => p.cp(DS_INHALES) }
+    p.when(.Z) { p => pepper.knight_rig.twice(mut p); p.ret() }
     // Only a blow to the stuck hand pulls it loose.
-    p.load("boss_state")
     p.cp(DS_SLAMS)
     p.ret_if(.NZ)
     p.load("rig_hurts")
@@ -1758,6 +1783,7 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     p.load_at("boss_ram", D_TAKEN)
     p.op([0x80])
     p.store_at("boss_ram", D_TAKEN)
+    p.when(.C) { p => p.a(YIELDS) }
     p.cp(YIELDS)
     p.ret_if(.C)
     p.call("drain_pulled")

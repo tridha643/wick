@@ -546,6 +546,12 @@ pub fn data(mut p: pepper.sm83.Asm) {
     for w in 0..art.len() {
         let px=pepper.art.pixels(art[w])
         assert px.len()==512
+        // Fishhook VI: daylight under both barbs in the hand only.
+        if w==3*7+5 {
+            for y in 7..11u64 { px.items.set(y*16+3,0) }
+            for x in 6..10u64 { px.items.set(11*16+x,0) }
+            for y in 15..18u64 { px.items.set(y*16+6,0); px.items.set(y*16+7,0) }
+        }
         for angle in 0..8u64 {
             let n=if angle==0 { 128u64 } else { 64u64 }
             space(mut p,n)
