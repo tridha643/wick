@@ -297,7 +297,7 @@ const BOOK: [(str,str,u8);30] = [
     ("DANCE","RSGR",50), ("BOWLING","II",40), ("CURTAIN CALL","????F",100),
     ("PIN","RSSS",50), ("TWIN NEEDLES","SSSSSU",50), ("MATCH SPEAR","SSRS",50),
     ("SCISSORS","RSS",50), ("FISHHOOK","SUG",50), ("THORN WHIP","SUD",50),
-    ("BELL HAMMER","LS",50), ("SNUFFER'S CAP","SSD",50),
+    ("ROCKET HAMMER","LS",50), ("SNUFFER'S CAP","SSD",50),
     ("SKEWER","",30), ("WILDFIRE","",50), ("LEAPFROG","",20), ("PARTING SHOT","",30),
     ("STRIKE","",40), ("ALLEY OOP","",50),
     ("WAX FISTS","SSUD",50),
@@ -1060,6 +1060,10 @@ priv fn fight(mut p: pepper.sm83.Asm) {
     p.jump("pw_win")
 
     p.label("pw_launch")
+    // The rocket carries just one target and probes the ceiling itself.
+    p.load("blade")
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.ret_if(.Z)
     p.load("pw_target")
     p.cp(192)
     p.ret_if(.NC)
@@ -1653,6 +1657,7 @@ priv fn sprites(word: str) -> u64 { (word_width(word)+6)/8 }
 /// A line of the screen holds ten sprites. A NEW name of more than five goes on two rows, cut where the wider one is
 /// narrowest and both fit the nine sprites a pop has. "" and the whole word when it stays on one.
 priv fn halves(n: u64, word: str) -> (str,str) {
+    if word=="NEW ROCKET HAMMER" { return ("NEW ROCKET","HAMMER") }
     if word=="NO GLOW SLASH!" { return ("NO GLOW","SLASH!") }
     let best = (word_width(word)+7)/8
     let (upper,lower) = ("",word.clone())
@@ -2155,32 +2160,28 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.cp(16)
     p.when(.NC) { p => p.a(16) }
     p.op([0x47])
-    p.load("py")
-    p.sub_var("cam_y")
-    p.op([0x90])
-    p.when(.C) { p => p.a(0) }
+    pepper.knight.call_far(mut p,"rocket_words")
     p.op([0x4F])
     p.load("pw_split")
     p.test_a()
     p.when_else(.Z,{ p =>
         p.op([0x79])
         p.sub(34)
-        p.when(.C) { p => p.a(0) }
+        p.when(.C) { p => p.op([0xAF]) }
         p.add(16)
-        p.op([0x4F])
-        p.load("pw_wide")
     },{ p =>
         // Two rows over his flame, or under his feet where there's no room.
         p.op([0x79])
         p.cp(34)
         p.when_else(.C,{ p => p.add(18+16) },{ p =>
             p.sub(50)
-            p.when(.C) { p => p.a(0) }
+            p.when(.C) { p => p.op([0xAF]) }
             p.add(16)
         })
-        p.op([0xC6,8,0x4F])
-        p.load("pw_wide")
+        p.add(8)
     })
+    p.op([0x4F])
+    p.load("pw_wide")
 
     // A sprites from tile E on, around his middle, at height C.
     p.label("pw_row")
@@ -2390,11 +2391,12 @@ priv fn notices(mut p: pepper.sm83.Asm) {
         p.load("pw_follow")
         p.cp(2)
         p.when(.NC) { p =>
+            pepper.knight.call_far(mut p,"rocket_tip")
             p.op([0xF0,0x44])
             p.cp(104)
             p.ret_if(.NC)
             p.load("oam_i")
-            p.cp(64)
+            p.cp(pepper.knight_pages.TIP_ROOM)
             p.ret_if(.NC)
             p.load("pw_badge")
             p.cp(128+pepper.knight_pages.LOOK)
@@ -2450,6 +2452,24 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.op([0x71,0x2C,0x70,0x2C,0x22,0x73,0x2C,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x04,0x3C,0x3C,0xBA])
     p.jump_if(.C,"pw_oam")
     p.ret()
+    p.label("pw_signs")
+    for room in pepper.knight_rooms.slice() {
+        let first = 32u64
+        let last = 0u64
+        for line in pepper.knight_rooms.CARVINGS {
+            if line.0!=room.name { continue }
+            first = std.num.min(first,line.2)
+            last = std.num.max(last,line.2)
+        }
+        // If the camera can scroll past the space above the sign, use
+        // the clear row below it instead.
+        let scroll = (room.picture_rows()-pepper.knight_rooms.VIEW_ROWS)*16
+        let clear_y = if first*8>=scroll+16 { first*8-12 } else { (last+2)*8 }
+        for row in 0..32u64 {
+            let y = if row+1>=first && row<=last+1 { clear_y } else { row*8 }
+            p.op([y.to_u8()])
+        }
+    }
     p.align_page()
     p.label("pw_pairs")
     for n in 0..186u64 {
@@ -2484,24 +2504,6 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     // 250: the wax fists. 252: the bow.
     p.op(pepper.knight_fists.icon())
     p.op(pepper.knight_bow.small_icon())
-    p.label("pw_signs")
-    for room in pepper.knight_rooms.slice() {
-        let first = 32u64
-        let last = 0u64
-        for line in pepper.knight_rooms.CARVINGS {
-            if line.0!=room.name { continue }
-            first = std.num.min(first,line.2)
-            last = std.num.max(last,line.2)
-        }
-        // If the camera can scroll past the space above the sign, use
-        // the clear row below it instead.
-        let scroll = (room.picture_rows()-pepper.knight_rooms.VIEW_ROWS)*16
-        let clear_y = if first*8>=scroll+16 { first*8-12 } else { (last+2)*8 }
-        for row in 0..32u64 {
-            let y = if row+1>=first && row<=last+1 { clear_y } else { row*8 }
-            p.op([y.to_u8()])
-        }
-    }
 }
 const FISTS_ICON: u8 = 25
 const BOW_ICON: u8 = 26

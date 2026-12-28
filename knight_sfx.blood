@@ -57,7 +57,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     // One hit per swing. Subsequent contacts this frame give its noise a second accent.
     let weapons = [
         "cut", "spear", "twins", "shot", "scatter", "scissors", "hook", "whip",
-        "hammer", "cap", "gob", "needle", "mines", "halo", "jet", "swarm", "bow", "sun",
+        "rocket", "cap", "gob", "needle", "mines", "halo", "jet", "swarm", "bow", "sun",
         "hammer", // the wax fists
     ]
     p.label("fx_crit")
@@ -751,6 +751,7 @@ priv fn scripts(mut p: pepper.sm83.Asm) {
     ], [(1, 0x91, 0x13), (1, 0x51, 0x56), (1, 8, 0x34), (1, 0x61, 0x24), (TAIL + 4, 0x31, 0x45)])
 
     // Bell hammer: the head drops, the clapper catches up a frame later.
+    pepper.knight_hammer.sound(mut p)
     effect(mut p, "hammer", 2, [
         (2, 2, 0x5A, 196), (3, 2, 0x6A, 147), (3, 1, 0x81, 98), (2, 1, 8, 98),
     ], [(2, 0x42, 0x54), (3, 0x62, 0x56), (3, 0x72, 0x63), (2, 8, 0x63)])

@@ -254,15 +254,16 @@ def out_of_a_dash_too():
 @proof
 def a_word_shows_whole_or_not_at_all():
     for word in ('FLUNG','BLAZING'):
-        g=armed(x=40); six(g,240); shown=[]; now=[]; g.p.hook_register(BANK['pw_oam'],SYM['pw_oam'],lambda _:now.append(1) if g.r('power_pop')==3 and not now else None,None); g.hold('b'); after=0; late=[]
+        g=armed(x=40); six(g,240); shown=[]; now=[]; g.p.hook_register(BANK['pw_oam'],SYM['pw_oam'],lambda _:now.append(1) if g.r('power_pop')==3 and not now else None,None); g.hold('b'); after=0; late=[]; up=[]
         for f in range(240):
-            if f%60==0: late.append(0); [g.w(k,v) for k,v in dict(power_pop=3,pw_badge=100,pw_life=50,pw_wide=len(word),pw_follow=1,pw_front=0,pw_x=40,pw_y=140).items()]
+            if f%60==0: late.append(0); up.append(0); [g.w(k,v) for k,v in dict(power_pop=3,pw_badge=100,pw_life=50,pw_wide=len(word),pw_follow=1,pw_front=0,pw_x=40,pw_y=140).items()]
             now.clear(); n=len(word); g.step(1)
+            up[-1]+=g.r('power_pop')==3
             if now:
                 late[-1]+=1; at=g.r('pw_at')//4; oam=[[g.p.memory[0xC000+i*4+k] for k in range(4)] for i in range(40)]
                 for i in range(at,at+g.r('pw_wide')):
                     for y in range(oam[i][0],oam[i][0]+16): assert sum(o[0]<=y<o[0]+16 for o in oam[:i])<10,(word,f,i-at)
-        print('   frames shown of each',word,late); assert min(late)>=12,late
+        print('   frames shown of each',word,late); assert all(n>=min(12,u) for n,u in zip(late,up)),(late,up)  # A number that pops up takes its place.
 @proof
 def no_frame_is_late():
     "the game's own count goes on by one a frame, whatever flies"

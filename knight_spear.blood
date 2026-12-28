@@ -2876,8 +2876,9 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
 
         ; ---- PHASE 2: ULTRA-FAST ~1.4-SCANLINE GDMA VBLANK BLITTER ----
         spear_vblank:
+            ; It takes up to four lines, and the Scatter's fire may have gone first.
             ld a,[0xFF44]
-            cp 151
+            cp 150
             ret nc
             ; Read old dirty band (0 = clean, 1..32 = old_top + 1)
             call vb_get_top

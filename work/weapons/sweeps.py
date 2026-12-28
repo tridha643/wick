@@ -56,7 +56,7 @@ def distance():
                     assert strikes,(blade,d,case,press)
                     hits = [r for r in strikes if r['hit_on']]
                     assert hits and not hits[-1]['dash_time'] and hits[-1]['cut']==3,(blade,d,case,press,hits)
-                    if blade==HAMMER: eq(len(hits),1)
+                    if blade==HAMMER: eq(hits,[r for r in strikes if r["cut"]<=3],"live through the ride and landing")
                     if case.startswith('air'): assert all(not r['ground'] for r in hits)
                 g.p.stop(save=False)
     print('   identical position and clock every frame, including walls, drops, early release and late presses')
@@ -90,7 +90,7 @@ def contacts():
             start=[g.a(j,'x') for j in range(3)]
             play(g,tap(d,frames=23))
             damage=[240-g.a(j,'hits') for j in range(3)]
-            eq(damage,{WHIP:[24,12,24],HAMMER:[16,16,16],CAP:[12,12,12]}[blade],(blade,d,start))
+            eq(damage,{WHIP:[24,12,24],HAMMER:[32,32,16],CAP:[12,12,12]}[blade],(blade,d,start))
             eq(g.a(2,'x'),start[2],(blade,'heavy'))
             # The hammer and Spark are medium. After the same 42 px dash they coast two pixels farther.
             end = 105 if blade==HAMMER else 103
@@ -98,7 +98,7 @@ def contacts():
             if blade==HAMMER:
                 assert min(g.a(j,'open') for j in range(3))>20
                 play(g,[('a',),()]*15)
-                assert g.a(0,'hits')<=240-16-32
+                assert g.a(0,'hits')<=240-damage[0]-32
             g=yard(blade,d,wall=True)
             g.put(0,CRAWLER,ledge.side(112,d),176,24,1-d)
             play(g,tap(d))

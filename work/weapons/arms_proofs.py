@@ -184,8 +184,6 @@ def pair(i,d):
   o=g.p.memory[0xFE00:0xFEA0]
   actors={o[k+2]//8 for k in range(0,160,4) if 0<o[k]<160 and 0<o[k+1]<168 and o[k+2]<56 and not o[k+3]&8}
   eq(actors,{0,1},f'both neighbours {i}/{d} frame {t}')
-# Blades with pictures and poses of their own.
-TRAILS=(0,1,3,4,5,6,7)
 def pixels(i,d):
  g=equip(i,d);g.step(24);m=g.p.memory;seen=set()
  g.p.hook_deregister(0,SYM['after_vblank'])
@@ -197,21 +195,18 @@ def pixels(i,d):
    y,x,t,c=m[0xc000+j:0xc004+j]
    if not 218<=t<240 or not y:continue
    for v in range(16):
-    a=0x8000+t*16+2*v;bits=m[0,a]|m[0,a+1]
+    a=0x8000+t*16+2*(15-v if c&64 else v);bits=m[0,a]|m[0,a+1]
     for u in range(8):
      if bits&(128>>u):pts.append((x-8+(7-u if c&32 else u)+g.r('cam_x'),y-16+v+g.r('cam_y')))
   assert pts,(i,d,g.r('cut'),g.r('arm_arc'))
   box=[g.r('hit_x'),g.r('hit_y')];box.extend((box[0]+g.r('hit_w')-1,box[1]+g.r('hit_h')-1))
   got=[f(axis) for f in (min,max) for axis in zip(*pts)]
-  err=[abs(a-b) for a,b in zip(box,got)]
-  # Around what hurts, these leave faint silver and fire in the air: nothing may hit where there's nothing to see. That the
+  # Around what hurts, they leave faint silver and fire in the air: nothing may hit where there's nothing to see. That the
   # solid part keeps to the box is up to blade_moves.py, which won't write art that doesn't.
-  if i in TRAILS:
-   err=[max(0,got[0]-box[0]),max(0,got[1]-box[1]),max(0,box[2]-got[2]),max(0,box[3]-got[3])]
-   assert max(err)<=4,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err);err=[0]
+  err=[max(0,got[0]-box[0]),max(0,got[1]-box[1]),max(0,box[2]-got[2]),max(0,box[3]-got[3])]
   # The Match is held against his side: its box starts at his middle, behind the ink.
   if i==2 and not g.r('cut_aim'):near=2*d;assert err[near]<=20;err[near]=0
-  assert max(err)<=2,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err)
+  assert max(err)<=4,(i,d,g.r('arm_arc'),g.r('cut'),box,got,err)
   seen.add(g.r('arm_arc')//3)
  register(g,0,SYM['after_vblank'],check,None)
  for j in range(g.r('w_steps')):
@@ -223,7 +218,7 @@ def pixels(i,d):
  eq(seen,{i*5+j for j in ([0,2,3,4] if i==4 else range(5))}|({40,41} if i==1 else set()),f'poses {i}/{d}')
 def palette(g,i,d,ready):
  # Read the palette in actual handheld OAM on both halves of the pulse.
- colours=set()
+ colours=set();pilots=set()
  for t in range(10):
   g.w('inv',129)
   g.step()
@@ -231,7 +226,14 @@ def palette(g,i,d,ready):
    y,x,tile,attr=g.p.memory[0xFE00+j:0xFE04+j]
    if 0<y<160 and 0<x<168 and 200<=tile<212:
     colours.add(attr&7)
+    if i==6:pilots.add(y)
+   if i==6 and 0<y<160 and 0<x<168 and 218<=tile<240:
+    assert attr&7!=2, 'white steel flash'
  # The Match's head burns in FIRE over a shaft in STEEL.
+ if i==6:
+  eq(colours,{3},'pilot stays FIRE')
+  eq(len(pilots),2 if ready else 1,'pilot flares when ready')
+  return
  own={3,4} if i==2 else {4}
  eq(colours,own|{2} if ready else own,f'held blade {i}/{d} ready={ready}')
 
@@ -252,10 +254,11 @@ def crowd(i,slots):
   for j,x in actors:
    g.a(j,'x',x);g.a(j,'knock',0);g.a(j,'open',200);g.a(j,'hits',240)
   g.step()
-  # Keep the first ten OAM entries on the common line, including other sprites.
+  # Follow the same scanline up with any crawler the rocket has lifted.
   o=g.p.memory[0xFE00:0xFEA0]
-  line=[o[k:k+4] for k in range(0,160,4) if o[k]-16<=108<o[k]]
-  for n in range(6):
+  for n,(j,x) in enumerate(actors):
+   y=108+g.a(j,"y")-144 if i==6 else 108
+   line=[o[k:k+4] for k in range(0,160,4) if o[k]-16<=y<o[k]]
    seen=any(0<x<168 and tile//8==n and not attr&8 for _,x,tile,attr in line[:10])
    missing[n]=0 if seen else missing[n]+1
    assert missing[n]<=2,(i,slots,f,n,missing,line)

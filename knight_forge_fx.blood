@@ -59,7 +59,7 @@ const WAVE: str = """
 
 // A pillar is one full sprite across. Keep the wide stone foot, column
 // and two lengths of tapered tip in separate, adjoining 16-line bands.
-const QUAKE: str = """
+pub const QUAKE: str = """
 .123321. ..1221.. ...11... ........ ........
 .123321. ..12321. ...12... ........ ...11...
 .123321. .123321. ..121... ........ ..1221..

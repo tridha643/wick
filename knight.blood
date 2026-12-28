@@ -3560,6 +3560,9 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
 
     // Bouncing off something below. It gives back the dash and the jumps in the air.
     p.label("pogo_actor")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.ret_if(.Z)
     p.load("k_traits")
     p.and(ALIVE)
     p.jump_if(.Z, "pogo_only")
@@ -5126,6 +5129,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
 
     // A move he asked for after a slash that still waits takes its place. A roll always does.
     p.label("drop_cut")
+    pepper.knight_hammer.cancel(mut p)
     p.load("cut_old")
     p.test_a()
     p.ret_if(.Z)
@@ -5506,8 +5510,12 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.when(.NZ) { p => call_far(mut p, "spear_tick") }
     }
     p.load("run_blade_level")
-    p.and(pepper.knight_forge.MOVE)
-    p.addr(0xC4, "forge_swing", 0)
+    p.cp(7)
+    p.when(.NC) { p =>
+        p.and(pepper.knight_forge.MOVE)
+        p.addr(0xC4, "forge_swing", 0)
+        pepper.knight_hammer.front(mut p)
+    }
     p.call("hazards")
 
     p.label("place_boxes")
@@ -8180,7 +8188,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.load("heavy")
     p.test_a()
     p.load("w_damage")
-    p.when(.NZ) { p => p.load("w_heavy") }
+    p.when(.NZ) { p => p.load("w_heavy"); pepper.knight_hammer.slam(mut p) }
     pepper.knight_blades.damage(mut p)
     p.op([0x47])
     p.load("m_i")
@@ -9161,7 +9169,10 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.load("cut_aim")
     p.cp(AIM_DOWN)
     p.when(.Z) { p =>
+        p.load("blade")
+        p.cp(pepper.knight_weapons.HAMMER)
         p.load("part_does")
+        p.when(.Z) { p => p.a(0) }
         p.and(PART_BOUNCES)
         p.when(.NZ) { p => p.call("pogo") }
     }
@@ -11067,6 +11078,7 @@ priv fn emit_pictures(mut p: pepper.sm83.Asm) {
 /// What his hands hold, beside its tables. `arm_pose` comes here when no stroke is in view.
 priv fn emit_held(mut p: pepper.sm83.Asm) {
     p.label("draw_held")
+    pepper.knight_hammer.held(mut p)
     p.load("forge_age")
     p.cp(128)
     p.ret_if(.NC)
@@ -12718,6 +12730,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.load("cut")
     p.hl("throws_n")
     p.op([0xB6])
+    pepper.knight_hammer.dashes(mut p)
     p.when(.NZ) { p => call_far(mut p, "arm_yields") }
     p.ret()
 
@@ -14097,8 +14110,10 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_forge_fx.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_forge_guns.data(mut p)
+    pepper.knight_hammer.stash(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_smith.data(mut p)
+    pepper.knight_hammer.stash(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_gun_gatling.data(mut p)
     p.bank(next_bank(mut p))
@@ -14121,6 +14136,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_spear.data(mut p, spear_art_bank, spear_code_bank, spear_bg_lo_bank, spear_bg_hi_bank)
     p.bank(next_bank(mut p))
     pepper.knight_needles.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_hammer.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

@@ -2869,6 +2869,14 @@ fn draw_all(mut p: pepper.sm83.Asm) {
             xor a
             ld [pin_flash],a
         .df_go:
+            ; With four or more, two creatures go first, a new two each frame, or the saw would hide some of them for good.
+            ld a,[boss_phase]
+            or a
+            jp nz,halo_draw_ahead
+            ld a,[arm_count]
+            cp 4
+            ret nc
+        halo_draw_ahead:
             ld a,$WRAM_BANK
             ld [0xFF70],a
             ld a,1
@@ -2876,6 +2884,19 @@ fn draw_all(mut p: pepper.sm83.Asm) {
             ld a,1
             ld [0xFF70],a
             jp halo_draw_saws_only
+
+        ; Behind the two creatures whose turn it is, unless it's drawn already.
+        halo_draw_turn:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld a,[$HB_FRONT_DONE]
+            ld b,a
+            ld a,1
+            ld [0xFF70],a
+            ld a,[gun_left]
+            or b
+            jp z,halo_draw_ahead
+            ret
 
         halo_draw_saws_only:
             call halo_saw_pal

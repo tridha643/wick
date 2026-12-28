@@ -144,7 +144,7 @@ def pixels(i,d):
    y,x,t,c=m[0xc000+j:0xc004+j]
    if not 218<=t<240 or not y:continue
    for v in range(16):
-    a=0x8000+t*16+2*v;bits=m[0,a]|m[0,a+1]
+    a=0x8000+t*16+2*(15-v if c&64 else v);bits=m[0,a]|m[0,a+1]
     for u in range(8):
      if bits&(128>>u):
       pt=(x-8+(7-u if c&32 else u)+g.r('cam_x'),y-16+v+g.r('cam_y'))
@@ -174,7 +174,7 @@ def pixels(i,d):
  eq(seen,{i*5+j for j in range(5)}|({40,41} if i==1 else set()),f'poses {i}/{d}')
 def palette(g,i,d,ready):
  # Read the palette in actual handheld OAM on both halves of the pulse.
- colours=set()
+ colours=set();pilots=set()
  for t in range(64 if i==FISTS else 10):
   g.w('inv',129)
   g.step()
@@ -182,7 +182,14 @@ def palette(g,i,d,ready):
    y,x,tile,attr=g.p.memory[0xFE00+j:0xFE04+j]
    if 0<y<160 and 0<x<168 and 200<=tile<212:
     colours.add(attr&7)
+    if i==6:pilots.add(y)
+   if i==6 and 0<y<160 and 0<x<168 and 218<=tile<240:
+    assert attr&7!=2, 'white steel flash'
  # The Match's head burns in FIRE over a shaft in STEEL.
+ if i==6:
+  eq(colours,{3},'pilot stays FIRE')
+  eq(len(pilots),2 if ready else 1,'pilot flares when ready')
+  return
  own={3,4} if i==2 else {4}
  eq(colours,own|{2} if ready else own,f'held blade {i}/{d} ready={ready}')
 
@@ -203,10 +210,11 @@ def crowd(i,slots):
   for j,x in actors:
    g.a(j,'x',x);g.a(j,'knock',0);g.a(j,'open',200);g.a(j,'hits',240)
   g.step()
-  # Keep the first ten OAM entries on the common line, including other sprites.
+  # Follow the same scanline up with any crawler the rocket has lifted.
   o=g.p.memory[0xFE00:0xFEA0]
-  line=[o[k:k+4] for k in range(0,160,4) if o[k]-16<=108<o[k]]
-  for n in range(6):
+  for n,(j,x) in enumerate(actors):
+   y=108+g.a(j,"y")-144 if i==6 else 108
+   line=[o[k:k+4] for k in range(0,160,4) if o[k]-16<=y<o[k]]
    seen=any(0<x<168 and tile//8==n and not attr&8 for _,x,tile,attr in line[:10])
    missing[n]=0 if seen else missing[n]+1
    assert missing[n]<=2,(i,slots,f,n,missing,line)

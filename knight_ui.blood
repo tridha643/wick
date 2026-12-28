@@ -3065,6 +3065,7 @@ pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
         pepper.knight_gun_gatling.card(b.0, mut data)
         n = room_for(mut p, n, data.len())
         p.data("ui_${b.0}", data)
+        pepper.knight_hammer.page(mut p, b.0)
     }
     for s in screens() {
         let tiles = bytes(s.tiles)

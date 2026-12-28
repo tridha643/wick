@@ -1441,7 +1441,11 @@ fn ring_code(mut p: pepper.sm83.Asm) {
     let shine = 0x80 + GLOW * 8
     code(mut p, "
         ; One frame of it, frozen or not.
-        fists_ring:
+        fists_ring:")
+    p.load("fi_kind")
+    p.cp(128)
+    p.when(.NC) { p => p.load("fi_ring"); p.test_a(); p.when(.NZ) { p => pepper.knight.call_far(mut p,"rocket_step"); p.ret() } }
+    code(mut p, "
             ld a,[fi_move]
             cp $BIG
             jp nz,.steady
@@ -1802,7 +1806,12 @@ fn ring_code(mut p: pepper.sm83.Asm) {
 
         ; In the blank: this stage's tiles, and the first time the cells too. The great one's cells take a blank of
         ; their own.
-        fists_send:
+        fists_send:")
+    p.load("fi_tiles")
+    p.cp(129)
+    p.when(.NC) { p => pepper.knight.call_far(mut p,"rocket_send"); p.ret() }
+    code(mut p,"
+        fists_stage:
             ld a,[0xFF44]
             cp 149
             ret nc

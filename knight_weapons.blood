@@ -220,25 +220,6 @@ const ICON_WHIP: str = """
     221.............
     """
 
-const ICON_HAMMER: str = """
-    .....1322111....
-    ....133333321...
-    ...1333222221...
-    ...13322222221..
-    ...13322222221..
-    ...132222222221.
-    ...1222222233331
-    ....122223332221
-    ...1222333211121
-    ..13323321133121
-    .13323211133211.
-    133212211122211.
-    3321.122211111..
-    321...1111111...
-    221.............
-    11..............
-    """
-
 const ICON_CAP: str = """
     ................
     ................
@@ -11845,7 +11826,7 @@ pub fn tint(blade: u8) -> Vec<u8> {
         3 => [0u16, rgb(2, 2, 5), rgb(21, 21, 23), rgb(31, 31, 31)],
         4 => [0u16, rgb(2, 3, 5), rgb(13, 19, 22), rgb(28, 31, 31)],
         5 => [0u16, rgb(1, 4, 2), rgb(10, 21, 8), rgb(29, 31, 23)],
-        6 => [0u16, rgb(5, 3, 1), rgb(25, 18, 6), rgb(31, 29, 17)],
+        6 => [0u16, rgb(2, 2, 6), rgb(13, 17, 23), rgb(30, 31, 31)],
         _ => [0u16, rgb(4, 2, 4), rgb(26, 16, 6), rgb(31, 30, 25)],
     } {
         out.push((c & 255).to_u8())
@@ -11856,7 +11837,7 @@ pub fn tint(blade: u8) -> Vec<u8> {
 
 fn icons() -> Vec<Part> {
     let out: Vec<Part> = []
-    for text in [ICON_PIN, ICON_NEEDLES, ICON_MATCH, ICON_SCISSORS, ICON_HOOK, ICON_WHIP, ICON_HAMMER, ICON_CAP, ICON_SPARK_EMBER, ICON_SCATTER_EMBER, ICON_GOB_EMBER, ICON_NEEDLE_EMBER, pepper.knight_gun_chain.ICON, ICON_HALO_EMBER, pepper.knight_gun_gatling.ICON, ICON_MOTHS_EMBER] { out.push(part(STEEL, text, 0, 0, [(0, 0), (8, 0)])) }
+    for text in [ICON_PIN, ICON_NEEDLES, ICON_MATCH, ICON_SCISSORS, ICON_HOOK, ICON_WHIP, pepper.knight_hammer.ICON, ICON_CAP, ICON_SPARK_EMBER, ICON_SCATTER_EMBER, ICON_GOB_EMBER, ICON_NEEDLE_EMBER, pepper.knight_gun_chain.ICON, ICON_HALO_EMBER, pepper.knight_gun_gatling.ICON, ICON_MOTHS_EMBER] { out.push(part(STEEL, text, 0, 0, [(0, 0), (8, 0)])) }
     out
 }
 
@@ -12491,7 +12472,7 @@ pub fn flames() -> Vec<u8> { tiles(part(FIRE, MATCH_FLAMES, 0, 0, [(0, 0), (0, 1
 /// The Match has its flames there.
 fn marks() -> Vec<u8> {
     let all: Vec<u8> = []
-    for text in [MARK_PIN, MARK_NEEDLES, "", MARK_SCISSORS, MARK_HOOK, MARK_WHIP, MARK_HAMMER, MARK_CAP] {
+    for text in [MARK_PIN, MARK_NEEDLES, "", MARK_SCISSORS, MARK_HOOK, MARK_WHIP, pepper.knight_forge_fx.QUAKE, MARK_CAP] {
         let bytes = if text == "" { flames() } else { tiles(part(STEEL, text, 0, 0, [(0, 0), (8, 0), (16, 0), (24, 0), (32, 0)])) }
         assert bytes.len() == 160
         for b in bytes { all.push(b) }

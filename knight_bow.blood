@@ -13,6 +13,7 @@
 namespace pepper.knight_bow
 
 pub const BOW: u8 = 16
+const HALO: u8 = pepper.knight_weapons.HALO_EMBER
 /// `boss` while the thorn worm is about.
 const WORM: u8 = 2
 /// Its sounds, by weapon number: an arrow, and a sun arrow.
@@ -2566,9 +2567,9 @@ pub fn words(mut p: pepper.sm83.Asm) {
         ; pace, and tries `bow_perch` higher.
         bow_words:
             ld a,[ember]
-            cp $BOW
-            scf
-            ret nz
+            cp $BOW")
+    p.when(.NZ) { p => p.hl("rocket_word"); p.bank_of("rocket_word"); p.jump("far") }
+    code(mut p, "
             ld hl,bow_perch
             ld a,c
             sub [hl]
@@ -3058,8 +3059,11 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             ret
 
         ; After two have had their turn. In a dash he is so wide himself that one at a time has to do.
+        ; The Halo's saw goes behind those two and in front of the rest, or it would hide them both.
         bow_turns:
             ld a,[ember]
+            cp $HALO
+            jp z,saw_turn
             cp $BOW
             ret nz
             ld a,[dash_time]
@@ -3073,6 +3077,10 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             ld [draw_first],a
             ret
     ")
+    p.label("saw_turn")
+    p.hl("halo_draw_turn")
+    p.bank_of("halo_draw_turn")
+    p.jump("far")
     ring(mut p, "bow_ripple")
 }
 

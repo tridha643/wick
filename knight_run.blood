@@ -765,8 +765,9 @@ priv fn instruction(mut p: pepper.sm83.Asm, line: str, scope: str) {
         let when = index_in(CONDITIONS, first)
         if args.len() == 2 { address(mut p, 0xC2 + extra + (when * 8).to_u8(), last, scope) }
         else { address(mut p, if extra == 0 { 0xC3 } else { 0xCD }, first, scope) }
-    } else if verb == "bit" {
-        p.op([0xCB, 0x40 + ((number(first) ?? 0) * 8 + from).to_u8()])
+    } else if verb == "bit" || verb == "res" || verb == "set" {
+        let base: u8 = if verb == "bit" { 0x40 } else if verb == "res" { 0x80 } else { 0xC0 }
+        p.op([0xCB, base + ((number(first) ?? 0) * 8 + from).to_u8()])
     } else {
         assert shift < 8 && to < 8
         p.op([0xCB, (shift * 8 + to).to_u8()])

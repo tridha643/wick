@@ -1,0 +1,1764 @@
+/// The bell is a rocket nozzle. Steel faces away from the exhaust.
+namespace pepper.knight_hammer
+
+const HAMMER: u8 = pepper.knight_weapons.HAMMER
+const RIDE: u8 = pepper.knight_sweep.BELL
+/// How high the art has his hand when a blow has ended with the hammer on his shoulder: 9 up.
+const SHOULDER: u8 = 247
+/// How much higher a move's name goes to be over the hammer he carries, and how far down the view he must be for it to fit.
+const OVER_HAMMER: u8 = 26
+const NAME_FITS: u8 = 68
+/// Background tiles that no ordinary room uses, 46 of them.
+const FIRST: u64 = 82
+/// `fi_ring` is 1 while the fire waits for its blow, 2 when it's up, and this when it's to go.
+const GOING: u8 = 9
+/// It's off the wall, and next frame its colours go too.
+const GONE: u8 = 10
+/// After this many lines the rest of its cells wait a frame.
+const CROWDED: u8 = 98
+/// And after this one it doesn't even look for the first few.
+const LATE: u8 = 104
+
+fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p,text) }
+
+pub fn cancel(mut p: pepper.sm83.Asm) {
+    p.load("blade")
+    p.cp(HAMMER)
+    p.when(.Z) { p => p.set("cut",0) }
+}
+
+pub fn start(mut p: pepper.sm83.Asm) {
+    p.cp(HAMMER)
+    p.when(.Z) { p =>
+        p.set("arm_skip",0)
+        p.load("arm_arc")
+        p.cp(90)
+        p.when_else(.Z, { p => p.a(1) }, { p =>
+            p.cp(96)
+            p.a(0)
+            p.when(.Z) { p => p.a(3) }
+        })
+        p.store("arm_delay")
+        p.ret()
+    }
+}
+
+/// A stunned target takes the full weight of the ram on the finisher.
+/// The engine still applies its normal critical multiplier and level scaling.
+pub fn slam(mut p: pepper.sm83.Asm) {
+    p.op([0x47])
+    p.load("arm_arc")
+    p.cp(96)
+    p.op([0x78])
+    p.when(.Z) { p =>
+        p.load("cut_crit")
+        p.test_a()
+        p.op([0x78])
+        p.when(.NZ) { p => p.load("w_damage"); p.op([0x87]) }
+    }
+}
+
+/// Take-off spends an ordinary jump. The dive checks every pixel with the player's landing test.
+pub fn active(mut p: pepper.sm83.Asm) {
+    p.cp(HAMMER)
+    p.when(.Z) { p =>
+        code(mut p,"
+        rocket_move:
+            ld a,[arm_arc]
+            cp $RIDE
+            jp nc,arms_box
+            cp 99
+            jp nz,.dive
+            ld a,[cut]
+            dec a
+            jp nz,.box
+            ld a,[ground]
+            or a
+            jp nz,.rise
+            call jumps_left
+            jp nc,.box
+            ld hl,winged
+            inc [hl]
+        .rise:
+            xor a
+            ld [ground],a
+            ld [coyote],a
+            ld [hang],a
+            ld [vfrac],a
+            ld [grip],a
+            ld a,195
+            ld [vy],a
+            ld a,1
+            ld [bounce],a
+            jp .box
+        .dive:
+            cp 102
+            jp nz,.box
+            ld a,[ground]
+            or a
+            jp nz,.box
+            clr hang
+            ld a,40
+            ld [vy],a
+            ld a,4
+            ld [steps],a
+        .more:
+            call step_down
+            ld hl,steps
+            dec [hl]
+            jp nz,.more
+            ld a,[cut]
+            cp 4
+            jp c,.box
+            ld a,3
+            ld [cut],a
+        .box:")
+        pepper.knight.call_far(mut p,"rocket_box")
+        p.ret()
+        p.label("rocket_end")
+        pepper.knight.call_far(mut p,"rocket_burst")
+        p.ret()
+    }
+}
+
+/// The ram sends the two Quake fronts across the room at twice the speed.
+/// The forge still owns the first swing and the first step of a forged slam.
+pub fn front(mut p: pepper.sm83.Asm) {
+    p.load("blade")
+    p.cp(HAMMER)
+    p.when(.Z) { p =>
+        code(mut p,"
+        rocket_wave:
+            ld a,[run_blade_level]
+            and 127
+            cp 7
+            jp nz,.done
+            ld a,[arm_arc]
+            cp 96
+            jp nz,.other
+            ld a,[run_blade_level]
+            bit 7,a
+            call z,forge_ground
+            ld a,[forge_age]
+            or a
+            jp z,.done
+            ld b,a
+            call forge_ground.go
+            jp .done
+        .other:
+            ld a,[run_blade_level]
+            bit 7,a
+            jp nz,.done
+            clr forge_age
+        .done:")
+    }
+}
+
+pub fn watch(mut p: pepper.sm83.Asm) {
+    p.cp(HAMMER)
+    p.when(.Z) { p =>
+        p.load("m_i")
+        p.cp(192)
+        p.ret_if(.NC)
+        p.op([0xCB,0x37,0xC6,32,0x6F,0x26,0xCF,0x7E,0xB7])
+        p.when(.NZ) { p => pepper.knight.call_far(mut p,"rocket_fly") }
+        p.load("m_open")
+        p.test_a()
+        p.ret_if(.Z)
+        p.jump("arm_ready_near")
+    }
+}
+
+pub fn pose(mut p: pepper.sm83.Asm) {
+    p.load("blade")
+    p.cp(HAMMER)
+    p.when(.Z) { p =>
+        p.load("cut")
+        p.test_a()
+        p.jump_if(.Z,"draw_held")
+        p.cp(13)
+        p.jump_if(.NC,"draw_held")
+        pepper.knight.call_far(mut p,"rocket_swing")
+        p.ret()
+    }
+}
+
+/// NZ sends the hammer behind a crowd. A blow or a shot has set it already, and a dash with it on his shoulder does too.
+pub fn dashes(mut p: pepper.sm83.Asm) {
+    p.when(.Z) { p =>
+        p.load("blade")
+        p.cp(HAMMER)
+        p.a(0)
+        p.when(.Z) { p => p.load("dash_time") }
+        p.test_a()
+    }
+}
+
+pub fn held(mut p: pepper.sm83.Asm) {
+    p.load("blade")
+    p.cp(HAMMER)
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p,"rocket_held")
+        p.ret()
+    }
+}
+
+pub fn sound(mut p: pepper.sm83.Asm) {
+    if p.rom.len() < pepper.sm83.BANK_SIZE { return }
+    pepper.knight_sfx.effect(mut p,"rocket",2,[],[
+        (1,0x81,0x34),(2,0x92,0x45),(2,0x72,0x54),(2,0x61,0x55),(132,0x41,0x64)])
+    pepper.knight_sfx.effect(mut p,"hit_rocket",4,[],[
+        (1,0x91,0x25),(1,0x81,0x44),(2,0x71,0x55),(132,0x41,0x62)])
+    pepper.knight_sfx.effect(mut p,"rocket_slam",5,[
+        (1,2,0x81,294),(2,1,0x72,147),(3,2,0x62,98),(136,2,0x42,98)],[
+        (1,0xA1,0x35),(2,0x91,0x54),(3,0x72,0x61),(132,0x51,0x64)])
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    stash(mut p)
+    while !stashed(p) { p.bank(p.rom.len()/0x4000+1) ; stash(mut p) }
+    if p.rom.len()%0x4000 > 0x900 { p.bank(p.rom.len()/0x4000+1) }
+    let at = 0xC5FAu64
+    for name in ["rocket_owner","rocket_captive","rocket_dive","rocket_view","rocket_dx","rocket_dy"] {
+        p.place(name,at)
+        at += 1
+    }
+    code(mut p,"
+        rocket_claim:
+            ld a,[rocket_owner]
+            cp 7
+            ret z
+            ld a,7
+            ld hl,rocket_owner
+            ld [hl+],a
+            xor a
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl],a
+            ret
+
+        rocket_box:
+            call rocket_claim
+            ld a,[cut]
+            dec a
+            jp nz,.check
+            ld [rocket_captive],a
+            ld [rocket_dive],a
+            ld a,[arm_arc]
+            cp 102
+            jp nz,.check
+            ld a,1
+            ld [rocket_dive],a
+        .check:
+            ld a,[arm_arc]
+            cp 96
+            jp nz,.drop
+            ld a,[cut]
+            cp 4
+            call z,rocket_burst
+            jp .frame
+        .drop:
+            cp 102
+            jp nz,.frame
+            ld a,[ground]
+            or a
+            jp z,.frame
+            ld a,[rocket_dive]
+            or a
+            jp z,.frame
+            clr rocket_dive
+            call rocket_burst
+        .frame:
+            call rocket_cel
+            ld a,[rocket_view]
+            and 127
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            ld bc,rocket_bounds
+            add hl,bc
+            ld a,[hl+]
+            ld b,a
+            ld a,[hl+]
+            ld [hit_w],a
+            ld c,a
+            ld a,[rocket_view]
+            bit 7,a
+            jp z,.ahead
+            ld a,17
+            sub b
+            sub c
+            ld b,a
+        .ahead:
+            ld a,[rocket_dx]
+            add b
+            ld b,a
+            ld a,[cut_face]
+            or a
+            ld a,b
+            jp z,.right
+            ld a,16
+            sub b
+            sub c
+        .right:
+            ld b,a
+            ld a,[px]
+            add b
+            ld [hit_x],a
+            ld a,[rocket_dy]
+            add [hl]
+            inc hl
+            ld b,a
+            ld a,[py]
+            add b
+            ld [hit_y],a
+            ld a,[hl]
+            ld [hit_h],a
+            ret
+
+        rocket_burst:
+            ld a,[arm_arc]
+            cp 96
+            jp z,.shakes
+            cp $RIDE
+            ld a,2
+            jp nc,.lands
+            ld a,4
+        .lands:
+            call rocket_want
+        .shakes:
+            ld a,6
+            ld [shake],a
+            ld a,[cut_face]
+            or a
+            ld a,[px]
+            jp nz,.left
+            add 23
+            jp c,.bell
+            jp .place
+        .left:
+            sub 23
+            jp c,.bell
+        .place:
+            ld [fx_x],a
+            add 8
+            ld [qx],a
+            ld a,[py]
+            ld [fx_y],a
+            add 12
+            ld [qy],a
+            ld a,[arm_arc]
+            cp $RIDE
+            call c,burst
+            ld a,[fi_ring]
+            or a
+            jp nz,.bell
+            ld a,2
+            ld [fx_kind],a
+            call add_fx
+        .bell:")
+    p.bank_of("rocket_burst")
+    p.op([0x4F])
+    p.hl("fx_rocket_slam")
+    p.jump("fx_call")
+    flight(mut p)
+    exhaust(mut p)
+    pictures(mut p)
+}
+
+fn flight(mut p: pepper.sm83.Asm) {
+    // arm_drag is the equipped blade's per-actor mark. Spawn, swap and room entry
+    // clear it. Low counts lift, bit 6 carries one to the ceiling, bit 7 bats.
+    code(mut p,"
+        rocket_slot:
+            ld a,[m_i]
+            swap a
+            at arm_drag
+            ret
+        rocket_hit:
+            call unleap
+            xor a
+            ld [m_state],a
+            ld [m_knock],a
+            ld a,[arm_arc]
+            cp $RIDE
+            ld a,[w_stun]
+            jp c,.stun
+            ld a,40
+        .stun:
+            ld [m_open],a
+            ld [m_rest],a
+            call rocket_slot
+            ld [hl],0
+            ld a,[k_traits]
+            and ${pepper.knight.HEAVY}
+            jp z,.light
+            ld a,[shake]
+            cp 3
+            ret nc
+            ld a,3
+            ld [shake],a
+            ret
+        .light:
+            ld a,[arm_arc]
+            cp 90
+            jp z,.lift
+            cp 99
+            jp z,.up
+            cp 93
+            jp z,.bat
+            cp $RIDE
+            ret c
+            ld [hl],223
+            ret
+        .bat:
+            ld [hl],145
+            ret
+        .lift:
+            ld [hl],8
+            ret
+        .up:
+            ld a,[rocket_captive]
+            or a
+            ret nz
+            inc a
+            ld [rocket_captive],a
+            ld [hl],76
+            ret
+
+        rocket_fly:
+            call rocket_slot
+            ld a,[hl]
+            ld b,a
+            dec [hl]
+            and 63
+            dec a
+            jp nz,.moving
+            ld [hl],0
+        .moving:
+            bit 7,b
+            jp nz,rocket_across
+            ld a,[m_y]
+            sub 5
+            jp c,.roof
+            ld d,a
+            ld a,[m_x]
+            ld [qx],a
+            ld a,d
+            call probe_row
+            cp 128
+            jp nc,.roof
+            ld a,[m_x]
+            add 15
+            ld [qx],a
+            ld a,d
+            call probe_row
+            cp 128
+            jp nc,.roof
+            ld a,d
+            ld [m_y],a
+            clr m_vy
+            ret
+        .roof:
+            call rocket_slot
+            ld [hl],0
+            bit 6,b
+            ret z
+            jp rocket_crush
+
+        ; Each step is shorter than a cell. Test both leading corners, including
+        ; overhangs and the lip of a landing, before committing the coordinate.
+        rocket_across:
+            bit 6,b
+            jp z,.step
+            ; During a ride keep them just in front of the head, until
+            ; the dash ends or the leading corner meets a wall.
+            ld a,[dash_time]
+            or a
+            jp nz,.push
+            ld [hl],0
+            ret
+        .push:
+            ld a,[m_knock_dir]
+            or a
+            ld a,[m_x]
+            ld hl,px
+            jp z,.gap
+            cpl
+            inc a
+            add [hl]
+            jp .test_gap
+        .gap:
+            sub [hl]
+        .test_gap:
+            add 32
+            cp 54
+            ret nc
+        .step:
+            ld a,[m_knock_dir]
+            or a
+            ld a,[m_x]
+            jp nz,.left
+            add 8
+            jp c,rocket_wall
+            ld d,a
+            ld a,[room_right]
+            cp d
+            jp c,rocket_wall
+            ld a,d
+            add 15
+            jp .test
+        .left:
+            sub 8
+            jp c,rocket_wall
+            ld d,a
+        .test:
+            ld [qx],a
+            ld a,[m_y]
+            call probe_row
+            cp 128
+            jp nc,rocket_wall
+            ld a,[m_y]
+            add 15
+            call probe_row
+            cp 128
+            jp nc,rocket_wall
+            ld a,d
+            ld [m_x],a
+            clr m_vy
+            bit 6,b
+            ret nz
+            ld a,13
+            jp rocket_crash
+
+        rocket_wall:
+            call rocket_slot
+            ld [hl],0
+            ld a,[run_blade_level]
+            and 127
+            cp 3
+            jp nc,rocket_crush
+            ld a,[arm_arc]
+            cp $RIDE
+            jp c,rocket_sparks
+        rocket_crush:
+            ld a,[w_damage]
+            ld b,a
+            ld a,[m_hits]
+            sub b
+            jp nc,.save
+            xor a
+        .save:
+            ld [m_hits],a
+            ld a,3
+            ld [m_flash],a
+            ld a,[run_blade_level]
+            and 127
+            cp 5
+            jp nc,.blast
+            ld a,[arm_arc]
+            cp $RIDE
+            jp c,rocket_sparks
+        .blast:
+            ld a,25
+            call rocket_crash
+            ld a,[m_x]
+            ld [fx_x],a
+            ld a,[m_y]
+            ld [fx_y],a
+            ld a,4
+            ld [fx_kind],a
+            call add_fx
+        rocket_sparks:
+            ld a,[m_x]
+            add 8
+            ld [qx],a
+            ld a,[m_y]
+            add 8
+            ld [qy],a
+            jp burst
+
+        ; Use the body's swing id so two bodies cannot hurt the same target twice.
+        rocket_crash:
+            ld b,a
+            ld hl,0xC400
+        .scan:
+            ld a,[hl+]
+            dec a
+            cp ${pepper.knight.kind_of("smoke")}
+            jp nc,.next
+            ld a,[m_x]
+            sub [hl]
+            jp nc,.x
+            cpl
+            inc a
+        .x:
+            cp b
+            jp nc,.next
+            inc l
+            ld a,[m_y]
+            sub [hl]
+            jp nc,.y
+            cpl
+            inc a
+        .y:
+            cp b
+            jp nc,.next
+            ld a,l
+            add 8
+            ld l,a
+            ld a,[m_cut]
+            cp [hl]
+            jp z,.next
+            ld d,a
+            ld a,l
+            sub 4
+            ld l,a
+            ld a,[hl]
+            cp ${pepper.knight.FLUNG}
+            jp nc,.next
+            dec l
+            dec l
+            ld a,[hl]
+            or a
+            jp z,.next
+            ld e,a
+            ld a,[w_damage]
+            srl a
+            ld b,a
+            ld a,e
+            sub b
+            jp nc,.hit
+            xor a
+        .hit:
+            ld [hl],a
+            inc l
+            inc l
+            inc l
+            ld [hl],3
+            inc l
+            inc l
+            inc l
+            ld [hl],d
+            jp rocket_sparks
+        .next:
+            ld a,l
+            and 240
+            add 16
+            ld l,a
+            cp 192
+            jp c,.scan
+            ret")
+}
+
+// Its colours: dark, middle, light, each red, green, blue.
+const STEEL: [(u64,u64,u64); 3] = [(2,2,6),(13,17,23),(30,31,31)]
+const BLUE: [(u64,u64,u64); 3] = [(2,2,7),(8,14,28),(23,29,31)]
+const GOLD: [(u64,u64,u64); 3] = [(4,2,6),(26,17,4),(31,29,18)]
+const BLACK: [(u64,u64,u64); 3] = [(1,1,4),(28,13,3),(31,31,30)]
+
+pub const ICON: str = """
+.............11.
+......1111..1331
+.....13333111321
+...1133222213321
+.113332222213321
+1333332222233321
+.113322222213321
+...1122222213221
+.....122221.1221
+......1331..1221
+......1321...11.
+......1321......
+......1321......
+......1331......
+......1321......
+......1111......
+"""
+
+/// Slot, rack and slab art are patched before the shop and shelf read them.
+pub fn page(mut p: pepper.sm83.Asm, name: str) {
+    if name=="book" || name=="words_of" {
+        let title = "ROCKET HAMMER"
+        let offset = pepper.knight_rooms.place(p,"ui_$name") + if name=="book" { 672u64 } else { 192u64 }
+        for i in 0..title.len() { p.rom.items.set(offset+i,pepper.knight_ui.glyph(title.byte(i))) }
+        p.rom.items.set(offset+if name=="book" { 13u64 } else { 31u64 },13)
+        return
+    }
+    if name!="slots" && name!="rack" && name!="big" { return }
+    let wide = if name=="big" { 32u64 } else { 16u64 }
+    let start = pepper.knight_rooms.place(p,"ui_$name") + (if name=="big" { 1536u64 } else if name=="rack" { 288u64 } else { 384u64 })
+    let px = pepper.art.pixels(if name=="big" { SLAB } else { ICON })
+    let cols = wide/8
+    for y in 0..cols { for x in 0..cols {
+        let tile = pepper.art.tile(px,wide,x*8,y*8)
+        for j in 0..8u64 {
+            let row = (y*8+j+if name=="rack" { 4u64 } else { 0u64 })
+            let at = start + (row/8*cols+x)*16 + row%8*2
+            let hi = tile[j*2+1]
+            let lo = tile[j*2]
+            let paper = if row%2==0 { 85u8 } else { 170u8 }
+            p.rom.items.set(at,lo | (paper & (255-hi)))
+            p.rom.items.set(at+1,hi)
+        }
+    } }
+}
+
+fn byte(n: i64) -> u8 { ((n+256)%256).to_u8() }
+
+fn hex(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..text.len()/2 {
+        let n = 0u8
+        for c in [text.byte(i*2),text.byte(i*2+1)] { n = n*16 + (if c >= 'a' { c-'a'+10 } else { c-'0' }) }
+        out.push(n)
+    }
+    out
+}
+
+/// The heads, their fire and the fire on the wall, as much as fits in what's left of this bank. Called wherever one has
+/// room to spare, and until `stashed` says that all have a place.
+pub fn stash(mut p: pepper.sm83.Asm) {
+    for i in 0..pepper.knight_hammer_art.ART.len() {
+        if p.labels.contains("rocket_art$i") { continue }
+        let at = p.rom.len()%0x4000
+        if (at+15)/16*16 + pepper.knight_hammer_art.ART[i].len()/2 >= 0x4000 { continue }
+        while p.rom.len()%16!=0 { p.op([0]) }
+        p.data("rocket_art$i",hex(pepper.knight_hammer_art.ART[i]))
+    }
+}
+
+fn stashed(p: pepper.sm83.Asm) -> bool {
+    for i in 0..pepper.knight_hammer_art.ART.len() { if !p.labels.contains("rocket_art$i") { return false } }
+    true
+}
+
+/// Bank, low and high byte of picture N.
+fn picture(p: pepper.sm83.Asm, n: u64) -> Vec<u8> {
+    let at = p.labels.get_cloned("rocket_art$n") ?? 0
+    [(p.banks.get_cloned("rocket_art$n") ?? 0).to_u8(),(at%256).to_u8(),(at/256).to_u8()]
+}
+
+fn pictures(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ; This frame's head, fire and hand, out of the table. D = its fire.
+        rocket_cel:
+            ld b,0
+            ld a,[arm_arc]
+            cp $RIDE
+            jp c,.blow
+            cp ${RIDE + 5}
+            jp nc,.lands
+            call rocket_level
+            add a
+            ld l,a
+            ld h,0
+            ld a,[frame]
+            and 2
+            srl a
+            or l
+            ld l,a
+            ld bc,420
+            add hl,bc
+            jp .there
+        .lands:
+            ld b,2
+            ld c,3
+            jp .find
+        .blow:
+            sub 90
+            get rocket_offset
+            ld b,a
+            ld a,[cut]
+            dec a
+            ld c,a
+            ; A dive stands on its face from the frame it lands.
+            ld a,b
+            cp 4
+            jp nz,.find
+            ld a,[ground]
+            or a
+            jp z,.find
+            ld a,c
+            cp 3
+            jp nc,.find
+            ld c,3
+        .find:
+            call rocket_level
+            ld l,a
+            add a
+            add a
+            add l
+            add b
+            ; Twelve frames a blow, five blows a level.
+            ld l,a
+            add a
+            add l
+            ld l,a
+            ld h,0
+            ld b,h
+            add hl,hl
+            add hl,hl
+            add hl,bc
+        .there:
+            add hl,hl
+            add hl,hl
+            ld bc,rocket_cels
+            add hl,bc
+            ld a,[hl+]
+            ld [rocket_view],a
+            ld a,[hl+]
+            ld d,a
+            ld a,[hl+]
+            ld [rocket_dx],a
+            ld a,[hl]
+            ld [rocket_dy],a
+            ret
+
+        rocket_level:
+            ld a,[run_blade_level]
+            and 7
+            dec a
+            ret
+
+        rocket_swing:
+            call rocket_claim
+            call rocket_fires_up
+            call rocket_step
+            call rocket_cel
+            ld a,d
+            push af
+            clr p_paint
+            ld a,[cut_face]
+            call face_by
+            ld a,[rocket_dx]
+            ld d,a
+            ld a,[rocket_dy]
+            ld e,a
+            cp $SHOULDER
+            call z,rocket_perch
+            call attach
+            ; The face stays in front of a crowd.
+            ld a,[oam_i]
+            add 12
+            ld [arm_gives],a
+            clr kick_left
+            ld a,[rocket_view]
+            call rocket_head
+            pop af
+            jp rocket_burn
+
+        ; A picture turned round lies as far the other way from his hand.
+        rocket_turn:
+            ld a,[p_flip]
+            xor 32
+            ld [p_flip],a
+            ld hl,p_x
+            dec [hl]
+            or a
+            ret z
+            inc [hl]
+            inc [hl]
+            ret
+
+        ; When it doesn't strike he has it on his shoulder.
+        rocket_held:
+            ld a,[masks]
+            or a
+            ret z
+            ld a,[resting]
+            or a
+            ret nz
+            call rocket_claim
+            clr p_paint
+            ; The dust of his heels has the same tiles.
+            ld [kick_left],a
+            ld a,[body+14]
+            call face_by
+            call rocket_level
+            ld c,a
+            add a
+            add c
+            at rocket_rests
+            ld a,[hl+]
+            push af
+            ld a,[frame]
+            and 8
+            ld a,[hl+]
+            jp z,.flame
+            ld a,[hl]
+        .flame:
+            push af
+            call rocket_perch
+            call attach
+            pop bc
+            pop af
+            push bc
+            call rocket_head
+            ; Ready, its flames jump.
+            ld a,[arm_flash]
+            or a
+            jp z,.lit
+            ld a,[frame]
+            and 4
+            jp nz,.lit
+            ld hl,p_y
+            dec [hl]
+        .lit:
+            pop af
+            jp rocket_burn
+
+        ; DE = its place on his shoulder: behind his head, whatever he does with it.
+        rocket_perch:
+            ld a,[body+6]
+            sub 7
+            ld d,a
+            ld a,[body+7]
+            add 19
+            ld e,a
+            ret
+
+        ; A = how high a move's name goes, for `pw_name`: B over his flame, and over the hammer too when he carries it.
+        ; High up there's no room for both, so there it goes under his feet.
+        rocket_words:
+            ld a,[cam_y]
+            ld c,a
+            ld a,[py]
+            sub c
+            ld c,a
+            ld a,[blade]
+            cp $HAMMER
+            ld a,c
+            jp nz,.over
+            ld b,$OVER_HAMMER
+            cp $NAME_FITS
+            jp nc,.over
+            add 52
+            ret
+        .over:
+            sub b
+            ret nc
+            xor a
+            ret
+
+        ; A word like WARM, C = its height. Carry: show it. Where the top of the screen would push it into the hammer it
+        ; goes under his feet too.
+        rocket_word:
+            ld a,[blade]
+            cp $HAMMER
+            scf
+            ret nz
+            ld a,c
+            cp 18
+            ccf
+            ret c
+            ld a,[cam_y]
+            ld c,a
+            ld a,[pw_y]
+            sub c
+            add 26
+            ld c,a
+            scf
+            ret
+
+        ; A tip needs lines to itself, C = its height: over the hammer too, or under his feet where there's no room.
+        rocket_tip:
+            ld a,[blade]
+            cp $HAMMER
+            ret nz
+            ld a,c
+            sub 10
+            ld c,a
+            cp 16
+            ret nc
+            ld a,[cam_y]
+            ld c,a
+            ld a,[pw_y]
+            sub c
+            add 34
+            ld c,a
+            ret
+
+        ; The colours of its level.
+        rocket_tint:
+            call rocket_level
+            add a
+            add a
+            add a
+            at rocket_tints
+            ld a,0xA0
+            ld [0xFF6A],a
+            ld b,8
+        .each:
+            ld a,[hl+]
+            ld [0xFF6B],a
+            dec b
+            jp nz,.each
+            ret
+
+        ; Head A at (p_x, p_y).
+        rocket_head:
+            bit 7,a
+            push af
+            call nz,rocket_turn
+            pop af
+            and 127
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld bc,rocket_rows
+            add hl,bc
+            ld bc,pictures+12
+            ld a,218
+            ld [p_tile],a
+            jp show_picture
+        ; Its fire, behind it, in two halves of three sprites.
+        rocket_burn:
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld bc,rocket_burns
+            add hl,bc
+            push hl
+            ld bc,pictures
+            ld a,200
+            ld [p_tile],a
+            call show_picture
+            pop hl
+            ld bc,6
+            add hl,bc
+            ld a,[hl+]
+            or a
+            ret z
+            inc hl
+            ld bc,pictures+6
+            ld a,206
+            ld [p_tile],a
+            jp show_picture")
+    p.data("rocket_offset",[0,0,0,1,0,0,2,0,0,3,0,0,4])
+    p.label("rocket_cels")
+    for level in pepper.knight_hammer_art.CELS { p.op(hex(level[0..480].clone())) }
+    for level in pepper.knight_hammer_art.CELS { p.op(hex(level[480..496].clone())) }
+    p.label("rocket_rests")
+    for level in pepper.knight_hammer_art.REST { p.op(hex(level)) }
+    p.label("rocket_tints")
+    for metal in [STEEL,STEEL,BLUE,BLUE,GOLD,GOLD,BLACK] {
+        p.op([0,0])
+        for c in metal {
+            let n = c.0 + c.1*32 + c.2*1024
+            p.op([(n%256).to_u8(),(n/256).to_u8()])
+        }
+    }
+    p.label("rocket_bounds")
+    for one in pepper.knight_hammer_art.BOUNDS { p.op(hex(one)) }
+    // Rows as `show_picture` reads them. It knows a picture by its row's address alone, so `arms_taken` forgets them on a swap.
+    let rows: Vec<u8> = []
+    for part in 0..2u64 {
+        let all = if part==0 { pepper.knight_hammer_art.STEEL.to_vec() } else { pepper.knight_hammer_art.FIRE.to_vec() }
+        for text in all {
+            let bytes = hex(text)
+            let more = bytes.len()%4-2
+            let list = 0x4000+p.rom.len()%0x4000
+            for j in 2..bytes.len()-more { p.op([bytes[j]]) }
+            for b in picture(p,bytes[0].to_u64()*256+bytes[1].to_u64()) { rows.push(b) }
+            for b in [(bytes.len()-2)/4,list%256,list/256,more,0] { rows.push(b.to_u8()) }
+        }
+    }
+    let heads = pepper.knight_hammer_art.STEEL.len()*8
+    p.label("rocket_rows")
+    for i in 0..heads { p.op([rows[i]]) }
+    p.label("rocket_burns")
+    for i in heads..rows.len() { p.op([rows[i]]) }
+    p.label("rocket_end_bank")
+    assert p.banks.get_cloned("rocket_end_bank")==p.banks.get_cloned("rocket_claim")
+}
+
+/// The big fire: the arc of the first blow, the cone of the second and the burst of the slam. It's background, in the same
+/// tiles as the ring of the fists and with the ring's own bytes, `fi_kind` from 128 up. `map_tiles` still has what it covers.
+/// Its cells are listed over a few frames, 44 are painted in a blank, and then each stage only changes the tiles.
+fn exhaust(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ; On the first frame of a blow.
+        rocket_fires_up:
+            ld a,[cut]
+            dec a
+            ret nz
+            ld a,[frozen]
+            or a
+            ret nz
+            ld a,[arm_arc]
+            cp $RIDE
+            ld b,5
+            jp nc,.go
+            sub 90
+            get rocket_offset
+            cp 4
+            ret z
+            ld b,a
+        .go:
+            ld a,b
+            cp 3
+            jp c,rocket_want
+            ; Nothing bursts in the air under his feet.
+            ld a,[px]
+            add 8
+            ld [qx],a
+            ld a,[py]
+            add 25
+            call probe_row
+            and 129
+            ret z
+            ld a,b
+
+        ; Fire A: 0 the arc, 1 the cone, 2 the burst, 3 a take-off, 4 a landing, 5 the start of a ride. Not where rooms
+        ; use the same tiles or change the map under it.
+        rocket_want:
+            ld b,a
+            ld a,[tile_set]
+            cp 6
+            ret nc
+            ld a,[run_kind]
+            cp ${pepper.knight_run.CROSSING}
+            ret z
+            cp ${pepper.knight_run.CHASE}
+            ret z
+            ld a,[drain_page]
+            ld hl,words
+            or [hl]
+            ld hl,send_map
+            or [hl]
+            ld hl,sky_age
+            or [hl]
+            ret nz
+            ld a,[fi_ring]
+            or a
+            jp z,.free
+            ld a,[fi_kind]
+            cp 128
+            ret c
+        .free:
+            call rocket_level
+            srl a
+            ld c,a
+            add a
+            add c
+            add a
+            add b
+            inc a
+            ld [fi_quad],a
+            ld a,[fi_ring]
+            or a
+            jp z,rocket_begin
+            cp $GONE
+            ret z
+            ld a,$GOING
+            ld [fi_ring],a
+            ret
+
+        rocket_begin:
+            ld a,[fi_quad]
+            dec a
+            ld b,a
+            add 128
+            ld [fi_kind],a
+            clr fi_quad
+            ld [fi_n],a
+            ld [fi_paint],a
+            inc a
+            ld [fi_i],a
+            ld [fi_up],a
+            ld [fi_ring],a
+            ld a,255
+            ld [fi_stage],a
+            call rocket_fire_row
+            ; C = its first column from his.
+            ld c,[hl]
+            inc hl
+            ld a,[cut_face]
+            or a
+            jp z,.right
+            ld c,[hl]
+        .right:
+            inc hl
+            ld a,[px]
+            add 4
+            srl a
+            srl a
+            srl a
+            add c
+            ld [fi_col],a
+            ld a,[py]
+            add 23
+            srl a
+            srl a
+            srl a
+            add [hl]
+            ld [fi_row],a
+            ld bc,4
+            add hl,bc
+            ld a,[cut_face]
+            or a
+            jp z,.list
+            inc hl
+            inc hl
+        .list:
+            ld a,[hl+]
+            ld [fi_bx],a
+            ld a,[hl]
+            ld [fi_by],a
+            ret
+
+        ; HL = the row of `rocket_fires` for the one that's up.
+        rocket_fire_row:
+            ld a,[fi_kind]
+            and 127
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld bc,rocket_fires
+            add hl,bc
+            ret
+
+        ; One frame of it, from the swing or else at the end of the picture.
+        rocket_step:
+            ld a,[fi_ring]
+            or a
+            ret z
+            ld a,[fi_kind]
+            cp 128
+            ret c
+            ld a,[blade]
+            cp $HAMMER
+            jp z,.ours
+            clr fi_quad
+            jp .going
+        .ours:
+            ld a,[frame]
+            ld hl,fi_way
+            cp [hl]
+            ret z
+            ld [hl],a
+            ld a,[fi_ring]
+            cp $GOING
+            jp nc,.going
+            ld a,[fi_stage]
+            inc a
+            jp nz,.cells
+            ld a,[send_rows]
+            ld hl,bgq_n
+            or [hl]
+            jp nz,.cells
+            ld [fi_stage],a
+            call rocket_tiles
+            jp .cells
+        .going:
+            ld a,[fi_ring]
+            cp $GONE
+            jp z,rocket_wipe.colours
+            jp rocket_wipe
+        .cells:
+            ld a,[fi_up]
+            or a
+            call nz,rocket_cells
+            ld a,[fi_ring]
+            dec a
+            jp nz,.shown
+            ; It waits for the blow to get there.
+            ld a,[cut]
+            ld d,a
+            dec a
+            cp 12
+            jp nc,rocket_drop
+            call rocket_fire_row
+            ld bc,5
+            add hl,bc
+            ld a,d
+            cp [hl]
+            ret c
+            ld a,[fi_stage]
+            inc a
+            ret z
+            ld a,[fi_n]
+            or a
+            ret z
+            ld a,2
+            ld [fi_ring],a
+        .shown:
+            ld a,[fi_n]
+            ld hl,fi_paint
+            cp [hl]
+            jp z,.all
+            ld a,129
+            ld [fi_tiles],a
+            ret
+        .all:
+            ld a,[fi_up]
+            ld hl,frozen
+            or [hl]
+            ret nz
+            ld hl,fi_i
+            dec [hl]
+            ret nz
+            inc [hl]
+            ld a,[bgq_n]
+            or a
+            ret nz
+            ld hl,fi_stage
+            inc [hl]
+            call rocket_tiles
+            ret nz
+
+        ; The wall comes back, then the colours, and then whatever was asked for meanwhile.
+        rocket_wipe:
+            ld a,[fi_paint]
+            or a
+            jp z,.gone
+            ld a,[send_rows]
+            ld hl,send_map
+            or [hl]
+            ret nz
+            call rocket_fire_row
+            inc hl
+            inc hl
+            inc hl
+            ld b,[hl]
+            ld a,[fi_row]
+            ld c,a
+            add b
+            ld b,a
+            bit 7,c
+            jp z,.top
+            ld c,0
+        .top:
+            cp 33
+            jp c,.end
+            ld b,32
+        .end:
+            ld a,c
+            ld [send_row],a
+            ld a,b
+            sub c
+            ld [send_rows],a
+            ld a,$GONE
+            ld [fi_ring],a
+            ret
+        .colours:
+            ld a,[send_rows]
+            or a
+            ret nz
+            inc a
+            ld [palette_dirty],a
+        .gone:
+            xor a
+            ld [fi_ring],a
+            ld [fi_tiles],a
+            ld [fi_up],a
+            ld a,[fi_quad]
+            or a
+            ret z
+            jp rocket_begin
+        rocket_drop:
+            clr fi_quad
+            jp rocket_wipe
+
+        ; Asks for the tiles of stage `fi_stage`. Z after the last.
+        rocket_tiles:
+            call rocket_fire_row
+            ld bc,4
+            add hl,bc
+            ld a,[hl]
+            ld d,a
+            ld bc,6
+            add hl,bc
+            ld a,[hl+]
+            ld h,[hl]
+            ld l,a
+            ld a,[fi_stage]
+            add a
+            add a
+            ld c,a
+            ld b,0
+            add hl,bc
+            ld a,[hl+]
+            or a
+            ret z
+            ld [fi_i],a
+            ld a,[hl+]
+            ld [bgq_bank],a
+            ld a,[hl+]
+            ld [bgq_src],a
+            ld a,[hl]
+            ld [bgq_src_2],a
+            clr bgq_side
+            ld a,${FIRST * 16 % 256}
+            ld [bgq_dst],a
+            ld a,${0x90 + FIRST / 16}
+            ld [bgq_dst_2],a
+            ld a,d
+            ld [bgq_n],a
+            or a
+            ret
+
+        ; Lists more of its cells: eight a frame at least, and up to 24 while there's time.
+        rocket_cells:
+            ld a,[fi_n]
+            ld [fi_visible],a
+        .run:
+            ld a,[fi_bx]
+            ld e,a
+            ld a,[fi_by]
+            ld d,a
+            ld a,[de]
+            or a
+            jp nz,.more
+            ld [fi_up],a
+            ret
+        .more:
+            inc de
+            ld c,a
+            ld a,[fi_col]
+            ld b,a
+            ld a,[de]
+            inc de
+            add b
+            ld b,a
+            ld hl,fi_row
+            ld a,[de]
+            inc de
+            add [hl]
+            cp 32
+            jp nc,.past
+            ld l,a
+        .left:
+            bit 7,b
+            jp z,.in
+            inc de
+            inc de
+            inc b
+            ld a,[de]
+            or a
+            jp nz,.left
+            jp .past
+        .in:
+            ld a,b
+            cp 32
+            jp nc,.past
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,l
+            or b
+            ld l,a
+            ld a,h
+            add 0xD4
+            ld h,a
+            ; BC = where the next one goes, four bytes each from 0xD000 in the second bank.
+            ld a,c
+            dec a
+            ld a,[fi_n]
+            ld c,a
+            ld b,0x34
+            push af
+            sla c
+            rl b
+            sla c
+            rl b
+            pop af
+            jp nz,.floor
+        .cell:
+            bit 3,[hl]
+            jp z,.no
+            res 2,h
+            ld a,[hl]
+            set 2,h
+            cp 116
+            jp nc,.no
+            ld a,2
+            ld [0xFF70],a
+            ld a,l
+            ld [bc],a
+            inc bc
+            ld a,h
+            sub 0x3C
+            ld [bc],a
+            inc bc
+            ld a,[de]
+            ld [bc],a
+            inc bc
+            inc de
+            ld a,[de]
+            ld [bc],a
+            inc bc
+            inc de
+            ld a,1
+            ld [0xFF70],a
+            jp .next
+        .no:
+            inc de
+            inc de
+        .next:
+            inc hl
+            ld a,l
+            and 31
+            jp z,.over
+            ld a,[de]
+            or a
+            jp nz,.cell
+            inc de
+            jp .counts
+            ; Cracks only glow in the top of a floor.
+        .floor:
+            push hl
+            res 2,h
+            ld a,[hl]
+            cp 128
+            jp c,.bare
+            ld a,l
+            sub 32
+            ld l,a
+            ld a,h
+            sbc 0
+            ld h,a
+            ld a,[hl]
+            cp 116
+            ccf
+        .bare:
+            pop hl
+            jp c,.not
+            ld a,2
+            ld [0xFF70],a
+            ld a,l
+            ld [bc],a
+            inc bc
+            ld a,h
+            sub 0x3C
+            ld [bc],a
+            inc bc
+            ld a,[de]
+            ld [bc],a
+            inc bc
+            inc de
+            ld a,[de]
+            ld [bc],a
+            inc bc
+            inc de
+            ld a,1
+            ld [0xFF70],a
+            jp .along
+        .not:
+            inc de
+            inc de
+        .along:
+            inc hl
+            ld a,l
+            and 31
+            jp z,.over
+            ld a,[de]
+            or a
+            jp nz,.floor
+        .over:
+            ld a,[de]
+            inc de
+            or a
+            jp z,.counts
+            inc de
+            jp .over
+        .counts:
+            ld a,b
+            and 3
+            rrc a
+            rrc a
+            ld b,a
+            ld a,c
+            srl a
+            srl a
+            or b
+            ld [fi_n],a
+            jp .on
+        .past:
+            ld a,[de]
+            inc de
+            or a
+            jp z,.on
+            inc de
+            jp .past
+        .on:
+            ld a,e
+            ld [fi_bx],a
+            ld a,d
+            ld [fi_by],a
+            ld a,[fi_visible]
+            ld b,a
+            ld a,[fi_n]
+            sub b
+            cp 24
+            ret nc
+            ld b,$CROWDED
+            cp 8
+            jp nc,.late
+            ld b,$LATE
+        .late:
+            call lines_gone
+            cp b
+            jp c,.run
+            ret
+
+        ; In the blank: the next 44 cells at most, eight cycles each and once for the tiles and once for the colours.
+        rocket_send:
+            ld a,[0xFF44]
+            cp 149
+            ret nc
+            ld a,[bgq_n]
+            or a
+            ret nz
+            ld [fi_tiles],a
+            ; The dark of the floor's own colours goes round the cracks. A wipe sends for all the colours again.
+            ld hl,0xFF68
+            ld a,18
+            ld [hl+],a
+            ld b,[hl]
+            dec hl
+            inc a
+            ld [hl+],a
+            ld c,[hl]
+            dec hl
+            ld a,180
+            ld [hl+],a
+            ld [hl],b
+            ld [hl],c
+            ld a,[fi_n]
+            ld hl,fi_paint
+            sub [hl]
+            ret z
+            cp 44
+            jp c,.few
+            ld a,44
+        .few:
+            ld c,a
+            ld a,[hl]
+            ld e,a
+            add c
+            ld [hl],a
+            ld d,0x34
+            sla e
+            rl d
+            sla e
+            rl d
+            ld a,44
+            sub c
+            ld c,a
+            add a
+            add c
+            ld c,a
+            ld b,0
+            ld a,2
+            ld [0xFF70],a
+            push bc
+            push de
+            ld hl,rocket_paints
+            call rocket_paint
+            pop de
+            pop bc
+            ld a,1
+            ld [0xFF4F],a
+            ld hl,rocket_dyes
+            call rocket_paint
+            xor a
+            ld [0xFF4F],a
+            inc a
+            ld [0xFF70],a
+            ret
+
+        ; Straight through the list at DE with the stack pointer, from the place in the run at HL + BC.
+        rocket_paint:
+            add hl,bc
+            ld b,h
+            ld c,l")
+    p.op([0xF3])
+    p.addr(0x08,"fi_sp",0)
+    p.op([0x62,0x6B,0xF9,0x60,0x69,0xE9])
+    for half in [("rocket_paints",0x73u8),("rocket_dyes",0x72)] {
+        p.label(half.0)
+        for _ in 0..44u64 { p.op([0xE1,0xD1,half.1]) }
+        p.load("fi_sp")
+        p.op([0x6F])
+        p.load("fi_sp_2")
+        p.op([0x67,0xF9,0xFB,0xC9])
+    }
+    for i in 0..pepper.knight_hammer_art.CELLS.len() {
+        // The burst is its own mirror image.
+        if i%2==1 && pepper.knight_hammer_art.CELLS[i]==pepper.knight_hammer_art.CELLS[i-1] {
+            p.data("rocket_list$i",[])
+            p.labels.insert("rocket_list$i",p.labels.get_cloned("rocket_list${i-1}") ?? 0)
+        } else { p.data("rocket_list$i",hex(pepper.knight_hammer_art.CELLS[i])) }
+    }
+    for i in 0..pepper.knight_hammer_art.STAGES.len() {
+        let bytes = hex(pepper.knight_hammer_art.STAGES[i])
+        let rows: Vec<u8> = []
+        for j in 0..bytes.len()/3 {
+            rows.push(bytes[j*3])
+            for b in picture(p,bytes[j*3+1].to_u64()*256+bytes[j*3+2].to_u64()) { rows.push(b) }
+        }
+        rows.push(0)
+        p.data("rocket_stages$i",rows)
+    }
+    let rows: Vec<u8> = []
+    for f in pepper.knight_hammer_art.FIRES {
+        for v in [f[1],f[2],f[3],f[4],f[5],f[6]] { rows.push(byte(v)) }
+        for name in ["rocket_list${f[0]*2+f[7]}","rocket_list${f[0]*2+1-f[7]}","rocket_stages${f[0]}"] {
+            let at = p.labels.get_cloned(name) ?? 0
+            rows.push((at%256).to_u8())
+            rows.push((at/256).to_u8())
+        }
+        for _ in 0..4u64 { rows.push(0) }
+    }
+    p.data("rocket_fires",rows)
+}
+
+const SLAB: str = """
+    ...........1....................
+    ..........1211111111............
+    .........222333313331......11...
+    ......2223323333133331....1331..
+    .......233322122122231.11133331.
+    ........222211211111311333332331
+    ..........1211113333311333232231
+    ........113333333333333222232221
+    ......11333333133333333222232221
+    ....1133333333122222221222232221
+    ..113333333333122222221222232221
+    .1333333333333122222221222232221
+    13322333333333122222221222232221
+    12211222222122111111111222232221
+    .11..111111213311333111222232221
+    ........222233331333311112232211
+    .....22233323123123331.11113211.
+    ......2222222122122221...11111..
+    .......2..121111121111.....11...
+    ..........12111111331...........
+    ...........1.....1221...........
+    .................1221...........
+    .................1221...........
+    .................1221...........
+    .................1221...........
+    .................1221...........
+    .................1221...........
+    .................1221...........
+    .................1221...........
+    .................1111...........
+    .................1221...........
+    .................1111...........
+    """

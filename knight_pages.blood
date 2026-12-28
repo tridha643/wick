@@ -957,6 +957,8 @@ const TIPS: [str; 23] = [
 ]
 pub const LOOK: u8 = 21
 pub const STARS: u8 = 22
+/// A tip waits while there are this many bytes of sprites. He has 92 of his own with the Rocket hammer or a spear of level VII.
+pub const TIP_ROOM: u8 = 100
 
 // Runs in the power bank, only when the existing delayed notice comes due.
 pub fn tips(mut p: pepper.sm83.Asm) {
@@ -967,7 +969,7 @@ pub fn tips(mut p: pepper.sm83.Asm) {
     p.cp(96)
     p.jump_if(.NC,"pg_try_later")
     p.load("oam_i")
-    p.cp(64)
+    p.cp(TIP_ROOM)
     p.jump_if(.NC,"pg_try_later")
     p.load("power_pop")
     for name in ["pw_dirty","send_n","send_rows","send_map","send_tiles","send_page","bg_busy","bgq_n","palette_dirty","boss_phase","smoke_due"] {

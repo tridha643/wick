@@ -59,8 +59,6 @@ const LUNGES: [Lunge; 9] = [
 /// The first row of `weapon_arcs` that is part of a lunge, and the first after the last.
 const LUNGE_ROWS: u8 = 130
 const LUNGE_ENDS: u64 = 138
-/// How long a creature the Match's goes through stays helpless: until the thrust after it lands.
-const DRIVEN: u8 = 44
 
 /// Rows of the needles' cross, of their stab upwards and of what they do out of a dash.
 const NEEDLE_CROSS: u8 = 21
@@ -217,8 +215,8 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
             near: box(6,42,60,38), far: box(8,44,60,40), moves: looks("whip"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
-            id: pepper.knight_weapons.HAMMER, name: "Bell hammer", says: "HIT THE STUNNED", crit: "arm_ready",
-            damage: 4, heavy: 5, every: 22, pause: 28, active: 6, knock: 6, shove: 12, stun: 14,
+            id: pepper.knight_weapons.HAMMER, name: "Rocket hammer", says: "HIT THE STUNNED", crit: "arm_ready",
+            damage: 4, heavy: 6, every: 22, pause: 28, active: 6, knock: 0, shove: 0, stun: 14,
             near: box(4,48,40,48), far: box(4,48,40,48), moves: looks("hammer"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
@@ -314,6 +312,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         for i in 0..12u64 { p.store_at("arm_drag",i) }
         for name in ["pull","burst_age","sewn","boss_sewn","forge_age","fuse_one","fuse_two"] { p.store(name) }
         p.call("spear_drop")
+        // Pictures are known by an address alone, and two weapons may have one each at the same.
+        for i in 0..3u64 { p.store_at("pictures",i*6+1) }
         p.ret()
     }
     p.sub(pepper.knight_weapons.SPARK_EMBER)
@@ -451,6 +451,9 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.load("shade_obj")
     p.cp(3)
     p.ret_if(.NZ)
+    p.load("blade")
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p => p.hl("rocket_tint"); p.bank_of("rocket_tint"); p.jump("far") }
     pepper.knight.call_far(mut p,"looks_tint")
     p.ret_if(.C)
     p.hl("blade_tint")
@@ -621,6 +624,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         p.ret()
     }
     pepper.knight_shots.carry(mut p)
+    pepper.knight_hammer.pose(mut p)
     p.load("pull")
     p.hl("burst_age")
     p.op([0xB6])
@@ -1081,6 +1085,7 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.op([0x47,0x7E,0x90])
     p.store("arm_skip")
     p.load("blade")
+    pepper.knight_hammer.start(mut p)
     p.cp(pepper.knight_weapons.NEEDLES)
     p.jump_if(.Z,"needles_start")
     p.ret()
@@ -1169,6 +1174,7 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"spear_active"); p.ret() }
+    pepper.knight_hammer.active(mut p)
     p.cp(pepper.knight_weapons.NEEDLES)
     p.jump_if(.Z,"needles_active")
     p.label("arms_box")
@@ -1947,14 +1953,15 @@ fn marks(mut p: pepper.sm83.Asm) {
     }
     // The upgraded Pin and hammer keep all five mark tiles for their moving front.
     p.op([0x4F])
+    p.load("blade")
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p => p.op([0x11,2,pepper.knight_art.sprite("star")]); p.jump("arm_pair") }
     p.load("run_blade_level")
     p.and(pepper.knight_forge.MOVE)
     p.when(.NZ) { p =>
         p.load("blade")
         p.op([0x11,2,pepper.knight_art.sprite("star")])
         p.cp(pepper.knight_weapons.PIN)
-        p.jump_if(.Z,"arm_pair")
-        p.cp(pepper.knight_weapons.HAMMER)
         p.jump_if(.Z,"arm_pair")
     }
     p.op([0x79,0xE6,MARK_FLIP,0xF6,MARKED,0x5F,0xCB,0x41])
@@ -2364,16 +2371,6 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.op([0x4F])
     p.jump("add_back")
 
-    // The third thrust throws it, lights it and lets the fire jump. One up or down only singes it. The lunge goes through
-    // whatever it meets.
-    p.label("match_shove")
-    p.load("shake")
-    p.op([0xF5])
-    p.call("match_throws")
-    p.op([0xF1])
-    p.store("shake")
-    p.ret()
-
     // `ladder` asks before it stops or shakes anything. What the Match does with a blow it does once a strike, and what
     // comes of one later, a body thrown or a burn, neither stops nor shakes.
     p.label("arm_feels")
@@ -2453,36 +2450,6 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.label("match_stops")
     for n in STOPS { p.op([n]) }
 
-    p.label("match_throws")
-    p.load("arm_arc")
-    p.cp(LUNGE_ROWS)
-    p.when(.NC) { p =>
-        // Ordinary ones ride ahead of him, so they stand together for the next thrust. None can hurt him meanwhile. Only
-        // the fire on the floor lights anyone, or a dash into a crowd would do the whole string's work.
-        p.call("shove")
-        p.set("m_open",DRIVEN)
-        p.load("k_traits")
-        p.and(pepper.knight.HEAVY)
-        p.ret_if(.NZ)
-        p.set("m_knock",7)
-        p.ret()
-    }
-    p.load("cut_aim")
-    p.test_a()
-    p.jump_if(.NZ,"match_singes")
-    p.load("heavy")
-    p.test_a()
-    p.when(.NZ) { p =>
-        p.a(JUMP)
-        p.call("match_jumps")
-    }
-    p.jump("shove")
-    p.label("match_singes")
-    burns(mut p)
-    p.op([0x7E,0xB7])
-    p.when(.Z) { p => p.op([0x36,1]) }
-    p.jump("shove")
-
     // A body in flight trails fire.
     p.label("match_body")
     match_only(mut p)
@@ -2548,6 +2515,20 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_fists.FISTS)
     p.ret_if(.Z)
     pepper.knight_needles.keep(mut p)
+    p.load("blade")
+    // With three neighbours the whole rocket fits beside the two whose
+    // turn it is. More neighbours or an incoming shot still come first.
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p =>
+        p.load("arm_count")
+        p.cp(3)
+        p.when(.Z) { p => p.load("throws_n"); p.test_a(); p.ret_if(.Z) }
+        // His dash is long already. On his shoulder it goes behind the crowd.
+        p.load("cut")
+        p.test_a()
+        p.load("pw_front")
+        p.jump_if(.Z,"arm_remainder")
+    }
     // Every part of a dash weapon goes ahead of the crowd. The Pin,
     // Scissors and Hook have three trailing sprites only on travel.
     p.load("arm_arc")
@@ -3073,6 +3054,7 @@ fn contact(mut p: pepper.sm83.Asm) {
         }
         p.load("blade")
     }
+    pepper.knight_hammer.watch(mut p)
     p.cp(pepper.knight_weapons.HOOK)
     p.when(.Z) { p =>
         p.load("m_i")
@@ -3082,6 +3064,7 @@ fn contact(mut p: pepper.sm83.Asm) {
         p.op([0x7E,0xB7])
         p.when(.NZ) { p => p.op([0x35]); p.call("passing_drag") }
     }
+    p.label("arm_ready_near")
     // An active arc has no held blade. Its real victim is checked by arm_contact.
     p.load("hit_on")
     p.test_a()
@@ -3177,6 +3160,8 @@ fn contact(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"spear_shove"); p.ret() }
+    p.cp(pepper.knight_weapons.HAMMER)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"rocket_hit"); p.ret() }
     p.load("arm_arc")
     p.cp(pepper.knight_sweep.FIRST)
     p.jump_if(.NC,"sweep_shove")
@@ -3192,14 +3177,6 @@ fn contact(mut p: pepper.sm83.Asm) {
         p.op([0xF1])
         p.store("shake")
         p.ret()
-    }
-    p.cp(pepper.knight_weapons.HAMMER)
-    p.when(.Z) { p =>
-        p.call("shove")
-        p.assign("m_open","w_stun")
-        p.set("m_state",0)
-        p.set("shake",6)
-        p.jump("unleap")
     }
     p.cp(pepper.knight_weapons.HOOK)
     p.jump_if(.NZ,"shove")

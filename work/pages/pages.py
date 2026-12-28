@@ -1612,13 +1612,13 @@ def first_tips():
     g.step(24)
     assert not g.r('power_pop')
     finish(g)
-    # First a name occupies the pop, then six extra weapons fill OAM.
+    # First a name occupies the pop, then ten extra weapons fill OAM.
     # The flare must wait for both to clear before consuming its flag.
     g = game(1)
     watch_tips(g)
     g.clear()
     g.step(12)
-    for j in range(1,7):
+    for j in range(1,11):
         g.put(j,WEAPON,g.r('px')+20+8*j,g.r('py'),j)
     weapon(g,7)
     flare(g,1)
@@ -1628,7 +1628,7 @@ def first_tips():
         if tick==11:
             assert g.r('power_pop')==4
         if tick>=62:
-            assert g.r('oam_i')>=64
+            assert g.r('oam_i')>=100
     assert not seen(g)
     g.clear()
     wait(g,17)

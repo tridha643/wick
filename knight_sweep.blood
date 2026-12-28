@@ -19,6 +19,7 @@ pub fn moves(mut p: pepper.sm83.Asm) {
     // wave reaches behind his heels. Only the bottom of the scoop can snuff.
     p.data("spin_box", [235,58,249,22])
     p.data("bell_box", [244,66,240,34])
+    p.data("rocket_ram", [9,36,243,29])
     p.data("rim_box", [7,37,1,16])
     pepper.knight_run.code(mut p, "
         sweep_start:
@@ -80,7 +81,8 @@ pub fn moves(mut p: pepper.sm83.Asm) {
             and 1
             add $BELL
         .wind:
-            ld [arm_arc],a
+            ld hl,rocket_ram
+            jp .hit
         .quiet:
             clr hit_on
             ret
@@ -99,6 +101,7 @@ pub fn moves(mut p: pepper.sm83.Asm) {
             ld hl,rim_box
             jp .hit
         .slam:
+            call rocket_end
             ld a,6
             ld [shake],a
             ld a,${BELL + 5}
@@ -177,7 +180,10 @@ pub fn pose(mut p: pepper.sm83.Asm) {
         ret")
     p.label("sweep_poses")
     let all = pictures()
-    for i in 0..COMPACT.to_u64() { p.op([pepper.knight_hero.animation_id(all[i].pose)]) }
+    for i in 0..COMPACT.to_u64() {
+        let pose = if i>=7 && i<12 { "sweep_ham_b1" } else if i>=12 && i<15 { "sweep_ham_w1" } else { all[i].pose }
+        p.op([pepper.knight_hero.animation_id(pose)])
+    }
 }
 
 /// Each column of eight pixels is a sprite, in priority order, from the
