@@ -770,6 +770,31 @@ fn emit_all_code(mut p: pepper.sm83.Asm) {
         ; Called via far from loan_page / loan_send (VBlank, VRAM bank 1 already selected!):
         ; B = weapon id, C = raw level byte, D = VRAM bank 1 tile number (0..127 -> 0x8000 + D*16).
         ; Returns Carry if DMA'd, NC if not handled! Preserves VBK=1.
+        ; The same for the one on the floor: it shows its own level, and C is for one that has none.
+        looks_floor_dma:
+            ld hl,0xC400
+        .on_floor:
+            ld a,[hl]
+            cp ${pepper.knight.kind_of("weapon")}
+            jp nz,.other
+            set 2,l
+            ld a,[hl]
+            res 2,l
+            cp b
+            jp nz,.other
+            set 1,l
+            ld h,0xDD
+            ld a,[hl]
+            or a
+            jp z,looks_icon_dma
+            ld c,a
+            jp looks_icon_dma
+        .other:
+            ld a,l
+            add 16
+            ld l,a
+            cp ${pepper.knight.ACTOR_SLOTS * 16}
+            jp c,.on_floor
         looks_icon_dma:
             push de
             ld a,b

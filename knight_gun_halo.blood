@@ -225,13 +225,18 @@ fn lifecycle(mut p: pepper.sm83.Asm) {
             ld a,$WRAM_BANK
             ld [0xFF70],a
             ld hl,0xD000
-            ld bc,0x0140
-        .z4:
+            ld b,40
             xor a
+        .z4:
             ld [hl+],a
-            dec bc
-            ld a,b
-            or c
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl+],a
+            ld [hl+],a
+            dec b
             jp nz,.z4
             ld a,1
             ld [0xFF70],a

@@ -1520,6 +1520,9 @@ fn emit_hit(mut p: pepper.sm83.Asm) {
         ; NEVER rebuilds BG here (that cost ~8 scanlines in crowds!): only flips palette to white-gold
         ; and marks sc_bg_dirty = 1 so frame 1 expands cleanly!
         sc_after:
+            ld a,[event]
+            cp ${pepper.knight.CLINK} ; A shield turned it.
+            ret z
             push bc
             push de
             call sc_after_inner
@@ -1539,10 +1542,19 @@ fn emit_hit(mut p: pepper.sm83.Asm) {
             jp nz,.kcrit
             ld a,1
             ld [sc_stop_done],a
+            ; A room's last kill has stopped him for longer.
+            ld a,[stop]
+            cp 4
+            jp nc,.stopped
             ld a,4
             ld [stop],a
+        .stopped:
+            ld a,[shake]
+            cp 6
+            jp nc,.shaken
             ld a,6
             ld [shake],a
+        .shaken:
             call say_slam
         .kcrit:
             ld a,[m_i]
