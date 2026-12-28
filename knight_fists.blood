@@ -311,7 +311,7 @@ fn show(mut p: pepper.sm83.Asm, slot: u64) {
     p.jump_if(.C, live)
     p.op([0x0E, slot.to_u8()])
     pepper.knight.call_far(mut p, "looks_fists_show")
-    p.jump(done)
+    p.jump_if(.C, done)
     p.label(live)
     p.op([0x78])
     code(mut p, "

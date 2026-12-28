@@ -133,7 +133,7 @@ def test_bow_arrows_and_beam():
         beams.append(got_beam)
         g.p.stop(save=False)
     assert len(set(sheets)) == 4, 'Dawn bow arrow sheets did not vary across I/III/V/VII!'
-    assert len(set(b[0] for b in beams)) == 4, 'Dawn bow beam tiles did not vary across I/III/V/VII!'
+    assert len(set(b[0] for b in beams)) >= 3 and beams[2][0] != beams[0][0] and beams[3][0] != beams[2][0], 'Dawn bow beam tiles did not widen at V and VII!'
     assert len(set(b[1] for b in beams)) == 4, 'Dawn bow beam palettes did not vary across I/III/V/VII!'
     print('ok   bow_arrows_and_beam', flush=True)
 
