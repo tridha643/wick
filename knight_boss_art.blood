@@ -1,8 +1,8 @@
-/// The five bosses: every picture, every pose, every move, and the rig that joins them.
+/// The bosses: every picture, every pose, every move, and the rig that joins them.
 ///
 /// A boss is a handful of parts. Nobody drew it frame by frame: a pose says where each part wants to be, and each part gets
 /// there in its own way, so the body lags, swings and settles by itself. Bosses are numbered WORM 0, BELL, DRAIN, MOTH,
-/// SNUFFER 4. All positions are whole pixels, x ahead of the boss and y down. Facing left turns every x round.
+/// SNUFFER 4 and SHADE 5. All positions are whole pixels, x ahead of the boss and y down. Facing left turns every x round.
 ///
 /// `art(mut p, bank)` fills whole banks and returns how many it used: pictures first, then one bank of tables for each boss.
 /// The label `boss_N` is its header, 32 bytes:
@@ -61,7 +61,9 @@
 /// from each to the hero's. When all four have come, load the lit palettes, start `blind`, and any blow then starts `death`.
 namespace pepper.knight_boss_art
 
-pub const BOSSES: u64 = 5
+pub const BOSSES: u64 = 6
+pub const SHADE: u8 = 5
+pub const SHADE_LEFT: u8 = 37
 pub const WORM: u8 = 0
 pub const BELL: u8 = 1
 pub const DRAIN: u8 = 2
@@ -91,7 +93,7 @@ pub const MOST_TILES: u64 = 128
 pub const MOST_SPRITES: u64 = 8
 
 struct Pic { palette: u8, w: u64, px: Vec<u8>, x: i64, y: i64, spots: Vec<(i64, i64)> }
-struct Wall { w: u64, h: u64, px: Vec<u8>, second: u64 }
+struct Wall { w: u64, h: u64, px: Vec<u8>, second: u64, tiles: Vec<u8> = [], map: Vec<u8> = [] }
 
 fn rgb(r: u16, g: u16, b: u16) -> u16 { r | g << 5 | b << 10 }
 
@@ -6021,6 +6023,7 @@ fn parts(boss: u64) -> Vec<Vec<i64>> {
             [255, 42, -46, 1, 3, 0, 0, 0, 0, 0, 36, 255, 12, 3, 4, 0],   // right
             [0, 1, -12, 2, 35, 4, 4, 0, 0, 0, 58, 255, 2, 1, 5, 0],   // thread
         ],
+        5 => pepper.knight_shade_art.parts(),
         _ => [],
     }
 }
@@ -6185,6 +6188,7 @@ fn poses(boss: u64) -> Vec<Vec<i64>> {
             [0, 60, 10, 0, -78, 53, 6, 0, 0, 0, 7, 0, 12, 80, 255, 0, -12, 80, 255, 0, 0, 0, 22, 0],   // out
             [0, 60, 10, 0, -78, 53, 6, 0, 0, 0, 7, 0, 12, 80, 255, 0, -12, 80, 255, 0, 0, 0, 23, 0],   // out_2
         ],
+        5 => pepper.knight_shade_art.poses(),
         _ => [],
     }
 }
@@ -6725,6 +6729,7 @@ fn moves(boss: u64) -> Vec<Vec<Vec<i64>>> {
                 [41, 14, 0, 0, 0, 0, 0, 0, 0, 254, 254],   // out
             ],
         ],
+        5 => pepper.knight_shade_art.moves(),
         _ => [],
     }
 }
@@ -6963,6 +6968,7 @@ fn pictures(boss: u64) -> Vec<Pic> {
             pic(2, SNUFFER_SPARK_2, -2, -6, [(-2, -6)]),
             pic(2, SNUFFER_SPARK_3, -3, -7, [(-3, -7)]),
         ],
+        5 => pepper.knight_shade_art.pictures(),
         _ => [],
     }
 }
@@ -6997,6 +7003,7 @@ fn walls(boss: u64) -> Vec<Wall> {
             wall(SNUFFER_WALL_COWER_2, 6),   // cower_2
             wall(SNUFFER_WALL_ANSWER, 99),   // answer
         ],
+        5 => pepper.knight_shade_art.walls(),
         _ => [],
     }
 }
@@ -7011,6 +7018,7 @@ fn order(boss: u64) -> Vec<i64> {
         2 => [0, 4, 7, 2, 5, 8, 1, 6, 9, 3],
         3 => [0, 1, 2, 3, 4],
         4 => [3, 4, 2, 1, 0, 5],
+        5 => pepper.knight_shade_art.order(),
         _ => [],
     }
 }
@@ -7023,6 +7031,7 @@ fn facts(boss: u64) -> Vec<i64> {
         2 => [1, 16, 0, 0, 62, 1],
         3 => [1, 18, 0, 0, 34, 0],
         4 => [4, 24, 0, 6, 84, 6],
+        5 => pepper.knight_shade_art.facts(),
         _ => [],
     }
 }
@@ -7063,6 +7072,7 @@ fn colours(boss: u64) -> Vec<u16> {
             0, rgb(0, 7, 9), rgb(3, 21, 21), rgb(24, 31, 29),
             0, rgb(8, 5, 0), rgb(24, 16, 2), rgb(31, 30, 15),
         ],
+        5 => pepper.knight_shade_art.colours(),
         _ => [],
     }
 }
@@ -7075,6 +7085,7 @@ fn names(boss: u64) -> Vec<str> {
         2 => ["watch hidden enter sweep slam stunned inhale death", "gurgle grab creak slap scrape slam tug yelp inhale plug", "head_calm head_gape head_dizzy head_small_1 head_small_2 eyes eyes_shut open palm fist stuck grip rope rope_rise rope_up rope_fall head_calm_2 head_gape_2 head_dizzy_2 head_small_1_2 head_small_2_2 eyes_2 eyes_shut_2 open_2 palm_2 fist_2 stuck_2 grip_2 rope_2 rope_rise_2 rope_up_2 rope_fall_2 drop_1 suck_1 drop_2 suck_2", "head eyes left right left1 left2 left3 right1 right2 right3", "calm calm_2 inhale_1 inhale_2 inhale_3 plug"],
         3 => ["hover enter dive dive_back land dust gust hurt death", "chirr shriek dive thud shiver dust breath gust ash light", "up_high low_high up_wide low_wide up_down low_down up_swept low_swept up_fold low_fold body_calm body_scream body_dive body_fold body_hurt body_blow eyes eyes_shut up_high_2 low_high_2 up_wide_2 low_wide_2 up_down_2 low_down_2 up_swept_2 low_swept_2 up_fold_2 low_fold_2 body_calm_2 body_scream_2 body_dive_2 body_fold_2 body_hurt_2 body_blow_2 eyes_2 eyes_shut_2 burn_1 burn_2 burn_3 dust_1 gust_1 ash_1 dust_2 gust_2 ash_2", "body up_r up_l low_r low_l", ""],
         4 => ["calm hidden enter leave come slam clap echo snuff_lamp snuff_you blind hurt death", "smoke clang loom lift spread sweep clap tug cold echo reach lamp_out snuff blackout cry lit gone", "cap cap_rim tilt tilt_rim lean lean_rim side side_rim shade blink dead ember lit low hang hang2 claw flat pinch grip push limp thread_1 thread_2 cap_2 cap_rim_2 tilt_2 tilt_rim_2 lean_2 lean_rim_2 side_2 side_rim_2 shade_2 blink_2 dead_2 ember_2 lit_2 low_2 hang_2 hang2_2 claw_2 flat_2 pinch_2 grip_2 push_2 limp_2 thread_1_2 thread_2_2 smoke_1 smoke_2 smoke_3 spark_1 spark_2 spark_3", "head cap rim left right thread", "rise_1 rise_2 calm wide cower rise_1_2 rise_2_2 calm_2 wide_2 cower_2 answer"],
+        5 => pepper.knight_shade_art.names(),
         _ => [],
     }
 }
@@ -7230,6 +7241,7 @@ pub fn paper(px: Vec<u8>, w: u64, h: u64, second: u64) -> Paper {
 // pairs. The second fills just the empty dots with ink 1, the dark wall.
 // Attribute bit 4 is ignored by the LCD and marks a pair for the lamp sweep.
 fn wall_paper(boss: u64, q: Wall) -> Paper {
+    if q.tiles.len() != 0 { return Paper { tiles: q.tiles.clone(), map: q.map.clone() } }
     let cut = paper(q.px, q.w, q.h, q.second)
     if boss != SNUFFER.to_u64() || q.w != 12 { return cut }
     let tiles: Vec<u8> = []
@@ -7311,12 +7323,25 @@ pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
         i = 0
         for q in walls(boss) {
             let cut = wall_paper(boss, q)
-            if p.rom.len() + cut.tiles.len() + cut.map.len() > (n + 1) * pepper.sm83.BANK_SIZE {
+            let shade = boss == SHADE.to_u64()
+            let left = i + SHADE_LEFT.to_u64()
+            if p.rom.len() + cut.tiles.len() + cut.map.len() * (if shade { 2 } else { 1 }) > (n + 1) * pepper.sm83.BANK_SIZE {
                 n += 1
                 p.bank(n)
             }
+            if shade { p.label("boss_wall_${boss}_$left") }
             p.data("boss_wall_${boss}_$i", cut.tiles)
             p.data("boss_map_${boss}_$i", cut.map)
+            if shade {
+                // Both directions share the same tiles. Flip the cells as well as their order.
+                p.label("boss_map_${boss}_$left")
+                for y in 0..q.h {
+                    for x in 0..q.w {
+                        let at = 2 * (y * q.w + q.w - 1 - x)
+                        p.op([cut.map[at], cut.map[at + 1] ^ 32])
+                    }
+                }
+            }
             // Tiles must start on 16 bytes for the copier, and maps can be any length.
             while p.rom.len() % 16 != 0 { p.op([0]) }
             i += 1
@@ -7380,6 +7405,10 @@ fn tables(mut p: pepper.sm83.Asm, boss: u64) {
     for v in front { p.op([signed(v)]) }
     p.label("boss_walls_$boss")
     i = 0
+    if boss == SHADE.to_u64() {
+        assert papers.len() == SHADE_LEFT.to_u64()
+        for j in 0..SHADE_LEFT.to_u64() { papers.push(papers[j].clone()) }
+    }
     for q in papers {
         far(mut p, "boss_wall_${boss}_$i")
         p.op([(wall_paper(boss, q).tiles.len() / 16).to_u8()])
@@ -7499,7 +7528,7 @@ test "tables and tiles land where the engine looks" {
     let p = pepper.sm83.Asm.new()
     let used = art(mut p, 1)
     for boss in 0..BOSSES {
-        assert (p.banks.get_cloned("boss_$boss") ?? 0) == used - 4 + boss
+        assert (p.banks.get_cloned("boss_$boss") ?? 0) == used + 1 - BOSSES + boss
         for i in 0..pictures(boss).len() { assert (p.labels.get_cloned("boss_tiles_${boss}_$i") ?? 1) % 16 == 0 }
         for i in 0..walls(boss).len() { assert (p.labels.get_cloned("boss_wall_${boss}_$i") ?? 1) % 16 == 0 }
         assert (p.labels.get_cloned("boss_poses_$boss") ?? 0) - (p.labels.get_cloned("boss_parts_$boss") ?? 0) == parts(boss).len() * 16

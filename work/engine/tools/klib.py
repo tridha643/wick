@@ -88,6 +88,10 @@ class G:
         if area is not None: node,side={1:(0,3),2:(0,2),3:(2,3),4:(2,1),5:(1,2)}[area]; s.w('lit',s.r('lit') if area==1 else 63); s.walk(node); s.walk(0x80+area,side)
     def nodes(s):
         "every node of this area, by number: its kind, and where its doors lead. Ends in the first"
+        # These 30-frame teleports enumerate the planned rooms, never an
+        # ambush between them. Hold the meeting count at its cap for the scan.
+        visited=s.r('run_visited')
+        if 'sh_room' in SYM: s.w('run_visited',(visited&63)|128)
         out={}; todo=[0]
         while todo:
             n=todo.pop(0)
@@ -95,6 +99,7 @@ class G:
             s.w('leave',0); s.w('doors_on',0); s.walk(n,wait=0); i=0
             while (i<30 or s.r('leave') or s.r('shade_to')!=3) and i<90: s.step(1); i+=1
             assert s.r('run_node')==n,(n,s.info()); s.w('masks',s.r('masks_max')); out[n]=(s.r('run_kind'),[s.r('run_exits',i) for i in range(4)]); todo+=out[n][1]
+        if 'sh_room' in SYM: s.w('run_visited',visited)
         s.walk(0); return out
     def wax(s,n='wax'): return int(''.join(str(s.r(n,i)) for i in range(4)))
     def info(s): return {n:s.r(n) for n in 'room px py vy ground masks glow resting run_area run_node lit stop inv'.split()}|dict(wax=s.wax())

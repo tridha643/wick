@@ -2226,9 +2226,9 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.load("boss_bar")
     p.cp(pepper.knight_art.BOSS_BAR+8)
     p.jump_if(.NZ,"pw_end_name")
-    p.load("run_area")
-    p.op([0x3D])
-    p.cp(5)
+    p.load("boss")
+    p.sub(2)
+    p.cp(6)
     p.jump_if(.NC,"pw_end_name")
     p.op([0x6F,0x26,0,0x29,0x29,0x54,0x5D,0x29,0x29,0x19])
     p.de("pw_names")
@@ -2246,7 +2246,7 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     clear(mut p,"pw_intro")
     p.ret()
     p.label("pw_names")
-    for name in ["THORN WORM","GREAT BELL","THE  DRAIN","GREAT MOTH","THE  SNUFFER"] {
+    for name in ["THORN WORM","GREAT BELL","THE  DRAIN","GREAT MOTH","THE  SNUFFER","THE  SHADE"] {
         for i in 0..20u64 {
             let x = (20-name.len())/2
             p.op([if i>=x && i<x+name.len() { pepper.knight_ui.glyph(name.byte(i-x)) } else { 0u8 }])

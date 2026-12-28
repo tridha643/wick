@@ -1,7 +1,7 @@
 /// Wick's warnings, scenery and menus. IDs are zero-based in this order.
 namespace pepper.knight_sfx_world
 
-pub const IDS: [str; 85] = [
+pub const IDS: [str; 94] = [
     // 0–12, in creature roster order.
     "crawler", "fly", "hopper", "charger", "spitter", "shield", "wisp",
     "diver", "lunger", "dropper", "acolyte", "gunner", "ringer",
@@ -24,6 +24,9 @@ pub const IDS: [str; 85] = [
     "flare_low", "flare_end", "flare_fade",
     // 80–84
     "forge", "temper", "oil", "upgrade", "echo",
+    // 85–93
+    "shade_ring", "shade_slam", "shade_charge", "shade_crack", "shade_break",
+    "shade_hand", "shade_throw", "shade_melt", "shade_beat",
 ]
 
 const WARNINGS: u8 = 30
@@ -44,6 +47,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     let bank = p.rom.len() / pepper.sm83.BANK_SIZE
     assert bank > 0 && bank == (p.banks.get_cloned("fx_data") ?? 0)
     p.label("fx_world")
+    assert IDS.len() <= 255
     p.cp(IDS.len().to_u8())
     p.ret_if(.NC)
     p.hl("world_ids")
@@ -56,9 +60,8 @@ pub fn data(mut p: pepper.sm83.Asm) {
         p.when(.NC) { p => p.hl("world_trills") }
         p.op([0x78])
     }
-    assert (IDS.len() - 1) * 3 <= 255
     p.label("world_index")
-    p.op([0x5F, 0x87, 0x83, 0x5F, 0x16, 0, 0x19, 0xE9]) // JP HL + 3 * A
+    p.op([0x5F, 0x16, 0, 0x19, 0x19, 0x19, 0xE9]) // JP HL + 3 * A. The offset exceeds one byte from ID 86.
     p.label("world_ids")
     for name in IDS { p.jump("fx_$name") }
     p.label("world_trills")
@@ -110,6 +113,7 @@ pub fn data(mut p: pepper.sm83.Asm) {
     scenery(mut p)
     menus(mut p)
     upgrades(mut p)
+    pepper.knight_shade_song.sounds(mut p)
     assert p.rom.len() <= (bank + 1) * pepper.sm83.BANK_SIZE
 }
 

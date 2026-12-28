@@ -518,6 +518,7 @@ pub const NO_ART: u8 = 0xFF
 pub fn all_bosses() -> Vec<Boss> {
     let all = pepper.knight_bosses.bosses()
     for b in pepper.knight_bosses_late.bosses() { all.push(b.clone()) }
+    all.push(pepper.knight_shade.boss())
     all
 }
 
@@ -1952,6 +1953,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     p.a(BG_NONE)
     p.store("bg_on")
     p.store("bg_next")
+    p.call("sh_load")
     // A boss brings its own sprite tiles, and leaves room for a few small creatures.
     p.load("room_boss")
     p.test_a()
@@ -2173,6 +2175,14 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
 
     // Three pages of palettes an area: dark, lit, and the change between them.
     p.label("pick_palette")
+    p.load("room_boss")
+    p.cp(pepper.knight_shade.BOSS)
+    p.when(.Z) { p =>
+        p.load("run_area")
+        p.add((AREAS * 3 + 5 - 2).to_u8())
+        p.store("palette_page")
+        p.ret()
+    }
     // Count the four Great Lamps, ignoring the opening's lamp.
     p.load("run_kind")
     p.cp(pepper.knight_run.CROSSING)
@@ -8742,7 +8752,9 @@ priv fn emit_throws(mut p: pepper.sm83.Asm) {
         p.when(.Z) { p => p.a(1) }
     }, { p =>
         // The ringer's waves can overlap on the same line as four creatures.
-        p.load("throws_n")
+        p.load("boss")
+        p.cp(pepper.knight_shade.BOSS)
+        p.when_else(.Z, { p => p.a(0) }, { p => p.load("throws_n") })
         p.cp(2)
         p.a(0)
         p.when(.NC) { p => p.a(2) }
@@ -8838,6 +8850,9 @@ priv fn emit_boss_begin(mut p: pepper.sm83.Asm) {
     p.op([0x09])
     p.de("bk_hits")
     copy(mut p, 17)
+    p.load("boss")
+    p.cp(pepper.knight_shade.BOSS)
+    p.when(.Z) { p => pepper.knight_shade.health(mut p) }
     // Its health is in quarters, like everyone's: DE = its hits x `run_hits`.
     p.load("bk_hits")
     p.op([0x4F])
@@ -9178,7 +9193,10 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     p.set("stop", 14)
     p.set("shake", 24)
+    p.load("boss")
+    p.cp(pepper.knight_shade.BOSS)
     p.a(sound_id("stagger"))
+    p.when(.Z) { p => p.a(sound_id("shade_break")) }
     p.jump("say_world")
 
     // The last blow: a held frame, a white flash, slow motion, and everything it sent goes with it.
@@ -9578,7 +9596,7 @@ priv fn emit_smoke(mut p: pepper.sm83.Asm) {
         p.set("push", HURT_PUSH)
         p.set("vy", HURT_HOP)
         p.assign("push_dir", "smoke_side")
-        p.set("killer", KILLED_BY_BOSS | all_bosses().len().to_u8())
+        p.set("killer", KILLED_BY_BOSS | 6)
         call_far(mut p, "lose_mask")
         p.ret()
     }
@@ -9757,7 +9775,10 @@ priv fn emit_backgrounds(mut p: pepper.sm83.Asm, papers: pepper.sm83.Asm, bosses
                 let row = pepper.knight_rooms.place(papers, "boss_walls_$b") + i * 8
                 let count = papers.rom[row + 3]
                 let (w, h) = (papers.rom[row + 6], papers.rom[row + 7])
-                assert count <= set.most() + SPARE_HALF && w.to_u64() * h.to_u64() <= PIECE_CELLS
+                let shade = b == pepper.knight_shade.ART
+                assert count <= set.most() + SPARE_HALF && (shade || w.to_u64() * h.to_u64() <= PIECE_CELLS)
+                let bytes: u64 = if shade { 600 } else { w.to_u64() * h.to_u64() * 4 }
+                if p.rom.len() % pepper.sm83.BANK_SIZE + bytes > pepper.sm83.BANK_SIZE { p.bank(next_bank(mut p)) }
                 // Paired cloak tiles start even in half zero and odd in half one.
                 if b == pepper.knight_boss_art.SNUFFER {
                     assert set.kept % 2 == 0 && set.most() % 2 == 1 && count <= set.most()
@@ -9765,21 +9786,24 @@ priv fn emit_backgrounds(mut p: pepper.sm83.Asm, papers: pepper.sm83.Asm, bosses
                 let map = pepper.knight_rooms.place(papers, "boss_map_${b}_$i")
                 for half in 0..2u64 {
                     p.label("bg_map_${b}_${i}_$half")
+                    let cells: Vec<u8> = []
                     for c in 0..w.to_u64() * h.to_u64() {
                         let tile = papers.rom[map + c * 2]
                         let look = papers.rom[map + c * 2 + 1]
-                        if tile == 255 { p.op([255, 0]) } else if tile < set.most() {
+                        if tile == 255 { cells.push(255); cells.push(0) } else if tile < set.most() {
                             let at = set.kept + half * set.most().to_u64() + tile.to_u64()
-                            p.op([((at + 128) % 256).to_u8(), look & 0xF8 | 8 | PIECE_PALETTES[(look & 1).to_u64()]])
+                            cells.push(((at + 128) % 256).to_u8()); cells.push(look & 0xF8 | 8 | PIECE_PALETTES[(look & 1).to_u64()])
                         } else {
-                            p.op([SPARE_TILES + half.to_u8() * SPARE_HALF + tile - set.most(), look & 0xF0 | PIECE_PALETTES[(look & 1).to_u64()]])
+                            cells.push(SPARE_TILES + half.to_u8() * SPARE_HALF + tile - set.most()); cells.push(look & 0xF0 | PIECE_PALETTES[(look & 1).to_u64()])
                         }
                     }
+                    if shade { pepper.knight_shade.map(mut p, cells) } else { p.op(cells) }
                 }
                 shapes.push([count, w, h])
             }
         }
     }
+    p.bank(next_bank(mut p))
     p.label("bg_pictures")
     let row: u64 = 0
     for n in 0..bosses.len() {
@@ -9956,6 +9980,9 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.set("palette_dirty", 1)
     p.set("shake", 14)
     // The run pays for it at once. Here the wax falls instead.
+    p.load("boss")
+    p.cp(pepper.knight_shade.BOSS)
+    p.jump_if(.Z, "sh_won")
     p.call("hold_purse")
     p.call("run_boss")
     p.when(.C) { p =>
@@ -12989,9 +13016,17 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
     // A = the song that belongs here: the run's area, whatever room this is, with bit 7 once it's lit, or NO_SONG.
     p.label("song_here")
     p.load("room_boss")
+    p.cp(pepper.knight_shade.BOSS)
+    p.when(.Z) { p =>
+        p.load("run_sold")
+        p.and(128)
+        p.jump_if(.NZ, "song_region")
+        p.load("room_boss")
+    }
     p.test_a()
     p.a(NO_SONG)
     p.ret_if(.NZ)
+    p.label("song_region")
     p.load("run_area")
     p.cp(pepper.knight_run.OPENING_AREA)
     p.when(.Z) { p => p.a(0) }
@@ -13354,6 +13389,9 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
     p.load("part_late")
     p.test_a()
     p.when(.Z) { p => call_far(mut p, "throws_update") }
+    p.load("sh_watch")
+    p.test_a()
+    p.when(.NZ) { p => call_far(mut p, "sh_hood") }
     p.call("waves_update")
     p.label(after_waves)
     zero(mut p, "press")
@@ -13461,6 +13499,7 @@ priv fn emit_tables(mut p: pepper.sm83.Asm) {
 /// The boss that waits in a room, numbered from 1, or 0. A room with a `B` gets its area's.
 priv fn boss_of(r: pepper.knight_rooms.Room) -> u8 {
     if r.cell_of('B') == 0 { return 0 }
+    if r.name == pepper.knight_shade.HALL { return pepper.knight_shade.BOSS }
     let n: u8 = 0
     for b in all_bosses() {
         n += 1
@@ -13499,6 +13538,7 @@ const FIRST_AREA_BANK: u64 = 5
 priv fn all_rooms() -> Vec<pepper.knight_rooms.Room> {
     let all = [r.room.clone() for r in pepper.knight_pool.pool()]
     for r in pepper.knight_rooms.yard() { all.push(r.clone()) }
+    all.push(pepper.knight_shade.room())
     all
 }
 
@@ -13560,6 +13600,7 @@ pub fn program() -> pepper.sm83.Asm {
         backs.push(move behind)
         baked.push(move room)
     }
+    pepper.knight_shade.check_walls(baked)
     // Bosses with a background need room for its tiles, so their arenas get tiles of their own.
     let papers = pepper.sm83.Asm.new()
     pepper.knight_boss_art.art(mut papers, 1)
@@ -13571,11 +13612,17 @@ pub fn program() -> pepper.sm83.Asm {
         if some {
             set_of.push((AREAS + sets.len()).to_u8())
             let mine = [boss_of(r).to_u64() == n + 1 for r in rooms]
-            let set = pepper.knight_rooms.tile_set(mut baked, mut backs, rooms, mine, art[bosses[n].area.to_u64()], toys, bosses[n].art == pepper.knight_boss_art.SNUFFER)
+            let set = pepper.knight_rooms.tile_set(mut baked, mut backs, rooms, mine, art[bosses[n].area.to_u64()], toys, bosses[n].art != pepper.knight_boss_art.DRAIN)
+            if bosses[n].art == pepper.knight_shade.ART {
+                let at = rooms.len() - 1
+                let hall = baked[at].clone()
+                pepper.knight_shade_art.hall(mut set, mut hall, 15, 10)
+                baked.items.set(at, move hall)
+            }
             sets.push(move set)
         } else { set_of.push(0xFF) }
     }
-    assert sets.len() <= 2
+    assert sets.len() <= 3
     let room_bank = FIRST_AREA_BANK + (AREAS + sets.len() + 3) / 4
 
     let p = pepper.sm83.Asm.new()
@@ -13601,6 +13648,7 @@ pub fn program() -> pepper.sm83.Asm {
     // Pixel steps per frame and lifetime for each of a burst's sparks.
     p.data("spark_table", [0xFD, 0xFE, 9, 3, 0xFE, 10, 0xFE, 1, 11, 2, 0xFD, 8])
     emit_sprite_parts(mut p)
+    pepper.knight_shade.fixed(mut p)
     emit_boss_routine(mut p)
     pepper.knight_bosses.wave_picture(mut p)
     p.place("code_end", p.rom.len())
@@ -13609,6 +13657,7 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(1)
     emit_scenes(mut p)
     emit_rooms(mut p, pepper.knight_rooms.find(rooms, "rotten floor"), pepper.knight_rooms.find(rooms, "clock teeth"))
+    pepper.knight_shade.home(mut p)
     emit_waves(mut p)
     emit_smoke(mut p)
     emit_status(mut p)
@@ -13657,6 +13706,12 @@ pub fn program() -> pepper.sm83.Asm {
         let hub = pepper.knight_scenery.crossing()
         hub.dark = crossing_colours(lamps)
         let pages = pepper.knight_art.area_palettes(hub)
+        for i in 0..256u64 { p.op([pages[i]]) }
+    }
+    for area in 2..5u64 {
+        let hall = pepper.knight_scenery.area(area)
+        hall.dark = pepper.knight_shade_art.hall_colours(area)
+        let pages = pepper.knight_art.area_palettes(hall)
         for i in 0..256u64 { p.op([pages[i]]) }
     }
     p.label("sprite_palettes")
@@ -13751,6 +13806,10 @@ pub fn program() -> pepper.sm83.Asm {
     for n in 0..bosses.len() + 1 {
         for i in 0..pepper.knight_art.SHOT_SPRITES.len() {
             let to = SHEET_BANK.to_u64() * pepper.sm83.BANK_SIZE + n * 2048 + pepper.knight_art.shot_tile(i.to_u8()).to_u64() * 16
+            if n == pepper.knight_shade.BOSS && (i == 5 || i == 6) {
+                pepper.knight_shade.crest(mut p, to, i)
+                continue
+            }
             patch(mut p, "creature_shot_$i", pepper.knight_art.SHOT_SPRITES[i].to_u64() * 32, to)
         }
     }
@@ -13790,6 +13849,9 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(late_bank)
     pepper.knight_bosses_late.emit(mut p)
     p.label("bosses_late_end")
+    p.bank(next_bank(mut p))
+    pepper.knight_shade.emit(mut p, baked[rooms.len() - 1])
+    p.label("shade_end")
     let boss_bank = next_bank(mut p)
     p.bank(boss_bank + pepper.knight_boss_art.art(mut p, boss_bank))
     emit_backgrounds(mut p, papers, bosses, sets, set_of)
@@ -13802,6 +13864,7 @@ pub fn program() -> pepper.sm83.Asm {
     let run_bank = next_bank(mut p)
     p.bank(run_bank)
     let places = [r.place() for r in pepper.knight_pool.pool()]
+    p.place("sh_room", rooms.len() - 1)
     pepper.knight_run.data(mut p, places, READY_WEAPONS & ~pepper.knight_rack.APART, [("masks", 1), ("glow", 1)])
     // Shortcut notices borrow the exact icons from the pages.
     let ui_bank = next_bank(mut p)
@@ -13809,6 +13872,9 @@ pub fn program() -> pepper.sm83.Asm {
     let power_bank = next_bank(mut p)
     p.bank(power_bank)
     pepper.knight_power.data(mut p)
+    p.label("sh_leave_flare")
+    p.a(pepper.knight_run.WHITE_HEAT)
+    p.jump("pw_leave_flare")
     let bow_bank = next_bank(mut p)
     p.bank(bow_bank)
     pepper.knight_bow.data(mut p)

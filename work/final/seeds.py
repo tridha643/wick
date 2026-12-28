@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from cart import BANK, END, ROOT, START, SYM, Cart
-from klib import AMBUSH, BOSS, CHANDLER, FISTS, FORK, REST, SHRINE, TREASURE, TRIAL
+from klib import AMBUSH, BOSS, CHANDLER, FIGHT, FISTS, FORK, REST, SHRINE, TREASURE, TRIAL
 from solve_rooms import load
 
 ROOMS = load()
@@ -153,6 +153,18 @@ def run():
         weapons, nodes = set(), set()
         last = None
         while True:
+            if r("room") == s.get("sh_room"):
+                # The hall borrows the destination number. Simulate sh_won,
+                # then inspect the real node through its forward door.
+                pending = r("node")
+                assert area in (2, 3, 4) and last == FIGHT and r("kind") == BOSS
+                assert r("locks") and r("locks", 1) and r("exits", 1) == pending
+                m[s["run_sold"]] |= 128
+                m[s["run_locks"] + 1] = 0
+                restore(state())
+                go(1)
+                assert r("node") == pending and r("kind") in (FIGHT, FORK) and not r("reward")
+                totals["shades"] += 1
             node, kind = r("node"), r("kind")
             assert node not in nodes, ("loop", node)
             nodes.add(node)
