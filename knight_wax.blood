@@ -50,12 +50,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p => p.op([0x36,0]) }
     p.ret()
 
-    p.label("wax_batted")
-    p.load("arm_slot")
-    p.op([0xF6,7,0x6F,0x26,0xC6,0x7E])
-    p.and(BAT)
-    p.ret()
-
+    pepper.knight_gun_chain.fixed(mut p)
     // BCDE hold the victim expanded by a shot. Grow by another 26 across
     // and 23 down, clipping the corners to approximate a 60 px circle.
     p.label("wax_near")
@@ -84,6 +79,15 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.op([0x7E,0x92,0xC6,14,0x93])
     p.ret_if(.C)
     p.cp(28)
+    p.ret()
+}
+
+// No longer emitted. The chain needs its space in fixed ROM.
+fn stick(mut p: pepper.sm83.Asm) {
+    p.label("wax_batted")
+    p.load("arm_slot")
+    p.op([0xF6,7,0x6F,0x26,0xC6,0x7E])
+    p.and(BAT)
     p.ret()
 
     // A direct hit rides the victim for three frames. An armoured boss
@@ -173,7 +177,7 @@ pub fn feel(mut p: pepper.sm83.Asm) {
 pub fn update(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MINE)
-    p.jump_if(.Z,"wax_update")
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"chain_step"); p.ret() }
     p.cp(MOTHS)
     p.when(.Z) { p =>
         // Stagger the searches. Only one moth scans the room in a frame.
@@ -205,8 +209,6 @@ pub fn front(mut p: pepper.sm83.Asm) {
     }
 }
 
-// On the ground the empty hand follows through, gathers the next lump and
-// winds back over the shoulder. Use his outfit's frames and palm anchors.
 pub fn pose(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MOTHS)
@@ -223,42 +225,6 @@ pub fn pose(mut p: pepper.sm83.Asm) {
             p.store_at("body",10)
         }
     }
-    p.load("ember")
-    p.cp(MINE)
-    p.when(.Z) { p =>
-        p.load("anim_now")
-        p.cp(pepper.knight_hero.animation_id("fire"))
-        p.when_else(.Z,{ p =>
-            p.load("gun_wait")
-            p.op([0x47])
-            p.cp(22)
-            p.when(.NC) { p => p.a(22) }
-            p.op([0x5F,0x16,0])
-            p.hl("wax_poses")
-            p.op([0x19,0x19,0x2A,0x56,0xC5])
-            p.call("hero_pose")
-            p.op([0xC1,0x78])
-            p.cp(14)
-            p.a(32)
-            p.when(.NC) { p => p.a(255) }
-            p.store_at("body",10)
-            p.jump("wax_done")
-            p.label("wax_poses")
-            for pair in [("fire_2",1u64),("up_1",2),("up_2",3),("fire_up_2",3),("fire_1",2),("fire_2",3),("slash_a2",3),("thrust_2",3),("slash_b1",3)] {
-                let id = pepper.knight_hero.frame_id(pair.0)
-                for _ in 0..pair.1 { p.op([(id & 255).to_u8(), (id >> 8).to_u8()]) }
-            }
-        },{ p =>
-            p.load("gun_wait")
-            p.cp(14)
-            p.when(.NC) { p =>
-                p.load_at("body",10)
-                p.and(32)
-                p.when(.NZ) { p => p.a(255); p.store_at("body",10) }
-            }
-        })
-        p.label("wax_done")
-    }
 }
 
 pub fn draw(mut p: pepper.sm83.Asm) {
@@ -270,7 +236,7 @@ pub fn draw(mut p: pepper.sm83.Asm) {
     }
     p.cp(MINE)
     p.when(.Z) { p =>
-        pepper.knight.call_far(mut p,"wax_draw")
+        pepper.knight.call_far(mut p,"chain_draw")
         p.ret()
     }
 }

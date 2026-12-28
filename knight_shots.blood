@@ -1,4 +1,4 @@
-/// What six of the guns look like, all but the Wax mines and the Moth swarm: the gun in his hand, his stance, the muzzle, each shot on its way and what it leaves.
+/// What six of the guns look like, all but the Chain spear and the Moth swarm: the gun in his hand, his stance, the muzzle, each shot on its way and what it leaves.
 /// Nothing in here changes a rule. It reads the shots and never writes them.
 ///
 /// One gun's 18 sprites are in video memory at a time, in OBJ tiles 82 to 117 of bank one. The muzzle borrows the place of a
@@ -213,6 +213,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     // A third of the gun's tiles in each blank after it's taken in hand, when nothing big goes. The mines and the
     // swarm have theirs in knight_wax, and the bow sends its own. Any other's are in the sheet all of video memory starts with.
     p.label("gun_vblank")
+    pepper.knight_gun_chain.sheet(mut p)
     p.dec("gun_left")
     p.load("gun_left")
     p.op([0x47])

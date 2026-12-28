@@ -1,6 +1,6 @@
 """Real pickup, swing, single target and pack. All at level I, 60 LCD frames/sec."""
 
-from arms import BANK, BLADES, BRUTE, SYM, WEAPON, F, Q, arena
+from arms import BANK, BLADES, BRUTE, FLY, SYM, WEAPON, F, Q, arena
 
 
 def armed(weapon, forged, face=0):
@@ -29,13 +29,15 @@ def armed(weapon, forged, face=0):
 
 def swing(weapon, forged, face=0):
     g = armed(weapon, forged, face)
-    targets = {0: [58], 6: [-51, 55], 8: [23, 62], 12: [22, 67]}[weapon]
+    targets = {0: [58], 6: [-51, 55], 8: [23, 62], 12: [22, 53]}[weapon]
     px = 54 if weapon != 6 else 72
     if face:
         px = 144 - px
     g.w("px", px)
     for i, offset in enumerate(targets):
-        g.put(i, BRUTE, px + (1 - 2 * face) * offset, 80, 240, 1 - face)
+        y = 56 if weapon == 12 and i == 1 else 80
+        kind = FLY if y == 56 else BRUTE
+        g.put(i, kind, px + (1 - 2 * face) * offset, y, 240, 1 - face)
         g.a(i, "open", 110)
     g.step(6)
     if weapon == 0:

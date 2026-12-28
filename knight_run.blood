@@ -2257,7 +2257,7 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ret
 
         .weapon:
-            ; Treasure rooms are where the Wax fists, Long needle and Wax mines are first found.
+            ; Treasure rooms are where the Wax fists, Long needle and Chain spear are first found.
             ld a,[run_kind]
             cp $SHRINE
             jp z,.better

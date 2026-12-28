@@ -318,22 +318,28 @@ def moths_leave_whom_he_holds():
             play(g,[()]); hit.append([g.r('swarm_locks',j) for j in range(3) if 0<g.r('shots',j*8)<46])
             assert f<2 or 0 not in hit[-1],(s,f,hit)
         assert g.r('carry') and g.a(0,'hits')==240 and g.a(1,'hits')<240 and any(16 in h for h in hit),(g.a(0,'hits'),g.a(1,'hits'),hit)
-def a_mine_goes_off_on_whom_he_holds():
-    "it was stuck to the body when he scooped that up. It bursts over his head and hurts the others only, and he throws as ever"
+def _chain(g,s):
+    # A spear that left his hand as he scooped somebody up.
+    g.w('ch_face',s); g.w('ch_left',1)
+    for k,v in enumerate((1,g.r('px')+4,171,246 if s else 10,0,0,0,0)): g.w('shots',v,k)
+def chain_leaves_whom_he_holds():
+    "The spear in flight hits the next body, leaves the one over his head alone and lets him throw."
     for s in (0,1):
         g=_with(12,s); foe(g,1,CRAWLER,112,240); _catch(g)
-        for k,v in enumerate((19,g.r('px'),g.r('py')-24,0,0,0,1,0)): g.w('shots',v,k)
+        _chain(g,s)
         l,t=g.logic,g.t; o=play(g,[()]*24); assert g.r('carry') and g.r('masks')==4 and g.a(0,'hits')==240 and g.a(1,'hits')<240,(s,g.a(1,'hits'),g.r('masks'))
         o=play(g,[way(s)+('a',)]*2+[()]*40); assert max(flat(o,'hurl_n'))==1 and (g.t-t)==(g.logic-l)
-def swarm_and_mines_in_a_crowd():
+def swarm_and_chain_in_a_crowd():
     "as many of either as there can be, five creatures, and somebody over his head, then through them all: no late frame"
     for gun in (12,15):
         for s in (0,1):
             g=_with(gun,s); _catch(g); [foe(g,i,CRAWLER,112+i*14,240) for i in range(1,6)]; worst=[0]
             def end(_): worst[0]=max(worst[0],(g.p.memory[0xFF44]-144)%154)
             g.p.hook_register(BANK['wait_frame'],SYM['wait_frame'],end,None)
-            for j in range(6):
-                for k,v in enumerate((17+j*7 if gun==12 else 44,ledge.side(100+j*14,s),170,0,0,0,0,0)): g.w('shots',v,j*8+k)
+            if gun==12: _chain(g,s)
+            else:
+                for j in range(6):
+                    for k,v in enumerate((44,ledge.side(100+j*14,s),170,0,0,0,0,0)): g.w('shots',v,j*8+k)
             l,t=g.logic,g.t; o=play(g,[way(s)]*10+[way(s)+('a',)]*2+[way(s)]*50); late=(g.t-t)-(g.logic-l); print('    ',gun,s,'late',late,'ends at line',worst[0],'met',max(flat(o,'hurl_n'))); assert not late and worst[0]<150 and max(flat(o,'hurl_n'))>2
 def old_saves_keep_every_combo():
     "one from before the bow's sets, and one from before the throw: every discovery and all else comes back, and the two new names are still to find"

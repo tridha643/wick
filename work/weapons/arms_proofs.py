@@ -1,5 +1,5 @@
 from proofs import *
-AIMS = {8: (22.5, 45), 11: (20.7, 103.5), 14: (24, 48)}  # Level I damage per second on one brute and on three.
+AIMS = {8: (22.5, 45), 11: (20.7, 103.5), 12: (22, 45), 14: (24, 48)}  # Level I damage per second on one brute and on three.
 
 # PyBoy may report a callback error as unraisable and continue ticking.
 hook_errors=[]
@@ -36,8 +36,9 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
 def bench(i,d=0,targets=1):
  g=equip(i,d)
  xs=[practice(g,i,d)]
+ gap=14 if i==12 else 18    # one throw of the Chain spear hooks what stands close
  for j in range(1,targets):
-  xs.append(xs[0]+18*j*(1-2*d))
+  xs.append(xs[0]+gap*j*(1-2*d))
   g.put(j,BRUTE,xs[j],80,240,1-d)
  if targets>1:g.step(4)
  # Strength runs out in ten seconds, so what's lost is counted and given back each frame.
@@ -132,9 +133,8 @@ def rule(i,d,yes):
  if i==8:g.q.append((0xdc0f,55 if yes else 0))
  if i==11 and yes:g.put(1,BRUTE,72+51*s,80,200,1-d);g.a(1,'open',30)
  if i==12 and yes:
-  # Strike a planted mine into a brute standing beyond the Pin's reach.
-  g.a(0,'x',72+52*s)
-  for a,v in enumerate([40,76+24*s,80,0,0,0,0,0]):g.w('shots',v,a)
+  # Catch it mid-rush, beyond the reach of the sword.
+  g.a(0,'x',72+52*s);g.a(0,'state',2);g.a(0,'wait',20)
  if i==13 and yes:
   for j,v in enumerate([90,72+18*s,0,72,0,0,0,0,56,1]):g.q.append((0xda80+j,v))
  if i==14 and yes:g.w('cells',128,80+((x+16 if not d else x-1)//16))
@@ -149,7 +149,7 @@ def rule(i,d,yes):
   hits=[b for _,b,_ in calls(log,'power_hit') if b&127<4]
   assert len(hits)==6 and [bool(b&128) for b in hits]==[False]*5+[yes],(i,d,yes,hits,g.r('streak'))
   return
- shoot(g,0 if i==12 and yes else i)
+ shoot(g,i)
  if i==4 and yes:
   assert g.a(0,'x')!=x,(i,d,x,'no drag')
   palette(g,i,d,True)
@@ -289,12 +289,11 @@ def path(i,d):
  if i==10:
   assert min(y)<y[0]<y[-1] and frames[-1][0][7]&128,(i,d,x,y,frames[-1])
  if i==12:
-  assert len(x)==30 and 0<x[0]<x[12] and min(y)<y[0]<y[-1]==80,(i,d,x,y)
-  assert len(set(x[12:]))==1 and len(set(y[12:]))==1,(i,d,x,y)
-  g.step(42)
-  assert g.r('shots',7)&128 and g.r('shots') and g.r('shake'), 'the fuse lights the blast'
-  g.step(23)
-  assert not g.r('shots')
+  turn=x.index(max(x))
+  assert 0<x[0]<x[turn] and x[turn]>=40 and len(x)<23,(i,d,x,y)
+  assert all(b-a==10 for a,b in zip(x,x[1:turn+1])) and len(set(y))==1,(i,d,x,y)
+  assert 0<=x[-1]<=10 and all(a>=b for a,b in zip(x[turn:],x[turn+1:])),(i,d,x)
+  assert not g.r('shots') and not g.r('wax_first'), 'the chain and its shadow retract'
  if i==13:
   assert x[0]<max(x) and x[-1]<=4 and len(x)<30 and y[-1]==80,(i,d,x,y)
  if i==15:
