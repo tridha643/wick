@@ -224,7 +224,11 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.cp(pepper.knight_weapons.MINES)
         p.when(.NZ) { p => p.cp(pepper.knight_weapons.MOTHS) }
         p.when_else(.Z, { p =>
-            pepper.knight_forge_fx.sheet(mut p,"wax_tiles")
+            p.cp(pepper.knight_weapons.MOTHS)
+            p.when_else(.Z, { p =>
+                p.de("queen_tiles")
+                p.select_bank("queen_tiles")
+            }, { p => pepper.knight_forge_fx.sheet(mut p,"wax_tiles") })
         }, { p =>
             p.addr(0x11, "arc_data", pepper.knight_arms.SHOT_TILES)
             p.select_bank("arc_data")

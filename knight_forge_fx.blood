@@ -30,11 +30,7 @@ pub fn sheet(mut p: pepper.sm83.Asm, name: str) {
     p.load("run_ember_level")
     p.and(pepper.knight_forge.MOVE)
     p.when_else(.NZ,{ p =>
-        if name=="wax_tiles" {
-            p.load("ember")
-            p.cp(pepper.knight_weapons.MOTHS)
-            p.when_else(.Z,{ p => p.de("forge_moths") },{ p => p.de("forge_wax_tiles") })
-        } else { p.de("forge_$name") }
+        p.de("forge_$name")
         p.select_bank("forge_$name")
     },{ p =>
         p.de(name)

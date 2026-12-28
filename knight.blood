@@ -1413,6 +1413,8 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
         p.test_a()
         p.when(.Z) { p =>
             p.load("fi_tiles")
+            p.cp(64)
+            p.when(.Z) { p => p.hl("queen_send"); p.bank_of("queen_send"); p.jump("far") }
             p.test_a()
             p.when_else(.NZ, { p =>
                 p.hl("fists_send")
@@ -6705,7 +6707,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.call("add_shot")
     p.load("run_ember_level")
     p.and(pepper.knight_forge.MOVE)
-    p.when(.NZ) { p => call_far(mut p,"forge_volley") }
+    p.when_else(.NZ,{ p => call_far(mut p,"forge_volley") },{ p => pepper.knight_gun_queen.extra(mut p) })
     p.load("e_pellets")
     p.cp(1)
     p.ret_if(.Z)
@@ -10646,6 +10648,7 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
             p.op([0x5F])
             p.call("attach")
             p.load_at("body", hand.0 + 2)
+            if hand.1 == HAND { pepper.knight_gun_queen.hand(mut p) }
             pepper.knight_arms.hand(mut p)
             show_picture(mut p, hand.1)
         }
@@ -11957,9 +11960,12 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.op([0xF0, 0x44])
         p.cp(EFFECTS_BY)
         p.jump_if(.NC, "drawn_all")
-        // Leave room for the end of a frame with a second blade on it.
+        // Leave room for the second blade or the Queen's full flight.
         p.cp(EFFECTS_BY - 6)
-        p.when(.NC) { p => p.load("forge_age"); p.cp(128); p.jump_if(.NC, "drawn_all") }
+        p.when(.NC) { p =>
+            p.load("forge_age"); p.cp(128); p.jump_if(.NC, "drawn_all")
+            p.load("ember"); p.cp(pepper.knight_weapons.MOTHS); p.jump_if(.Z, "drawn_all")
+        }
         p.call("draw_back")
         p.call("draw_fx")
         p.load("kick_left")
@@ -13563,6 +13569,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_forge_guns.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_smith.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_gun_queen.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

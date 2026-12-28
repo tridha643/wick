@@ -184,6 +184,7 @@ pub fn update(mut p: pepper.sm83.Asm) {
         p.store("swarm_turn")
         p.dec("swarm_phase")
         p.set("swarm_hits",0)
+        pepper.knight.call_far(mut p,"queen_tick")
     }
 }
 
@@ -211,17 +212,7 @@ pub fn pose(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MOTHS)
     p.when(.Z) { p =>
-        // Rows zero and one show the closed lantern and the lifted lid.
-        p.load_at("body",10)
-        p.and(0xE0)
-        p.cp(32)
-        p.when(.Z) { p =>
-            p.load("gun_wait")
-            p.cp(10)
-            p.a(32)
-            p.when(.NC) { p => p.a(33) }
-            p.store_at("body",10)
-        }
+        pepper.knight_gun_queen.pose(mut p)
     }
     p.load("ember")
     p.cp(MINE)
@@ -265,7 +256,7 @@ pub fn draw(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MOTHS)
     p.when(.Z) { p =>
-        pepper.knight.call_far(mut p,"swarm_draw")
+        pepper.knight.call_far(mut p,"queen_draw")
         p.ret()
     }
     p.cp(MINE)
@@ -775,6 +766,7 @@ fn pictures(mut p: pepper.sm83.Asm) {
 // a turn to search, sharing its choice with the next two. Each can bite
 // twice, with the normal shot mask excluding anything it has already hit.
 fn moths(mut p: pepper.sm83.Asm) {
+    pepper.knight_gun_queen.dive(mut p)
     p.label("swarm_launch")
     p.load("shots_n")
     p.test_a()
@@ -784,8 +776,7 @@ fn moths(mut p: pepper.sm83.Asm) {
         p.set("swarm_recent",255)
         p.set("swarm_last",255)
     }
-    // Keep the three youngest when opening the jar again. A lone volley
-    // gets the full orbit, held fire always has space for the next fan.
+    // Leave room for the new fan, retiring the oldest hunters first.
     p.label("swarm_room")
     p.hl("shots")
     p.op([0x06,0,0x16,255])
@@ -796,7 +787,10 @@ fn moths(mut p: pepper.sm83.Asm) {
         p.when(.C) { p => p.op([0x57,0x5D]) }
     }
     next(mut p,"swarm_oldest")
-    p.op([0x78,0xFE,4])
+    p.load("run_ember_level")
+    p.cp(3)
+    p.op([0x78])
+    p.when_else(.C,{ p => p.cp(4) },{ p => p.cp(3) })
     p.when(.NC) { p =>
         p.op([0x6B,0x36,0])
         p.jump("swarm_room")

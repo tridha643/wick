@@ -1,0 +1,1481 @@
+/// The Moth Queen crossbow. The six hunters keep the engine's fan, search rotation,
+/// victim masks and guard orbit. One can cling while both volleys keep moving.
+namespace pepper.knight_gun_queen
+
+const QUEEN: u8 = pepper.knight_weapons.MOTHS
+const FIRE: u8 = 11
+
+fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p,text) }
+
+// Keep the grip on the same pixel as the limbs flex and the stock recoils.
+pub fn pose(mut p: pepper.sm83.Asm) {
+    p.load("anim_now")
+    p.cp(pepper.knight_hero.animation_id("idle"))
+    // He keeps the stock level through the two idle fidgets.
+    p.when(.NZ) { p => p.cp(pepper.knight_hero.animation_id("tie")) }
+    p.when(.NZ) { p => p.cp(pepper.knight_hero.animation_id("cuff")) }
+    p.when(.NZ) { p => p.cp(pepper.knight_hero.animation_id("fire")) }
+    p.when(.Z) { p =>
+        let id = pepper.knight_hero.frame_id("fire_1")
+        p.op([0x3E,(id&255).to_u8(),0x16,(id>>8).to_u8()])
+        p.call("hero_pose")
+    }
+}
+
+// B holds the hero's aim. Only a gun in the main hand owns the palm tiles too.
+pub fn hand(mut p: pepper.sm83.Asm) {
+    p.op([0xCB,0x6F])
+    p.when(.NZ) { p =>
+        p.op([0x47])
+        p.load("ember")
+        p.cp(QUEEN)
+        p.when(.Z) { p =>
+            p.hl("queen_hand")
+            p.bank_of("queen_hand")
+            p.jump("far")
+        }
+        p.op([0x78])
+    }
+}
+
+// Emitted beside swarm_seek. Share its first lock across the whole dive,
+// then let each hunter resume its own search after contact.
+pub fn dive(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        queen_plunge:
+            ld a,[queen_dive]
+            cp 255
+            jp nz,.share
+            call swarm_seek
+            ld a,[hl]
+            ld [queen_dive],a
+            jp .done
+        .share:
+            ld b,a
+            call swarm_lock
+            ld [hl],b
+        .done:
+            ld a,[arm_slot]
+            ld l,a
+            ld h,198
+            ret
+    ")
+}
+
+// The second pair of wings brings a fourth hunter. Forging already adds it.
+pub fn extra(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(QUEEN)
+    p.when(.Z) { p =>
+        p.load("run_ember_level")
+        p.cp(3)
+        p.when(.NC) { p => p.call("add_shot") }
+    }
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    let at = 0xC5EAu64
+    for name in "owner room burn host fx fy glow flash column row stage x y base dive heat".split(" ") {
+        p.place("queen_$name",at)
+        at += 1
+    }
+    let start = p.rom.len()
+    art(mut p)
+    held(mut p)
+    combat(mut p)
+    draw(mut p)
+    rings(mut p)
+    p.label("queen_end")
+    assert p.rom.len()-start < pepper.sm83.BANK_SIZE
+}
+
+fn held(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        queen_hand:
+            ; The rail glows in the drawing. Keep the steel and fire separate.
+            clr p_paint
+            ld a,b
+            and 31
+            jp z,.side
+            add 5
+            jp .show
+        .side:
+            ld a,[gun_age]
+            cp 16
+            jp nc,.idle
+            ld e,a
+            ld d,0
+            ld hl,queen_beat
+            add hl,de
+            ld a,[hl]
+            jp .show
+        .idle:
+            ld a,[frame]
+            and 63
+            cp 40
+            ld a,0
+            jp c,.show
+            inc a
+        .show:
+            ld c,a
+            ld a,[run_ember_level]
+            and 7
+            jp nz,.rank
+            inc a
+        .rank:
+            dec a
+            add a
+            add a
+            add a
+            add c
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,queen_rows
+            add hl,de
+            ld bc,pictures
+            ld a,200
+            ld [p_tile],a
+            jp show_picture
+    ")
+    p.label("queen_beat")
+    p.op([2,2,3,3,3,4,4,4,4,5,5,5,5,5,5,5])
+}
+
+fn combat(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        queen_init:
+            ld a,[gun_room]
+            cp 255
+            jp z,.reset
+            ld a,[queen_owner]
+            cp 16
+            jp nz,.reset
+            ld a,[room]
+            ld hl,queen_room
+            cp [hl]
+            ret z
+        .reset:
+            ld hl,queen_owner
+            ld bc,16
+            call memzero
+            ld a,16
+            ld [queen_owner],a
+            ld a,[room]
+            ld [queen_room],a
+            ret
+
+        ; The next volley feeds the fire before the previous burn dies out.
+        queen_launch:
+            call queen_init
+            clr queen_heat
+            ld a,[gun_age]
+            cp 20
+            ret nc
+            call queen_power
+            srl a
+            ld [queen_heat],a
+            ret
+
+        ; A one-point bite uses the ordinary level multiplier, in quarters.
+        queen_power:
+            ld a,[run_ember_level]
+            and ${pepper.knight_forge.LEVEL}
+            add 3
+            ret
+
+        ; Only one host at once. The boss's soft parts all share one host.
+        queen_bite:
+            ; Sustained volleys carry half a bite of heat. A boss can
+            ; take all four moths at once, so its burning parts share it.
+            ld a,[queen_heat]
+            ld b,a
+            ld a,[queen_burn]
+            ld hl,queen_flash
+            or [hl]
+            jp z,.ignite
+            ld a,[m_i]
+            cp 192
+            jp c,.damage
+            srl b
+            jp .damage
+        .ignite:
+            ld a,[m_i]
+            ld [queen_host],a
+            ld a,[m_x]
+            add 4
+            ld [queen_fx],a
+            ld a,[m_y]
+            sub 8
+            ld [queen_fy],a
+            ld a,20
+            ld [queen_burn],a
+        .damage:
+            ld a,[queen_base]
+            add b
+            ld [e_damage],a
+            ret
+
+        queen_tick:
+            call queen_init
+            ; Keep this shot's heat local to the Queen. Other weapons must
+            ; still fit three hits in the same frame.
+            call queen_power
+            ld [queen_base],a
+            ld [e_damage],a
+            ld a,255
+            ld [queen_dive],a
+    ")
+    p.tick_down("queen_glow")
+    p.tick_down("queen_flash")
+    code(mut p,"
+            ld hl,queen_burn
+            ld a,[hl]
+            or a
+            ret z
+            dec [hl]
+            jp z,.burst
+            ld a,[queen_host]
+            cp 192
+            ret nc
+            ld l,a
+            ld h,196
+            ld a,[hl+]
+            or a
+            jp z,.burst
+            ld a,[hl+]
+            add 4
+            ld [queen_fx],a
+            ld a,[hl+]
+            sub 8
+            ld [queen_fy],a
+            inc l
+            inc l
+            inc l
+            ld a,[hl]
+            sub 5
+            cp 2
+            ret nc
+        .burst:
+            clr queen_burn
+            ld a,10
+            ld [queen_glow],a
+            ld a,5
+            ld [queen_flash],a
+            ret
+    ")
+}
+// ---- wings and the trails behind them ----
+
+fn next(mut p: pepper.sm83.Asm, label: str) {
+    p.op([0x7D,0xE6,0xF8,0xC6,8,0x6F,0xFE,0xB0])
+    p.jump_if(.NZ,label)
+}
+
+fn draw(mut p: pepper.sm83.Asm) {
+    p.label("queen_draw")
+    // Give the tail of a very full frame to enemies, wax and the VBlank.
+    pepper.knight_shots.late(mut p,110)
+    p.ret_if(.C)
+    p.load("queen_owner")
+    p.cp(16)
+    p.ret_if(.NZ)
+    p.load("fi_tiles")
+    p.cp(64)
+    p.when(.Z) { p => p.call("queen_blend") }
+    p.load("queen_glow")
+    p.test_a()
+    p.when(.NZ) { p => p.call("queen_light") }
+    p.load("queen_burn")
+    p.hl("queen_flash")
+    p.op([0xB6])
+    p.when(.NZ) { p =>
+        p.load("queen_fx")
+        p.sub_var("cam_x")
+        p.store("queen_x")
+        p.load("queen_fy")
+        p.sub_var("cam_y")
+        p.store("queen_y")
+        p.load("queen_flash")
+        p.test_a()
+        p.when_else(.NZ,{ p =>
+            p.hl("queen_star")
+            p.call("queen_list")
+        },{ p =>
+            p.load("frame")
+            p.and(2)
+            p.hl("queen_pose3")
+            p.when(.NZ) { p => p.hl("queen_pose5") }
+            p.call("queen_pair")
+        })
+    }
+
+    p.load("shots_n")
+    p.test_a()
+    p.ret_if(.Z)
+    for pass in ["queen_wings","queen_trails"] {
+        p.hl("shots")
+        p.label(pass)
+        if pass=="queen_wings" {
+            // Keep the first two neighbours in the scanline pass even on a launch frame.
+            p.op([0xF0,0x44,0xFE,79])
+            p.when(.NC) { p => p.load("arm_count"); p.cp(2); p.ret_if(.Z) }
+        }
+        p.op([0x2A,0xB7])
+        p.when(.NZ) { p =>
+            p.op([0x47,0xE5])
+            p.call("queen_coords")
+            if pass == "queen_wings" {
+                p.load("frame")
+                p.op([0x47,0x7D,0x0F,0x0F,0x80,0xE6,6,0x5F,0x16,0])
+                p.load("run_ember_level")
+                p.and(7)
+                p.cp(5)
+                p.when(.C) { p => p.load("haste") }
+                p.test_a()
+                p.hl("queen_plain")
+                p.when(.NZ) { p => p.hl("queen_gold") }
+                p.op([0x19,0x2A,0x66,0x6F])
+            } else {
+                p.op([0x2C,0x2A,0x87,0x47])
+                p.load("queen_x")
+                p.op([0x90])
+                p.store("queen_x")
+                p.op([0x7E,0x87,0x47])
+                p.load("queen_y")
+                p.op([0x90])
+                p.store("queen_y")
+                // The tangent follows the last velocity in both axes.
+                p.op([0x2D,0x2A,0x47,0xAE,0xE6,128,0x07,0x4F,0x78,0xC6,3,0xFE,7])
+                p.hl("queen_trail")
+                p.when(.NC) { p =>
+                    p.op([0x7E,0xC6,3,0xFE,7])
+                    p.hl("queen_streak")
+                    p.when(.NC) { p =>
+                        p.op([0x79,0xB7])
+                        p.hl("queen_down")
+                        p.when(.NZ) { p => p.hl("queen_up") }
+                    }
+                }
+            }
+            if pass=="queen_wings" { p.call("queen_pair") } else { p.call("queen_list") }
+            p.op([0xE1])
+        }
+        next(mut p,pass)
+        if pass == "queen_wings" {
+            p.op([0xF0,0x44,0xFE,74])
+            p.ret_if(.NC)
+        }
+    }
+    p.ret()
+    // Both wings share Y and palette. Emit them together unless one
+    // is offscreen. Then use the ordinary per-sprite clipping path.
+    p.label("queen_pair")
+    p.op([0xF0,0x44,0xFE,118])
+    p.ret_if(.NC)
+    p.load("queen_x")
+    p.op([0xC6,3,0xFE,159])
+    p.jump_if(.NC,"queen_list")
+    p.op([0x3C,0x47])
+    p.load("queen_y")
+    p.op([0xC6,15,0xFE,159])
+    p.ret_if(.NC)
+    p.op([0x3C,0x4F])
+    p.load("oam_i")
+    p.cp(153)
+    p.ret_if(.NC)
+    p.op([0x5F,0x16,0xC0,0x23,0x23,0x79,0x12,0x1C,0x78,0x12,0x1C,0x2A,0x12,0x1C,0x2A,0x12,0x1C])
+    p.op([0x23,0x23,0x79,0x12,0x1C,0x78,0xC6,8,0x12,0x1C,0x2A,0x12,0x1C,0x2A,0x12,0x1C,0x7B])
+    p.store("oam_i")
+    p.load("run_ember_level")
+    p.and(7)
+    p.cp(6)
+    p.ret_if(.C)
+    p.jump("queen_list")
+    p.label("queen_coords")
+    p.op([0x2A,0x4F,0x7E,0xE5])
+    p.sub_var("cam_y")
+    p.store("queen_y")
+    p.op([0x79])
+    p.sub_var("cam_x")
+    p.store("queen_x")
+    p.op([0xE1])
+    // The first wingbeat clears the head. Keep the normal collision path
+    // so a target at the stock still gets bitten on the firing frame.
+    code(mut p,"
+        queen_clear:
+            ld a,b
+            sub 41
+            ret c
+            ld c,a
+            ld a,[run_ember_level]
+            bit 7,a
+            ret nz
+            ld a,[gun_aim]
+            or a
+            jp nz,.vertical
+            ld a,[queen_y]
+            sub c
+            ld [queen_y],a
+            sla c
+            ld a,[face]
+            or a
+            ld a,[queen_x]
+            jp z,.right
+            sub c
+            ld [queen_x],a
+            ret
+        .right:
+            add c
+            ld [queen_x],a
+            ret
+        .vertical:
+            cp 1
+            ld a,[queen_y]
+            jp z,.up
+            add c
+            ld [queen_y],a
+            ret
+        .up:
+            sub c
+            ld [queen_y],a
+            ret
+    ")
+
+    p.label("queen_list")
+    p.op([0x2A,0xFE,128])
+    p.ret_if(.Z)
+    p.op([0x47])
+    p.load("queen_x")
+    p.op([0x80,0xC6,8,0x47,0x3D,0xFE,167])
+    p.jump_if(.NC,"queen_skip")
+    p.op([0x4E])
+    p.load("queen_y")
+    p.op([0x81,0xC6,16,0x4F,0x3D,0xFE,159])
+    p.jump_if(.NC,"queen_skip")
+    p.load("oam_i")
+    p.cp(160)
+    p.ret_if(.NC)
+    p.op([0x5F,0x16,0xC0,0x79,0x12,0x1C,0x78,0x12,0x1C,0x23,0x2A,0x12,0x1C,0x2A,0x12,0x1C,0x7B])
+    p.store("oam_i")
+    p.jump("queen_list")
+    p.label("queen_skip")
+    p.op([0x23,0x23,0x23])
+    p.jump("queen_list")
+
+    for i in 0..6u64 {
+        p.label("queen_pose$i")
+        let tile = 82 + 4*i.to_u8()
+        p.op([252,0,tile,FIRE,4,0,tile+2,FIRE])
+        if i >= 3 {
+            p.op([244,0,106,FIRE,12,0,106,FIRE+32])
+        }
+        p.op([128])
+    }
+    for mode in ["queen_plain","queen_gold"] {
+        p.label(mode)
+        for q in [0u64,1,2,1] {
+            let i = if mode=="queen_gold" { q+3 } else { q }
+            let at = p.labels.get_cloned("queen_pose$i") ?? 0
+            p.op([(at&255).to_u8(),(at>>8).to_u8()])
+        }
+    }
+    p.label("queen_streak")
+    p.op([0,0,108,FIRE,128])
+    p.label("queen_trail")
+    p.op([0,0,110,FIRE,128])
+    p.label("queen_down")
+    p.op([0,0,116,FIRE,128])
+    p.label("queen_up")
+    p.op([0,0,116,FIRE+32,128])
+    p.label("queen_star")
+    p.op([252,0,112,FIRE,4,0,112,FIRE+32,244,0,114,FIRE,12,0,114,FIRE+32,128])
+}
+
+
+// A 48 by 32 painting. Reuse the fists' transfer list only when they
+// aren't equipped. Restore the original four rows and palette afterwards.
+const PIECES: [(u8,u8); 6] = [(0,0),(1,0),(2,0),(0,1),(1,1),(2,1)]
+
+fn rings(mut p: pepper.sm83.Asm) {
+    code(mut p,"
+        ; The queen opens her wings behind the last bite.
+        queen_light:
+            ld a,[queen_fx]
+            ld hl,cam_x
+            sub [hl]
+            cp 20
+            jp nc,.left
+            ld a,20
+        .left:
+            cp 133
+            jp c,.right
+            ld a,132
+        .right:
+            ld [queen_x],a
+            ld a,[queen_fy]
+            ld hl,cam_y
+            sub [hl]
+            ld [queen_y],a
+            ld a,[blade]
+            cp ${pepper.knight_fists.FISTS}
+            ret z
+            ld a,[fi_tiles]
+            ld hl,fi_ring
+            or [hl]
+            ld hl,send_map
+            or [hl]
+            ld hl,send_rows
+            or [hl]
+            ld hl,words
+            or [hl]
+            ld hl,drain_page
+            or [hl]
+            ret nz
+            ld a,[tile_set]
+            cp 6
+            ret nc
+            ld a,[run_kind]
+            cp ${pepper.knight_run.CROSSING}
+            ret z
+            cp ${pepper.knight_run.CHASE}
+            ret z
+            call lines_gone
+            cp 76
+            ret nc
+            ld a,[queen_x]
+            ld hl,cam_x
+            add [hl]
+            add 8
+            ret c
+            srl a
+            srl a
+            srl a
+            ld [queen_column],a
+            ld a,[queen_y]
+            ld hl,cam_y
+            add [hl]
+            add 4
+            ret c
+            srl a
+            srl a
+            srl a
+            ld [queen_row],a
+            ld [fi_row],a
+            ld a,[queen_x]
+            push af
+            ld a,[queen_y]
+            push af
+            ld a,[queen_column]
+            ld [queen_x],a
+            ld a,[queen_row]
+            ld [queen_y],a
+            ld de,0xD000
+            ld a,2
+            ld [0xFF70],a
+    ")
+    // Build a clipped list in WRAM bank 2. Each entry is the map address,
+    // tile and attributes. No calls or stack accesses until bank 1 returns.
+    for q in 0..4u64 {
+        for i in 0..PIECES.len() {
+            let skip = p.fresh()
+            let (x,y) = PIECES[i]
+            p.load("queen_x")
+            if q&1 == 0 { p.add(x) } else { p.sub(x+1) }
+            p.cp(32)
+            p.jump_if(.NC,skip)
+            p.op([0x47,0xCB,0x3F,0x4F])
+            p.load("queen_y")
+            if q&2 == 0 { p.add(y) } else { p.sub(y+1) }
+            p.cp(32)
+            p.jump_if(.NC,skip)
+            p.op([0x87,0x87,0x87,0x67,0xE6,0xF0,0xB1,0x6F,0x7C,0x07,0x07,0x67,0xE6,0xE0,0xB0,0x47])
+            // Test the actual 16px cell, including edge stone.
+            p.op([0x7C,0x4F,0x26,0xC7,0xCB,0x7E])
+            p.jump_if(.NZ,skip)
+            p.op([0x78,0x12,0x13,0x79,0xE6,3,0xF6,0x98,0x12,0x13,0x3E,(82+q*6+i).to_u8(),0x12,0x13,0x3E,6,0x12,0x13])
+            p.label(skip)
+        }
+    }
+    code(mut p,"
+            ld a,e
+            srl a
+            srl a
+            ld [0xD062],a
+            ld b,a
+            xor a
+            ld [0xD063],a
+            ld a,1
+            ld [0xFF70],a
+            pop af
+            ld [queen_y],a
+            pop af
+            ld [queen_x],a
+            ld a,b
+            or a
+            ret z
+            clr queen_glow
+            clr queen_stage
+            clr queen_column
+            clr queen_row
+            ld a,64
+            ld [fi_tiles],a
+            ret
+
+        ; The list is at D000 in bank 2. Keep the original cells at D400,
+        ; their dark pixels at D300 and 24 composited tiles at D0C0.
+        ; Once listed, column is the ready flag and row counts late frames.
+        queen_blend:
+            ld a,[queen_column]
+            or a
+            ret nz
+            ld a,[queen_stage]
+            cp 14
+            ret nc
+            get queen_times
+            cp 255
+            ret z
+            call lines_gone
+            cp 70
+            ret nc
+            ; With two neighbours the engine also counts sprites by line.
+            ; Leave time for that pass even while both volleys are out.
+            cp 62
+            jp c,.ready
+            ld a,[arm_count]
+            cp 2
+            ret z
+        .ready:
+            ld a,2
+            ld [0xFF70],a
+            ld a,[queen_stage]
+            or a
+            jp nz,.compose
+            call queen_paper
+            jp nz,.leave
+            ld a,1
+            ld [queen_stage],a
+            jp .leave
+        .compose:
+            get queen_times
+            ld c,a
+            ld hl,queen_circle_fire
+            ld de,576
+        .advance:
+            or a
+            jp z,.copy
+            add hl,de
+            dec a
+            jp .advance
+        .copy:
+            push bc
+            ld de,0xD0C0
+            ld bc,0xD300
+        .tile:
+    ")
+    for _ in 0..8u64 {
+        // The low plane chooses wall shade or fire core. The high plane is fire coverage.
+        p.op([0x0A,0x0C,0xA6,0x23,0xB6,0x23,0x12,0x13,0x2A,0x12,0x13])
+    }
+    code(mut p,"
+            ld a,c
+            cp 192
+            jp c,queen_blend.tile
+            pop bc
+            ld a,c
+            add a
+            add c
+            add a
+            add a
+            add a
+            ld c,a
+            ld b,0
+            ld hl,queen_ink
+            add hl,bc
+            ld b,h
+            ld c,l
+            ld de,0xD002
+        queen_choose:
+            ld h,212
+            ld l,e
+            ld a,[hl+]
+            push hl
+            ld l,a
+            ld h,0
+            add hl,bc
+            ld a,[hl]
+            pop hl
+            or a
+            jp z,.original
+            dec l
+            ld a,[hl]
+            add 82
+            ld [de],a
+            inc e
+            ld a,6
+            jp .put
+        .original:
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl]
+        .put:
+            ld [de],a
+            inc e
+            inc e
+            inc e
+            ld a,[0xD062]
+            add a
+            add a
+            cp e
+            jp nc,queen_choose
+            ld a,1
+            ld [queen_column],a
+        queen_blend.leave:
+            ld a,1
+            ld [0xFF70],a
+            ret
+
+        ; Read the room before changing it. A wall strip uses its two original
+        ; shades. Completely empty tiles keep their original palette and detail.
+        queen_paper:
+            ld a,[0xD063]
+            ld e,a
+            ld d,208
+        .cell:
+            ld a,[de]
+            ld l,a
+            inc e
+            ld a,[de]
+            add 56
+            ld h,a
+            inc e
+            ld a,1
+            ld [0xFF70],a
+            ld b,[hl]
+            ld a,h
+            add 4
+            ld h,a
+            ld c,[hl]
+            ld a,2
+            ld [0xFF70],a
+            ld a,[de]
+            sub 82
+            ld h,212
+            ld l,e
+            ld [hl+],a
+            ld [hl],b
+            inc l
+            ld [hl],c
+            inc e
+            inc e
+            push de
+            add a
+            add a
+            add a
+            ld e,a
+            ld d,211
+            ld a,c
+            and 15
+            cp 9
+            jp nz,.empty
+            ld a,b
+            swap a
+            ld h,a
+            and 240
+            ld l,a
+            ld a,h
+            and 15
+            xor 8
+            add 136
+            ld h,a
+            ld a,1
+            ld [0xFF4F],a
+            ld b,2
+            bit 6,c
+            jp z,.top
+            ld a,l
+            add 14
+            ld l,a
+            ld b,254
+        .top:
+            bit 5,c
+            jp nz,.reverse
+    ")
+    for flip in [false,true] {
+        if flip { p.label("queen_paper.reverse") }
+        for _ in 0..8u64 {
+            // HBlank has enough time for both bytes before the next transfer.
+            p.op([0xF0,0x41,0xE6,2,0x20,250,0x2A,0x4F,0x3A,0x2F,0xA1])
+            if flip {
+                p.op([0xE5])
+                p.hl("queen_mirror")
+                p.op([0x6F,0x7E,0xE1])
+            }
+            p.op([0x12,0x1C,0x7D,0x80,0x6F])
+        }
+        p.jump("queen_paper.next")
+    }
+    p.label("queen_paper.empty")
+    p.op([0xAF])
+    for _ in 0..8u64 { p.op([0x12,0x1C]) }
+    code(mut p,"
+        queen_paper.next:
+            pop de
+            ld a,[0xD062]
+            add a
+            add a
+            cp e
+            jp z,.done
+            ; Reading a mirrored strip can take several HBlanks. Leave
+            ; the rest for the next picture, ahead of the hunters.
+            call lines_gone
+            cp 80
+            jp c,queen_paper.cell
+            ld a,e
+            ld [0xD063],a
+            or a
+        .done:
+            ld a,0
+            ld [0xFF4F],a
+            ret
+
+        queen_send:
+            ld a,[0xFF44]
+            cp 147
+            ret nc
+            ld a,[ember]
+            cp 15
+            jp nz,.wipe
+            ld a,[fi_ring]
+            or a
+            jp nz,.wipe
+            ld a,[queen_stage]
+            cp 14
+            jp nc,.wipe
+            get queen_times
+            cp 255
+            jp z,.hold
+            ld a,[queen_column]
+            or a
+            jp nz,.ready
+            ld hl,queen_row
+            inc [hl]
+            ld a,[hl]
+            cp 6
+            ret c
+            jp .wipe
+        .hold:
+            ld hl,queen_stage
+            inc [hl]
+            ret
+        .ready:
+            clr queen_column
+            clr queen_row
+            ld hl,queen_stage
+            inc [hl]
+            ld a,2
+            ld [0xFF70],a
+            ld a,208
+            ld [0xFF51],a
+            ld a,192
+            ld [0xFF52],a
+            ld a,21
+            ld [0xFF53],a
+            ld a,32
+            ld [0xFF54],a
+            ld a,23
+            ld [0xFF55],a
+            ld a,138
+            ld [0xFF68],a
+            ld a,[0xFF69]
+            ld b,a
+            ld a,11
+            ld [0xFF68],a
+            ld a,[0xFF69]
+            ld c,a
+            ld a,178
+            ld [0xFF68],a
+            ld a,b
+            ld [0xFF69],a
+            ld a,c
+            ld [0xFF69],a
+    ")
+    for c in [0x5Fu8,0x01,0xFF,0x6F] { p.io(0x69,c) }
+    p.jump("queen_cells")
+    p.label("queen_times")
+    p.op([0,0,1,2,255,255,255,255,255,255,3,255,4,255])
+    p.align_page()
+    p.label("queen_mirror")
+    for n in 0..256u64 {
+        let byte = 0u8
+        for j in 0..8u64 { byte = byte<<1 | ((n>>j)&1).to_u8() }
+        p.op([byte])
+    }
+    code(mut p,"
+        queen_send.wipe:
+            clr fi_tiles
+            ld a,[fi_row]
+            sub 2
+            jp nc,.top
+            xor a
+        .top:
+            cp 29
+            jp c,.row
+            ld a,28
+        .row:
+            ld [send_row],a
+            ld a,4
+            ld [send_rows],a
+            ld a,1
+            ld [palette_dirty],a
+            ret
+
+        queen_cells:
+            ld a,2
+            ld [0xFF70],a
+            call queen_map
+            ld a,1
+            ld [0xFF4F],a
+            call queen_map
+            xor a
+            ld [0xFF4F],a
+            inc a
+            ld [0xFF70],a
+            ret
+        queen_map:
+            ld a,[0xD062]
+            ld c,a
+            ld a,24
+            sub c
+            ld c,a
+            ld b,0
+            ld hl,queen_ids
+            ld a,[0xFF4F]
+            and 1
+            jp z,.start
+            ld hl,queen_attrs
+        .start:
+            add hl,bc
+            add hl,bc
+            add hl,bc
+    ")
+    // Same eight cycles per cell as fists_paint. SP is in WRAM 2.
+    p.op([0xF3,0x08,0x60,0xD0,0x31,0,0xD0,0xE9])
+    for half in [("queen_ids",0x73u8),("queen_attrs",0x72)] {
+        p.label(half.0)
+        for _ in 0..24u64 { p.op([0xE1,0xD1,half.1]) }
+        p.op([0x21,0x60,0xD0,0x2A,0x66,0x6F,0xF9,0xFB,0xC9])
+    }
+}
+
+fn art(mut p: pepper.sm83.Asm) {
+    p.label("queen_tiles")
+    pepper.knight_forge_fx.tiles(mut p,"""
+1....... .......1 ........ ........ ........ ........ 2....... .......2 ........ ........ ........ ........ ........ ........ ........ .......2 ........ ........
+21...1.. ..1...12 ...1.... ....1... .....1.. ..1..... 32...2.. ..2...23 ...2.... ....2... .....2.. ..2..... ........ ........ ........ .......2 ........ ........
+131...21 12...131 ..12.1.. ..1.21.. ....12.. ..21.... 232...32 23...232 ..23.2.. ..2.32.. ....23.. ..32.... ......11 ...3.... ........ ..21...2 ......11 ...3....
+1321..12 21..1231 ..13..21 12..31.. ....13.1 1.31.... 2332..23 32..2332 ..23..32 23..32.. ....23.2 2.32.... ......22 ..333... ........ ..122..2 ......22 ..333...
+12321..1 1..12321 ..132.12 21.231.. ....13.2 2.31.... 233321.2 2.123332 1.233.23 32.332.1 1...23.3 3.32...1 ....1122 ...3.... ......23 ...22233 ....1122 ...3....
+123321.3 3.123321 ..1231.3 3.1321.. ....1213 3121.... 23333213 31233332 1.2332.3 3.2332.1 1...2323 3232...1 ...12233 ....222. ......33 ....2333 ...12233 ....222.
+.1233223 3223321. ...13223 32231... ...11223 32211... 12333333 33333321 1..23333 33332..1 1..22333 33322..1 ..133322 ...22322 ......23 ....3333 ..133322 ...22322
+.1122323 3232211. ...12323 32321... ..122323 323221.. 12233333 33333221 1..23333 33332..1 1.233333 333332.1 33312222 ...23332 3.222... 22223333 33312222 ...23332
+..111223 322111.. ..122223 322221.. .1233223 3223321. 1.222333 333222.1 1.233333 333332.1 12333333 33333321 ..1.1111 ...22322 .22322.. 22223333 ..1.1111 ...22322
+..123223 322321.. .1233223 3223321. 12332123 32123321 1.233333 333332.1 12333333 33333321 23333233 33233332 ........ ....222. .23332.. ....3333 ........ ....222.
+.1233213 3123321. .1332113 3112331. 13221213 31212231 .2333323 3233332. .2333223 3223332. 23332323 32323332 ........ 232..... .22322.. ....2333 ........ 232.....
+.1322113 3112231. .1321.13 31.1231. 121.1313 3131.121 .2333223 3223332. .2332.23 32.2332. 232.2323 3232.232 ........ 333..... ..222... ...22233 ........ 333.....
+.1211.12 21.1121. .121..12 21..121. 11..1212 2121..11 .2322.23 32.2232. .232..23 32..232. 22..2323 3232..22 ........ 232..... ........ ..122..2 ........ 232.....
+.11....1 1....11. .11....1 1....11. ....11.1 1.11.... .22....2 2....22. .22....2 2....22. ....22.2 2.22.... ........ ........ ........ ..21...2 ........ ........
+........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .......2 ........ ........
+........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ ........ .......2 ........ ........
+""")
+    // Each eight-pixel strip has a wall mask, the white core and the whole flame.
+    p.label("queen_circle_fire")
+    p.op([0,227,255,0,198,255,0,220,255,0,216,255,0,225,255,0,193,255,0,224,255,1,232,254,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,65,170,190,65,138,190,225,20,30,227,28,28,227,8,28,247,0,8,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([0,199,255,0,99,255,0,59,255,0,27,255,0,135,255,0,131,255,0,7,255,128,23,127,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,130,85,125,130,81,125,135,40,120,199,56,56,199,16,56,239,0,16,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([192,1,63,192,33,63,0,194,255,0,194,255,0,226,255,0,201,255,0,221,255,0,211,255,127,0,128,127,0,128,127,128,128,127,128,128,127,128,128,127,0,128,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,252,0,3,252,3,3,248,3,7,240,7,15,240,8,15,224,0,31])
+    p.op([255,0,0,127,0,128,31,224,224,63,192,192,127,128,128,127,128,128,127,0,128,127,0,128,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([3,128,252,3,132,252,0,67,255,0,67,255,0,71,255,0,147,255,0,187,255,0,203,255,254,0,1,254,0,1,254,1,1,254,1,1,254,1,1,254,0,1,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,63,0,192,63,192,192,31,192,224,15,224,240,15,16,240,7,0,248])
+    p.op([255,0,0,254,0,1,248,7,7,252,3,3,254,1,1,254,1,1,254,0,1,254,0,1,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([0,248,255,0,216,255,0,223,255,0,199,255,0,248,255,0,216,255,0,216,255,32,217,223,1,12,254,3,56,252,3,240,252,3,192,252,3,4,252,3,4,252,3,0,252,7,144,248])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,96,137,159,112,133,143,248,6,7,248,3,7,252,1,3,254,0,1,255,0,0,255,0,0])
+    p.op([7,184,248,7,168,248,23,0,232,63,0,192,63,128,192,63,192,192,63,64,192,191,0,64,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([0,31,255,0,27,255,0,251,255,0,227,255,0,31,255,0,27,255,0,27,255,4,155,251,128,48,127,192,28,63,192,15,63,192,3,63,192,32,63,192,32,63,192,0,63,224,9,31])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,6,145,249,14,161,241,31,96,224,31,192,224,63,128,192,127,0,128,255,0,0,255,0,0])
+    p.op([224,29,31,224,21,31,232,0,23,252,0,3,252,1,3,252,3,3,252,2,3,253,0,2,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([224,3,31,224,6,31,0,192,255,0,200,255,0,248,255,0,217,255,0,223,255,0,222,255,0,68,255,0,68,255,0,187,255,0,187,255,0,187,255,0,196,255,1,198,254,1,62,254])
+    p.op([127,128,128,127,128,128,127,0,128,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,254,1,1,252,3,3,252,3,3,248,0,7,240,1,15])
+    p.op([255,0,0,254,0,1,16,225,239,32,207,223,64,158,191,0,49,255,0,230,255,0,248,255,127,0,128,127,128,128,127,128,128,127,0,128,127,128,128,127,0,128,127,0,128,127,0,128])
+    p.op([7,192,248,7,96,248,0,3,255,0,19,255,0,31,255,0,155,255,0,251,255,0,123,255,0,34,255,0,34,255,0,221,255,0,221,255,0,221,255,0,35,255,128,99,127,128,124,127])
+    p.op([254,1,1,254,1,1,254,0,1,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,127,128,128,63,192,192,63,192,192,31,0,224,15,128,240])
+    p.op([255,0,0,127,0,128,8,135,247,4,243,251,2,121,253,0,140,255,0,103,255,0,31,255,254,0,1,254,1,1,254,1,1,254,0,1,254,1,1,254,0,1,254,0,1,254,0,1])
+    p.op([0,252,255,0,222,255,0,223,255,0,193,255,0,252,255,0,220,255,0,220,255,32,204,223,0,0,255,0,7,255,0,255,255,0,248,255,0,0,255,0,0,255,0,0,255,0,113,255])
+    p.op([15,224,240,31,192,224,31,0,224,31,0,224,31,32,224,31,32,224,31,64,224,63,64,192,112,134,143,120,131,135,252,1,3,254,0,1,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([0,115,255,0,114,255,1,132,254,3,228,252,3,112,252,135,24,120,231,8,24,247,0,8,63,128,192,127,128,128,127,0,128,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([0,63,255,0,123,255,0,251,255,0,131,255,0,63,255,0,59,255,0,59,255,4,51,251,0,0,255,0,224,255,0,255,255,0,31,255,0,0,255,0,0,255,0,0,255,0,142,255])
+    p.op([240,7,15,248,3,7,248,0,7,248,0,7,248,4,7,248,4,7,248,2,7,252,2,3,14,97,241,30,193,225,63,128,192,127,0,128,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([0,206,255,0,78,255,128,33,127,192,39,63,192,14,63,225,24,30,231,16,24,239,0,16,252,1,3,254,1,1,254,0,1,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([224,1,31,224,7,31,0,198,255,0,204,255,0,252,255,0,220,255,0,223,255,0,223,255,0,204,255,0,136,255,0,19,255,0,19,255,0,19,255,0,120,255,0,252,255,0,131,255])
+    p.op([1,98,254,1,34,254,1,148,254,3,156,252,3,156,252,3,40,252,7,120,248,7,176,248,255,0,0,255,0,0,255,0,0,254,1,1,252,3,3,252,3,3,248,0,7,240,0,15])
+    p.op([255,0,0,255,0,0,31,224,224,62,192,193,120,129,135,192,7,63,128,62,127,0,123,255,252,0,3,240,3,15,64,15,191,0,188,255,0,243,255,0,77,255,0,48,255,1,128,254])
+    p.op([7,128,248,7,224,248,0,99,255,0,51,255,0,63,255,0,59,255,0,251,255,0,251,255,0,51,255,0,17,255,0,200,255,0,200,255,0,200,255,0,30,255,0,63,255,0,193,255])
+    p.op([128,70,127,128,68,127,128,41,127,192,57,63,192,57,63,192,20,63,224,30,31,224,13,31,255,0,0,255,0,0,255,0,0,127,128,128,63,192,192,63,192,192,31,0,224,15,0,240])
+    p.op([255,0,0,255,0,0,248,7,7,124,3,131,30,129,225,3,224,252,1,124,254,0,222,255,63,0,192,15,192,240,2,240,253,0,61,255,0,207,255,0,178,255,0,12,255,128,1,127])
+    p.op([255,0,0,255,0,0,247,0,8,227,8,28,247,0,8,252,0,3,252,1,3,248,1,7,192,0,63,224,0,31,251,0,4,255,0,0,15,0,240,7,0,248,7,224,248,7,224,248])
+    p.op([63,0,192,127,0,128,207,0,48,135,48,120,7,112,248,15,96,240,159,0,96,255,0,0,240,3,15,240,3,15,240,3,15,240,0,15,248,0,7,255,0,0,255,0,0,255,0,0])
+    p.op([7,224,248,15,192,240,31,192,224,31,0,224,126,0,129,252,1,3,254,0,1,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,127,0,128,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,239,0,16,199,16,56,239,0,16,63,0,192,63,128,192,31,128,224,3,0,252,7,0,248,223,0,32,255,0,0,240,0,15,224,0,31,224,7,31,224,7,31])
+    p.op([252,0,3,254,0,1,243,0,12,225,12,30,224,14,31,240,6,15,249,0,6,255,0,0,15,192,240,15,192,240,15,192,240,15,0,240,31,0,224,255,0,0,255,0,0,255,0,0])
+    p.op([224,7,31,240,3,15,248,3,7,248,0,7,126,0,129,63,128,192,127,0,128,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,254,0,1,255,0,0,255,0,0])
+    p.op([255,0,0,199,0,56,131,48,124,3,112,252,3,112,252,7,112,248,15,96,240,31,0,224,248,0,7,240,1,15,224,3,31,224,7,31,192,7,63,192,15,63,192,15,63,192,7,63])
+    p.op([7,0,248,7,192,248,7,224,248,7,224,248,7,192,248,15,192,240,15,128,240,31,0,224,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,254,0,1,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,127,0,128,63,128,192,127,0,128,252,0,3,255,0,0,255,0,0,252,0,3,248,3,7,240,7,15,240,6,15,185,0,70,15,0,240])
+    p.op([255,0,0,227,0,28,193,12,62,192,14,63,192,14,63,224,14,31,240,6,15,248,0,7,31,0,224,15,128,240,7,192,248,7,224,248,3,224,252,3,240,252,3,240,252,3,224,252])
+    p.op([224,0,31,224,3,31,224,7,31,224,7,31,224,3,31,240,3,15,240,1,15,248,0,7,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,127,0,128,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,254,0,1,252,1,3,254,0,1,63,0,192,255,0,0,255,0,0,63,0,192,31,192,224,15,224,240,15,96,240,157,0,98,240,0,15])
+    p.op([240,0,15,224,6,31,192,14,63,192,12,63,193,0,62,227,0,28,255,0,0,255,0,0,127,0,128,127,0,128,127,0,128,255,0,0,255,0,0,255,0,0,255,0,0,253,0,2])
+    p.op([227,8,28,247,0,8,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([15,0,240,7,96,248,3,112,252,3,48,252,131,0,124,199,0,56,255,0,0,255,0,0,254,0,1,254,0,1,254,0,1,255,0,0,255,0,0,255,0,0,255,0,0,191,0,64])
+    p.op([199,16,56,239,0,16,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([225,0,30,193,8,62,195,0,60,231,0,24,255,0,0,255,0,0,253,0,2,248,0,7,252,0,3,252,0,3,254,0,1,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([7,96,248,7,0,248,31,0,224,255,0,0,255,0,0,255,0,0,255,0,0,247,0,8,254,0,1,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,243,0,12])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,254,0,1,252,0,3,252,0,3,247,0,8,227,8,28,195,0,60,1,0,254,1,48,254,1,120,254,1,112,254,3,240,252])
+    p.op([135,0,120,131,16,124,195,0,60,231,0,24,255,0,0,255,0,0,191,0,64,31,0,224,63,0,192,63,0,192,127,0,128,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0])
+    p.op([224,6,31,224,0,31,248,0,7,255,0,0,255,0,0,255,0,0,255,0,0,239,0,16,127,0,128,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,207,0,48])
+    p.op([255,0,0,255,0,0,255,0,0,255,0,0,255,0,0,127,0,128,63,0,192,63,0,192,239,0,16,199,16,56,195,0,60,128,0,127,128,12,127,128,30,127,128,14,127,192,15,63])
+    p.label("queen_ink")
+    p.op([1,0,0,1,0,0,1,0,0,1,0,0,1,1,0,1,1,0,1,1,0,1,1,0])
+    p.op([1,1,0,1,1,0,1,1,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1])
+    p.op([1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1])
+    p.op([1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1])
+    p.op([1,1,1,0,0,0,1,1,1,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1])
+
+    // Each pose owns one contiguous transfer. Reuse identical transfers,
+    // including the upstroke and upward aim where they share pixels.
+    let bank = (p.rom.len()/pepper.sm83.BANK_SIZE).to_u8()
+    p.label("queen_rows")
+    p.addr(bank,"queen_1_0",0); p.addr(4,"queen_list_1_0",0); p.op([0,0])
+    p.addr(bank,"queen_1_1",0); p.addr(4,"queen_list_1_0",0); p.op([0,0])
+    p.addr(bank,"queen_1_2",0); p.addr(4,"queen_list_1_2",0); p.op([0,0])
+    p.addr(bank,"queen_1_3",0); p.addr(4,"queen_list_1_3",0); p.op([0,0])
+    p.addr(bank,"queen_1_3",0); p.addr(4,"queen_list_1_4",0); p.op([0,0])
+    p.addr(bank,"queen_1_1",0); p.addr(4,"queen_list_1_0",0); p.op([0,0])
+    p.addr(bank,"queen_1_6",0); p.addr(4,"queen_list_1_6",0); p.op([0,0])
+    p.addr(bank,"queen_1_7",0); p.addr(4,"queen_list_1_7",0); p.op([0,0])
+    p.addr(bank,"queen_2_0",0); p.addr(4,"queen_list_2_0",0); p.op([0,0])
+    p.addr(bank,"queen_2_1",0); p.addr(4,"queen_list_2_0",0); p.op([0,0])
+    p.addr(bank,"queen_2_2",0); p.addr(4,"queen_list_2_2",0); p.op([0,0])
+    p.addr(bank,"queen_2_3",0); p.addr(4,"queen_list_2_3",0); p.op([0,0])
+    p.addr(bank,"queen_2_3",0); p.addr(4,"queen_list_2_4",0); p.op([0,0])
+    p.addr(bank,"queen_2_1",0); p.addr(4,"queen_list_2_0",0); p.op([0,0])
+    p.addr(bank,"queen_2_6",0); p.addr(4,"queen_list_2_6",0); p.op([0,0])
+    p.addr(bank,"queen_2_7",0); p.addr(4,"queen_list_1_7",0); p.op([0,0])
+    p.addr(bank,"queen_3_0",0); p.addr(4,"queen_list_3_0",0); p.op([0,0])
+    p.addr(bank,"queen_3_0",0); p.addr(4,"queen_list_3_0",0); p.op([0,0])
+    p.addr(bank,"queen_3_2",0); p.addr(4,"queen_list_3_2",0); p.op([0,0])
+    p.addr(bank,"queen_3_3",0); p.addr(4,"queen_list_3_3",0); p.op([0,0])
+    p.addr(bank,"queen_3_3",0); p.addr(4,"queen_list_3_4",0); p.op([0,0])
+    p.addr(bank,"queen_3_0",0); p.addr(4,"queen_list_3_0",0); p.op([0,0])
+    p.addr(bank,"queen_3_6",0); p.addr(4,"queen_list_3_6",0); p.op([0,0])
+    p.addr(bank,"queen_3_7",0); p.addr(4,"queen_list_1_7",0); p.op([0,0])
+    p.addr(bank,"queen_4_0",0); p.addr(4,"queen_list_4_0",0); p.op([0,0])
+    p.addr(bank,"queen_4_1",0); p.addr(4,"queen_list_4_0",0); p.op([0,0])
+    p.addr(bank,"queen_4_2",0); p.addr(4,"queen_list_4_2",0); p.op([0,0])
+    p.addr(bank,"queen_4_3",0); p.addr(4,"queen_list_4_3",0); p.op([0,0])
+    p.addr(bank,"queen_4_3",0); p.addr(4,"queen_list_4_4",0); p.op([0,0])
+    p.addr(bank,"queen_4_1",0); p.addr(4,"queen_list_4_0",0); p.op([0,0])
+    p.addr(bank,"queen_4_6",0); p.addr(4,"queen_list_1_6",0); p.op([0,0])
+    p.addr(bank,"queen_4_7",0); p.addr(4,"queen_list_1_7",0); p.op([0,0])
+    p.addr(bank,"queen_5_0",0); p.addr(4,"queen_list_5_0",0); p.op([0,0])
+    p.addr(bank,"queen_5_1",0); p.addr(4,"queen_list_5_0",0); p.op([0,0])
+    p.addr(bank,"queen_5_2",0); p.addr(4,"queen_list_5_2",0); p.op([0,0])
+    p.addr(bank,"queen_5_3",0); p.addr(4,"queen_list_5_3",0); p.op([0,0])
+    p.addr(bank,"queen_5_3",0); p.addr(4,"queen_list_5_4",0); p.op([0,0])
+    p.addr(bank,"queen_5_1",0); p.addr(4,"queen_list_5_0",0); p.op([0,0])
+    p.addr(bank,"queen_5_6",0); p.addr(4,"queen_list_5_6",0); p.op([0,0])
+    p.addr(bank,"queen_5_7",0); p.addr(4,"queen_list_1_7",0); p.op([0,0])
+    p.addr(bank,"queen_6_0",0); p.addr(4,"queen_list_6_0",0); p.op([0,0])
+    p.addr(bank,"queen_6_1",0); p.addr(4,"queen_list_6_0",0); p.op([0,0])
+    p.addr(bank,"queen_6_2",0); p.addr(4,"queen_list_6_2",0); p.op([0,0])
+    p.addr(bank,"queen_6_3",0); p.addr(4,"queen_list_6_3",0); p.op([0,0])
+    p.addr(bank,"queen_6_3",0); p.addr(4,"queen_list_6_4",0); p.op([0,0])
+    p.addr(bank,"queen_6_1",0); p.addr(4,"queen_list_6_0",0); p.op([0,0])
+    p.addr(bank,"queen_6_6",0); p.addr(4,"queen_list_6_6",0); p.op([0,0])
+    p.addr(bank,"queen_6_7",0); p.addr(4,"queen_list_1_7",0); p.op([0,0])
+    p.addr(bank,"queen_7_0",0); p.addr(4,"queen_list_7_0",0); p.op([0,0])
+    p.addr(bank,"queen_7_1",0); p.addr(4,"queen_list_7_0",0); p.op([0,0])
+    p.addr(bank,"queen_7_2",0); p.addr(4,"queen_list_7_2",0); p.op([0,0])
+    p.addr(bank,"queen_7_3",0); p.addr(4,"queen_list_7_3",0); p.op([0,0])
+    p.addr(bank,"queen_7_3",0); p.addr(4,"queen_list_7_0",0); p.op([0,0])
+    p.addr(bank,"queen_7_1",0); p.addr(4,"queen_list_7_0",0); p.op([0,0])
+    p.addr(bank,"queen_7_6",0); p.addr(4,"queen_list_7_6",0); p.op([0,0])
+    p.addr(bank,"queen_7_7",0); p.addr(4,"queen_list_7_7",0); p.op([0,0])
+
+    p.data("queen_list_1_0",[248,254,0,4,238,11,2,3,254,11,4,3,247,6,6,4])
+    p.data("queen_list_1_2",[248,254,0,4,238,8,2,3,254,8,4,3,247,6,6,4])
+    p.data("queen_list_1_3",[248,253,0,4,238,12,2,3,254,12,4,3,247,5,6,4])
+    p.data("queen_list_1_4",[248,254,0,4,238,12,2,3,254,12,4,3,247,6,6,4])
+    p.data("queen_list_1_6",[243,252,0,4,237,252,2,3,239,246,4,3,239,2,6,3])
+    p.data("queen_list_1_7",[254,252,0,4,12,252,2,3,10,246,4,3,10,2,6,3])
+    p.data("queen_list_2_0",[248,254,0,4,238,11,2,3,254,11,4,3,244,6,6,4])
+    p.data("queen_list_2_2",[248,254,0,4,238,8,2,3,254,8,4,3,244,6,6,4])
+    p.data("queen_list_2_3",[248,253,0,4,238,12,2,3,254,12,4,3,244,5,6,4])
+    p.data("queen_list_2_4",[248,254,0,4,238,12,2,3,254,12,4,3,244,6,6,4])
+    p.data("queen_list_2_6",[243,252,0,4,237,252,2,3,237,246,4,3,237,2,6,3])
+    p.data("queen_list_3_0",[248,254,0,4,238,11,2,3,254,11,4,3,246,6,6,4])
+    p.data("queen_list_3_2",[248,254,0,4,238,8,2,3,254,8,4,3,246,6,6,4])
+    p.data("queen_list_3_3",[248,253,0,4,238,12,2,3,254,12,4,3,246,5,6,4])
+    p.data("queen_list_3_4",[248,254,0,4,238,12,2,3,254,12,4,3,246,6,6,4])
+    p.data("queen_list_3_6",[243,252,0,4,237,252,2,3,233,246,4,3,233,2,6,3])
+    p.data("queen_list_4_0",[247,254,0,4,238,11,2,3,254,11,4,3,245,6,6,4])
+    p.data("queen_list_4_2",[247,254,0,4,238,8,2,3,254,8,4,3,245,6,6,4])
+    p.data("queen_list_4_3",[247,253,0,4,238,12,2,3,254,12,4,3,245,5,6,4])
+    p.data("queen_list_4_4",[247,254,0,4,238,12,2,3,254,12,4,3,245,6,6,4])
+    p.data("queen_list_5_0",[248,254,0,4,238,11,2,3,254,11,4,3,244,6,6,3])
+    p.data("queen_list_5_2",[248,254,0,4,238,8,2,3,254,8,4,3,244,6,6,3])
+    p.data("queen_list_5_3",[248,253,0,4,238,12,2,3,254,12,4,3,244,5,6,3])
+    p.data("queen_list_5_4",[248,254,0,4,238,12,2,3,254,12,4,3,244,6,6,3])
+    p.data("queen_list_5_6",[243,252,0,4,237,252,2,3,236,246,4,3,236,2,6,3])
+    p.data("queen_list_6_0",[247,254,0,4,238,12,2,3,254,12,4,3,243,6,6,3])
+    p.data("queen_list_6_2",[247,254,0,4,238,9,2,3,254,9,4,3,243,6,6,3])
+    p.data("queen_list_6_3",[247,253,0,4,238,13,2,3,254,13,4,3,243,5,6,3])
+    p.data("queen_list_6_4",[247,254,0,4,238,13,2,3,254,13,4,3,243,6,6,3])
+    p.data("queen_list_6_6",[243,252,0,4,234,252,2,3,236,246,4,3,236,2,6,3])
+    p.data("queen_list_7_0",[249,254,0,4,248,13,2,3,238,6,4,4,254,6,6,4])
+    p.data("queen_list_7_2",[249,254,0,4,248,11,2,3,238,4,4,4,254,4,6,4])
+    p.data("queen_list_7_3",[249,253,0,4,248,12,2,3,238,5,4,4,254,5,6,4])
+    p.data("queen_list_7_6",[243,252,0,4,236,252,2,3,235,246,4,4,235,2,6,4])
+    p.data("queen_list_7_7",[254,252,0,4,13,252,2,3,8,246,4,4,8,2,6,4])
+    while p.rom.len()%16 != 0 { p.op([0]) }
+    p.label("queen_1_0")
+    stripe(mut p,S0)
+    stripe(mut p,S1)
+    stripe(mut p,S2)
+    stripe(mut p,S3)
+    p.label("queen_1_1")
+    stripe(mut p,S0)
+    stripe(mut p,S4)
+    stripe(mut p,S5)
+    stripe(mut p,S3)
+    p.label("queen_1_2")
+    stripe(mut p,S6)
+    stripe(mut p,S7)
+    stripe(mut p,S8)
+    stripe(mut p,S9)
+    p.label("queen_1_3")
+    stripe(mut p,S6)
+    stripe(mut p,S10)
+    stripe(mut p,S11)
+    stripe(mut p,S9)
+    p.label("queen_1_6")
+    stripe(mut p,S12)
+    stripe(mut p,S13)
+    stripe(mut p,S14)
+    stripe(mut p,S15)
+    p.label("queen_1_7")
+    stripe(mut p,S16)
+    stripe(mut p,S17)
+    stripe(mut p,S18)
+    stripe(mut p,S19)
+    p.label("queen_2_0")
+    stripe(mut p,S0)
+    stripe(mut p,S20)
+    stripe(mut p,S21)
+    stripe(mut p,S22)
+    p.label("queen_2_1")
+    stripe(mut p,S0)
+    stripe(mut p,S23)
+    stripe(mut p,S24)
+    stripe(mut p,S22)
+    p.label("queen_2_2")
+    stripe(mut p,S6)
+    stripe(mut p,S25)
+    stripe(mut p,S26)
+    stripe(mut p,S27)
+    p.label("queen_2_3")
+    stripe(mut p,S6)
+    stripe(mut p,S28)
+    stripe(mut p,S29)
+    stripe(mut p,S27)
+    p.label("queen_2_6")
+    stripe(mut p,S30)
+    stripe(mut p,S13)
+    stripe(mut p,S31)
+    stripe(mut p,S32)
+    p.label("queen_2_7")
+    stripe(mut p,S33)
+    stripe(mut p,S17)
+    stripe(mut p,S34)
+    stripe(mut p,S35)
+    p.label("queen_3_0")
+    stripe(mut p,S0)
+    stripe(mut p,S36)
+    stripe(mut p,S37)
+    stripe(mut p,S38)
+    p.label("queen_3_2")
+    stripe(mut p,S6)
+    stripe(mut p,S39)
+    stripe(mut p,S40)
+    stripe(mut p,S41)
+    p.label("queen_3_3")
+    stripe(mut p,S6)
+    stripe(mut p,S42)
+    stripe(mut p,S43)
+    stripe(mut p,S41)
+    p.label("queen_3_6")
+    stripe(mut p,S30)
+    stripe(mut p,S13)
+    stripe(mut p,S44)
+    stripe(mut p,S45)
+    p.label("queen_3_7")
+    stripe(mut p,S33)
+    stripe(mut p,S17)
+    stripe(mut p,S46)
+    stripe(mut p,S47)
+    p.label("queen_4_0")
+    stripe(mut p,S48)
+    stripe(mut p,S49)
+    stripe(mut p,S50)
+    stripe(mut p,S51)
+    p.label("queen_4_1")
+    stripe(mut p,S48)
+    stripe(mut p,S52)
+    stripe(mut p,S53)
+    stripe(mut p,S51)
+    p.label("queen_4_2")
+    stripe(mut p,S54)
+    stripe(mut p,S55)
+    stripe(mut p,S56)
+    stripe(mut p,S57)
+    p.label("queen_4_3")
+    stripe(mut p,S54)
+    stripe(mut p,S58)
+    stripe(mut p,S59)
+    stripe(mut p,S57)
+    p.label("queen_4_6")
+    stripe(mut p,S60)
+    stripe(mut p,S13)
+    stripe(mut p,S61)
+    stripe(mut p,S62)
+    p.label("queen_4_7")
+    stripe(mut p,S63)
+    stripe(mut p,S17)
+    stripe(mut p,S64)
+    stripe(mut p,S65)
+    p.label("queen_5_0")
+    stripe(mut p,S0)
+    stripe(mut p,S66)
+    stripe(mut p,S67)
+    stripe(mut p,S68)
+    p.label("queen_5_1")
+    stripe(mut p,S0)
+    stripe(mut p,S69)
+    stripe(mut p,S70)
+    stripe(mut p,S68)
+    p.label("queen_5_2")
+    stripe(mut p,S6)
+    stripe(mut p,S71)
+    stripe(mut p,S72)
+    stripe(mut p,S73)
+    p.label("queen_5_3")
+    stripe(mut p,S6)
+    stripe(mut p,S74)
+    stripe(mut p,S75)
+    stripe(mut p,S73)
+    p.label("queen_5_6")
+    stripe(mut p,S60)
+    stripe(mut p,S13)
+    stripe(mut p,S76)
+    stripe(mut p,S77)
+    p.label("queen_5_7")
+    stripe(mut p,S63)
+    stripe(mut p,S17)
+    stripe(mut p,S78)
+    stripe(mut p,S79)
+    p.label("queen_6_0")
+    stripe(mut p,S48)
+    stripe(mut p,S66)
+    stripe(mut p,S67)
+    stripe(mut p,S80)
+    p.label("queen_6_1")
+    stripe(mut p,S48)
+    stripe(mut p,S69)
+    stripe(mut p,S70)
+    stripe(mut p,S80)
+    p.label("queen_6_2")
+    stripe(mut p,S54)
+    stripe(mut p,S71)
+    stripe(mut p,S72)
+    stripe(mut p,S81)
+    p.label("queen_6_3")
+    stripe(mut p,S54)
+    stripe(mut p,S74)
+    stripe(mut p,S75)
+    stripe(mut p,S81)
+    p.label("queen_6_6")
+    stripe(mut p,S60)
+    stripe(mut p,S82)
+    stripe(mut p,S76)
+    stripe(mut p,S77)
+    p.label("queen_6_7")
+    stripe(mut p,S63)
+    stripe(mut p,S83)
+    stripe(mut p,S78)
+    stripe(mut p,S79)
+    p.label("queen_7_0")
+    stripe(mut p,S84)
+    stripe(mut p,S85)
+    stripe(mut p,S86)
+    stripe(mut p,S87)
+    p.label("queen_7_1")
+    stripe(mut p,S84)
+    stripe(mut p,S85)
+    stripe(mut p,S88)
+    stripe(mut p,S89)
+    p.label("queen_7_2")
+    stripe(mut p,S90)
+    stripe(mut p,S85)
+    stripe(mut p,S91)
+    stripe(mut p,S92)
+    p.label("queen_7_3")
+    stripe(mut p,S90)
+    stripe(mut p,S85)
+    stripe(mut p,S93)
+    stripe(mut p,S94)
+    p.label("queen_7_6")
+    stripe(mut p,S60)
+    stripe(mut p,S13)
+    stripe(mut p,S95)
+    stripe(mut p,S96)
+    p.label("queen_7_7")
+    stripe(mut p,S63)
+    stripe(mut p,S17)
+    stripe(mut p,S97)
+    stripe(mut p,S98)
+}
+
+// One 8x16 sprite per string. Dots are transparent.
+fn stripe(mut p: pepper.sm83.Asm, text: str) {
+    assert text.len()==128
+    for y in 0..16u64 {
+        let lo = 0u8
+        let hi = 0u8
+        for x in 0..8u64 {
+            let c = text.byte(y*8+x)
+            let v = if c=='.' { 0u8 } else { c-'0' }
+            lo = lo<<1 | (v&1)
+            hi = hi<<1 | (v>>1)
+        }
+        p.op([lo,hi])
+    }
+}
+
+const S0: str = "..111....13311111133333313222222122222221221112211111111.131..31.131.121.121..11.1211111..121.....111..........................."
+const S1: str = "........................11......121.....1221.....12221...122221..121121..121121...122211..122221.1112211123311311233113112333331"
+const S2: str = "123333311233113112331131.1112211..122221..122211.121121..121121..122221..12221..1221....121.....11.............................."
+const S3: str = ".....11.....1321111132213333321122221133222113322221132111113221..11111........................................................."
+const S4: str = ".........................11......121.....1221.....12221..122221..121121..121121...122211..122221.1112211123311311233113112333331"
+const S5: str = "123333311233113112331131.1112211..122221..122211.121121..121121..122221...12221..1221....121.....11............................."
+const S6: str = "..111....13311111133333313333333133333331331113311111111.131..31.131.121.121..11.1211111..121.....111..........................."
+const S7: str = "........11......121.....1221....12221...12221...121121..121121...122221...122211...12221...12221..111211123311311233113112333331"
+const S8: str = "123333311233113112331131..111211...12221...12221..122211.122221.121121..121121..12221...12221...1221....121.....11.............."
+const S9: str = ".....11.....1331111133313333331133331133333113333331133111113331..11111........................................................."
+const S10: str = ".....................................111....1221...12221..21121...21121..122211..12221....1221...1112111123311311233113112333331"
+const S11: str = "123333311233113112331131.1112111..1221...12221...122211...21121...21121....12221....1221.....111................................"
+const S12: str = "..1331....1221....1221....1331....1221....1331....1221...113311.1132221113111131131..12113131121.111111...121.....121.....111..."
+const S13: str = "...33.....1231...112221.1313313113133131.122221...1221....1111.................................................................."
+const S14: str = "11......121.....12221...121121..12112221.1222221..112221....1121................................................................"
+const S15: str = "......11.....121...12221..121121122211211222221.122211..1211...................................................................."
+const S16: str = "..111.....121.....121....111111.13131121131..1211311113111322211.113311...1221....1331....1221....1331....1221....1221....1331.."
+const S17: str = "..1111....1221...122221.1313313113133131.112221...1231.....33..................................................................."
+const S18: str = "....1121..112221.122222112112221121121..12221...121.....11......................................................................"
+const S19: str = "1211....122211..1222221.12221121..121121...12221.....121......11................................................................"
+const S20: str = ".....11.11..121.121..1211221..1112221..1.1222211.1212221.1221121..122211..122221...12221..111221.1122221123311311233113112333331"
+const S21: str = "123333311233113112331131.1122221..111221...12221..122221..122211.1221121.1212221.122221112221..11221..11121..12111..121......11."
+const S22: str = "...111....13331...13131...13331...1211..1112111133333222222213332221132211113221..11111........................................."
+const S23: str = "......11.11..121.121..12.1221..112221..1.1222211.1212221.1221121..122211..122221...12221..111221.1122221123311311233113112333331"
+const S24: str = "123333311233113112331131.1122221..111221...12221..122221..122211.1221121.1212221.122221112221..1.1221..1.121..12.11..121......11"
+const S25: str = "11..121.11..121.121..1211221..1112221..1.1222211.1212221.1221121..122211..122221...12221..111221.1122221123311311233113112333331"
+const S26: str = "123333311233113112331131.1122221..111221...12221..122221..122211.1221121.1212221.122221112221..11221..11121..12111..121.11..121."
+const S27: str = "...111....13331...13131...13331...1311..1113111133333333333313333331133311113331..11111........................................."
+const S28: str = ".........121..11121..12111..12211..122211122221.1222121.1211221.112221..122221..12221.....111221.1122221123311311233113112333331"
+const S29: str = "123333311233113112331131.1122221..11122112221...122221..112221..1211221.1222121.1122221.1..1222111..1221121..121.121..11........"
+const S30: str = "..1331....1221....1221...113311..132231..113311...1221...113311.1132221113111131131..12113131121.111111...121.....121.....111..."
+const S31: str = "11...11.1211111.11......121.....12221...121121..12112221.1222221..112221....1121................................................"
+const S32: str = ".11...11.1111121......11.....121...12221..121121122211211222221.122211..1211...................................................."
+const S33: str = "..111.....121.....121....111111.13131121131..1211311113111322211.113311...1221...113311..132231..113311...1221....1221....1331.."
+const S34: str = "....1121..112221.122222112112221121121..12221...121.....11......1211111.11...11................................................."
+const S35: str = "1211....122211..1222221.12221121..121121...12221.....121......11.1111121.11...11................................................"
+const S36: str = "..11......1221....12221....12211...1232111..1321122.1221122.1221122.1221122.1221.12.1221.122221..1122211123311311233113112333331"
+const S37: str = "123333311233113112331131.1122211.122221..12.1221122.1221122.1221122.1221122.122111..1321...12321...12211..12221...1221....11...."
+const S38: str = "..11..11.131.132.13213211131332133333211222211332221133211113221.1231112.131.113.11...11........................................"
+const S39: str = "..1221....1221....12221....12211...1232111..1321122.1221122.1221122.1221122.1221.12.1221.122221..1122211123311311233113112333331"
+const S40: str = "123333311233113112331131.1122211.122221..12.1221122.1221122.1221122.1221122.122111..1321...12321...12211..12221...1221....1221.."
+const S41: str = "..11..11.131.133.13313311131333133333311333311333331133311113331.1331113.131.113.11...11........................................"
+const S42: str = "..........1221...12221..11221...12321...1231..111221.2211221.2211221.2211221.2211221.21..122221..1122211123311311233113112333331"
+const S43: str = "123333311233113112331131.1122211.122221.1221.21.1221.2211221.2211221.2211221.2211231..1112321...11221....12221....1221.........."
+const S44: str = "11......1221....12221...112221...1122211...1111111......121.....12221...121121..12112221.1222221..112221....1121................"
+const S45: str = "......11....1221...12221..1222111122211.11111.........11.....121...12221..121121122211211222221.122211..1211...................."
+const S46: str = "....1121..112221.122222112112221121121..12221...121.....11.........11111.1122211112221..12221...1221....11......................"
+const S47: str = "1211....122211..1222221.12221121..121121...12221.....121......1111111...1122211...122211...12221....1221......11................"
+const S48: str = "1..11...13.131..1321321113313333133322221222222211111111.131..31.131.121.121..11.1211111..121.....111..........................."
+const S49: str = "........11......131.....1331..111333113113333131.1311331.1311331.1333331..133331..113331..11122111222221123311311233113112333331"
+const S50: str = "12333331123311311233113111222221..111221..113331..133331.1333331.1311331.131133113333131133311311331..11131.....11.............."
+const S51: str = "....1..1..113.13.13211321321332111233211133332223322211322211332111132211132111113211331121.113211....11........................"
+const S52: str = ".........11......131.....1331..1.133311313333131.1311331.1311331.1333331..133331..113331..11122111222221123311311233113112333331"
+const S53: str = "12333331123311311233113111222221..111221..113331..133331.1333331.1311331.131133113333131.1333113.1331..1.131.....11............."
+const S54: str = "1..11...13.131..1331331113313333133333331333333311111111.131..31.131.121.121..11.1211111..121.....111..........................."
+const S55: str = "11......11......131.....1331..111333113113333131.1311331.1311331.1333331..133331..113331..11122111222221123311311233113112333331"
+const S56: str = "12333331123311311233113111222221..111221..113331..133331.1333331.1311331.131133113333131133311311331..11131.....11......11......"
+const S57: str = "....1..1..113.13.13311331331333111333311133333333333311333311333111133311133111113311331131.113311....11........................"
+const S58: str = ".....................13111..133113113331131333311331131.1331131.1333331.133331..133311....11122111222221123311311233113112333331"
+const S59: str = "12333331123311311233113111222221..111221133311..133331..1333331.1331131.1331131.131333311311333111..1331.....131................"
+const S60: str = "..1331..1.1221.11313313113222231.113311...1221....1331...113311.1132221113111131131..12113131121.111111...121.....121.....111..."
+const S61: str = "11......131.....13331.111311313113113331.1333331..113331....1131................................................................"
+const S62: str = "......11.....13111.1333113131131133311311333331.133311..1311...................................................................."
+const S63: str = "..111.....121.....121....111111.13131121131..1211311113111322211.113311...1331....1221...113311.13222231131331311.1221.1..1331.."
+const S64: str = "....1131..113331.1333331131133311311313113331.11131.....11......................................................................"
+const S65: str = "1311....133311..1333331.133311311313113111.13331.....131......11................................................................"
+const S66: str = "33......133.....1331.....13331...133331..1333331.1311331.1311331..133331..133331...13331..11221111222221123311311233113112333331"
+const S67: str = "12333331123311311233113111222221..112211...13331..133331..133331.1311331.1311331.1333331.133331..13331..1331....133.....33......"
+const S68: str = "....3..3...33.13..132133.11223311122221123333332322223312221133111111221..12121.....11.........................................."
+const S69: str = ".33......133.....1331.....13331..133331..1333331.1311331.1311331..133331..133331...13331..11221111222221123311311233113112333331"
+const S70: str = "12333331123311311233113111222221..112211...13331..133331..133331.1311331.1311331.1333331.133331...13331..1331....133.....33....."
+const S71: str = "33......331.....1331....13331...133331..1333331.1311331.1311331.1333331.1333331.11333331..11221111222221123311311233113112333331"
+const S72: str = "12333331123311311233113111222221..112211113333311333331.1333331.1311331.1311331.1333331.133331..13331...1331....331.....33......"
+const S73: str = "....3..3...33.13..133133.11333311133331133333333333333313331133111111331..13131.....11.........................................."
+const S74: str = "......33.....331....1331..13331..133331.1333331.1331131.1331131.133331..133331..13331.....11221111222221123311311233113112333331"
+const S75: str = "12333331123311311233113111222221..11221113331...133331..133331..1331131.1331131.1333331..133331...13331.....1331.....331......33"
+const S76: str = "11......131.....1331....11......131.....13331...131131..13113331.1333331..113331....1131........................................"
+const S77: str = "......11.....131....1331......11.....131...13331..131131133311311333331.133311..1311............................................"
+const S78: str = "....1131..113331.133333113113331131131..13331...131.....11......1331....131.....11.............................................."
+const S79: str = "1311....133311..1333331.13331131..131131...13331.....131......11....1331.....131......11........................................"
+const S80: str = "...33..333.23.23331231231333333112222221233333323222233122211331..12.121131131..131131..131131..131131..121121..11.11....1..1..."
+const S81: str = "...33..333.33.33331331331333333113333331333333333333333133311331..13.131131131..131131..131131..131131..131131..11.11....1..1..."
+const S82: str = "3..33..31311331313333331...33.....1231...112221.1313313113133131.122221...1221....1111.........................................."
+const S83: str = "..1111....1221...122221.1313313113133131.112221...1231.....33...13333331131133133..33..3........................................"
+const S84: str = ".1..1...131.31..1321321111313333133322221222111111111133.131..31.131.121.121..11.1211111..121.....111..........................."
+const S85: str = "..33......133...112211..1233331.231113212333332123333321231113211233331.112211....133.....33...................................."
+const S86: str = "33......333.....3233....32233...312233..3212233.32213233.3233323.3213123..322123..33221333.3322132333331332222111133111133333333"
+const S87: str = "3333333311331111332222113233333133.33221..332213..322123.3213123.3233323322132333212233.312233..32233...3233....333.....33......"
+const S88: str = ".33......333.....3233....32233..312233..3212233.32213233.3233323.3213123..322123..33221333.3322132333331332222111133111133333333"
+const S89: str = "3333333311331111332222113233333133.33221..332213..322123.3213123.3233323322132333212233.312233...32233...3233....333.....33....."
+const S90: str = ".1..1...131.31..1331331111313333133333331333111111111133.131..31.131.121.121..11.1211111..121.....111..........................."
+const S91: str = "........333.....3233....32233...312233..3212233.32213233.3233323.3213123..322123..33221333.3322133333331333333111133111133333333"
+const S92: str = "3333333311331111333333113333333133.33221..332213..322123.3213123.3233323322132333212233.312233..32233...3233....333............."
+const S93: str = "......33.....333....3323...33223..332213.3322123332312233233323.3213123.321223..312233..33.3322132333331332222111133111133333333"
+const S94: str = "3333333311331111332222113233333133.33221312233..321223..3213123.3233323.33231223.3322123..332213...33223....3323.....333......33"
+const S95: str = "33......333.....3233....32233...312233..3233233.323321333222122333222123.3332133...33113..331133..31133...3333.................."
+const S96: str = "......33.....333....3323...33223..332213.33233233312332332212223321222333312333.31133...331133...33113....3333.................."
+const S97: str = "..3333....31133...331133...33113.33321333322212332221223323321333233233.312233..32233...3233....333.....33......................"
+const S98: str = "..3333...33113..331133..31133...3312333.321222333221222333123323.3323323..332213...33223....3323.....333......33................"

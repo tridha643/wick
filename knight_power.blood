@@ -1544,7 +1544,7 @@ priv fn words() -> Vec<str> {
     for word in ["WARM","LIT","BURNING","BLAZING","WICKED","FLUNG","BELL","WALL","CLASH","BACK"] { rows.push(word.clone()) }
     for mark in ["^","v","NEW"] {
         for i in 15..23u64 { rows.push("$mark ${BOOK[i].0}") }
-        for word in ["SPARK","SCATTER","GOB","LONG NEEDLE","WAX MINES","HALO","DRAIN JET","MOTH SWARM"] { rows.push("$mark $word") }
+        for word in ["SPARK","SCATTER","GOB","LONG NEEDLE","WAX MINES","HALO","DRAIN JET","MOTH QUEEN"] { rows.push("$mark $word") }
         for i in 0..pepper.knight_rack.extras().len() {
             let e = pepper.knight_rack.extras()[i]
             // One there is only one of is neither new nor better than his.

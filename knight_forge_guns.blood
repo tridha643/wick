@@ -45,6 +45,7 @@ pub fn whirl(mut p: pepper.sm83.Asm) {
             ld l,a
             ld h,198
             ld [hl],38
+            call queen_plunge
         .done:
     ")
 }
