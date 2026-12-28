@@ -242,7 +242,9 @@ pub fn art(mut p: pepper.sm83.Asm) {
             ld hl,p_x
             add [hl]
             ld [hl],a
-        .placed:
+        .placed:")
+    pepper.knight_needles.passing(mut p)
+    pepper.knight_run.code(mut p, "
             ld l,c
             ld h,0
             add hl,hl

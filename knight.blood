@@ -11095,6 +11095,7 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
         call_far(mut p, "halo_held")
         p.ret_if(.C)
     }
+    pepper.knight_needles.held(mut p)
     for hand in [(8u64, HAND), (11, PALM)] {
         p.load_at("body", hand.0 + 2)
         p.op([0x3C])
@@ -14118,6 +14119,8 @@ pub fn program() -> pepper.sm83.Asm {
     let spear_bg_lo_bank = spear_art_bank + 2
     let spear_bg_hi_bank = spear_art_bank + 3
     pepper.knight_spear.data(mut p, spear_art_bank, spear_code_bank, spear_bg_lo_bank, spear_bg_hi_bank)
+    p.bank(next_bank(mut p))
+    pepper.knight_needles.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

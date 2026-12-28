@@ -683,6 +683,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.load("cut_face")
     p.call("face_by")
     p.op([0xF1])
+    pepper.knight_needles.strike(mut p)
     p.jump("arm_placed")
     // The needles' last two rows of times: how he pulls, and the burst itself where they all met, his needles still in his hands.
     p.label("pose_pulls")
@@ -2546,6 +2547,7 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.ret_if(.Z)
+    pepper.knight_needles.keep(mut p)
     // Every part of a dash weapon goes ahead of the crowd. The Pin,
     // Scissors and Hook have three trailing sprites only on travel.
     p.load("arm_arc")

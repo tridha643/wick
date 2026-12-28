@@ -1,0 +1,550 @@
+/// Separate needles in the two hands, and the two crossed blades of the last shears.
+/// The same packed 8x16 pieces feed the rack, drop, comparison and board.
+namespace pepper.knight_needles
+
+// Folded into the compact picture, the four pieces are back top, back bottom,
+// front top and front bottom. The full picture spreads them around his hands.
+const SPANS: [(u8,u8,u8,u8); 9] = [
+    (13,17,37,33), (14,16,36,33), (15,16,35,33), (13,17,37,33),
+    (14,17,36,33), (14,17,36,34), (14,17,36,33),
+    (7,9,19,17), (7,9,19,17),
+]
+
+pub fn board(px: [u8], i: u64, x: u64, y: u64) -> u8 {
+    if i>=7 && i<14 || i==19 || i==20 {
+        let s=SPANS[if i<14 { i-7 } else { i-12 }]
+        let origin=if i<14 { 13u64 } else { 1u64 }
+        let a=(if y<16 { s.0 } else { s.1 }).to_u64()-origin
+        let b=(if y<16 { s.2 } else { s.3 }).to_u64()-origin
+        if x>=a && x<a+8 { return px[y*16+x-a] }
+        if x>=b && x<b+8 { return px[y*16+8+x-b] }
+    } else if x>=8 && x<24 { return px[y*16+x-8] }
+    0
+}
+
+// Shrink the complete spread, not the four tightly packed source tiles.
+pub fn compact(px: [u8], i: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0..16u64 { for x in 0..16u64 {
+        let c=0u8
+        for u in 0..2u64 { for v in 0..2u64 {
+            c=std.num.max(c,board(px,i,2*x+u,2*y+v))
+        } }
+        out.push(c)
+    } }
+    out
+}
+
+pub fn held(mut p: pepper.sm83.Asm) {
+    let plain=p.fresh()
+    let ours=p.fresh()
+    p.load("blade")
+    p.cp(1)
+    p.jump_if(.Z,ours)
+    p.cp(3)
+    p.jump_if(.NZ,plain)
+    p.load("run_blade_level")
+    p.and(7)
+    p.cp(6)
+    p.jump_if(.C,plain)
+    p.label(ours)
+    p.load_at("body",10)
+    p.and(0xE0)
+    p.cp(32)
+    p.jump_if(.Z,plain)
+    p.load("boss")
+    p.cp(3)
+    p.when(.Z) { p =>
+        p.call("bell_impact")
+        p.jump_if(.Z,plain)
+    }
+    p.hl("twin_hold")
+    p.bank_of("twin_hold")
+    p.jump("far")
+    p.label(plain)
+}
+
+fn signed(n: u8) -> i64 { if n<128 { n.to_i64() } else { n.to_i64()-256 } }
+fn byte(n: i64) -> u8 { ((n+256)%256).to_u8() }
+fn place(p: pepper.sm83.Asm, name: str) -> u64 { pepper.knight_rooms.place(p,name) }
+
+fn poses(mut p: pepper.sm83.Asm) {
+    // Both hands are present in each frame, even when the old pose stowed
+    // the blade. Keep the longer one behind as the arms swap on the run.
+    let first=place(p,"hero_frames")
+    p.label("twin_grips")
+    for i in 0..(place(p,"hero_flames")-first)/16 {
+        let at=first+i*16
+        let fx=signed(p.rom[at+6])
+        let (ax,ay)=(signed(p.rom[at+8]),signed(p.rom[at+9]))
+        let (bx,by)=(signed(p.rom[at+11]),signed(p.rom[at+12]))
+        let (x,y) = if ax<=bx { (ax,ay) } else { (bx,by) }
+        let (u,v) = if ax<=bx { (bx,by) } else { (ax,ay) }
+        let back=std.num.min(x-2,fx-7)
+        let fore=std.num.max(u,fx+if p.rom[at+10]==9 { 5i64 } else { 7i64 })
+        p.op([byte(back),byte(std.num.min(y-2,-7)),byte(fore),byte(std.num.min(v-2,-7))])
+    }
+}
+
+fn carry(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        twin_hold:
+            ; Four sprites borrow two tiles of the other hand.
+            xor a
+            ld [pictures+7],a
+            ld [pictures+8],a
+            ld a,[blade]
+            cp 3
+            ld a,[run_blade_level]
+            jp nz,.needle
+            and 7
+            add 2
+            jp .index
+        .needle:
+            and 7
+            jp nz,.index
+            inc a
+        .index:
+            dec a
+            add a
+            add a
+            add a
+            ld e,a
+            ld d,0
+            ld hl,twin_rows
+            add hl,de
+            ld bc,pictures
+            ld a,200
+            ld [p_tile],a
+            call read_picture
+            push hl
+            ld a,[anim_shown]
+            ld l,a
+            ld a,[anim_shown+1]
+            ld h,a
+            add hl,hl
+            add hl,hl
+            ld de,twin_grips
+            add hl,de
+            ld a,[hl+]
+            ld d,a
+            ld a,[hl+]
+            ld e,a
+            push hl
+            call attach
+            pop hl
+            ld a,[hl+]
+            ld d,a
+            ld e,[hl]
+            pop hl
+            ld a,[blade]
+            cp 3
+            ld b,4
+            jp z,picture_from
+            push de
+            ld b,2
+            call picture_from
+            pop de
+            push hl
+            call attach
+            pop hl
+            ld b,2
+            jp picture_from")
+    poses(mut p)
+    for i in 0..9u64 {
+        let s=SPANS[i]
+        let front=if i<7 { 35i64 } else { 21i64 }
+        p.label("twin_list$i")
+        p.op([231,byte(s.0.to_i64()-21),0,4,247,byte(s.1.to_i64()-21),2,4,
+              231,byte(s.2.to_i64()-front),4,4,247,byte(s.3.to_i64()-front),6,4])
+    }
+    p.label("twin_rows")
+    for i in 0..9u64 {
+        let n=if i<7 { 7+i } else { 12+i }
+        row(mut p,"blade_tile${n}_0","twin_list$i",4,0)
+    }
+}
+
+fn row(mut p: pepper.sm83.Asm, tiles: str, list: str, count: u8, firm: u8) {
+    p.op([(place(p,tiles)/0x4000).to_u8()])
+    let address=p.labels.get_cloned(tiles) ?? 0
+    p.op([(address%256).to_u8(),(address/256).to_u8()])
+    p.addr(count,list,0)
+    p.op([firm,0])
+}
+
+/// A is the original frame. Keep the SEW burst and all other weapons on the old path.
+pub fn strike(mut p: pepper.sm83.Asm) {
+    let show=p.fresh()
+    let old=p.fresh()
+    p.cp(25)
+    p.jump_if(.C,old)
+    p.cp(30)
+    p.jump_if(.C,show)
+    p.cp(45)
+    p.jump_if(.C,old)
+    p.cp(78)
+    p.jump_if(.C,show)
+    p.cp(182)
+    p.jump_if(.C,old)
+    p.cp(212)
+    p.jump_if(.NC,old)
+    p.op([0x47])
+    p.load("run_blade_level")
+    p.and(7)
+    p.cp(6)
+    p.op([0x78])
+    p.jump_if(.C,old)
+    p.label(show)
+    p.op([0x47])
+    p.hl("twin_strike")
+    p.bank_of("twin_strike")
+    p.jump("far")
+    p.label(old)
+}
+
+// Two pieces per line fit beside his body and three creatures. Keep both
+// rows of the shears together when the ordinary stroke trails give way.
+pub fn keep(mut p: pepper.sm83.Asm) {
+    let old=p.fresh()
+    p.cp(3)
+    p.jump_if(.NZ,old)
+    p.load("run_blade_level")
+    p.and(7)
+    p.cp(6)
+    p.jump_if(.C,old)
+    p.load("forge_age")
+    p.cp(128)
+    p.jump_if(.NC,old)
+    p.load("arm_gives")
+    p.test_a()
+    p.ret_if(.Z)
+    p.label(old)
+}
+
+pub fn passing(mut p: pepper.sm83.Asm) {
+    let old=p.fresh()
+    p.load("arm_arc")
+    p.cp(pepper.knight_blades.SNIP)
+    p.jump_if(.NZ,old)
+    p.load("run_blade_level")
+    p.and(7)
+    p.cp(6)
+    p.jump_if(.C,old)
+    p.hl("twin_pass")
+    p.bank_of("twin_pass")
+    p.jump("far")
+    p.label(old)
+}
+
+fn strokes(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        twin_pass:
+            ; His dash cuts backwards.
+            ld a,[p_flip]
+            xor 32
+            ld [p_flip],a
+            ld a,c
+            get snip_pass
+            jp twin_tilt
+        twin_strike:
+            ld a,b
+            cp 182
+            jp c,.normal
+            cp 202
+            jp nc,.normal
+            ld a,[arm_count]
+            cp 3
+            jp c,.normal
+            ld a,[forge_age]
+            cp 128
+            jp nc,.normal
+            ld a,b
+            sub 182
+            get snip_swing
+            cp 255
+            jp z,twin_hold
+            jp twin_tilt
+        .normal:
+            ld a,[run_blade_level]
+            and 7
+            jp nz,.known
+            inc a
+        .known:
+            dec a
+            ld c,a
+            ld a,b
+            cp 182
+            jp c,.thrust
+            inc c
+            inc c
+            sub 182
+            jp .row
+        .thrust:
+            cp 45
+            jp c,.first
+            sub 15
+        .first:
+            sub 25
+        .row:
+            ld e,a
+            ld d,0
+            ld l,c
+            ld h,0
+            add hl,hl
+            add hl,hl
+            ld b,0
+            add hl,bc
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,de
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,twin_arcs
+            add hl,de
+            ld a,[hl]
+            or a
+            jp nz,blade_placed
+            ld a,[forge_age]
+            cp 128
+            ret nc
+            jp twin_hold
+        twin_tilt:
+            ld b,a
+            ld a,[run_blade_level]
+            and 1
+            add a
+            add a
+            add b
+            ld h,0
+            ld l,a
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,snip_rows
+            add hl,de
+            jp arm_picture")
+    p.data("snip_swing",[0,1,2,3,1, 0,1,2,3,1, 255,255,255,255,0,1,2,3,3,1])
+    p.data("snip_pass",[0,0,0,0,0,0, 1,0,1,3,2,1, 0,0,0,0,0,0,0,0,0, 0,1,3])
+}
+
+// The eye and the hinge are still just large enough for one dark pixel.
+fn dot(mut px: Vec<u8>, x: i64, y: i64, c: u8) {
+    px.items.set(((y+80)*128+x+48).to_u64(),c)
+}
+
+fn eye(mut px: Vec<u8>, x: i64, y: i64, screw: bool) {
+    for v in -2i64..3 { for u in -2i64..3 {
+        let r=u*u+v*v
+        if r>5 { continue }
+        let c=if r>2 { 1u8 } else if r==0 { if screw { 2 } else { 1 } } else if screw || v<0 { 3 } else { 2 }
+        dot(mut px,x+u,y+v,c)
+    } }
+}
+
+// Draw from grip to point along the longer axis. Leave the hot spine straight
+// and let only the outside edge throw sparks.
+fn leaf(mut px: Vec<u8>, level: u64, x: i64, y: i64, u: i64, v: i64, side: i64) {
+    let dx=u-x
+    let dy=v-y
+    let len=std.num.max(std.num.max(dx,-dx),std.num.max(dy,-dy))
+    let wide=len==dx || len== -dx
+    let size=[1i64,1,2,1,3,3,3][level-1]
+    for i in 0i64..len+1 {
+        let a=x+(dx*i+if dx<0 { -len/2 } else { len/2 })/len
+        let b=y+(dy*i+if dy<0 { -len/2 } else { len/2 })/len
+        let r=std.num.min(size,std.num.min(i/3,(len-i)/3))
+        let h=if i==5 && (level==2 || level>=5) { 4i64 } else { r }
+        let barb=if level==4 && i==len-6 { 3i64 } else { 0i64 }
+        let fire=if level==6 && i>6 && i<len-4 { [0i64,1,3,1,0,1,0][i.to_u64()%7] } else { barb }
+        for j in -h-1..h+fire+2 {
+            let c=if j< -h || j>h+fire { 1u8 }
+                else if j== -h || i==len || h==4 { 3 }
+                else if j>=h { 2 }
+                else if level==7 && i>5 { 1 }
+                else if j==1 && level==3 { 3 } else { 2 }
+            dot(mut px,if wide { a } else { a+j*side },if wide { b+j*side } else { b },c)
+        }
+    }
+}
+
+fn thrust(mut px: Vec<u8>, frame: u64, level: u64, mask: [u8]) {
+    if frame<=55 {
+        let path: (i64,i64,i64,i64)=match frame {
+            25 => (9i64,-19i64,48i64,-8i64), 26 => (20,-15,51,-8),
+            45 => (9,-8,48,-20), 46 => (20,-12,51,-21),
+            50 => (8,-14,44,-14), 51 => (20,-14,50,-14),
+            54 => (9,-16,49,-5), _ => (20,-12,52,-5),
+        }
+        let (x,y,u,v)=path
+        // Preserve the original loose thread behind the eye.
+        for j in 46u64..81 { for i in 32u64..(x+48).to_u64() {
+            let k=j*128+i
+            px.items.set(k,mask[k])
+        } }
+        leaf(mut px,level,x,y,u,v,-1)
+        eye(mut px,x,y,false)
+    } else if frame<66 {
+        let x=if frame==61 { 6i64 } else { 20i64 }
+        let u=if frame==61 { 48i64 } else { 53i64 }
+        for sign in [-1i64,1] {
+            let y= -14-sign*if frame==61 { 10i64 } else { 3i64 }
+            leaf(mut px,level,x,y,u,-14+sign*10,sign)
+            eye(mut px,x,y,false)
+        }
+    } else {
+        let up=frame<70
+        let y=if up { -25i64 } else { -10i64 }
+        let v=match frame { 66 => -55i64, 67 => -47, 70 => 17, _ => 22 }
+        for sign in [-1i64,1] {
+            let x=3+sign*4
+            leaf(mut px,level,x,y,x+sign*2,v,sign)
+            eye(mut px,x,y,false)
+        }
+    }
+}
+
+// Pivot, upper point and lower point. Each five-frame snip opens, snaps
+// together and releases. Recovery uses earlier rows at their full size.
+const SNIPS: [(i64,i64,i64,i64,i64,i64); 30] = [
+    (17,-16,41,-32,42,-1), (17,-16,43,-27,43,-4), (20,-11,45,-17,45,-5),
+    (20,-10,42,-11,42,-9), (18,-10,29,-15,29,-2),
+    (15,-15,42,-29,42,-1), (15,-15,43,-25,43,-5), (14,-19,44,-25,44,-13),
+    (14,-19,41,-18,41,-16), (13,-20,29,-29,29,-14),
+    (3,-22,2,-37,13,-35), (4,-21,9,-35,20,-24),
+    (4,-18,15,-36,23,-9), (4,-16,18,-43,24,-2),
+    (25,-20,39,-45,48,-1), (22,-19,32,-39,48,-6), (23,-19,44,-28,48,-10),
+    (23,-16,36,-19,36,-17), (23,-16,36,-20,36,-15), (23,-16,39,-24,39,-13),
+    (0,-32,-14,-55,17,-55), (0,-32,-11,-53,14,-53), (0,-32,-6,-47,8,-47),
+    (0,-32,-1,-51,1,-51), (0,-31,-4,-41,5,-41),
+    (0,-4,-17,19,17,20), (0,-4,-12,21,13,21), (0,-4,-7,23,9,23),
+    (0,-4,-1,17,1,17), (0,-4,-5,17,7,17),
+]
+
+fn snip(mut px: Vec<u8>, frame: u64, level: u64) {
+    let (x,y,u,v,a,b)=SNIPS[frame-182]
+    let vertical=frame>=202
+    for sign in [-1i64,1] {
+        let dx=if vertical { sign*3 } else { -6i64 }
+        let dy=if vertical { if frame<207 { 5i64 } else { -5i64 } } else { sign*3 }
+        for j in 1i64..6 {
+            dot(mut px,x+dx*j/6,y+dy*j/6,3)
+            dot(mut px,x+dx*j/6,y+dy*j/6+1,2)
+        }
+        eye(mut px,x+dx,y+dy,false)
+        leaf(mut px,level,x,y,if sign<0 { u } else { a },if sign<0 { v } else { b },sign)
+    }
+    eye(mut px,x,y,true)
+}
+
+pub fn ink(frame: u64, rank: u64, mask: Vec<u8>, bounds: (u64,u64,u64,u64)) -> Vec<u8> {
+    let px: Vec<u8> = Vec.filled(128*128,0)
+    if frame>=182 { snip(mut px,frame,rank-2) }
+    else { thrust(mut px,frame,rank,mask) }
+    // Limit the glow to its original sweep. Where the blade contracts,
+    // keep one trailing spark at each old extremity.
+    let (l,r,t,b)=bounds
+    let (left,right,top,bottom)=(true,true,true,true)
+    for y in t-8..b+9 { for x in l-8..r+9 {
+        let k=y*128+x
+        if x<l || x>r || y<t || y>b {
+            if px[k]>1 { px.items.set(k,1) }
+        } else if mask[k]>1 {
+            if (x==l && left || x==r && right || y==t && top || y==b && bottom) && px[k]==0 {
+                px.items.set(k,2)
+            }
+            if x==l { left=false }
+            if x==r { right=false }
+            if y==t { top=false }
+            if y==b { bottom=false }
+        }
+    } }
+    px
+}
+
+fn active(i: u64) -> bool {
+    i==25 || i==26 || i==45 || i==46 || i==50 || i==51 || i==54 || i==55 ||
+    i==61 || i==62 || i==66 || i==67 || i==70 || i==71 || i>=182
+}
+
+// The last two ranks keep the long steel during recovery. Zero switches
+// back to the four full-size hand sprites for a wind-up or a pull.
+fn full(frame: u64) -> u64 {
+    match frame {
+        27 | 47 | 52 | 56 => frame-1,
+        186 => 184, 191 => 189, 192 | 193 | 194 | 195 => 0,
+        199 | 200 => 190, 201 => 189, 206 => 204, 211 => 209,
+        _ => if active(frame) { frame } else { 0u64 },
+    }
+}
+
+fn arc(rank: u64, j: u64) -> u64 {
+    if rank>=8 { 182+j } else if j<5 { 25+j } else { 40+j }
+}
+
+// In a crowd, cant the blades up through two staggered pairs of sprites.
+// The pivot and rings stay still while the points meet and open again.
+fn tilt(mut p: pepper.sm83.Asm) {
+    for level in [6u64,7] { for j in 0..4u64 {
+        let px: Vec<u8> = Vec.filled(128*128,0)
+        let a=[20i64,22,25,28][j]
+        let b=[35i64,34,32,30][j]
+        leaf(mut px,level,19,-11,a,-36,-1)
+        leaf(mut px,level,19,-11,b,-31-j.to_i64(),1)
+        for sign in [-1i64,1] {
+            for k in 1i64..6 {
+                dot(mut px,19-k/3+sign*k*2/3,-11+k,3)
+                dot(mut px,18-k/3+sign*k*2/3,-11+k,2)
+            }
+            eye(mut px,17+sign*3,-6,false)
+        }
+        eye(mut px,19,-11,true)
+        p.label("snip_tiles${level}_$j")
+        for xy in [(12u64,60u64),(20,60),(20,44),(28,44)] {
+            for y in [0u64,8] { p.op(pepper.art.tile(px,128,48+xy.0,xy.1+y)) }
+        }
+    } }
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    for rank in 1u64..10 {
+        for j in 0..if rank<8 { 38u64 } else { 30u64 } {
+            let i=arc(rank,j)
+            if active(i) && (rank<6 || full(i)==i) { pepper.knight_blade_looks.burn(mut p,i,rank+2) }
+        }
+    }
+    tilt(mut p)
+    p.bank(p.rom.len()/0x4000+1)
+    let start=p.rom.len()
+    carry(mut p)
+    strokes(mut p)
+    // The picture cache keys on the address alone, even across banks.
+    assert p.rom.len()<=start+0x800
+    p.rom.resize_u8(start+0x800,0)
+    p.label("twin_arcs")
+    for rank in 1u64..10 { for j in 0..40u64 {
+        if j>=if rank<8 { 38u64 } else { 30u64 } { p.op([0,0,0,0,0,0,0,0]); continue }
+        let frame=arc(rank,j)
+        let i=if rank<6 { frame } else { full(frame) }
+        if i==0 { p.op([0,0,0,0,0,0,0,0]); continue }
+        let at=place(p,"weapon_arcs")+i*8
+        let name=if active(i) { "blade_burn${rank+2}_$i" } else { "weapon_tiles_arcs$i" }
+        row(mut p,name,"twin_trail$i",p.rom[at+3],p.rom[at+6])
+    } }
+    p.label("snip_rows")
+    for level in [6u64,7] { for j in 0..4u64 {
+        row(mut p,"snip_tiles${level}_$j","snip_list",4,0)
+    } }
+    p.data("snip_list",[236,12,0,4, 236,20,2,4, 220,20,4,4, 220,28,6,4])
+    for i in 25u64..212 {
+        if i>=30 && i<45 || i>=78 && i<182 || i>=182 && full(i)!=i { continue }
+        p.label("twin_trail$i")
+        let list=place(p,"weapon_sprites_arcs$i")
+        let count=p.rom[place(p,"weapon_arcs")+i*8+3].to_u64()
+        for j in 0..count*4 { p.op([if j%4==3 && active(i) { 4u8 } else { p.rom[list+j] }]) }
+    }
+    p.label("twin_end")
+    assert p.rom.len()<=start+0x4000
+}
