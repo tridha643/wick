@@ -213,6 +213,14 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     // A third of the gun's tiles in each blank after it's taken in hand, when nothing big goes. The mines and the
     // swarm have theirs in knight_wax, and the bow sends its own. Any other's are in the sheet all of video memory starts with.
     p.label("gun_vblank")
+    // The Scatter's first: its fire comes off the wall whatever he holds now.
+    p.load("gun_left")
+    p.cp(4)
+    p.when(.NC) { p =>
+        p.hl("sc_send")
+        p.bank_of("sc_send")
+        p.jump("far")
+    }
     pepper.knight_gun_chain.sheet(mut p)
     p.dec("gun_left")
     p.load("gun_left")
@@ -291,7 +299,14 @@ pub fn step(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p =>
         p.store("gun_room")
         ours(mut p)
-        p.when(.NZ) { p => p.set("gun_left", 3) }
+        p.when(.NZ) { p =>
+            p.cp(2)
+            p.when(.NZ) { p =>
+                p.load("gun_left")
+                p.cp(4)
+                p.when(.C) { p => p.set("gun_left", 3) }
+            }
+        }
         for i in 0..6u64 {
             p.a(0)
             p.store_at("gun_was", i)
@@ -384,13 +399,15 @@ pub fn follows(mut p: pepper.sm83.Asm) {
     p.load("want_gun")
     p.test_a()
     p.when(.Z) { p =>
-        p.load("gun_age")
+        p.load("gun_n")
+        p.cp(1)
+        p.a(FOLLOWS)
+        p.when(.Z) { p => p.a(42) }
+        p.op([0x47])
         let end = p.fresh()
-        p.cp(40)
-        p.jump_if(.NC, end)
         pepper.knight_gun_ray.follow(mut p, end)
         p.load("gun_age")
-        p.cp(FOLLOWS)
+        p.op([0xB8])
         p.when(.C) { p =>
             p.load("ground")
             p.test_a()
@@ -672,6 +689,9 @@ pub fn code(mut p: pepper.sm83.Asm) {
     // Before the creatures are drawn, and right after him: what's new to flash.
     p.label("gun_front")
     pepper.knight_gun_gatling.skip(mut p)
+    p.load("gun_n")
+    p.cp(1)
+    p.ret_if(.Z)
     p.load("gun_awake")
     p.test_a()
     p.when(.NZ) { p => p.dec("gun_awake") }
@@ -794,6 +814,9 @@ pub fn code(mut p: pepper.sm83.Asm) {
     // The hits and the muzzle, when there are any: after the creatures and the shots, so they're what gives way on a full line,
     // and after the words and the glow over his head.
     p.label("gun_flashes")
+    p.load("gun_n")
+    p.cp(1)
+    p.ret_if(.Z)
     let trails = p.fresh()
     pepper.knight_gun_ray.flashes(mut p,trails)
     hits(mut p, BEHIND)
@@ -812,6 +835,9 @@ pub fn code(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.ret_if(.NZ)
     p.label("gun_tails")
+    p.load("gun_n")
+    p.cp(1)
+    p.ret_if(.Z)
     p.load("shots_n")
     p.test_a()
     p.ret_if(.Z)
@@ -823,6 +849,9 @@ pub fn code(mut p: pepper.sm83.Asm) {
         // The shots themselves, one sprite each as ever.
         if part == "heads" {
             p.label("gun_heads")
+            p.load("gun_n")
+            p.cp(1)
+            p.ret_if(.Z)
             p.load("run_ember_level")
             p.and(pepper.knight_forge.MOVE)
             p.when(.NZ) { p =>
@@ -855,6 +884,9 @@ pub fn code(mut p: pepper.sm83.Asm) {
     // At the end of the barrel, as long as he holds it.
     pepper.knight_gun_ray.muzzle(mut p)
     p.label("gun_flash")
+    p.load("gun_n")
+    p.cp(1)
+    p.ret_if(.Z)
     p.load("gun_age")
     p.cp(FLASH)
     p.ret_if(.NC)

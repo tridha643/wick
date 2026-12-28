@@ -6,6 +6,8 @@ namespace pepper.knight_gun_ray
 const SPARK: u8 = pepper.knight_weapons.SPARK_EMBER
 const NEEDLE: u8 = pepper.knight_weapons.NEEDLE_EMBER
 const CELLS: u64 = 40
+/// The Long needle's place in `gun_n`.
+const NEEDLE_GUN: u8 = 3
 const LIST: u64 = 0xDF60
 
 fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
@@ -17,6 +19,9 @@ pub fn follow(mut p: pepper.sm83.Asm, end: str) {
     p.cp(SPARK)
     p.when(.NZ) { p => p.cp(NEEDLE) }
     p.jump_if(.NZ,other)
+    p.load("gun_age")
+    p.cp(40)
+    p.jump_if(.NC,end)
     p.load("grip")
     p.test_a()
     p.jump_if(.NZ,end)
@@ -329,6 +334,13 @@ pub fn touch(mut p: pepper.sm83.Asm) {
         p.jump_if(.NC,"arm_missed")
         p.jump("arm_mask")
     }
+}
+
+/// Another gun is taken in hand. The next one may write over the list of cells, so their rows come back from the room at once.
+pub fn put_away(mut p: pepper.sm83.Asm) {
+    p.op([0xC5])
+    pepper.knight.call_far(mut p,"ray_away")
+    p.op([0xC1])
 }
 
 pub fn accepted(mut p: pepper.sm83.Asm) {
@@ -1536,6 +1548,59 @@ fn paint(mut p: pepper.sm83.Asm) {
             ld [ray_due],a
         ray_off:
             clr ray_time
+            ret
+
+        ray_away:
+            ld a,[gun_n]
+            or a
+            jp z,.mine
+            cp $NEEDLE_GUN
+            jp nz,.gone
+        .mine:
+            ld a,[ray_n]
+            or a
+            jp z,.gone
+            ; D = the first row its cells are in, E = the last.
+            ld b,a
+            ld de,0x1F00
+            ld hl,ray_list
+        .row:
+            ld a,[hl+]
+            swap a
+            srl a
+            and 7
+            ld c,a
+            ld a,[hl+]
+            inc hl
+            inc hl
+            and 3
+            add a
+            add a
+            add a
+            or c
+            cp d
+            jp nc,.low
+            ld d,a
+        .low:
+            cp e
+            jp c,.high
+            ld e,a
+        .high:
+            dec b
+            jp nz,.row
+            ld a,d
+            ld [send_row],a
+            ld a,e
+            sub d
+            inc a
+            ld [send_rows],a
+            ld [palette_dirty],a
+        .gone:
+            xor a
+            ld [ray_n],a
+            ld [ray_time],a
+            ld [ray_due],a
+            ld [ray_dirty],a
             ret
 
         ray_send:

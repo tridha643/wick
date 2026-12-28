@@ -651,6 +651,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     pepper.knight_run.memory(mut p, 0xC800)
     pepper.knight_bow.memory(mut p)
     pepper.knight_fists.memory(mut p)
+    pepper.knight_gun_scatter.memory(mut p)
 
     p.vars("bank_now bank_next")
     p.vars("keys press frame stop shake seed resting saved lost asleep")
@@ -1779,6 +1780,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     pepper.knight_gun_chain.enter(mut p)
     p.call("forget_targets")
     zero(mut p, "wax_first wax_pass drain_page fire_age jump_left shots_n ray_slot ray_time ray_due ray_n ray_dirty ray_streak ray_window carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
+    call_far(mut p, "sc_clear")
     p.op([0x0E, 0])
     p.call("power_reset")
     p.assign("room_flip", "run_flip")
@@ -6772,6 +6774,13 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
         p.label("bow_in_hand")
         call_far(mut p, "bow_tick")
     }
+    p.load("sc_owner")
+    p.cp(pepper.knight_gun_scatter.OWNER)
+    p.when(.Z) { p =>
+        p.load("sc_busy")
+        p.test_a()
+        p.when(.NZ) { p => call_far(mut p, "sc_tick") }
+    }
     p.load("want_gun")
     p.test_a()
     p.when(.NZ) { p =>
@@ -6941,6 +6950,8 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.label("fire")
     p.inc("pw_trigger")
     p.load("ember")
+    p.cp(pepper.knight_weapons.SCATTER_EMBER)
+    p.when(.Z) { p => call_far(mut p, "sc_fire"); p.ret() }
     p.op([0x4F, 0x06, 0])
     p.call("arm_shot")
     p.ret_if(.C)
@@ -7051,6 +7062,13 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     }
     p.op([0x7D, 0xC6, SHOT_BYTES, 0x6F, 0x0D])
     p.jump_if(.NZ, "shots_loop")
+    p.load("sc_owner")
+    p.cp(pepper.knight_gun_scatter.OWNER)
+    p.when(.Z) { p =>
+        p.load("sc_active")
+        p.test_a()
+        p.when(.NZ) { p => p.inc("shots_n") }
+    }
     p.ret()
 
 }
@@ -7580,6 +7598,22 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(pepper.knight_bow.BOW)
     p.jump_if(.Z, "bow_meet")
+    p.cp(pepper.knight_weapons.SCATTER_EMBER)
+    p.when(.Z) { p =>
+        p.load("sc_active")
+        p.test_a()
+        p.when(.NZ) { p =>
+            call_far(mut p, "sc_test")
+            p.when(.C) { p =>
+                p.addr(0x21, "sc_shot", 2)
+                p.call("shot_lands")
+                p.op([0xF5])
+                call_far(mut p, "sc_after")
+                p.op([0xF1])
+                p.ret_if(.Z)
+            }
+        }
+    }
     p.hl("shots")
     p.load("arm_blast")
     p.test_a()
@@ -7611,13 +7645,17 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.load("power_pierce")
     p.test_a()
     p.jump_if(.Z, "native_shot")
+    p.op([0x7C])
+    p.cp(0xDF)
+    p.jump_if(.Z, "native_shot")
     p.load("ember")
     p.cp(pepper.knight_weapons.MOTHS)
     p.jump_if(.Z, "native_shot")
     p.sub(pepper.knight_weapons.GOB_EMBER)
     p.cp(4)
     p.jump_if(.C, "native_shot")
-    p.op([0x2D, 0x2D])
+    p.op([0x2D, 0x2D, 0x7D])
+    p.store("arm_slot")
     p.call("power_touch")
     p.jump_if(.C, "shot_direction")
     p.op([0x2C, 0x2C, 0x2C, 0x7E, 0xB7])
@@ -7673,7 +7711,9 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.when(.NZ) { p => p.a(1) }
             p.store("crit")
             p.assign("wound_by", "ember")
-            pepper.knight_gun_ray.damage(mut p)
+            p.load("ember")
+            p.cp(pepper.knight_weapons.SCATTER_EMBER)
+            p.when_else(.Z, { p => call_far(mut p, "sc_coal_dmg") }, { p => pepper.knight_gun_ray.damage(mut p) })
             p.call("wound")
             p.load("k_traits")
             p.and(ALIVE)
@@ -9125,7 +9165,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.load("part_does")
     p.and(PART_SOFT)
     p.jump_if(.Z, "part_rings")
-    p.load("e_damage")
+    p.load("ember")
+    p.cp(pepper.knight_weapons.SCATTER_EMBER)
+    p.when_else(.Z, { p => call_far(mut p, "sc_coal_dmg") }, { p => p.load("e_damage") })
     p.op([0x47])
     p.call("bow_tames")
     pepper.knight_gun_ray.boss(mut p)
@@ -10973,6 +11015,12 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
     pepper.knight_gun_chain.hand(mut p)
     p.call("bow_held")
     p.ret_if(.C)
+    p.load("ember")
+    p.cp(pepper.knight_weapons.SCATTER_EMBER)
+    p.when(.Z) { p =>
+        call_far(mut p, "sc_held")
+        p.ret_if(.C)
+    }
     for hand in [(8u64, HAND), (11, PALM)] {
         p.load_at("body", hand.0 + 2)
         p.op([0x3C])
@@ -12302,6 +12350,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.addr(0xC4, "forge_draw", 0)
         p.assign("arm_extras", "oam_i")
         p.call("draw_shots")
+        p.call("draw_gun_scatter")
         // Any more would make this frame late. The effects hold for one.
         p.op([0xF0, 0x44])
         p.cp(EFFECTS_BY)
@@ -12327,6 +12376,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
         p.test_a()
         p.addr(0xC4, "forge_draw", 0)
         p.call("draw_shots")
+        p.call("draw_gun_scatter")
         p.call("draw_fx")
         p.call("boss_lines")
     })
@@ -12380,6 +12430,16 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
 
     p.label("draw_threads")
     call_far(mut p, "needles_threads")
+    p.ret()
+    p.label("draw_gun_scatter")
+    p.load("ember")
+    p.cp(pepper.knight_weapons.SCATTER_EMBER)
+    p.ret_if(.NZ)
+    p.load("sc_busy")
+    p.hl("shots_n")
+    p.op([0xB6])
+    p.ret_if(.Z)
+    call_far(mut p, "sc_draw")
     p.ret()
 
     // The fist behind him and the ring, which outlives a swap.
@@ -13966,6 +14026,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_level_looks.data(mut p, next_bank(mut p))
     p.bank(next_bank(mut p))
     pepper.knight_gun_queen.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_gun_scatter.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

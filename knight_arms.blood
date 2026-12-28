@@ -233,7 +233,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
 pub fn embers() -> Vec<pepper.knight.Ember> {
     [
         pepper.knight.Ember { id: pepper.knight_weapons.SPARK_EMBER, name: "Lightning fork", says: "SLASH, THEN SHOOT", crit: "crit_slashed", damage: 3, every: 8, shots_per_glow: 3, speed: 5, life: 26 },
-        pepper.knight.Ember { id: pepper.knight_weapons.SCATTER_EMBER, name: "Scatter", says: "POINT BLANK", crit: "arm_close", damage: 2, every: 24, shots_per_glow: 1, speed: 4, life: 9, pellets: 3, knock: 6 },
+        pepper.knight.Ember { id: pepper.knight_weapons.SCATTER_EMBER, name: "Scatter", says: "POINT BLANK", crit: "arm_close", damage: 8, every: 25, shots_per_glow: 1, speed: 4, life: 12, pellets: 1, knock: 12 },
         pepper.knight.Ember { id: pepper.knight_weapons.GOB_EMBER, name: "Gob", says: "DROP IT ON HEADS", crit: "arm_falling", damage: 3, every: 21, shots_per_glow: 2, speed: 3, life: 46, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.NEEDLE_EMBER, name: "Long needle", says: "LINE UP TWO", crit: "arm_lined", damage: 9, every: 26, shots_per_glow: 1, speed: 7, life: 124, knock: 6 },
         pepper.knight.Ember { id: pepper.knight_weapons.MINES, name: "Chain spear", says: "HOOK A RUSH", crit: "chain_contact", damage: 8, every: 22, shots_per_glow: 1, speed: 10, life: 18, knock: 0 },
@@ -262,7 +262,8 @@ pub fn bars(id: u8) -> [u8; 3] {
         frames = e.every.to_u64()
         reach = match id { pepper.knight_weapons.GOB_EMBER => 55, pepper.knight_weapons.MINES => 80, pepper.knight_weapons.HALO_EMBER => 48, _ => e.speed.to_u64() * e.life.to_u64() }
     }
-    [(damage + 1).to_u8(), (8 - (frames + 2) / 4).to_u8(), if reach >= 84 { 7 } else { ((reach + 11) / 12).to_u8() }]
+    let power = if damage + 1 > 7 { 7u8 } else { (damage + 1).to_u8() }
+    [power, (8 - (frames + 2) / 4).to_u8(), if reach >= 84 { 7 } else { ((reach + 11) / 12).to_u8() }]
 }
 
 fn slot(mut p: pepper.sm83.Asm, name: str) {
@@ -317,8 +318,9 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.sub(pepper.knight_weapons.SPARK_EMBER)
     p.op([0x47,0x87,0x80])
     p.store("arm_gun")
-    // First, for the gatling keeps its own things in the same memory.
+    // First, for the next gun keeps its own things in the same memory.
     pepper.knight_gun_chain.put_away(mut p)
+    pepper.knight_gun_ray.put_away(mut p)
     pepper.knight_gun_gatling.swap(mut p)
     pepper.knight_shots.taken(mut p)
     p.op([0xAF])
@@ -326,6 +328,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.store("arm_halo")
     p.store("shots_n")
     for i in 0..6u64 { p.store_at("shots", i * 8) }
+    pepper.knight.call_far(mut p, "sc_equip")
     p.hl("bow_equip")
     p.bank_of("bow_equip")
     p.jump("far")
@@ -3205,6 +3208,12 @@ fn contact(mut p: pepper.sm83.Asm) {
     }
     p.cp(pepper.knight_weapons.HALO_EMBER)
     p.jump_if(.Z,"arm_mask")
+    p.cp(pepper.knight_weapons.SCATTER_EMBER)
+    p.when(.Z) { p =>
+        p.op([0x7C])
+        p.cp(0xDF)
+        p.jump_if(.Z, "arm_mask")
+    }
     pepper.knight_gun_gatling.pierces(mut p)
     p.label("arm_single")
     p.call("shot_waits")

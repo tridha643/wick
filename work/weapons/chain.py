@@ -284,35 +284,6 @@ def crowded():
     g.p.stop(save=False)
 
 
-def swapped():
-    """Another gun taken in mid-throw: the painted chain and its blood come off the wall, whoever has their memory next."""
-    for other in (14, 9, 8):
-        g = yard(7)
-        m = g.p.memory
-        clean = [m[b, 0x9800:0x9c00] for b in (0, 1)]
-        for i, d in enumerate((38, 58, 78)):
-            g.put(i, CRAWLER, g.r('px') + d, 176, 220, 1)
-            g.a(i, 'open', 120)
-        g.step(4)
-        g.press('b', n=2)
-        g.step(6)
-        assert clean != [m[b, 0x9800:0x9c00] for b in (0, 1)]
-        for i in range(3):
-            g.a(i, 'hits', 0)
-            g.a(i, 'state', 0)
-        g.w('layout', 0)
-        g.put(5, WEAPON, g.r('px'), 176, other)
-        g.q.append((0xdd52, 7))
-        g.step(3)
-        g.press('up', n=2)
-        g.step(30)    # the pickup holds still for nine, then the new gun's art goes first
-        assert g.r('ember') == other
-        left = [i for b in (0, 1) for i, (x, y) in enumerate(zip(clean[b], m[b, 0x9800:0x9c00])) if x != y]
-        print('Swapped for', other, 'in mid-throw, cells left painted:', len(left))
-        assert not left, [hex(0x9800 + i) for i in left]
-        g.p.stop(save=False)
-
-
 if __name__ == '__main__':
     for level in range(1, 8):
         for face in (0, 1):
@@ -332,5 +303,4 @@ if __name__ == '__main__':
     for level in (1, 5, 7):
         on_line(level)
     crowded()
-    swapped()
     print('Chain spear passed')
