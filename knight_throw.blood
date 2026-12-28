@@ -18,6 +18,8 @@ const FLUNG: u8 = 5
 const DAZE: u8 = 50
 const DAZE_SHORT: u8 = 40
 const DAZE_CLASH: u8 = 40
+/// How far to each side a heavy landing does it.
+const QUAKE: u8 = 48
 const CARRY: u8 = 90
 /// The frames of a scoop, the frame of a throw on which it leaves his hands, and the one that ends the throw.
 pub const SCOOP: u8 = 8
@@ -168,6 +170,58 @@ priv fn daze(mut p: pepper.sm83.Asm) {
     mark(mut p)
     p.op([0x70])
     // The first ones ever are explained.
+    p.a(pepper.knight_pages.STARS)
+    p.jump("pg_queue_tip")
+
+    // Somebody heavy comes down hard: everyone light who stands close by sees stars.
+    p.label("th_quake")
+    p.set("shake", 8)
+    p.set("shake_by", 2)
+    p.call("say_slam")
+    p.load("py")
+    p.add(15)
+    p.store("qy")
+    for dx in [0xF8u8, 24] {
+        p.load("px")
+        p.add(dx)
+        p.store("qx")
+        p.call("burst")
+    }
+    p.op([0x21, 0x00, 0xC4, 0x01, 0, 0])
+    p.label("th_quake_loop")
+    p.op([0xE5, 0x7E, 0x3D])
+    p.cp(pepper.knight.kind_of("straw dummy") - 1)
+    p.jump_if(.NC, "th_quake_next")
+    p.op([0x5E, 0x2C])
+    p.load("px")
+    p.op([0x96])
+    p.when(.C) { p => p.op([0x2F, 0x3C]) }
+    p.cp(QUAKE + 1)
+    p.jump_if(.NC, "th_quake_next")
+    p.op([0x2C])
+    p.load("py")
+    p.op([0x96, 0xC6, 12])
+    p.cp(25)
+    p.jump_if(.NC, "th_quake_next")
+    p.op([0x2C, 0x2C, 0x7E, 0xB7])
+    p.jump_if(.Z, "th_quake_next")
+    p.op([0x2C, 0x2C, 0x7E])
+    p.cp(FLUNG)
+    p.when(.NC) { p => p.cp(7); p.jump_if(.NZ, "th_quake_next") }
+    p.op([0x16, 0])
+    p.hl("th_tough")
+    p.op([0x19, 0x7E, 0xB7])
+    p.jump_if(.NZ, "th_quake_next")
+    p.hl("dazed")
+    p.op([0x59, 0x19, 0x7E, 0xE6, 0xC0])
+    p.jump_if(.NZ, "th_quake_next")
+    p.op([0x36, DAZE, 0x06, 1])
+    p.label("th_quake_next")
+    p.op([0xE1, 0x7D, 0xC6, 16, 0x6F, 0x0C, 0x79])
+    p.cp(12)
+    p.jump_if(.NZ, "th_quake_loop")
+    p.op([0x78, 0xB7])
+    p.ret_if(.Z)
     p.a(pepper.knight_pages.STARS)
     p.jump("pg_queue_tip")
 

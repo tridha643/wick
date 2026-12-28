@@ -20,6 +20,28 @@ const RUN_START: u8 = 8
 const RUN_GAIN: u8 = 3
 const RUN_TOP: u8 = 21
 const RUN_BRAKE: u8 = 9
+/// What each weapon weighs. One with `GROWS` is a pound heavier at II, IV and VI; the rest never change.
+const GROWS: u8 = 0x80
+const WEIGHT: [u8; 18] = [0, 0, 1, 1 | GROWS, 2, 1, 3 | GROWS, 1, 0, 1 | GROWS, 2 | GROWS, 1 | GROWS, 2, 1 | GROWS, 2 | GROWS, 0, 1, 1 | GROWS]
+/// Blade and gun together: light below the first, heavy from the second on. A gun this heavy kicks.
+const MEDIUM_FROM: u8 = 3
+const HEAVY_FROM: u8 = 5
+const KICKS_FROM: u8 = 3
+/// On the ground: light, medium, heavy. In the air everyone moves like the light one, so no jump is ever out of reach.
+const HEFT_START: [u8; 3] = [RUN_START, 6, 4]
+const WEIGHT_GAIN: u8 = 2
+const HEAVY_SLOW: u8 = 5
+const HEFT_BRAKE: [u8; 3] = [RUN_BRAKE, 4, 2]
+const HEFT_REST: [u8; 3] = [DASH_REST, 20, 26]
+/// A forward swing adds this many two-pixel steps, one more at the end of a chain.
+const HEFT_SWING: [u8; 3] = [0, 2, 4]
+/// Turning round with a heavy weapon he slides on, and so he does backwards when a heavy gun goes off.
+const TURN_SLIP: u8 = 32
+const KICK_SLIP: u8 = 40
+/// Fired down in the air it holds him up.
+const KICK_LIFT: u8 = 0xE4
+/// A fall of three cells shakes the floor under a heavy load.
+const QUAKE_DROP: u8 = 48
 /// The fastest run through black water.
 const WADE_TOP: u8 = 9
 /// Frames a web holds the hero, and then a creature that rushed into it.
@@ -769,6 +791,8 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     // A kill can refund `dashed` while the current dash is still in the air.
     // Append the flag so masks and glow keep their old addresses.
     p.vars("dash_air")
+    // `heft`: 0 light, 1 medium, 2 heavy. A heavy gun has one lift between landings.
+    p.vars("heft gun_kicks fall_from")
 }
 
 /// A boss's own colours and its background: "wear", "unwear", "bg_place", "bg_show", "bg_stamp", "bg_wipe".
@@ -1895,7 +1919,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     }
 
     p.op([0xAF])
-    for name in ["boss", "boss_phase", "split", "slow", "white", "throws_n", "front_n", "back_n", "q_read", "q_write", "spark_half", "leave", "shake", "stop", "owing", "part_late", "bar_late", "near_lamp", "near_weapon", "hit_on", "waves", "ambush", "rain", "had_life", "doors_on", "wet", "held", "worn_bg", "worn_obj", "bg_busy", "bg_half", "bgq_n", "send_rows", "placed", "taking"] { p.store(name) }
+    for name in ["boss", "boss_phase", "split", "slow", "white", "throws_n", "front_n", "back_n", "q_read", "q_write", "spark_half", "leave", "shake", "stop", "owing", "part_late", "bar_late", "near_lamp", "near_weapon", "hit_on", "waves", "ambush", "rain", "had_life", "doors_on", "wet", "held", "worn_bg", "worn_obj", "bg_busy", "bg_half", "bgq_n", "send_rows", "placed", "taking", "fall_from"] { p.store(name) }
     p.load("room_clear")
     p.op([0x47])
     p.load("room_waves")
@@ -2550,7 +2574,53 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     }
     p.load("ember")
     p.op([0x4F])
-    p.jump("arm_look")
+    p.call("arm_look")
+
+    zero(mut p, "fall_from")
+    p.call("gun_weight")
+    p.op([0x57])
+    p.cp(KICKS_FROM)
+    p.op([0x3F, 0x9F])
+    p.store("gun_kicks")
+    p.call("blade_weight")
+    p.call("weight_class")
+    p.store("heft")
+    p.ret()
+
+    // The comparison card weighs the new weapon with the hand that stays.
+    p.label("swap_weight")
+    p.load("pg_level")
+    p.op([0x47])
+    p.load("pg_arg")
+    p.call("weapon_weight")
+    p.op([0x57])
+    p.load("pg_arg")
+    p.call("is_blade")
+    p.when_else(.C, { p => p.call("gun_weight") }, { p => p.call("blade_weight") })
+    p.label("weight_class")
+    p.op([0x82])
+    p.cp(MEDIUM_FROM)
+    p.when(.C) { p => p.a(0); p.ret() }
+    p.cp(HEAVY_FROM)
+    p.a(1)
+    p.ret_if(.C)
+    p.op([0x3C, 0xC9])
+
+    for hand in [("gun", "ember"), ("blade", "blade")] {
+        p.label("${hand.0}_weight")
+        p.load("run_${hand.1}_level")
+        p.op([0x47])
+        p.load(hand.1)
+        if hand.0 == "gun" { p.jump("weapon_weight") }
+    }
+    // A = weapon, B = level (the forge move uses its top bit). Keeps DE.
+    p.label("weapon_weight")
+    p.hl("weights")
+    p.op([0x85, 0x6F, 0x8C, 0x95, 0x67, 0x7E, 0xCB, 0x7F])
+    p.ret_if(.Z)
+    p.op([0xE6, 0x7F, 0x4F, 0x78, 0xE6, pepper.knight_forge.LEVEL, 0xCB, 0x3F, 0x81])
+    p.ret()
+    p.data("weights", WEIGHT)
 
     // Every flame he can have. Whoever holds the Cap can't heal.
     p.label("make_whole")
@@ -2598,6 +2668,12 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     p.dec("rain")
     p.call("add_wax")
     p.jump("bank_rain")
+}
+
+/// A and B = his row in the table `name`: light, medium or heavy.
+priv fn by_heft(mut p: pepper.sm83.Asm, name: str) {
+    p.hl(name)
+    p.call("by_heft")
 }
 
 /// What `name` does at the level in `held`.
@@ -5336,9 +5412,12 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("player")
-    p.tick_down("arm_halo")
-    p.tick_down("arm_blast")
-    for timer in ["inv", "arrival", "sputter", "shelf_wait", "jump_down", "jump_wait", "cut_wait", "dash_wait", "dash_rest", "dash_out", "veered", "braking", "tap_wait", "stagger", "pin_flash", "chain_wait", "gun_wait", "haste", "roll_want", "roll_wait", "after_roll", "smoulder", "landed", "turning", "healed", "finishing", "wall_grace"] { p.tick_down(timer) }
+    // Keep A at zero for every timer. CP [HL], JR Z over DEC [HL].
+    p.op([0xAF])
+    for timer in ["arm_halo", "arm_blast", "inv", "arrival", "sputter", "shelf_wait", "jump_down", "jump_wait", "cut_wait", "dash_wait", "dash_rest", "dash_out", "veered", "braking", "tap_wait", "stagger", "pin_flash", "chain_wait", "gun_wait", "haste", "roll_want", "roll_wait", "after_roll", "smoulder", "landed", "turning", "healed", "finishing", "wall_grace"] {
+        p.hl(timer)
+        p.op([0xBE, 0x28, 1, 0x35])
+    }
     p.call("decode")
     p.load("keys")
     p.test_a()
@@ -5493,8 +5572,13 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.label("running")
     p.call("sides")
     p.when_else(.Z, { p =>
-        // A leap carries him on for a while with his thumb off the pad.
+        // A leap carries him on for a while with his thumb off the pad. Faster than he runs, everyone stops alike.
+        p.load("speed")
+        p.test_a()
+        p.jump_if(.Z, "stopped")
         p.op([0x06, RUN_BRAKE])
+        p.cp(RUN_TOP + 1)
+        p.when(.C) { p => by_heft(mut p, "heft_brake") }
         p.load("leaping")
         p.hl("flow")
         p.op([0xA6])
@@ -5504,7 +5588,10 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.when(.C) { p => p.a(0) }
         p.store("speed")
         p.cp(RUN_TOP)
-        p.when(.C) { p => zero(mut p, "flow") }
+        p.when(.C) { p =>
+            p.label("stopped")
+            zero(mut p, "flow")
+        }
     }, { p =>
         p.and(KEY_LEFT)
         p.when(.NZ) { p => p.a(1) }
@@ -5516,7 +5603,14 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
             p.hl("flow")
             p.op([0xB6, 0x3C])
             p.load("speed")
-            p.when(.NZ) { p => p.a(0) }
+            p.when(.NZ) { p =>
+                // A heavy one has to stop before he can go back.
+                by_heft(mut p, "heft_turn")
+                p.load("speed")
+                p.cp(12)
+                p.op([0x78])
+                p.when(.C) { p => p.a(0) }
+            }
             p.store("slip")
             zero(mut p, "flow")
             p.op([0x0E, MOVE_TURN])
@@ -5524,22 +5618,39 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
             p.load("speed")
             p.cp(12)
             p.when(.NC) { p => p.set("turning", 4) }
-            p.set("speed", RUN_START)
+            by_heft(mut p, "heft_start")
+            p.store("speed")
         }
         // A side held this long is no tap.
         p.load("tap_wait")
         p.cp(TAP_WINDOW - 6)
         p.when(.C) { p => zero(mut p, "braking") }
-        p.op([0x06, RUN_TOP])
+        // Across comes before jump, so use the air speed on the take-off frame too.
+        p.op([0x0E, RUN_GAIN, 0x06, RUN_TOP])
         p.load("haste")
         p.test_a()
         p.when(.NZ) { p => p.op([0x06, HASTE_TOP]) }
+        p.load("ground")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("heft")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.load("jump_wait")
+                p.test_a()
+                p.when_else(.NZ, { p => p.call("air_speed") }, { p =>
+                    p.op([0x0E, WEIGHT_GAIN])
+                    p.load("heft")
+                    p.cp(2)
+                    p.when(.Z) { p => p.op([0x78, 0xD6, HEAVY_SLOW, 0x47]) }
+                })
+            }
+        }
         p.load("wet")
         p.test_a()
         p.when(.NZ) { p => p.op([0x06, WADE_TOP]) }
         p.load("speed")
-        p.add(RUN_GAIN)
-        p.op([0xB8])
+        p.op([0x81, 0xB8])
         p.when(.NC) { p => p.call("top_speed") }
         p.store("speed")
     })
@@ -5561,17 +5672,31 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.label("slip_loop")
         p.load("dir")
         p.xor(1)
-        p.call("step_toward")
+        p.call("slide_step")
         p.dec("steps")
         p.jump_if(.NZ, "slip_loop")
         p.ret()
     }
-    p.load("hfrac")
-    p.add_var("speed")
+    p.load("speed")
+    p.test_a()
+    p.ret_if(.Z)
+    p.add_var("hfrac")
     p.op([0x47, 0xE6, 0x0F])
     p.store("hfrac")
     p.op([0x78, 0xCB, 0x37, 0xE6, 0x0F])
     p.ret_if(.Z)
+    // Only a coast needs the floor check. Dashes, rolls and wall kicks still cross the lip.
+    p.store("steps")
+    p.load("keys")
+    p.and(KEY_LEFT | KEY_RIGHT)
+    p.jump_if(.NZ, "walk_loop")
+    p.label("coast_loop")
+    p.load("dir")
+    p.call("slide_step")
+    p.dec("steps")
+    p.jump_if(.NZ, "coast_loop")
+    p.ret()
+
     p.label("walk_steps")
     p.store("steps")
     p.label("walk_loop")
@@ -5607,7 +5732,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.when(.NZ) { p =>
             zero(mut p, "dash_held")
             p.set("dash_long", DASH_LONG)
-            p.set("dash_rest", DASH_LONG + DASH_REST)
+            by_heft(mut p, "heft_rest")
+            p.add(DASH_LONG)
+            p.store("dash_rest")
         }
     }
     // `dash_time` never goes back up in one dash: it waits while the long part counts.
@@ -5630,16 +5757,98 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("dash_long")
     p.test_a()
     p.when(.NZ) { p =>
-        p.set("dash_rest", DASH_REST)
+        by_heft(mut p, "heft_rest")
+        p.store("dash_rest")
         p.set("speed", DASH_SPEED)
         p.set("flow", 0xFF)
     }
     zero(mut p, "dash_time dash_long")
     p.ret()
 
+    p.label("air_speed")
+    p.load("heft")
+    p.cp(2)
+    p.ret_if(.NZ)
+    p.load("speed")
+    p.cp(RUN_TOP - HEAVY_SLOW)
+    p.ret_if(.C)
+    p.cp(RUN_TOP)
+    p.ret_if(.NC)
+    p.load("haste")
+    p.test_a()
+    p.a(RUN_TOP)
+    p.when(.NZ) { p => p.a(HASTE_TOP) }
+    p.store("speed")
+    p.ret()
+
+    // A and B = what the table at HL says for his weight. Off the ground that's its first number.
+    p.label("by_heft")
+    p.load("ground")
+    p.test_a()
+    p.when(.NZ) { p => p.load("heft") }
+    p.op([0x85, 0x6F, 0x8C, 0x95, 0x67, 0x7E, 0x47])
+    p.ret()
+    for table in [("start", HEFT_START), ("brake", HEFT_BRAKE), ("rest", HEFT_REST), ("swing", HEFT_SWING), ("turn", [0, 0, TURN_SLIP])] {
+        p.data("heft_${table.0}", table.1)
+    }
+
+    // Only the live stroke carries him, never the approach to it. Use the same safe steps as reach_in.
+    p.label("swing_carries")
+    // A close target already in reach needs no extra step.
+    p.load("near_d")
+    p.cp(32)
+    p.ret_if(.C)
+    p.load("ground")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("cut_aim")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.load("cut_face")
+    p.op([0x3C])
+    p.hl("keys")
+    p.op([0xA6])
+    p.ret_if(.Z)
+    by_heft(mut p, "heft_swing")
+    p.add_var("heavy")
+    p.hl("step_in")
+    p.op([0xBE])
+    p.ret_if(.C)
+    p.op([0x77])
+    p.ret()
+
+    // A heavy gun goes off: on the ground he slides back, and fired down out of a fall it lifts him.
+    p.label("gun_kick")
+    p.load("gun_kicks")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("ground")
+    p.test_a()
+    p.load("gun_aim")
+    p.when(.NZ) { p =>
+        p.test_a()
+        p.ret_if(.NZ)
+        p.set("slip", KICK_SLIP)
+        p.ret()
+    }
+    p.cp(AIM_DOWN)
+    p.ret_if(.NZ)
+    p.load("gun_kicks")
+    p.cp(255)
+    p.ret_if(.NZ)
+    p.load("vy")
+    p.op([0x07])
+    p.ret_if(.C)
+    p.call("short_leap")
+    p.ret_if(.NZ)
+    p.set("bounce", 1)
+    p.set("gun_kicks", 1)
+    p.set("vy", KICK_LIFT)
+    p.ret()
+
     // A = his speed, at least B, the most he runs at. While it flows it comes down to that a little a frame, less in a leap.
     p.label("top_speed")
-    p.op([0x4F])
+    p.op([0x91, 0x4F])
     p.load("wet")
     p.op([0x3D])
     p.hl("flow")
@@ -5654,7 +5863,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.test_a()
         p.op([0x79])
         p.when(.Z) { p => p.op([0x3D]) }
-        p.sub(RUN_GAIN + 2)
+        p.sub(2)
         p.op([0xB8])
         p.ret_if(.NC)
     }
@@ -5712,7 +5921,9 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_blades.PIERCE)
     p.when(.NC) { p => zero(mut p, "cut") }
     p.set("dash_time", DASH_FRAMES)
-    p.set("dash_rest", DASH_FRAMES + DASH_REST)
+    by_heft(mut p, "heft_rest")
+    p.add(DASH_FRAMES)
+    p.store("dash_rest")
     p.set("speed", RUN_TOP)
     p.load("tap_side")
     p.and(KEY_LEFT)
@@ -5804,7 +6015,16 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.ret_if(.Z)
     p.load("cut_face")
+    p.jump("safe_step")
+    p.label("slide_step")
+    p.op([0x47])
+    p.load("ground")
     p.test_a()
+    p.when(.NZ) { p => p.load("heft"); p.test_a() }
+    p.op([0x78])
+    p.jump_if(.Z, "step_toward")
+    p.label("safe_step")
+    p.op([0x47, 0xB7])
     p.when_else(.Z, { p => p.a(HERO_LEFT + HERO_WIDE) }, { p => p.a(HERO_LEFT - 1) })
     p.add_var("px")
     p.store("qx")
@@ -5820,7 +6040,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.ret_if(.Z)
     p.cp(pepper.knight_rooms.WATER)
     p.ret_if(.Z)
-    p.load("cut_face")
+    p.op([0x78])
     p.jump("step_toward")
 
     p.label("stand")
@@ -5829,6 +6049,22 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
         p.call("feet")
         p.when(.NC) { p =>
             p.set("ground", 1)
+            // Reset the gun, and shake the floor before the creatures take their turns.
+            p.load("gun_kicks")
+            p.test_a()
+            p.when(.NZ) { p => p.set("gun_kicks", 255) }
+            p.load("fall_from")
+            p.test_a()
+            p.when(.NZ) { p =>
+                p.op([0x47])
+                zero(mut p, "fall_from")
+                p.load("py")
+                p.op([0x90])
+                p.when(.NC) { p =>
+                    p.cp(QUAKE_DROP)
+                    p.when(.NC) { p => call_far(mut p, "th_quake") }
+                }
+            }
             p.set("coyote", COYOTE)
             zero(mut p, "vy vfrac bounce winged kick_time leaping")
             p.load("dash_time")
@@ -6134,6 +6370,19 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("ground")
     p.test_a()
     p.ret_if(.NZ)
+    p.load("heft")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.load("fall_from")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.call("air_speed")
+            p.assign("fall_from", "py")
+        }
+        p.load("vy")
+        p.op([0x07])
+        p.when(.C) { p => p.assign("fall_from", "py") }
+    }
     p.load("dash_time")
     p.test_a()
     p.ret_if(.NZ)
@@ -6353,7 +6602,16 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     arm(mut p, "arm_active")
     p.load("arm_arc")
     p.cp(pepper.knight_blades.PIERCE)
-    p.when(.NC) { p => p.load("hit_on"); p.test_a(); p.ret_if(.Z) }
+    p.when_else(.NC, { p => p.load("hit_on"); p.test_a(); p.ret_if(.Z) }, { p =>
+        p.load("heft")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.load("cut")
+            p.op([0x3D])
+            p.cp_var("arm_delay")
+            p.when(.Z) { p => p.call("swing_carries") }
+        }
+    })
 
     // What the pin meets in the walls, once a swing.
     p.load("cut_spent")
@@ -6655,6 +6913,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     }
     p.dec("embers")
     p.label("free_blast")
+    p.call("gun_kick")
     zero(mut p, "cut arrival")
     p.load("ember")
     p.call("say_attack")

@@ -913,10 +913,15 @@ def revised(g, ref, art):
         if ref=='weapons.png':
             for x in (104,136):  # two extras take the tempers' place, and those go up onto the board
                 art.paste(art.crop((x,88,x+16,104)),(x,72))
-        art.paste(art.crop((48,0,104,16)),(52,0))
-        art.paste(bg,(48,0,52,16))
+        art.paste(bg,(48,0,112,16))
         art.paste(bg,(8,8,48,16))
         art.paste(bg,(112,8,152,16))
+        for i,c in enumerate("ARMS"):
+            a = SYM['ui_tall'] + (ALPHABET.index(c)-1)*32
+            font = g.p.memory[BANK['ui_tall'],a:a+32]
+            mark(64+i*8,0,font[1::2][:9],gold)
+            mark(64+i*8,9,font[1::2][9:],(200,144,48))
+        write(8,8,'LIGHT',gold)
         write(112,8,'A',gold)
         write(128,8,'TAB')
         for y in range(32,96,2):
@@ -1819,6 +1824,8 @@ def stock():
         weapon(g,item)
         tap(g,'start')
         shot(g,CARD)
+        load = 'MEDIUM' if item in (6,10,14) else 'LIGHT'  # level III beside the Pin or Spark
+        assert line(g,0)[1:19]==f'LIGHT  LOAD {load:>6}', (item,line(g,0))
         assert line(g,10)[1:10].strip()==('PIN' if item<8 else 'SPARK')
         assert line(g,14)[16:19]=='III' and line(g,4)[8:12]=='TAKE'
         for x in (13,17):

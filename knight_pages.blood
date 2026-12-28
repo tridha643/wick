@@ -110,6 +110,43 @@ pub fn player(mut p: pepper.sm83.Asm) {
     p.io(0x40,0xE7)
     p.ret()
 
+    // The weight of both hands, current on the left, after the swap on the right.
+    p.label("pg_loadout")
+    p.load("heft")
+    word(mut p,0x11,pos(LEFT,1))
+    p.jump("pg_weight")
+    p.label("pg_compare_load")
+    p.load("heft")
+    word(mut p,0x11,pos(LEFT,0))
+    p.call("pg_weight")
+    pepper.knight.call_far(mut p,"swap_weight")
+    word(mut p,0x11,pos(RIGHT-4,0))
+    p.cp(1)
+    p.when(.Z) { p => p.op([0x1B]) }
+    p.label("pg_weight")
+    p.hl("pg_weight_light")
+    p.op([6,5,0xB7])
+    p.when(.NZ) { p =>
+        p.hl("pg_heavy")
+        p.op([0x3D])
+        p.when(.Z) { p => p.hl("pg_medium"); p.op([4]) }
+    }
+    p.op([14,VALUE])
+    p.label("pg_line")
+    p.op([0x2A])
+    p.call("pg_cell")
+    p.op([5])
+    p.jump_if(.NZ,"pg_line")
+    p.ret()
+    p.label("pg_cell")
+    p.op([0x12,0x7A,0xC6,3,0x57,0x79,0x12,0x7A,0xD6,3,0x57,0x13,0xC9])
+    p.label("pg_weight_light")
+    ink(mut p,"LIGHT")
+    p.label("pg_medium")
+    ink(mut p,"MEDIUM")
+    p.label("pg_heavy")
+    ink(mut p,"HEAVY")
+
     p.label("pg_rom_dma")
     p.op([0xEA,0,0x20,0x7C,0xE0,0x51,0x7D,0xE0,0x52,0x7A,0xE0,0x53,0xAF,0xE0,0x54,0x79,0xE0,0x55])
     pepper.knight.own_bank(mut p)
@@ -489,8 +526,22 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
             plane.items.set(0x300+at,if y<4 { plane[0x300+at+32] } else { 4u8 })
         }}
     }
-    if name=="weapons" || name=="cabinet" {
-        // These two headings span seven cells. Resolve the half-cell at
+    if name=="weapons" {
+        // Four letters leave six cells to the left for MEDIUM.
+        let tall = source(p,"ui_tall")
+        for y in 0..2u64 {
+            for x in 6..14u64 { plane.items.set(y*32+x,0) }
+            for x in 0..4u64 {
+                let id = y*4+x
+                let at = tall+(glyph("ARMS".byte(x)).to_u64()-1)*32+y*16
+                for j in 0..16u64 { upper.items.set(id*16+j,p.rom[at+j]) }
+                plane.items.set(y*32+8+x,52+id.to_u8())
+                plane.items.set(y*32+8+x+0x300,4)
+            }
+        }
+    }
+    if name=="cabinet" {
+        // The heading spans seven cells. Resolve the half-cell at
         // either end into eight, recycling unused tiles from this skin.
         let old = upper.clone()
         let next = 52u8
@@ -1478,14 +1529,6 @@ fn drawing(mut p: pepper.sm83.Asm) {
     p.op([0xE1])
     p.call("pg_line")
     p.op([0xE9])
-    p.label("pg_line")
-    p.op([0x2A])
-    p.call("pg_cell")
-    p.op([5])
-    p.jump_if(.NZ,"pg_line")
-    p.ret()
-    p.label("pg_cell")
-    p.op([0x12,0x7A,0xC6,3,0x57,0x79,0x12,0x7A,0xD6,3,0x57,0x13,0xC9])
     p.label("pg_digits")
     p.op([0x2A,0x3C])
     p.call("pg_cell")
@@ -3131,6 +3174,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.op([0x47,0x23,0x4E,0xC9])
     p.label("pg_arms")
     p.call("pg_skin_weapons")
+    p.call("pg_loadout")
     text(mut p,14,1,VALUE,"A")
     text(mut p,16,1,1,"TAB")
     p.set("pg_extra",1)
@@ -3310,6 +3354,8 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.cp(7)
     p.when(.NC) { p => p.set("pg_level",1); clear(mut p,"pg_bits") }
     p.call("pg_skin_card")
+    p.call("pg_compare_load")
+    text(mut p,8,0,LABEL,"LOAD")
     copy(mut p,"pg_slab_edges",0,PICS+60*16,12)
     copy(mut p,"ui_lit",0,PICS,2)
     copy(mut p,"ui_compare_words",0,PICS+32,22)

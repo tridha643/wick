@@ -92,7 +92,9 @@ def contacts():
             damage=[240-g.a(j,'hits') for j in range(3)]
             eq(damage,{WHIP:[24,12,24],HAMMER:[16,16,16],CAP:[12,12,12]}[blade],(blade,d,start))
             eq(g.a(2,'x'),start[2],(blade,'heavy'))
-            assert g.r('masks')==4 and g.r('px')==ledge.side(103,d),(blade,d,g.info())
+            # The hammer and Spark are medium. After the same 42 px dash they coast two pixels farther.
+            end = 105 if blade==HAMMER else 103
+            assert g.r('masks')==4 and g.r('px')==ledge.side(end,d),(blade,d,g.info())
             if blade==HAMMER:
                 assert min(g.a(j,'open') for j in range(3))>20
                 play(g,[('a',),()]*15)
