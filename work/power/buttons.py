@@ -122,7 +122,8 @@ def battle(mix,count,tough):
         g.w('power_book',255 if i<2 else 127,i)
     g.w('run_state',1,g.r('run_node'))
     g.w('run_hurt_here',0)
-    g.put(11,CRAWLER,25,80,24,0)
+    # Keep the last crawler out of chain range until its own turn.
+    g.put(11,CRAWLER,225,80,24,0)
     for i in range(count):
         slot=11 if i==count-1 else i
         g.put(slot,BRUTE if i<tough else CRAWLER,g.r("px")+20,80,24,1)
@@ -256,9 +257,10 @@ def modifiers():
     eq((g.r('masks'),g.r('run_kills')),(5,1))
     g.p.stop(False)
     for oil in (0,16):
-        g=fight(oil=oil,slots=(82,105,125))
+        # The fork already jumps twice. Oil buys one more half-damage hit.
+        g=fight(oil=oil,slots=(82,96,110,124,138))
         press(g,'b 22')
-        eq([g.a(i,'hits') for i in range(3)],[232,232 if oil else 240,240])
+        eq([g.a(i,'hits') for i in range(5)],[228,234,234,234 if oil else 240,240])
         eq(g.r('pw_len'),1)
         g.p.stop(False)
     print('5 flares, 8 tempers, 9 oils')
@@ -375,7 +377,7 @@ def buttons_one():
     print('physical layout one, A triple, held A shoots, B jumps, Down+B rolls, Down+A heals')
 
 def volleys():
-    for weapon,hits in [(9,[216,240,240]),(11,[216,192,192])]:
+    for weapon,hits in [(9,[216,240,240]),(11,[204,168,168])]:
         g=game(weapon,actors=[(83,),(97,),(116,)])
         press(g,'b 12')
         eq([g.a(i,'hits') for i in range(3)],hits)

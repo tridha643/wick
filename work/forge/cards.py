@@ -62,7 +62,7 @@ def check():
         (5, "BRIAR", "THORNS GROW UP"),
         (6, "QUAKE", "SLAM BOTH WAYS"),
         (7, "TOSS", "TOSS THE CAP"),
-        (8, "FORK", "JUMPS TO ONE MORE"),
+        (8, "LEAP", "JUMPS TO ONE MORE"),
         (9, "BANK", "BANK OFF WALLS"),
         (10, "POOL", "LEAVE A HOT POOL"),
         (11, "REEL", "FIRE AGAIN TO REEL"),

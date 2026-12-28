@@ -713,6 +713,14 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     pepper.knight_forge.words(mut p)
     p.label("pg_split_names")
     for i in 0..ALL.to_u64() {
+        if i==pepper.knight_weapons.SPARK_EMBER.to_u64() {
+            for name in ["LIGHTNING","FORK"] {
+                p.op([name.len().to_u8()])
+                ink(mut p,name)
+                for _ in name.len()..15u64 { p.op([0]) }
+            }
+            continue
+        }
         if i>=RACK {
             let e = pepper.knight_rack.extras()[i-RACK]
             for name in [e.first.clone(),e.last.clone()] {

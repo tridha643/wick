@@ -19,7 +19,7 @@ def take(g, item, level):
 
 
 def loadout(n):
-    # Same Pin. The Drain jet gains a pound at II, IV and VI, with or without a forge move.
+    # Same Pin. The Fire gatling gains a pound at II, IV and VI, with or without a forge move.
     g = arena(x=72)
     if n:
         take(g, 14, 2 if n == 1 else 6)
@@ -176,8 +176,17 @@ def landing(n, bench):
 
 def kick(n, bench):
     g = bench({}, layout=1, glow=9)
-    x = play(g, [('b',)] + [()]*12, 'px')
-    recoil = 40-min(x)
+    eq(min(play(g, [('b',)]*30 + [()]*12, 'px')), 40, 'the gatling fires too fast to slide him')
+    recoil = 0
+    if n:
+        # The Gob weighs the same at every level.
+        g = arena(x=72)
+        take(g, 10, 2 if n == 1 else 6)
+        for name, value in [('px',72),('layout',1),('glow',9)]:
+            g.w(name, value)
+        g.step(6)
+        recoil = 72-min(play(g, [('b',)] + [()]*12, 'px'))
+        g.p.stop(save=False)
     for gate in (0,1,2,4,8):
         g = bench({}, layout=1, glow=9, py=66, ground=0, vy=0, abilities=0, room_gated=gate)
         g.step(10)

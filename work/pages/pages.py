@@ -1824,9 +1824,10 @@ def stock():
         weapon(g,item)
         tap(g,'start')
         shot(g,CARD)
-        load = 'MEDIUM' if item in (6,10,14) else 'LIGHT'  # level III beside the Pin or Spark
+        load = 'MEDIUM' if item in (6,10,14) else 'LIGHT'  # level III beside the Pin or fork
         assert line(g,0)[1:19]==f'LIGHT  LOAD {load:>6}', (item,line(g,0))
-        assert line(g,10)[1:10].strip()==('PIN' if item<8 else 'SPARK')
+        assert line(g,10)[1:10].strip()==('PIN' if item<8 else 'LIGHTNING')
+        if item>=8: assert line(g,12)[1:10].strip()=='FORK'
         assert line(g,14)[16:19]=='III' and line(g,4)[8:12]=='TAKE'
         for x in (13,17):
             assert line(g,7)[x:x+2]=='__'
