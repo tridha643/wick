@@ -349,6 +349,7 @@ priv fn brain(mut p: pepper.sm83.Asm) {
         sh_act:
             ld hl,sh_age
             inc [hl]
+            call sh_reply
             ld a,[boss_state]
             or a
             jp z,sh_guard
@@ -388,7 +389,36 @@ priv fn brain(mut p: pepper.sm83.Asm) {
             jp z,sh_show
             ld a,20
             jp sh_show
+        ; In his second half he owes one more strike before he can fall, like every boss. Once it's out he has paid.
+        sh_reply:
+            ld a,[boss_reply]
+            cp 3
+            ret nz
+            ld a,[boss_state]
+            or a
+            jp z,.struck
+            cp 5
+            jp z,.struck
+            cp 6
+            jp z,.struck
+            ld a,[sh_age]
+            cp 42
+            ret c
+        .struck:
+            ld a,4
+            ld [boss_reply],a
+            ret
+        sh_answer:
+            ld a,3
+            ld [boss_reply],a
+            call sh_side
+            ld [sh_face],a
+            clr sh_turning
+            jp sh_attack
         sh_guard:
+            ld a,[boss_reply]
+            cp 2
+            jp z,sh_answer
             call sh_side
             ld hl,sh_face
             cp [hl]

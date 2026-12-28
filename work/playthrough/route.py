@@ -49,6 +49,8 @@ STEPS = {
 }
 
 
+HALL = k.SYM['sh_room']
+
 class RouteMiss(AssertionError):
     """A timed manoeuvre failed. Game assertions must still fail immediately."""
 
@@ -342,6 +344,50 @@ class Route:
         for a, n in [("", 14), ("b", 18), ("", 2), ("b", 10), ("", 2), ("db", 3)]:
             self.step(direction+a, n)
 
+    def shade(self):
+        """Break the shield from the front, answer each warning, and leave by the far door."""
+        def r(name):
+            return self.p.memory[k.SYM[name]]
+
+        for _ in range(100):
+            if r('boss_phase') == 2:
+                break
+            self.step('r')
+        assert r('boss_phase') == 2, self.state()
+        SLAM, CHARGE, REACH, THROW, FISTS = 1, 2, 3, 4, 7
+        start, masks = self.frames, r('masks')
+        for _ in range(9000):
+            if r('boss_phase') != 2 or not r('masks'):
+                break
+            state, age = r('boss_state'), r('sh_age')
+            x, him = r('px') + 8, r('rig_x_2')
+            near = 'l' if x > him else 'r'
+            keys = near if abs(x - him) > 34 or (near == 'l') != bool(r('face')) else ''
+            low = state == THROW and (age < 40 and not r('sh_high') or age >= 40 and r('sh_high'))
+            if state == REACH and age > 8:
+                away = x - r('sh_spot')
+                side = 'r' if (away > 0 if abs(away) > 4 else x < 120) else 'l'
+                keys = side if abs(away) < 30 else ''
+            elif state == CHARGE and 38 <= age < 42:
+                keys = near + 'db'
+            elif state in (SLAM, FISTS) and 34 <= age < 50 or low and 32 <= age < 50:
+                keys += 'b'
+            if 'd' not in keys:
+                keys += self.slash()
+            self.step(keys)
+            if r('masks') < masks:
+                self.log('hurt', state, age, 'at', x, 'by', him, 'high', r('sh_high'), 'bare', r('sh_bare'))
+            masks = r('masks')
+        if not r('masks'):
+            raise RouteMiss(('the Shade', self.state()))
+        self.log('Shade down', self.frames - start, 'frames')
+        for _ in range(900):
+            if r('room') != HALL:
+                break
+            self.step('r')
+        assert r('room') != HALL, self.state()
+        self.step('', 35)
+
     def exit(self, side=None):
         r = self.r
         room = r('room')
@@ -382,13 +428,15 @@ class Route:
             dest = r('run_exits', crossed)
             assert dest != 255 and not r('run_locks', crossed), self.state()
             self.log('missed exit', side, 'took', crossed, 'to', dest)
+        elif 0 <= crossed < 4 and crossed != side:
+            raise RouteMiss(('wrong door', side, crossed, self.state()))
         self.step('', 35)
         if r("room") == room and r("leave"):
             self.step("", 30)
         if r('room') == room and side < 2:
             self.step('lr'[side], 40)
         assert r('room') != room and (r('run_area')+128 if dest >= 128 else r('run_node')) == dest, (room, dest, self.state())
-        assert bool(r('mu_wait')) == (r('run_kind') != k.BOSS), self.state()
+        assert r('room') == HALL or bool(r('mu_wait')) == (r('run_kind') != k.BOSS), self.state()
 
     def room(self):
         assert not self.page()
@@ -403,6 +451,8 @@ class Route:
             self.log('resumed', self.pos())
         if room == 84:
             return self.exit(3)
+        if room == HALL:
+            return self.shade()
         if kind == k.FORK:
             if room == 41 and r("masks") <= 4:
                 self.play("12 da120 8")

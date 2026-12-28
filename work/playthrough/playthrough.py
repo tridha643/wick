@@ -13,7 +13,7 @@ import klib
 import solve_rooms
 from recovery import Progress, Stuck
 from ordinary import Ordinary
-from route import Route, RouteMiss
+from route import HALL, Route, RouteMiss
 
 ROOMS = solve_rooms.load()
 BUTTONS = dict(zip('rludabst', 'right left up down a b start select'.split()))
@@ -100,7 +100,7 @@ class Player(Route):
             self.seen_enemies = False
             self.visited.append(room)
             self.pending_map = None
-            self.log(ROOMS[room].name, 'bank', self.wax('run_bank'))
+            self.log('the shadow hall' if room == HALL else ROOMS[room].name, 'bank', self.wax('run_bank'))
             self.offers.clear()
             if self.r('run_kind') == klib.BOSS:
                 self.log('upgrades', sum(self.r('run_up', j) for j in range(8)),
