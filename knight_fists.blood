@@ -302,6 +302,18 @@ fn emit_ring(mut p: pepper.sm83.Asm, kind: u64) {
 /// A picture of his, row A of `fists_rows`, in place `slot` at (D, E) from his feet.
 fn show(mut p: pepper.sm83.Asm, slot: u64) {
     let tile = pepper.knight_art.HERO_TILES[slot]
+    let live = p.fresh()
+    let done = p.fresh()
+    p.op([0x47])
+    p.load("run_blade_level")
+    p.and(0x7F)
+    p.cp(2)
+    p.jump_if(.C, live)
+    p.op([0x0E, slot.to_u8()])
+    pepper.knight.call_far(mut p, "looks_fists_show")
+    p.jump(done)
+    p.label(live)
+    p.op([0x78])
     code(mut p, "
             push af
             call attach
@@ -317,6 +329,7 @@ fn show(mut p: pepper.sm83.Asm, slot: u64) {
             ld a,$tile
             ld [p_tile],a
             call show_picture")
+    p.label(done)
 }
 
 /// What his fists do: called where the engine asks the other blades' own file.
@@ -1810,6 +1823,13 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             ld de,${pieces(1).len() * 16}
             ld b,${pieces(1).len() - 1}
         .stage:
+            ld a,[run_blade_level]
+            and 0x7F
+            cp 2
+            jp c,.plain_ring
+            call fists_looks_ring
+            jp .ring_done
+        .plain_ring:
             ld a,c
             or a
             jp z,.copy
@@ -1840,6 +1860,7 @@ fn ring_code(mut p: pepper.sm83.Asm) {
             ld [0xFF69],a
             ld a,${HEAT[3]}
             ld [0xFF69],a
+        .ring_done:
             ld a,[fi_paint]
             or a
             ret z
@@ -1900,6 +1921,9 @@ fn ring_code(mut p: pepper.sm83.Asm) {
         p.load("fi_sp_2")
         p.op([0x67, 0xF9, 0xFB, 0xC9])
     }
+    p.label("fists_looks_ring")
+    pepper.knight.call_far(mut p, "looks_fists_ring")
+    p.ret()
 }
 
 // ---- drawn by work/art/draw/wax_fists.py ----

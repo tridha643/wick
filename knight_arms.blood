@@ -435,6 +435,8 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.load("shade_obj")
     p.cp(3)
     p.ret_if(.NZ)
+    pepper.knight.call_far(mut p,"looks_tint")
+    p.ret_if(.C)
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p => p.a(8) }
@@ -496,7 +498,15 @@ fn draw_strokes(mut p: pepper.sm83.Asm) {
     p.jump("arm_picture")
     // Row A of the strokes, for the others. What only trails after the blade gives way on a full line.
     p.label("arm_placed")
-    p.op([0x6F])
+    p.op([0x47])
+    p.load("run_blade_level")
+    p.and(0x7F)
+    p.cp(2)
+    p.when(.NC) { p =>
+        pepper.knight.call_far(mut p,"looks_wc_stroke")
+        p.ret_if(.C)
+    }
+    p.op([0x78,0x6F])
     stroke_row(mut p)
     p.op([0x7D,0xF6,6,0x4F,0x44,0x0A,0x87,0x87,0x47])
     p.load("oam_i")

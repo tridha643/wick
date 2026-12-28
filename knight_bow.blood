@@ -1978,7 +1978,13 @@ fn send(mut p: pepper.sm83.Asm) {
             ld [hl],0
             ld hl,bow_tiles
             dec a
-            jp z,.sheet
+            jp nz,.restore_guns
+            ld a,[run_ember_level]
+            and 0x7F
+            cp 2
+            jp nc,bow_looks_sheet
+            jp .sheet
+        .restore_guns:
             ld hl,bow_guns
         .sheet:
             ld a,1
@@ -2036,6 +2042,15 @@ fn send(mut p: pepper.sm83.Asm) {
             jp c,.lies
             add 8
         .lies:
+            ld b,a
+            ld a,[run_ember_level]
+            and 0x7F
+            cp 2
+            jp c,.plain_beam
+            call bow_looks_beam
+            jp .beam_lay
+        .plain_beam:
+            ld a,b
             ld h,0
             ld l,a
             add hl,hl
@@ -2064,6 +2079,7 @@ fn send(mut p: pepper.sm83.Asm) {
             ld [0xFF69],a
             ld a,${HEAT[5]}
             ld [0xFF69],a
+        .beam_lay:
             call bow_lay
             ld a,[bow_sun]
             cp $RAY_THIN
@@ -2317,6 +2333,12 @@ fn send(mut p: pepper.sm83.Asm) {
             jp nz,.cell
             ret
     ")
+    p.label("bow_looks_sheet")
+    pepper.knight.call_far(mut p, "looks_bow_sheet")
+    p.ret()
+    p.label("bow_looks_beam")
+    pepper.knight.call_far(mut p, "looks_bow_beam")
+    p.ret()
 }
 
 /// Flying, in the bank with the other guns' `arm_fly`. HL = an arrow's life. It keeps its pace and its line.
@@ -3437,6 +3459,17 @@ pub fn hands(mut p: pepper.sm83.Asm) {
             ld b,a
             ld a,[arm_gun]
             add b
+            ld b,a
+            ld a,[run_ember_level]
+            and 0x7F
+            cp 2
+            jp c,.plain_bow
+            ld a,b
+            sub $FIRST_ROW
+            ld b,a
+            jp bow_looks_held
+        .plain_bow:
+            ld a,b
             ld l,a
             ld h,0
             add hl,hl
@@ -3454,6 +3487,10 @@ pub fn hands(mut p: pepper.sm83.Asm) {
             or a
             ret
     ")
+    p.label("bow_looks_held")
+    pepper.knight.call_far(mut p, "looks_bow_held")
+    p.op([0x37])
+    p.ret()
 }
 
 // ---- pictures ----
