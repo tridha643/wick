@@ -67,7 +67,7 @@ Shown as a bigger stamp in the weapon's colour. It ends in a special hit that co
 | Fishhook | hook, up slash, shoot | the catch bursts over the rest |
 | Thorn whip | slash, up slash, down slash | thorns stay on the floor for 2 seconds |
 | Wax fists | hook, hook, uppercut, down slash onto the floor | the landing hits everything close to him |
-| Bell hammer | down slash onto the floor, slash | rings like a bell: stuns within three cells |
+| Rocket hammer | down slash onto the floor, slash | rings like a bell: stuns within three cells |
 | Snuffer's cap | slash, slash, down slash | puts out every weak creature under it |
 
 ## Points, coins and style

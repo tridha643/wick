@@ -68,6 +68,9 @@ def _blade(a):
         for x in range(16): g.w('cells',0x80 if y>=12 else 0,y*16+x)
     g.s=s; g.calm=set(); g.step(4); assert g.r('blade')==b; foe(g,0,K[name],60+d,HP[name]); n=0
     while not g.r('dazed') and n<3 and g.a(0,'state')<FLUNG: swing(g,1); n+=1
+    for _ in range(40):                                                     # the hammer sends it up, and he would dash underneath
+        if g.a(0,'y')>=176: break
+        play(g,[()])
     for k in tap(s)+[way(s)]*22:
         play(g,[k])
         if g.r('carry'): return a,n

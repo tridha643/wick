@@ -722,6 +722,19 @@ fn emit_all_code(mut p: pepper.sm83.Asm) {
 
         ; Card page 32x32 pictures: held (0xD690) and offered (0xD790).
         looks_ui_cards:
+            ; Two names of nine letters would touch: the Snuffer's cap or the Lightning fork beside another.
+            ld a,[pg_now]
+            ld hl,pg_arg
+            cp [hl]
+            jp nz,.apart
+            sub ${pepper.knight_weapons.CAP}
+            cp 2
+            jp nc,.apart
+            ld hl,0xD141
+            call .nudge
+            ld hl,0xD181
+            call .nudge
+        .apart:
             ld de,0xD690
             ld a,[pg_now]
             ld b,a
@@ -734,6 +747,25 @@ fn emit_all_code(mut p: pepper.sm83.Asm) {
             ld a,[pg_level]
             ld c,a
             jp looks_ui_copy
+        ; The nine letters from HL on, a column to the left, and the colour for the first.
+        .nudge:
+            push hl
+            inc h
+            inc h
+            inc h
+            ld a,[hl-]
+            ld [hl],a
+            pop hl
+            ld b,9
+        .each:
+            ld a,[hl-]
+            ld [hl+],a
+            inc hl
+            dec b
+            jp nz,.each
+            dec hl
+            ld [hl],0
+            ret
 
         ; Called via far from loan_page / loan_send (VBlank, VRAM bank 1 already selected!):
         ; B = weapon id, C = raw level byte, D = VRAM bank 1 tile number (0..127 -> 0x8000 + D*16).

@@ -8,6 +8,8 @@ namespace pepper.knight_power
 
 // Pickup sound at the end of the gate transition.
 pub const SUPPLIES: u8 = 7
+/// From this line of the screen on a frame has no time left for a move's name.
+const NAMES_BY: u8 = 107
 const ABILITY: u8 = 8
 const GIFTS: [str;4] = ["AIR DASH","WALL CLING","WINGS","FLARE"]
 
@@ -2139,6 +2141,9 @@ priv fn notices(mut p: pepper.sm83.Asm) {
     p.load("pw_badge")
     p.cp(BOOK.len().to_u8())
     p.ret_if(.NC)
+    // This late the name waits a frame.
+    pepper.knight_shots.late(mut p,NAMES_BY)
+    p.ret_if(.C)
     p.call("pw_name")
     p.assign("pw_front","oam_i")
     p.ret()

@@ -2,6 +2,8 @@
 /// victim masks and guard orbit. One can cling while both volleys keep moving.
 namespace pepper.knight_gun_queen
 
+/// The WRAM bank of her lists. The fists' and the hammer's fire have theirs in bank 2 and the Scatter in 5.
+const LISTS: u8 = 6
 const QUEEN: u8 = pepper.knight_weapons.MOTHS
 const FIRE: u8 = 11
 
@@ -573,10 +575,10 @@ fn rings(mut p: pepper.sm83.Asm) {
             ld a,[queen_row]
             ld [queen_y],a
             ld de,0xD000
-            ld a,2
+            ld a,$LISTS
             ld [0xFF70],a
     ")
-    // Build a clipped list in WRAM bank 2. Each entry is the map address,
+    // Build a clipped list in WRAM bank `LISTS`. Each entry is the map address,
     // tile and attributes. No calls or stack accesses until bank 1 returns.
     for q in 0..4u64 {
         for i in 0..PIECES.len() {
@@ -624,7 +626,7 @@ fn rings(mut p: pepper.sm83.Asm) {
             ld [fi_tiles],a
             ret
 
-        ; The list is at D000 in bank 2. Keep the original cells at D400,
+        ; The list is at D000 in bank `LISTS`. Keep the original cells at D400,
         ; their dark pixels at D300 and 24 composited tiles at D0C0.
         ; Once listed, column is the ready flag and row counts late frames.
         queen_blend:
@@ -648,7 +650,7 @@ fn rings(mut p: pepper.sm83.Asm) {
             cp 2
             ret z
         .ready:
-            ld a,2
+            ld a,$LISTS
             ld [0xFF70],a
             ld a,[queen_stage]
             or a
@@ -759,7 +761,7 @@ fn rings(mut p: pepper.sm83.Asm) {
             add 4
             ld h,a
             ld c,[hl]
-            ld a,2
+            ld a,$LISTS
             ld [0xFF70],a
             ld a,[de]
             sub 82
@@ -876,7 +878,7 @@ fn rings(mut p: pepper.sm83.Asm) {
             clr queen_row
             ld hl,queen_stage
             inc [hl]
-            ld a,2
+            ld a,$LISTS
             ld [0xFF70],a
             ld a,208
             ld [0xFF51],a
@@ -934,7 +936,7 @@ fn rings(mut p: pepper.sm83.Asm) {
             ret
 
         queen_cells:
-            ld a,2
+            ld a,$LISTS
             ld [0xFF70],a
             call queen_map
             ld a,1

@@ -559,9 +559,11 @@ pub const ICON: str = """
 /// The last blank in each table supplies the dithered slab.
 pub fn card(which: str, mut data: Vec<u8>) {
     if which=="words_of" {
-        let name = "FIRE GATLING"
-        for i in 0..name.len() { data.items.set(14*32+i,pepper.knight_ui.glyph(name.byte(i))) }
-        data.items.set(14*32+31,name.len().to_u8())
+        // The Moth Queen's name goes in here too.
+        for one in [(14u64,"FIRE GATLING"),(15,"MOTH QUEEN")] {
+            for i in 0..one.1.len() { data.items.set(one.0*32+i,pepper.knight_ui.glyph(one.1.byte(i))) }
+            data.items.set(one.0*32+31,one.1.len().to_u8())
+        }
         return
     }
     if which!="big" && which!="rack" && which!="slots" { return }

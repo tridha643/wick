@@ -491,24 +491,14 @@ fn pages_art(mut p: pepper.sm83.Asm, art: [str]) {
     p.label("blade_big")
     for i in 0..art.len() {
         let px = pepper.art.pixels(art[i])
-        for j in 0..16u64 {
-            let x = j%4
-            let at = big+33*256+j*16
-            for y in 0..8u64 {
-                let bits = at+y*2
-                let (lo,hi) = (p.rom[bits],p.rom[bits+1])
-                if x==1 || x==2 || i>=7 && i<14 || i==19 || i==20 {
-                    for u in 0..8u64 {
-                        let c = pepper.knight_needles.board(px,i,x*8+u,j/4*8+y)
-                        if c==0 { continue }
-                        let b = 128u8>>u.to_u8()
-                        if c&1!=0 { lo|=b } else { lo&=255-b }
-                        if c>=2 { hi|=b } else { hi&=255-b }
-                    }
-                }
-                p.op([lo,hi])
-            }
-        }
+        let large: Vec<u8> = []
+        if i/7==1 {
+            for k in 0..1024u64 { large.push(pepper.knight_needles.board(px,i,k%32,k/32)) }
+        } else { large = pepper.knight_big_looks.enlarge(px,16,IDS[i/7].to_u64()) }
+        for j in 0..16u64 { for y in 0..8u64 {
+            let (lo,hi) = pepper.knight_big_looks.over(p,big+33*256+j*16+y*2,large,j%4*8,j/4*8+y)
+            p.op([lo,hi])
+        } }
     }
     for w in 0..4u64 {
         let id=IDS[w]

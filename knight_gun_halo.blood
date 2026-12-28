@@ -44,7 +44,7 @@ const BG_PAL_BLOOD: u8 = 6
 const BG_PAL_FIRE: u8  = 7
 
 /// WRAM bank 4 layout (0xD000..0xD13F, unused by engine, fists, or pages).
-const WRAM_BANK: u8       = 4
+pub const WRAM_BANK: u8   = 4
 const HB_JET0: u64        = 0xD000  // 4B: timer (16..0), x, y, dir
 const HB_JET1: u64        = 0xD004  // 4B: timer (16..0), x, y, dir (overlapping previous bite!)
 const HB_GUSH: u64        = 0xD008  // 5B: timer (22..0), x, y, dir, count (8/10/12)
@@ -68,6 +68,9 @@ const HB_TMP3: u64        = 0xD133
 const HB_TMP4: u64        = 0xD134
 const HB_TMP5: u64        = 0xD135
 const HB_TMP6: u64        = 0xD136
+pub const HB_FEW: u64     = 0xD137  // 1B: 0 beside a crowd, else frames (3..1) until the saw goes after the first creature
+/// From this line of the screen on its trails wait a frame, or this one would be late.
+const TRAILS_BY: u8 = 128
 
 /// Combat tuning (approved & locked): fast throw (2f press-to-hit), 15f grind (4 bites), crisp return!
 const OUT_SPEED: u8 = 6
@@ -2077,14 +2080,19 @@ fn blood_and_splits(mut p: pepper.sm83.Asm) {
             ld hl,$HB_BURN_T
             ld b,13
         .sf_bn:
-            ld a,[hl]
+            ld a,[hl+]
             or a
-            jp z,.sf_bnx
-            dec [hl]
+            jp nz,.sf_lit
         .sf_bnx:
-            inc hl
             dec b
             jp nz,.sf_bn
+            jp .sf_bnd
+        .sf_lit:
+            dec a
+            dec hl
+            ld [hl+],a
+            jp .sf_bnx
+        .sf_bnd:
             ; Tick 2 floor pools (when timer reaches 1, mark dirty = 2 so halo_step_bg restores it!)
             ld hl,$HB_POOLS
             call .sf_pool
@@ -2869,13 +2877,32 @@ fn draw_all(mut p: pepper.sm83.Asm) {
             xor a
             ld [pin_flash],a
         .df_go:
-            ; With four or more, two creatures go first, a new two each frame, or the saw would hide some of them for good.
             ld a,[boss_phase]
             or a
             jp nz,halo_draw_ahead
+            ; Two or more take turns before it, two a frame, or it would hide some of them for good. Every third frame
+            ; it's only one, or two or three would hide it.
             ld a,[arm_count]
+            cp 2
+            jp c,halo_draw_ahead
+            ld b,a
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld hl,$HB_FEW
+            ld a,b
             cp 4
-            ret nc
+            jp c,.few
+            ld [hl],0
+            jp .counted
+        .few:
+            ld a,[hl]
+            or a
+            jp nz,.counted
+            inc [hl]
+        .counted:
+            ld a,1
+            ld [0xFF70],a
+            ret
         halo_draw_ahead:
             ld a,$WRAM_BANK
             ld [0xFF70],a
@@ -2884,6 +2911,19 @@ fn draw_all(mut p: pepper.sm83.Asm) {
             ld a,1
             ld [0xFF70],a
             jp halo_draw_saws_only
+
+        ; Behind the first creature, every third frame.
+        halo_draw_first:
+            ld a,$WRAM_BANK
+            ld [0xFF70],a
+            ld hl,$HB_FEW
+            dec [hl]
+            jp z,.now
+            ld a,1
+            ld [0xFF70],a
+            ret
+        .now:
+            ld [hl],3
 
         ; Behind the two creatures whose turn it is, unless it's drawn already.
         halo_draw_turn:
@@ -2933,6 +2973,10 @@ fn draw_all(mut p: pepper.sm83.Asm) {
             ld a,b
             or a
             call z,halo_draw_saws_only
+            ld a,[0xFF44]
+            sub $TRAILS_BY
+            cp ${144-TRAILS_BY}
+            ret c
             ; 1) Thick fire / steel motion trails & grinding teeth sparks!
             ld c,0
             call halo_draw_saw_trail
@@ -3019,9 +3063,16 @@ fn draw_all(mut p: pepper.sm83.Asm) {
             ld hl,cam_y
             sub [hl]
             ld c,a
-            ; 3-frame spin phase ((frame >> 1) % 3) * 8
+            ; 3-frame spin phase ((frame >> 1) % 3) * 8. 16 leaves 1 over, so both digits can be added first.
             ld a,[frame]
             srl a
+            ld d,a
+            swap a
+            and 15
+            ld e,a
+            ld a,d
+            and 15
+            add e
         .mod3:
             cp 3
             jp c,.m3_ok

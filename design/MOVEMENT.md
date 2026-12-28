@@ -14,10 +14,10 @@ Add the blade and gun. The Arms page shows the total class. The comparison card 
 
 | Starting weight | Stays the same | Gains one at each of II, IV and VI |
 |---|---|---|
-| 0 | Pin, Twin needles, Spark, Moth swarm | |
+| 0 | Pin, Twin needles, Lightning fork, Moth Queen | |
 | 1 | Match spear, Thorn whip, Snuffer's cap, Dawn bow | Scissors, Scatter, Long needle, Halo, Wax fists |
-| 2 | Fishhook, Wax mines | Gob, Drain jet |
-| 3 | | Bell hammer |
+| 2 | Fishhook, Chain spear | Gob, Fire gatling |
+| 3 | | Rocket hammer |
 
 Run right from rest for 20 frames, then release or reverse. Count from the frame the game sees the input. The last column is a separate run from rest, holding forward through the first 12 frames of a Pin swing.
 

@@ -144,7 +144,7 @@ pub const STREAK: u8 = 8
 /// From this scanline on there's no time for sparks.
 const SPARKS_BY: u8 = 118
 /// And from this one on for no effect at all.
-const EFFECTS_BY: u8 = 130
+const EFFECTS_BY: u8 = 128
 
 /// How far ahead of him the view looks, and how long he runs one way before it does.
 const LOOK_AHEAD: u8 = 16
@@ -12690,6 +12690,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
             p.op([0x3C])
             p.jump_if(.NZ, "draw_second")
             p.assign("drawn_1", "draw_i")
+            p.call("saw_first")
         }
     }
     p.call("draw_on")
@@ -12759,12 +12760,15 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.op([0x47])
     p.load("oam_i")
     p.store("oam_was")
-    p.op([0x6F, 0x26, 0xC0])
+    p.op([0x6F, 0x26, 0xC0, 0x78, 0x95])
+    p.ret_if(.C)
+    p.ret_if(.Z)
+    // Four bytes each.
+    p.op([0x0F, 0x0F, 0x47, 0x11, 4, 0, 0xAF])
     p.label("hide_loop")
-    p.op([0x7D, 0xB8])
-    p.ret_if(.NC)
-    p.op([0x36, 0, 0xC6, 4, 0x6F])
-    p.jump("hide_loop")
+    p.op([0x77, 0x19, 0x05])
+    p.jump_if(.NZ, "hide_loop")
+    p.ret()
 
     // Draws the A bytes of sprites at HL, four each: x, y, tile, colours. A boss fills most of the screen's forty this way, so
     // the camera stays in B and C and the next free sprite in DE.
@@ -14123,6 +14127,7 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(next_bank(mut p))
     pepper.knight_blade_looks.data(mut p)
     pepper.knight_level_looks.data(mut p, next_bank(mut p))
+    pepper.knight_big_looks.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_gun_queen.data(mut p)
     p.bank(next_bank(mut p))

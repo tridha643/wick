@@ -3077,6 +3077,18 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             ld [draw_first],a
             ret
     ")
+    p.label("saw_first")
+    p.load("ember")
+    p.cp(HALO)
+    p.ret_if(.NZ)
+    p.io(0x70,pepper.knight_gun_halo.WRAM_BANK)
+    p.op([0xFA,(pepper.knight_gun_halo.HB_FEW%256).to_u8(),(pepper.knight_gun_halo.HB_FEW/256).to_u8(),0x47])
+    p.io(0x70,1)
+    p.op([0x78,0xB7])
+    p.ret_if(.Z)
+    p.hl("halo_draw_first")
+    p.bank_of("halo_draw_first")
+    p.jump("far")
     p.label("saw_turn")
     p.hl("halo_draw_turn")
     p.bank_of("halo_draw_turn")

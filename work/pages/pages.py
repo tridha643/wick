@@ -98,6 +98,9 @@ def alignment(g, n, name):
                 if n==SHOP and 5<=y<=8 and x==(0 if read(g,'pg_choice')==0 else 19):
                     assert line(g,y)[x]==' '
                     continue
+                if n==CARD and y in (10,12) and x==0 and ' ' not in line(g,10)[:9]+line(g,10)[10:19]:
+                    # Two names of nine letters need the margin to stay apart.
+                    continue
                 if bounds(y,x,x+1):
                     assert line(g,y)[x] in '<>', (name,'margin',x,y)
     if n in (MAP,ARMS,OILS,BOOK,CONTROLS,SHOP,CABINET,PRIZES,CHOOSE,SWAP,FORGE,TEMPER):
@@ -1828,8 +1831,8 @@ def stock():
         shot(g,CARD)
         load = 'MEDIUM' if item in (6,10,14) else 'LIGHT'  # level III beside the Pin or fork
         assert line(g,0)[1:19]==f'LIGHT  LOAD {load:>6}', (item,line(g,0))
-        assert line(g,10)[1:10].strip()==('PIN' if item<8 else 'LIGHTNING')
-        if item>=8: assert line(g,12)[1:10].strip()=='FORK'
+        assert line(g,10)[:10].strip()==('PIN' if item<8 else 'LIGHTNING')
+        if item>=8: assert line(g,12)[:10].strip()=='FORK'
         assert line(g,14)[16:19]=='III' and line(g,4)[8:12]=='TAKE'
         for x in (13,17):
             assert line(g,7)[x:x+2]=='__'

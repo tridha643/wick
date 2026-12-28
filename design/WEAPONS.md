@@ -15,7 +15,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Scissors | STAB THEM BEHIND | critical from behind |
 | Fishhook | HOOK, THEN HIT | critical on a creature you just dragged in |
 | Thorn whip | HIT WITH THE TIP | critical in the last third of its reach |
-| Bell hammer | HIT THE STUNNED | critical on anything knocked open; the slam stuns |
+| Rocket hammer | HIT THE STUNNED | critical on anything knocked open; the slam stuns |
 | Snuffer's cap | KILL WEAK, NO HEAL | kills anything under half health, bosses excepted; you can't heal |
 
 | Ember | Card line | Meaning |
@@ -24,10 +24,10 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Scatter | POINT BLANK | critical within one cell |
 | Gob | DROP IT ON HEADS | critical when it lands from above |
 | Long needle | LINE UP TWO | critical when one shot hits two or more |
-| Wax mines | SLASH THE MINE | lob a burning lump onto stone or a creature. A slash bats it for double damage. Another lump, a nearby creature or the fuse starts a chain. Each blast reaches about two cells each way |
-| Halo | SWAT A SHOT FIRST | critical for 3 seconds after it swats a shot |
-| Drain jet | PIN TO A WALL | critical on a creature pushed against a wall |
-| Moth swarm | DURING A KILL RUSH | three moths fan out and each bites up to two different creatures. They circle you until something comes close. Bites are critical during a kill rush and never freeze or shake the fight |
+| Chain spear | HOOK A RUSH | hurls a barbed head on a chain. It reels light creatures in, dazed and ready to slash or grab, and tears free from heavy ones |
+| Halo | SWAT THEN SHOOT | an upright saw that sticks in a creature, burns it and flies back. Critical for 3 seconds after it swats a shot |
+| Fire gatling | PIN TO A WALL | three rounds in ten frames, with a bed of fire that stays on the floor. Critical on a creature pushed against a wall |
+| Moth Queen | OPEN IN KILL RUSH | a winged crossbow. Each volley looses fire moths that hunt, latch on and burst. They circle you until something comes close. Critical during a kill rush |
 | Dawn bow | NEVER RUNS OUT | every fifth arrow is a sun arrow, or let go in the flash to loose one at once. Aim it straight up and a beat later light rains down. It hits each enemy in sight once for two arrows, even behind rock, and pins small ones. Keep shooting while it falls |
 
 **Showing it:** the weapon's icon in the status bar pulses white while its critical is ready, so nobody has to count or guess. A critical always looks and sounds the same: creature flashes white, one big star, 2 extra freeze frames, and a bright ting over the weapon's own hit sound.
@@ -42,7 +42,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 | Fishhook | he catches light creatures and pulls them along, leaving them in front of him for the critical upswing |
 | Match spear | he drives the burning match ahead of him like a lance. Ordinary creatures ride along on it and end up together in front of the next thrust; heavy ones are run through. The floor behind him burns |
 | Thorn whip | spins in a ring, hitting once on either side. The outer third on both sides is critical |
-| Bell hammer | scrapes behind him, then slams on the last step. A 29-frame stun leaves time for a critical swing |
+| Rocket hammer | fires its jets and rides the hammer into whatever is in the way. A 29-frame stun leaves time for a critical swing |
 | Snuffer's cap | sweeps low, snuffing light creatures with at most two ordinary hits left. The usual under-half rule still applies |
 
 On a target cut in the last 30 frames, the whip and cap dash strikes deal half damage and the hammer slam deals a quarter before its critical. A normal follow-up still hits at full strength.
@@ -56,8 +56,8 @@ Looks only: `knight_shots.blood` reads the shots and never changes them. The art
 | Scatter | a blinding barrel core | steel barrels growing across all seven levels (1, 2, 3, then 4 in a spiked iron crown); blast grows from one tongue of fire to two, three as a wall, and a roar that leaves the floor burning | throws light enemies off their feet and into those behind; point blank turns white-gold with a held frame |
 | Gob | a slow spit | a glob with a hot belly, longer the faster it falls | a splat with fingers, then a spout that comes down as drops |
 | Long needle | a glint in the eye, then a shock ring | a white lance grows wider every two levels, with one burning thread at V and two at VII | pulls and pins the row. The hot core fades to embers behind the creatures |
-| Halo | an arc that spreads | a ring that turns over, its near edge bright | rings out like a bell and breaks into arcs |
-| Drain jet | a hot tap that spits | a wave of fire, swelling as it leaves | flames climb the body and lift off |
+| Halo | the saw leaves his hand | an upright saw with more teeth and fire at each level | sticks in, bleeds and burns the creature, then comes back |
+| Fire gatling | spinning barrels, more at each level | a live round over a rolling bed of fire | the floor keeps burning after he moves on |
 | Dawn bow | a flash on the draw | a sun arrow cuts a white beam to the first rock. Fired up, it calls down six pillars of light, widest over enemies | each landing throws up gold splinters and leaves a glowing arrow in the floor that fades |
 
 **When the screen is full**, creatures come first, then the shot, then the hit and the muzzle, then trails. With one creature about, the hit goes in front of it for its first frames.

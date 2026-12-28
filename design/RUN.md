@@ -152,7 +152,7 @@ Building an area and `load` take up to 1.6 frames, so hide them in the fade.
 - **Fork branches** for a weapon, oil, forge or wax are ordinary fight rooms.
 - **First forks:** only weapons have been met in the first Rootwell, so the other door is a wax cache (30). It needs a door picture.
 - **Treasure odds:** weapon 3/8, oil 2/8, wax 2/8, shard 1/8. Anything not met yet becomes wax. The cache pays 30, not FULL.md's 10, because 10 felt poor for a side room.
-- **Weapons:** the first pool is Pin, Match spear, Twin needles, Spark and Scatter, so two you don't hold are always on offer. Bosses give the Thorn whip (Rootwell), Bell hammer (Belfry), Drain jet (Cistern), Moth swarm (Mothwood) and Snuffer's cap (the Hall).
+- **Weapons:** the first pool is Pin, Match spear, Twin needles, Lightning fork and Scatter, so two you don't hold are always on offer. Bosses give the Thorn whip (Rootwell), Rocket hammer (Belfry), Fire gatling (Cistern), Moth Queen (Mothwood) and Snuffer's cap (the Hall).
 - **Prices of mine:** the third shop weapon costs 55 wax. A shard's fourth step pays 40 wax once the candle is full height.
 - **Exits:** a shrine stays locked until its ability is claimed, and an arena until its lamp is lit.
 - **Hall points:** the Hall has no rest room, so `win` turns its points into wax.

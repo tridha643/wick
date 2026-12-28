@@ -18,6 +18,8 @@ const GONE: u8 = 10
 const CROWDED: u8 = 98
 /// And after this one it doesn't even look for the first few.
 const LATE: u8 = 104
+/// Its flames and the fire on the wall wait too from this one to the blank, where a frozen frame is drawn.
+const FIRE_BY: u8 = 113
 
 fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p,text) }
 
@@ -1020,6 +1022,10 @@ fn pictures(mut p: pepper.sm83.Asm) {
         ; Its fire, behind it, in two halves of three sprites.
         rocket_burn:
             ld l,a
+            ld a,[0xFF44]
+            sub $FIRE_BY
+            cp ${144-FIRE_BY}
+            ret c
             ld h,0
             add hl,hl
             add hl,hl
@@ -1236,6 +1242,10 @@ fn exhaust(mut p: pepper.sm83.Asm) {
             ret z
             ld a,[fi_kind]
             cp 128
+            ret c
+            ld a,[0xFF44]
+            sub $FIRE_BY
+            cp ${144-FIRE_BY}
             ret c
             ld a,[blade]
             cp $HAMMER

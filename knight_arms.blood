@@ -76,6 +76,8 @@ const AHEAD: u8 = 22
 const THREADS_BY: u8 = 144
 /// The scanline from which on the part of a stroke that would move behind a crowd is left out, and so are the threads.
 const YIELDS_BY: u8 = 108
+/// And from this one on they stay in front for a frame, or this one would be late.
+const NO_YIELDS_BY: u8 = 137
 /// Then the burst: frames in which it hits, in which it's seen, for how long it stops the world, and how long it shakes.
 const BURST_HURTS: u8 = 3
 const BURST_ENDS: u8 = 10
@@ -2507,6 +2509,8 @@ fn blaze(mut p: pepper.sm83.Asm) {
 // enemy shots need those places too. The rest can wait behind the crowd.
 fn arm_yields(mut p: pepper.sm83.Asm) {
     p.label("arm_yields")
+    pepper.knight_shots.late(mut p,NO_YIELDS_BY)
+    p.ret_if(.C)
     // The whip's compact half-ring leaves room for his body and both neighbours.
     pepper.knight_sweep.spinning(mut p)
     p.ret_if(.C)

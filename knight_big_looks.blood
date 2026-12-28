@@ -1,0 +1,128 @@
+/// The menu's 32x32 pictures of the slim blades, made from what he holds: as big as the board allows, with a dark edge.
+namespace pepper.knight_big_looks
+
+pub const SIDE: u64 = 32
+const ROOM: i64 = 31
+
+/// How a picture is turned, and how much wider and longer it gets, all in 256ths.
+struct Way { cos: i64, sin: i64, wide: i64, long: i64 }
+
+fn way(weapon: u64) -> Way {
+    match weapon {
+        0 => Way { cos: 128, sin: 222, wide: 384, long: 307 },
+        3 => Way { cos: 256, sin: 0, wide: 320, long: 307 },
+        4 => Way { cos: 256, sin: 0, wide: 358, long: 282 },
+        _ => Way { cos: 256, sin: 0, wide: 294, long: 256 },
+    }
+}
+
+/// Twice the size, with the corners of slanted lines filled in.
+fn doubled(px: [u8], w: u64) -> Vec<u8> {
+    let h = px.len()/w
+    let out: Vec<u8> = Vec.filled(4*w*h,0)
+    for y in 0..h { for x in 0..w {
+        let c = px[y*w+x]
+        let up = if y>0 { px[(y-1)*w+x] } else { 0u8 }
+        let down = if y+1<h { px[(y+1)*w+x] } else { 0u8 }
+        let left = if x>0 { px[y*w+x-1] } else { 0u8 }
+        let right = if x+1<w { px[y*w+x+1] } else { 0u8 }
+        let slant = up!=down && left!=right
+        let at = 4*y*w+2*x
+        out.items.set(at,if slant && left==up { left } else { c })
+        out.items.set(at+1,if slant && up==right { right } else { c })
+        out.items.set(at+2*w,if slant && left==down { left } else { c })
+        out.items.set(at+2*w+1,if slant && down==right { right } else { c })
+    } }
+    out
+}
+
+/// The first and last column and row with anything in them.
+fn bounds(px: [u8], w: u64) -> (i64,i64,i64,i64) {
+    let (left,top,right,bottom) = (999i64,999i64,-1i64,-1i64)
+    for i in 0..px.len() {
+        if px[i]==0 { continue }
+        let (x,y) = ((i%w).to_i64(),(i/w).to_i64())
+        if x<left { left=x }
+        if x>right { right=x }
+        if y<top { top=y }
+        if y>bottom { bottom=y }
+    }
+    (left,top,right,bottom)
+}
+
+/// `px`, `w` wide, as large as fits.
+pub fn enlarge(px: [u8], w: u64, weapon: u64) -> Vec<u8> {
+    let way = way(weapon)
+    let h = (px.len()/w).to_i64()
+    let fine = doubled(doubled(px,w),2*w)
+    let (left,top,right,bottom) = bounds(px,w)
+    let big: Vec<u8> = []
+    let edge = (0i64,0i64,0i64,0i64)
+    let scale = 410i64
+    loop {
+        // Drawn on a wider sheet first, so that nothing is cut before it's in the middle.
+        big = Vec.filled(48*48,0)
+        for y in 0..48i64 { for x in 0..48i64 {
+            let (u,v) = (2*x-47,2*y-47)
+            let (a,b) = (way.wide*scale,way.long*scale)
+            let across = 2*(left+right+1)+((u*way.cos+v*way.sin)*512+a*1000)/a-1000
+            let along = 2*(top+bottom+1)+((v*way.cos-u*way.sin)*512+b*1000)/b-1000
+            if across>=0 && across<4*w.to_i64() && along>=0 && along<4*h {
+                big.items.set((y*48+x).to_u64(),fine[(along*4*w.to_i64()+across).to_u64()])
+            }
+        } }
+        edge = bounds(big,48)
+        if edge.2-edge.0<ROOM && edge.3-edge.1<ROOM { break }
+        scale -= 5
+    }
+    let (dx,dy) = ((edge.0+edge.2-30)/2,(edge.1+edge.3-30)/2)
+    let out: Vec<u8> = Vec.filled(SIDE*SIDE,0)
+    for y in 0..32i64 { for x in 0..32i64 {
+        let (u,v) = (x+dx,y+dy)
+        if u>=0 && u<48 && v>=0 && v<48 { out.items.set((y*32+x).to_u64(),big[(v*48+u).to_u64()]) }
+    } }
+    let edged = out.clone()
+    for i in 0..SIDE*SIDE {
+        if out[i]!=0 { continue }
+        let (x,y) = (i%SIDE,i/SIDE)
+        if x>0 && out[i-1]>=2 || x+1<SIDE && out[i+1]>=2 || y>0 && out[i-SIDE]>=2 || y+1<SIDE && out[i+SIDE]>=2 { edged.items.set(i,1) }
+    }
+    edged
+}
+
+/// Two bytes of the board at `at` with row (`x`, `y`) of a picture over them.
+pub fn over(p: pepper.sm83.Asm, at: u64, px: [u8], x: u64, y: u64) -> (u8,u8) {
+    let (lo,hi) = (p.rom[at],p.rom[at+1])
+    for u in 0..8u64 {
+        let c = px[y*SIDE+x+u]
+        if c==0 { continue }
+        let b = 128u8>>u.to_u8()
+        if c&1!=0 { lo|=b } else { lo&=255-b }
+        if c>=2 { hi|=b } else { hi&=255-b }
+    }
+    (lo,hi)
+}
+
+/// The Whip's and the Cap's later levels are on the board already. Lift them off it and put them back larger.
+pub fn data(mut p: pepper.sm83.Asm) {
+    let bare = pepper.knight_rooms.place(p,"ui_big")+33*256
+    let table = pepper.knight_rooms.place(p,"looks_ui_big_tbl")
+    for i in 0..12u64 {
+        let row = table+3*i
+        let at = p.rom[row].to_u64()*0x4000+p.rom[row+1].to_u64()+p.rom[row+2].to_u64()*256-0x4000
+        let px: Vec<u8> = []
+        for y in 0..SIDE { for x in 0..SIDE {
+            let k = at+(y/8*4+x/8)*16+y%8*2
+            let bit = (7-x%8).to_u8()
+            let c = (p.rom[k]>>bit & 1) | (p.rom[k+1]>>bit & 1)<<1
+            px.push(if c>=2 { c } else { 0 })
+        } }
+        let large = enlarge(px,SIDE,if i<6 { 5 } else { 7 })
+        for j in 0..16u64 { for y in 0..8u64 {
+            let k = j*16+y*2
+            let (lo,hi) = over(p,bare+k,large,j%4*8,j/4*8+y)
+            p.rom.items.set(at+k,lo)
+            p.rom.items.set(at+k+1,hi)
+        } }
+    }
+}

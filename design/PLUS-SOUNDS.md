@@ -29,7 +29,7 @@ Pass the current ROM bank in C on every call, including the existing sfx_tick. W
 |---|---|
 | 0, 1, 2 | [Combo](combos.wav) paying up to +20, up to +40, or above +40. Use the base reward before the chain multiplier. |
 | 3, 4, 5 | [Signature](signatures.wav) for Pin, Match spear, Twin needles, in weapon ID order. |
-| 6, 7, 8, 9, 10 | Scissors, Fishhook, Thorn whip, Bell hammer, Snuffer’s cap. |
+| 6, 7, 8, 9, 10 | Scissors, Fishhook, Thorn whip, Rocket hammer, Snuffer’s cap. |
 | 11 | [NEW](new.wav) on the first unlock. |
 | 12, 13, 14, 15, 16 | [WARM, LIT, BURNING, BLAZING, WICKED](style-words.wav) on crossing ×2, ×4, ×6, ×8, ×9. WICKED enables the drum part on the song’s row clock. |
 | 17 | [Room-grade stamp and coins](grade.wav), once. |

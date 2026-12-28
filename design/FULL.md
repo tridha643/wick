@@ -58,7 +58,7 @@ Ambushes wait 40 frames after the doors shut. Between waves the wait falls from 
 | Snuffer's Hall | **the dark**: a wall of smoke crosses the room behind you. Every kill pushes it back | acolyte, gunner, shield bearer | tough acolyte | running forward because you must |
 
 ## Creatures
-Capital letters in the room grids mark tough creatures. Weapons start dropping in Rootwell. Shield bearers drop Scissors, lungers drop Fishhook, spitters drop Gob and wisps drop Halo. Weapon treasure gives Long needle and Wax mines priority until found.
+Capital letters in the room grids mark tough creatures. Weapons start dropping in Rootwell. Shield bearers drop Scissors, lungers drop Fishhook, spitters drop Gob and wisps drop Halo. Weapon treasure gives Long needle and Chain spear priority until found.
 | Letter | Creature | Its one trick | Answer |
 |---|---|---|---|
 | c | crawler | walks at you, short lunge | slash it |
@@ -83,9 +83,9 @@ Health bar along the top. Every attack has a pose and a sound of its own at leas
 | Boss | Attacks | Opening | Below half | Drops |
 |---|---|---|---|---|
 | **Thorn worm** (Rootwell) | dust marks the burst, a low sweep crosses the room, thorns fall in alternating lanes | slash any coil, aim for the head for half as much again. It rests after a burst and takes double at the head after a sweep | a quicker sweep and a shorter dust warning | Thorn whip |
-| **The great bell** (Belfry) | swings twice, slams with a wave each way, calls two flies | bronze takes half damage. Hit the clapper for double when the bell tips after a slam. Cling to a wall above the wave | a third, lower pass and waves in pairs | Bell hammer |
-| **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | cut either hand or arm. Hit the stuck hand after a slam to pull the head down for double damage. Double jump clears the sweep | the water rises above the floor, leaving the ledges and high shelves dry | Drain jet |
-| **The great moth** (Mothwood) | dives; shakes dust that hangs in the air; beats its wings to push you to the thorns | hit the wings in flight, then strike for double when it lands and folds. Shots light dust that burns it | the room goes dark but for your flame and its eyes | Moth swarm |
+| **The great bell** (Belfry) | swings twice, slams with a wave each way, calls two flies | bronze takes half damage. Hit the clapper for double when the bell tips after a slam. Cling to a wall above the wave | a third, lower pass and waves in pairs | Rocket hammer |
+| **The drain** (Cistern) | one arm sweeps; the other slams; it breathes in and drags you | cut either hand or arm. Hit the stuck hand after a slam to pull the head down for double damage. Double jump clears the sweep | the water rises above the floor, leaving the ledges and high shelves dry | Fire gatling |
+| **The great moth** (Mothwood) | dives; shakes dust that hangs in the air; beats its wings to push you to the thorns | hit the wings in flight, then strike for double when it lands and folds. Shots light dust that burns it | the room goes dark but for your flame and its eyes | Moth Queen |
 | **The Snuffer** (Hall) | the cap slams down where you stood; two hands sweep and clap; throws back the arc of your equipped blade | cut the cloak for half damage, the stuck hands or fallen cap for full damage, or the bare head for double | see below | Snuffer's cap in the Crossing and the weapon pool at dawn |
 **The Snuffer has three parts.** Half health: he puts the room's lamps out one by one, each darkening part of the floor; finishers relight them. Last tenth: he snuffs you. The screen goes black, your flame is one spark, and the four Great Lamps you lit answer, one by one. You come back with full glow for the last blow. That is the ending's payoff for the whole campaign.
 
@@ -138,7 +138,7 @@ After that split, the cabinet checks the cheapest available step once. If the ba
 ## The Crossing
 Rootwell is the opening in the floor at the far left. The Mirror, the candle and the starting gifts are all to its right, so nobody crosses it by accident. The Belfry shortcut appears overhead. The passage to the middle room opens after the first death or when a shortcut opens at the far end. The last room waits for the Cistern or Mothwood shortcut. The middle room has a flat floor and a plain ceiling. After all four bosses fall, the way into Snuffer's Hall appears in the ceiling above the middle shelf.
 
-Each boss leaves a weapon in the middle room for every new candle. The Worm and Bell give the Thorn whip and Bell hammer on the lower shelves. The Drain and Moth give the Drain jet and Moth swarm on the upper shelf. After the first win the Snuffer's cap waits on the floor past the cabinet. Stand by one and press Up to swap for free. Each starts at level I without tempers. The weapon you put down waits there even after Continue.
+Each boss leaves a weapon in the middle room for every new candle. The Worm and Bell give the Thorn whip and Rocket hammer on the lower shelves. The Drain and Moth give the Fire gatling and Moth Queen on the upper shelf. After the first win the Snuffer's cap waits on the floor past the cabinet. Stand by one and press Up to swap for free. Each starts at level I without tempers. The weapon you put down waits there even after Continue.
 
 Every way out starts with full glow. The Belfry and Cistern gates give Hot Roll. Mothwood gives Thick Skin and the Hall both. A gate also brings the weapons in hand up to what the way there would have made them: II in the Belfry and Cistern, IV in Mothwood, V in the Hall. Keep the oil and weapons chosen in the Crossing. A duplicate oil becomes a different one. The gifts appear beside the candle with the oil sound. Shortcuts give no wax or points.
 
@@ -237,15 +237,15 @@ Choose either hand. Its **+** card replaces the second temper. The cabinet still
 | Weapon | Card line | What changes |
 |---|---|---|
 | Pin | LAST CUT FLIES | The last cut sends a crescent on through the row. |
-| Bell hammer | SLAM BOTH WAYS | Each grounded slam sends a crest along the floor on both sides. |
-| Spark | JUMPS TO ONE MORE | The bolt turns from its first target toward a second creature nearby. |
-| Wax mines | BURSTS INTO THREE | Three lumps fly left, up and right to catch creatures beyond the blast. |
+| Rocket hammer | SLAM BOTH WAYS | Each grounded slam sends a crest along the floor on both sides. |
+| Lightning fork | JUMPS TO ONE MORE | The bolt turns from its first target toward a second creature nearby. |
+| Chain spear | HOOK A SECOND ROW | A second head flies along the row below, if someone is there, or the one above. |
 | Scatter | BANK OFF WALLS | Each pellet ricochets once off stone. |
 | Gob | LEAVE A HOT POOL | After the splash, a pool burns newcomers. Each new pool replaces the last. |
 | Long needle | FIRE AGAIN TO REEL | The needle sticks in stone. Shoot again to send it back into the first creature it meets. |
 | Halo | TWO RINGS | One ring orbits close while the other sweeps out and back. |
-| Drain jet | FORK THE STREAM | A second stream shoots diagonally up above the first. |
-| Moth swarm | RELEASE TO DIVE | Four moths whirl around you. Release fire to send them diving together. |
+| Fire gatling | FORK THE STREAM | A second stream shoots diagonally up above the first. |
+| Moth Queen | RELEASE TO DIVE | Four moths whirl around you. Release fire to send them diving together. |
 | Twin needles | STITCH BOTH SIDES | Each stab also sews a creature behind you into the final pull. |
 | Match spear | PLANT A FUSE | Each thrust leaves a burning match. The third lights them all. |
 | Scissors | CUT ON THE RETURN | The blades fly open past the target and snip shut on the way back. |

@@ -78,19 +78,19 @@ No two weapons may play alike. If a player wouldn't change how they move, cut it
 | Fishhook | drags light creatures to you, stuns heavy ones | tough crawler |
 | Thorn whip | long sweeping reach, weak up close | Rootwell boss |
 | Wax fists | two quick hooks, then a huge punch whose ring sends a crowd flying | tough hopper, treasure rooms |
-| Bell hammer | slow and huge; hitting the ground shakes everything near it | Belfry boss |
+| Rocket hammer | slow and huge, driven by its own jets; hitting the ground shakes everything near it | Belfry boss |
 | Snuffer's cap | kills any weak creature outright, but you can't heal | the Snuffer |
 
 | Ember | Plays like | From |
 |---|---|---|
-| Spark | steady straight shots | start |
+| Lightning fork | steady bolts that jump between bodies | start |
 | Scatter | wide, short blast that shoves | tough acolyte, ringer |
 | Gob | lobbed arc that splashes; good over walls | spitter |
 | Long needle | slow, one shot pierces everything | treasure rooms |
-| Wax mines | lob a sticky mine, bat it with a slash or set off a chain | treasure rooms |
-| Halo | a ring around you that also swats enemy shots | wisp |
-| Drain jet | a stream that pushes creatures into hazards | Cistern boss |
-| Moth swarm | open a lantern and let three moths hunt or circle you | Mothwood boss |
+| Chain spear | hooks a light creature and reels it in, dazed | treasure rooms |
+| Halo | a saw that sticks in, burns and comes back; it also swats enemy shots | wisp |
+| Fire gatling | a stream of rounds that pushes creatures into hazards and sets the floor alight | Cistern boss |
+| Moth Queen | a winged crossbow whose fire moths hunt, latch and burst | Mothwood boss |
 
 Tough creatures always drop their weapon the first time and sometimes after. The first four bosses drop theirs on every victory unless you already hold it. The drop waits in the arena until taken, even after leaving the room or continuing. Each lit Great Lamp also gives the weapon to every future candle in the Crossing, even if you left the drop. The first win gives the Snuffer's cap there too. All five still join the pool. An ambush ends with a choice of one of two.
 Feel comes from freeze frames, sparks, sound and one held frame on heavy swings, so every weapon needs its own hit-stop, arc and sound.
