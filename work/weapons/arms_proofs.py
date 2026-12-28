@@ -34,6 +34,10 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
  g.w('inv',100);g.w('pin_flash',0);g.step(2)
  return x
 def bench(i,d=0,targets=1):
+ # What the Match does hangs on where it takes him, so on the thumb: from the fastest there is to an easy one.
+ if i==2:return sum(mash(i,d,targets,every) for every in range(4,10))/6
+ return mash(i,d,targets,2)
+def mash(i,d,targets,every):
  g=equip(i,d)
  xs=[practice(g,i,d)]
  # The Scatter's blast is short, one throw of the Chain spear hooks what stands close, and the Queen's moths also hunt behind him.
@@ -48,17 +52,21 @@ def bench(i,d=0,targets=1):
    at=0xC400+16*j+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
  register(g,BANK['camera'],SYM['camera'],count,None)
  for f in range(600):
-  for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
+  # The Match spear takes him along, so with it he's free, and turns round when nobody is left in front of him.
+  for n,v in [('px',72)]*(i!=2)+[('push',0),('inv',100),('glow',9)]:g.w(n,v)
+  turn=[]
+  if i==2 and not g.r('sp_state'):
+   way=-1 if g.r('dir') else 1
+   if all((x-g.r('px'))*way<=0 for x in xs):turn=['right' if way<0 else 'left']
   for j,x in enumerate(xs):
    for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(j,n,v)
    if len(xs)>1:g.a(j,'open',120)
   if i in BLADES:
-   g.hold('a') if not f%2 else g.hold()
+   g.hold('a',*turn) if f%every<min(2,every-1) else g.hold(*turn)
   else:g.hold('b')
   g.step()
  g.p.stop(False)
  return lost[0]/Q/10
-
 def dash_bench(i,d):
  # As in bench(), hit a replenished brute 24 pixels away for 600 LCD frames.
  # Reverse as soon as the move allows. Reset spacing only between passes,
@@ -127,7 +135,7 @@ def rule(i,d,yes):
  g.a(0,'x',x);g.a(0,'open',100 if i!=6 or yes else 0);g.a(0,'dir',1-d)
  if i==0:g.w('after_roll',15 if yes else 0)
  if i==1:g.w('streak',8 if yes else 0)
- if i==2:g.w('cut_next',2 if yes else 1);g.w('chain_wait',30)
+ if i==2:g.w('cut_next',1 if yes else 0);g.w('chain_wait',30)
  if i==3:g.a(0,'dir',d if yes else 1-d)
  if i==7:g.a(0,'hits',119 if yes else 120)
  if i==8:g.q.append((0xdc0f,55 if yes else 0))
@@ -189,6 +197,7 @@ def pixels(i,d):
  g.p.hook_deregister(0,SYM['after_vblank'])
  def check(_):
   g.flush()
+  if i==2:g.w('words',1)    # words on the screen put the Match spear in sprites; the background has it otherwise
   if not g.r('hit_on') or not g.r('cut'):return
   pts=[]
   for j in range(0,g.r('oam_i'),4):
@@ -215,7 +224,7 @@ def pixels(i,d):
  g.w('py',49);g.w('vy',0);g.step(2);g.press('down','b',n=2);g.step(18)
  check_hooks()
  # The needles' third and fourth stab have rows of their own.
- eq(seen,{i*5+j for j in ([0,2,3,4] if i==4 else range(5))}|({40,41} if i==1 else set()),f'poses {i}/{d}')
+ eq(seen,{i*5+j for j in ([0,2,3,4] if i==4 else range(5))}-({11} if i==2 else set())|({40,41} if i==1 else set()),f'poses {i}/{d}')
 def palette(g,i,d,ready):
  # Read the palette in actual handheld OAM on both halves of the pulse.
  colours=set();pilots={}

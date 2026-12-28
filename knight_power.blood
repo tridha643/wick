@@ -2528,7 +2528,7 @@ priv fn keen(mut p: pepper.sm83.Asm) {
     p.when_else(.Z,{ p => p.load("ember") },{ p => p.load("blade") })
     for row in [
         (pepper.knight_weapons.PIN,"pw_roll_grace",1u8),
-        (pepper.knight_weapons.MATCH,"cut_step",1),
+        (pepper.knight_weapons.MATCH,"cut_step",0),
         (pepper.knight_weapons.HOOK,"m_knock",1),
         (pepper.knight_weapons.HAMMER,"m_rest",1),
         (pepper.knight_weapons.HALO_EMBER,"pw_swat",1),

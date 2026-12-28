@@ -89,7 +89,7 @@ pub fn draw(mut p: pepper.sm83.Asm) {
 pub fn data(mut p: pepper.sm83.Asm) {
     // Between the needles' thread count and the first forge variables, outside the save.
     let at = 0xC0EDu64
-    for name in "smith_w smith_h fuse_one fuse_one_y fuse_two fuse_two_y smith_keep".split(" ") {
+    for name in "smith_w smith_h fuse_one fuse_one_y smith_keep".split(" ") {
         p.place(name,at)
         at += 1
     }
@@ -180,11 +180,6 @@ pub fn data(mut p: pepper.sm83.Asm) {
             cp 132
             ret nz
             ld hl,fuse_one
-            ld a,[cut_step]
-            or a
-            jp z,.leave
-            ld hl,fuse_two
-        .leave:
             ld a,[forge_east]
             ld [hl+],a
             ld a,[forge_y]
@@ -196,15 +191,10 @@ pub fn data(mut p: pepper.sm83.Asm) {
             jp nc,smith_clear
             or 128
             ld [forge_age],a
-            ld hl,fuse_two
-            ld a,[hl]
-            or a
-            jp nz,.lit
             ld hl,fuse_one
             ld a,[hl]
             or a
             jp z,.lost
-        .lit:
             ld [forge_east],a
             inc hl
             ld a,[hl]
@@ -225,7 +215,6 @@ pub fn data(mut p: pepper.sm83.Asm) {
             ret
         smith_clear:
             clr fuse_one
-            ld [fuse_two],a
             ret
 
         ; Five bytes per frame: picture, signed distance, height, half-width and half-height.
@@ -307,24 +296,16 @@ pub fn data(mut p: pepper.sm83.Asm) {
             ld [forge_age],a
             ret
 
-        ; The matches stay where the point left them, even if the next thrust faces the other way.
+        ; The match stays where the point left it, even if he throws the other way.
         smith_flames:
             ld a,[blade]
             cp 2
             ret nz
             ld a,[fuse_one]
             or a
-            jp z,.second
-            ld b,a
-            ld a,[fuse_one_y]
-            call smith_flame
-        .second:
-            ld a,[fuse_two]
-            or a
             ret z
             ld b,a
-            ld a,[fuse_two_y]
-        smith_flame:
+            ld a,[fuse_one_y]
             sub 8
             ld c,a
             ld a,b
@@ -381,39 +362,6 @@ pub fn data(mut p: pepper.sm83.Asm) {
             ld a,[blade]
             cp 5
             call z,smith_root
-            call picture_from
-            ld [smith_keep],a
-            ld a,[blade]
-            cp 2
-            ret nz
-            ld a,[heavy]
-            or a
-            ret z
-            ld a,[fuse_one]
-            or a
-            ret z
-            ld b,a
-            ld a,[forge_east]
-            sub b
-            add 14
-            cp 29
-            ret c
-            ; Both matches light at once. Use the same six tiles again without a second transfer.
-            push hl
-            ld a,[fuse_one_y]
-            sub 10
-            ld c,a
-            call to_screen
-            pop hl
-            ld a,b
-            add 8
-            ld [p_x],a
-            ld a,c
-            add 16
-            ld [p_y],a
-            ld de,65512
-            add hl,de
-            ld b,6
             call picture_from
             ld [smith_keep],a
             ret

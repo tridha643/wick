@@ -37,23 +37,23 @@ Hits per attempt count damaging events across wins and losses, before healing. R
 
 ## Campaigns
 
-Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `607f6466d39c5e2caef971b1ba25025310c6819a4d33349864994ea7308fa7ca`.
+Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `fb1e3dc144919c33a1a22a6fe648cbd80657a892a67431dc27373bf1dc8c2380`.
 
 | Tape | Blade | Night | Wait | Seed | Tries | Frames to Crossing |
 | --- | --- | --- | ---: | --- | ---: | ---: |
-| pin | Pin alone | Normal | 100 | 85cd | 3 | 61,967 |
-| whip | Thorn whip | Normal | 171 | d4cd | 11 | 55,742 |
-| hammer | Rocket hammer | Normal | 156 | 83cd | 12 | 60,575 |
-| night1 | Pin alone | Colder 1 | 192 | d4cd | 1 | 68,135 |
-| forge | Pin + Wave | Normal | 157 | d4cd | 6 | 59,654 |
+| pin | Pin alone | Normal | 90 | 84cd | 1 | 57,659 |
+| whip | Thorn whip | Normal | 156 | 83cd | 8 | 57,329 |
+| hammer | Rocket hammer | Normal | 121 | 87cd | 5 | 59,531 |
+| night1 | Pin alone | Colder 1 | 217 | 37cd | 6 | 71,979 |
+| forge | Pin + Wave | Normal | 142 | 84cd | 3 | 57,327 |
 
-All five were recorded from scratch after the goods in eight rooms moved, on a build that differs from this one only in how the hammer's fire and the Snuffer's lamps are drawn. All five replay on this one. Lost tries ended in rooms 19, 20, 26, 37, 42, 45, 54, 75, 77, 79 and 80, or picked up another weapon.
+All five were recorded from scratch after normal enemies lost some health and the Match spear got its new moves, on a build that differs from this one only in whose turn it is to be drawn first beside the Dawn bow. All five replay on this one. Lost tries ended in rooms 28, 42, 46, 62, 63, 75, 77 and 80, missed a landing, or picked up another weapon.
 
-All five wins took 60 visits with zero deaths, including two fights with the Shade. On the pin tape, the Pin made 1,878 swings and triggered 39 automatic finishers. The whip and hammer made 994 and 578 swings. A on the first Crossing map selected night 1 before any win. After victory, a cold Continue let A cycle from 1 to 2, Normal and back to 1. Wave was cast 30 times against the Snuffer.
+All five wins took 60 visits with zero deaths, including two fights with the Shade. On the pin tape, the Pin made 1,752 swings and triggered 43 automatic finishers. The whip and hammer made 1,016 and 607 swings. A on the first Crossing map selected night 1 before any win. After victory, a cold Continue let A cycle from 1 to 2, Normal and back to 1. Wave was cast 31 times against the Snuffer.
 
 ## Checks
 
-The five replays covered 306,073 frames without a soft lock or missed combat update. No creature, boss part, hero or held weapon disappeared for more than two successive pictures in a fight, and no goods in any room, apart from the exceptions below. Points 2, 3, 5, 6 and 7 and the weapon checks were rerun on this build. The separate save fixture in point 4 is from 784ea7e.
+The five replays covered 303,825 frames without a soft lock or missed combat update. No creature, boss part, hero or held weapon disappeared for more than two successive pictures in a fight, and no goods in any room, apart from the exceptions below. Points 2, 3, 5, 6 and 7 and the weapon checks were rerun on this build. The separate save fixture in point 4 is from 784ea7e.
 
 | Point | Evidence |
 | --- | --- |
@@ -69,6 +69,7 @@ Accepted exceptions
 - Lamp saves took one extra LCD frame and the Moth’s death took one or two. Neither interrupted a fight.
 - The fire of the Rocket hammer gives way to goods, creatures and bosses on purpose. It was gone for 26 pictures at the longest.
 - Beside the Snuffer the hammer needs more sprites than the console has. No part of him is gone for more than two pictures, but they shimmer.
+- One part of the Thorn worm can be gone for three pictures while the worm is dying. The fight is over by then.
 - In the Shade's hall a cold Continue clears the last room's other exits and signs. The hall has one way on and doesn't use them.
 
 Repeated pictures during post-kill slow motion count once. A sprite with one or two columns on the screen doesn't count. Hit stop counts every frame.

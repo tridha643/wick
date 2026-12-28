@@ -4,6 +4,7 @@ import sys
 from multiprocessing import Pool
 from arms import BLADES, CRAWLER, FISTS, GREAT_HALL, WEAPON, arena
 
+RUSH = 5
 GUNS = [int(n) for n in sys.argv[1:]] or [*range(8, 17)]
 
 
@@ -90,6 +91,10 @@ def blade(pair):
         g.step()
         touched |= clean != painted(g)
     g.hold()
+    # On his way to the Match spear he'd fly past the new blade.
+    g.step(2)
+    while g.r('sp_state') == RUSH:
+        g.step()
     for i in range(3):
         g.a(i, 'hits', 0)
         g.a(i, 'state', 0)

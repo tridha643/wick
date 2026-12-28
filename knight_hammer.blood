@@ -260,12 +260,15 @@ pub fn twin(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => pepper.knight.call_far(mut p,"rocket_twin") }
 }
 
-/// NZ asks `arm_yields` what goes behind the others. A blow or a shot has set it already, and the hammer always asks.
+/// NZ asks `arm_yields` what goes behind the others. A blow or a shot has set it already, and the hammer and the Match spear
+/// always ask, as they're long even at rest.
 pub fn yields(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.load("blade")
+        // The spear is 2 and the hammer 6.
+        p.op([0xF6, 4])
         p.xor(HAMMER)
-        // 255 for the hammer and 0 for the rest.
+        // 255 for those two and 0 for the rest.
         p.op([0xD6, 1, 0x9F])
     }
 }

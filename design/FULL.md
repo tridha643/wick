@@ -221,7 +221,7 @@ In the second distinct area, the first kill in each room drops White heat until 
 | Creature health | x1 | x2 | x2.25 | x3 | x4 |
 | Weapons found | I | III | III | V | VI |
 
-Before the area multiplier, crawlers, hoppers and chargers have 10 hits, divers and lungers 8, acolytes and gunners 6 and other ordinary creatures 7. Your smoke has 12. The needle fly has 21, the brute and tough hoppers and chargers 30, ringers and tough shield bearers 24, tough droppers 18 and tough acolytes 15.
+Before the area multiplier, crawlers, hoppers and chargers have 9 hits, divers and lungers 7, acolytes and gunners 5 and other ordinary creatures 6. Your smoke has 10. The needle fly has 18, the brute and tough hoppers and chargers 25, ringers and tough shield bearers 20, tough droppers 15 and tough acolytes 13.
 
 Each Colder night adds three quarters of a Rootwell creature's health, up to 255 quarters. Tough creatures also shrug off one eighth of a blow per night, rounded down each time. Finds go up by one, one and two levels.
 
@@ -255,7 +255,7 @@ Choose either hand. Its **+** card replaces the second temper. The cabinet still
 | Fire gatling | FORK THE STREAM | A second stream shoots diagonally up above the first. |
 | Moth Queen | RELEASE TO DIVE | Four moths whirl around you. Release fire to send them diving together. |
 | Twin needles | STITCH BOTH SIDES | Each stab also sews a creature behind you into the final pull. |
-| Match spear | PLANT A FUSE | Each thrust leaves a burning match. The third lights them all. |
+| Match spear | PLANT A FUSE | The poke leaves a burning match. The throw lights it. |
 | Scissors | CUT ON THE RETURN | The blades fly open past the target and snip shut on the way back. |
 | Fishhook | REEL IN A PAIR | A second hook catches the next creature in line. |
 | Thorn whip | THORNS GROW UP | A thicket springs straight up from the tip. |

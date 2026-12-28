@@ -62,7 +62,7 @@ Shown as a bigger stamp in the weapon's colour. It ends in a special hit that co
 |---|---|---|
 | Pin | roll, slash, slash, slash | the last slash crosses through everything in reach |
 | Twin needles | 5 stabs, up slash | a spinning burst all round |
-| Match spear | thrust, thrust, roll, thrust | a line of fire along the floor |
+| Match spear | poke, throw, roll, poke or fly | a line of fire along the floor |
 | Scissors | roll through, slash, slash | snips: weak ones die |
 | Fishhook | hook, up slash, shoot | the catch bursts over the rest |
 | Thorn whip | slash, up slash, down slash | thorns stay on the floor for 2 seconds |

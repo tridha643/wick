@@ -75,8 +75,8 @@ def chain():
     g,l=dash(2,2,then=lambda f:['a'] if f>14 and f%2 else [],n=90); s=[]
     for a,b in zip(l,l[1:]):
         if b['cut']==1 and a['cut']!=1: s.append((b['arm_arc'],b['heavy']))
-    assert [q[0] for q in s[:3]]==[130,33,36] and [q[1] for q in s[:3]]==[0,0,1],s
-    print('   lunge, thrust, ignite')
+    assert s[:2]==[(130,0),(36,1)],s
+    print('   lunge, throw')
 
 @proof
 def trail():

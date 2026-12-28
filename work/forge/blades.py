@@ -29,7 +29,7 @@ def ready(g, w):
 
 
 def swing(g, w, f, d):
-    keys = ["a"] if f == 0 or (w == 2 and f in range(12, 44, 2)) or (w == 4 and f == 25) else []
+    keys = ["a"] if f == 0 or (w == 2 and f == 12) or (w == 4 and f == 25) else []
     if w == 2 and 11 <= f <= 19:
         keys.append("right" if d else "left")
     g.hold(*keys)
@@ -121,7 +121,7 @@ def cancel(w, d):
             break
     assert g.r("forge_age") & 128
     g.press("down", "b", n=3)
-    assert g.r("roll_time") and not any(g.r(k) for k in ("forge_age", "fuse_one", "fuse_two")), (w, d)
+    assert g.r("roll_time") and not any(g.r(k) for k in ("forge_age", "fuse_one")), (w, d)
     g.step(45)
     g.w("layout", 0)
     g.clear()
@@ -197,7 +197,7 @@ def door():
         g.w(key, value)
     g.step(4)
     for f in range(44):
-        if f in (0, 14):
+        if f == 14:
             g.hold("b")
         elif f >= 17 and g.r("room") == gate:
             g.hold("left")
@@ -205,16 +205,16 @@ def door():
             g.hold()
         g.step()
         if f == 30:
-            assert g.r("fuse_one") and g.r("fuse_two")
+            assert g.r("fuse_one")
     assert g.r("room") == poolview.number("fallen log")
     target, = g.find(K["spitter"])
     hp = g.a(target, "hits")
     g.press("b")
     g.step(7)
     assert g.r("heavy") and g.a(target, "hits") == hp
-    assert not g.r("fuse_one") and not g.r("fuse_two")
+    assert not g.r("fuse_one")
     g.p.stop(False)
-    print("PASS the chain crosses the door without its fuses")
+    print("PASS the chain crosses the door without its fuse")
 
 
 def picture(g, w):

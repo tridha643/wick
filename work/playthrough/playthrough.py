@@ -338,6 +338,8 @@ class Player(Route):
                 break
             self.play('ra6 r7')
         self.fight()
+        if r('room') != 96:  # chased somebody back out through the open door
+            raise RouteMiss(('great hall', self.state()))
         _, lamp, height, *_ = self.actors(klib.GREAT)[0]
         self.land(5, 9, attack=False)
         self.land(3, 7, attack=False)

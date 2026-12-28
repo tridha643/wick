@@ -184,6 +184,8 @@ class Watch:
         # A leaving room's goods are still on screen after its slots are emptied.
         if isinstance(i, int) and not r("boss_phase") and not self.g.p.memory[0xC400 + 16 * i]:
             return "ware of the room he left"
+        if isinstance(i, tuple) and r("boss_phase") == 3:
+            return "part of a dying boss"
 
     def picture(self):
         g = self.g

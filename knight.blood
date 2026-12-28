@@ -18,7 +18,7 @@ namespace pepper.knight
 
 const RUN_START: u8 = 8
 const RUN_GAIN: u8 = 3
-const RUN_TOP: u8 = 21
+pub const RUN_TOP: u8 = 21
 const RUN_BRAKE: u8 = 9
 /// What each weapon weighs. One with `GROWS` is a pound heavier at II, IV and VI; the rest never change.
 const GROWS: u8 = 0x80
@@ -70,7 +70,7 @@ const POGO: u8 = 0xCE
 
 /// Frames a press of the slash button is kept, by blade: the slow ones remember longer. A swing this long after the last
 /// still belongs to its chain.
-const CUT_BUFFER: [u8; 18] = [8, 6, 6, 6, 6, 6, 10, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10]
+const CUT_BUFFER: [u8; 18] = [8, 6, 10, 6, 6, 6, 10, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10]
 const CHAIN_WAIT: u8 = 30
 const CLASH_STOP: u8 = 7
 const FLASH: u8 = 8
@@ -357,10 +357,10 @@ pub struct Creature {
 pub fn creatures() -> Vec<Creature> {
     let all = [
         Creature { letter: ' ', name: "nothing" },
-        Creature { letter: 'c', name: "crawler", hits: 10, wax: 2, think: "think_creeper", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
-        Creature { letter: 'f', name: "fly", hits: 7, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
-        Creature { letter: 'C', name: "brute", hits: 30, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
-        Creature { letter: 'F', name: "needle fly", hits: 21, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
+        Creature { letter: 'c', name: "crawler", hits: 9, wax: 2, think: "think_creeper", art: 'c', body: Body { x: 1, w: 14, y: 5, h: 10 }, traits: HURTS | SOFT | FALLS | ALIVE },
+        Creature { letter: 'f', name: "fly", hits: 6, wax: 1, think: "think_fly", art: 'f', body: Body { x: 2, w: 12, y: 3, h: 9 }, traits: HURTS | SOFT | ALIVE },
+        Creature { letter: 'C', name: "brute", hits: 25, wax: 6, think: "think_brute", art: 'C', colour: GRAND, body: Body { x: 0, w: 16, y: 0xFA, h: 21 }, pace: 3, traits: HURTS | SOFT | FALLS | ALIVE | HEAVY, drops: "Match spear" },
+        Creature { letter: 'F', name: "needle fly", hits: 18, wax: 4, think: "think_needle_fly", art: 'F', colour: GRAND, body: Body { x: 2, w: 12, y: 0xFA, h: 18 }, traits: HURTS | SOFT | ALIVE, drops: "Twin needles" },
     ]
     // The opening's brute never drops loot. Give the hook to the Cistern's lunger.
     for row in pepper.knight_beasts.creatures() {
@@ -377,7 +377,7 @@ pub fn creatures() -> Vec<Creature> {
         all.push(move c)
     }
     for c in [
-        Creature { letter: ' ', name: "smoke", hits: 12, think: "think_smoke", look: "look_smoke", dies: "die_smoke", body: Body { x: 2, w: 12, y: 2, h: 12 }, traits: HURTS | SOFT | ALIVE },
+        Creature { letter: ' ', name: "smoke", hits: 10, think: "think_smoke", look: "look_smoke", dies: "die_smoke", body: Body { x: 2, w: 12, y: 2, h: 12 }, traits: HURTS | SOFT | ALIVE },
         Creature { letter: ' ', name: "weapon", think: "think_weapon", look: "look_weapon", traits: FALLS },
         // Where a reward stands, and one that isn't a weapon.
         Creature { letter: '*', name: "stand" },
@@ -5185,6 +5185,15 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
             p.load_at("run_exits", side.2.to_u64() - 1)
             p.cp(pepper.knight_rooms.NO_ROOM)
             p.jump_if(.Z, "bonk")
+            // A stroke or a flight to his spear doesn't carry him out of the room, unless he's steering that way.
+            p.load("keys")
+            p.and(if name == "right" { KEY_RIGHT } else { KEY_LEFT })
+            p.when(.Z) { p =>
+                p.load("cut")
+                p.hl("sp_state")
+                p.op([0xB6])
+                p.jump_if(.NZ, "bonk")
+            }
             p.set("leave", side.2)
             p.ret()
         }
@@ -5775,6 +5784,15 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
 
     // A frame of the dash. It's the short one until he has held on for long enough, and letting go ends the rest at once.
     p.label("dashing")
+    // On his way to the spear he threw, nothing slows him, and it says when he's there.
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p =>
+        p.load("sp_state")
+        p.cp(pepper.knight_spear.RUSH)
+        p.a(pepper.knight_spear.RUSH_SPEED)
+        p.jump_if(.Z, "walk_steps")
+    }
     p.set("dash_out", DASH_OUT)
     p.load("dir")
     p.op([0x3C, 0x47])
@@ -9993,6 +10011,9 @@ priv fn emit_backgrounds(mut p: pepper.sm83.Asm, papers: pepper.sm83.Asm, bosses
 
 // ---- waves ----
 
+/// From this line on it's too late to see whether a wave is over, or the picture would come a frame late.
+const WAVES_BY: u8 = 84
+
 priv fn emit_waves(mut p: pepper.sm83.Asm) {
     p.label("waves_update")
     p.tick_down("kill_wait")
@@ -10016,6 +10037,9 @@ priv fn emit_waves(mut p: pepper.sm83.Asm) {
         call_far(mut p, "boss_begin")
         p.ret()
     }
+    // Whether everybody's dead can wait for a frame with time to spare.
+    pepper.knight_shots.late(mut p, WAVES_BY)
+    p.ret_if(.C)
     p.load("waves")
     p.test_a()
     p.when(.Z) { p =>
@@ -12365,11 +12389,8 @@ priv fn draw_on(mut p: pepper.sm83.Asm) {
 pub fn goods_turn(mut p: pepper.sm83.Asm) {
     let next = p.fresh()
     p.label("goods_turn")
-    // 255 there means no second creature was drawn.
-    p.load("drawn_2")
-    p.op([0x2F])
-    p.hl("boss_phase")
-    p.op([0xB6])
+    p.load("boss_phase")
+    p.test_a()
     p.ret_if(.NZ)
     p.set("rows", ACTOR_SLOTS)
     p.label(next)
@@ -12741,7 +12762,6 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.label("draw_second")
     p.assign("drawn_2", "draw_i")
     p.call("draw_on")
-    p.load("draw_i")
     p.store("draw_first")
     p.call("bow_turns")
     p.label("draw_others")
@@ -12763,7 +12783,10 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     }
     draw_on(mut p)
     p.jump_if(.NZ, "draw_others_loop")
-    call_far(mut p, "goods_turn")
+    // 255 there means no second creature was drawn.
+    p.load("drawn_2")
+    p.op([0x3C])
+    p.when(.Z) { p => call_far(mut p, "goods_turn") }
     p.load("arm_count")
     p.cp(3)
     // A second blade takes as many places as another creature.

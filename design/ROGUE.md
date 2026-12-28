@@ -73,7 +73,7 @@ No two weapons may play alike. If a player wouldn't change how they move, cut it
 |---|---|---|
 | Pin | balanced three-slash chain, finisher knocks a group back | start |
 | Twin needles | very fast, tiny reach, five stabs for 1 | tough fly |
-| Match spear | long thrust through a line; third thrust sets them alight | tough charger |
+| Match spear | long poke through a line; the throw sets them alight, and a tap flies him to it | tough charger |
 | Scissors | weak from the front, triple from behind | shield bearer |
 | Fishhook | drags light creatures to you, stuns heavy ones | tough crawler |
 | Thorn whip | long sweeping reach, weak up close | Rootwell boss |

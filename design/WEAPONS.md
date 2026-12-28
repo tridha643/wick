@@ -11,7 +11,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 |---|---|---|
 | Pin | RIGHT AFTER A ROLL | critical within half a second of a roll; teaches rolling from the first run |
 | Twin needles | 8 HITS IN A ROW | after 8 hits without being hurt, every stab is critical until you are |
-| Match spear | 3RD THRUST IGNITES | the third thrust is critical and goes off: a blast at the tip, fire along the floor, and burning creatures that light the ones beside them. The blade for crowds |
+| Match spear | TAP TO FLY TO IT | poke, throw, fly: three quick taps in about half a second. The throw is critical, goes through everyone, lights them and sticks. A tap while it is away takes him to it, through them again, untouchable, and it goes off in his hand. When the throw went through two or more, the flight and the blast hit harder. Its head opens into a dragon's while it strikes. Without that tap it comes back by itself. The blade for crowds |
 | Scissors | STAB THEM BEHIND | critical from behind |
 | Fishhook | HOOK, THEN HIT | critical on a creature you just dragged in |
 | Thorn whip | HIT WITH THE TIP | critical in the last third of its reach |

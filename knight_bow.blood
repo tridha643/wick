@@ -3037,28 +3037,27 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             pop hl
             ret
 
-        ; Whether the creature in slot `draw_i` takes a turn at being drawn first. With the bow only those beside him do: the
+        ; Whether the creature HL points at takes a turn at being drawn first. With the bow only those beside him do: the
         ; rest aren't on his lines. Carry when it does, as it always does with another gun.
         bow_beside:
             ld a,[ember]
             cp $BOW
             scf
             ret nz
-            ld a,[draw_i]
-            add 2
-            ld l,a
-            ld h,0xC4
+            inc l
+            inc l
             ld a,[py]
             ld b,a
             ld a,[hl]
             sub b
             add $LEVEL
             cp ${LEVEL * 3}
-            ld a,[draw_i]
-            ld l,a
+            dec l
+            dec l
             ret
 
-        ; After two have had their turn. In a dash he is so wide himself that one at a time has to do.
+        ; After two have had their turn. In a dash he is so wide himself that one at a time has to do, but not as he strikes or
+        ; flies to his spear.
         ; The Halo's saw goes behind those two and in front of the rest, or it would hide them both.
         bow_turns:
             ld a,[ember]
@@ -3069,6 +3068,10 @@ pub fn fight(mut p: pepper.sm83.Asm) {
             ld a,[dash_time]
             or a
             ret z
+            ld a,[cut]
+            ld hl,sp_state
+            or [hl]
+            ret nz
             ld a,[drawn_1]
             sub $NOT_FIVE
             jp nc,.on

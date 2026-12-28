@@ -45,9 +45,14 @@ def all_seven_levels_distinct():
     print('   all 7 held levels have distinct OAM art & palettes')
 
 
+def ready_to_throw(g):
+    """The next tap is the throw."""
+    g.w('cut_next', 1); g.w('chain_wait', 30); g.step()
+
+
 @proof
-def poke_poke_throw_catch():
-    """Taps 1 & 2 pierce without dragging; Tap 3 throws, lights, sticks/turns, returns through enemies, and pops on catch."""
+def poke_throw_fly():
+    """Three quick taps: a poke, a throw that sticks, and he flies to it. The one tap every six frames is what a fast thumb does."""
     for d in (0, 1):
         s = 1 - 2 * d
         g = equip_spear(3, d)
@@ -59,36 +64,71 @@ def poke_poke_throw_catch():
             g.put(j, BRUTE, xx, 176, 240, 1 - d)
             g.a(j, 'open', 200)
         g.w('inv', 200); g.step(2)
-
-        # Tap 1: poke pierces first two without moving/dragging them!
-        before = [g.a(j, 'hits') for j in range(3)]
-        g.press('a', n=2); g.step(9)
-        after1 = [g.a(j, 'hits') for j in range(3)]
-        assert after1[0] < before[0] and after1[1] < before[1], (d, before, after1)
-        assert [g.a(j, 'x') for j in range(3)] == xs, (d, 'moved enemies!', xs, [g.a(j, 'x') for j in range(3)])
-
-        # Tap 2: second poke
-        g.press('a', n=2); g.step(9)
-        after2 = [g.a(j, 'hits') for j in range(3)]
-        assert after2[0] < after1[0] and after2[1] < after1[1], (d, after1, after2)
-
-        # Tap 3: THROW! Watch states 1 -> 2 -> 3 -> 0 (catch) and verify enemy 2 (64px away!) gets hit out, back, and popped!
-        states = []
-        hits_e2 = []
-        g.press('a', n=2)
-        for _ in range(36):
+        states, hits, there = [], [], None
+        for f in range(48):
             for j in range(3):
-                assert g.a(j, 'knock') == 0, (d, 'throw knocked/dragged enemy!', j, g.a(j, 'knock'))
+                assert g.a(j, 'knock') == 0, (d, 'dragged an enemy', j)
                 g.a(j, 'open', 200)
-            g.step()
-            states.append(g.r('sp_state'))
-            hits_e2.append(g.a(2, 'hits'))
-        assert 1 in states and 2 in states and 3 in states and states[-1] == 0, (d, states)
-        # Enemy 2 took outbound + return + catch pop damage!
-        dmg2 = after2[2] - hits_e2[-1]
-        assert dmg2 >= 2 * g.r('w_damage'), (d, dmg2, g.r('w_damage'), hits_e2)
-        assert [g.a(j, 'x') for j in range(3)] == xs, (d, 'throw moved enemies!', xs, [g.a(j, 'x') for j in range(3)])
-    print('   poke, poke, throw, return, catch pop verified both directions without dragging')
+            g.hold(*(['a'] if f % 6 < 2 and f < 18 else [])); g.step()
+            states.append(g.r('sp_state')); hits.append([g.a(j, 'hits') for j in range(3)])
+            if there is None and 5 in states and states[-1] == 0: there = f
+        order = [s for i, s in enumerate(states) if i == 0 or s != states[i - 1]]
+        assert order == [0, 1, 2, 5, 0], (d, order)
+        assert there is not None and there <= 36, (d, 'three taps must be over in 36 frames', there)
+        assert (g.r('px') - xs[2]) * s >= -16, (d, 'he should come out past the crowd', g.r('px'), xs)
+        # The farthest took the throw, his way through it and the pop.
+        assert 240 - hits[-1][2] >= 2 * g.r('w_damage'), (d, hits[-1])
+        assert all(h < 240 for h in hits[-1]), (d, hits[-1])
+        assert [g.a(j, 'x') for j in range(3)] == xs, (d, 'moved enemies', xs, [g.a(j, 'x') for j in range(3)])
+    print('   poke, throw and flight done in 36 frames both ways, through everyone')
+
+
+@proof
+def nothing_hurts_him_in_flight():
+    """Awake enemies in his way, a shot, and the first frames after he lands: no mask lost. Walking the same way, he is hurt."""
+    for flies in (True, False):
+        for d in (0, 1):
+            s = 1 - 2 * d
+            g = equip_spear(3, d)
+            g.goto(GREAT_HALL, 160 if d else 56, 176)
+            g.clear(); g.w('waves', 0); g.w('layout', 1); g.w('dir', d); g.w('face', d); g.step(3)
+            px0 = g.r('px'); masks = g.r('masks')
+            if flies:
+                g.press('a', n=2); g.step(4); g.press('a', n=2); g.step(8)
+            g.w('inv', 0)
+            for j, k in enumerate((34, 56, 100)): g.put(j, BRUTE if j else K['shield_bearer'], px0 + k * s, 176, 240, 1 - d, 0)
+            seen, landed = [], 0
+            for f in range(40):
+                if flies: g.hold(*(['a'] if f % 6 < 2 and not seen else []))
+                else: g.hold('left' if d else 'right')
+                g.step()
+                if g.r('sp_state') == 5:
+                    seen.append(g.r('inv'))
+                    assert g.r('masks') == masks and not g.r('stagger'), (d, 'hurt in flight', f)
+                elif seen:
+                    landed += 1
+                    if landed <= 8: assert g.r('masks') == masks, (d, 'hurt as he lands', landed)
+            if flies:
+                assert len(seen) >= 5 and all(seen) and not any(v & 2 for v in seen), (d, seen)
+            else:
+                assert g.r('masks') < masks, (d, 'they should hurt him when he walks into them')
+    print('   untouchable on his way and for a moment after')
+
+
+@proof
+def comes_back_by_itself():
+    """Without the third tap it flies back through them and pops in his hand, and he stays where he was."""
+    g = equip_spear(3, 0)
+    g.goto(GREAT_HALL, 56, 176); g.clear(); g.w('waves', 0); g.w('layout', 1); g.w('dir', 0); g.w('face', 0); g.step(2)
+    g.put(0, BRUTE, 100, 176, 240, 1); g.a(0, 'open', 200)
+    ready_to_throw(g); px0 = g.r('px')
+    g.press('a', n=2)
+    states = []
+    for _ in range(50):
+        g.a(0, 'open', 200); g.step(); states.append(g.r('sp_state'))
+    assert 2 in states and 3 in states and 5 not in states and states[-1] == 0, states
+    assert abs(g.r('px') - px0) <= 6, (px0, g.r('px'))
+    print('   returns by itself without the third tap')
 
 
 @proof
@@ -97,7 +137,7 @@ def wall_stick_and_lv5_explosion():
     # Level I: sticks in wall without wall boom
     g1 = equip_spear(1, 0)
     g1.goto(GREAT_HALL, 180, 176); g1.clear(); g1.w('waves', 0); g1.w('layout', 1); g1.w('dir', 0); g1.w('face', 0); g1.step(2)
-    g1.w('cut_next', 2); g1.w('chain_wait', 30); g1.step()
+    ready_to_throw(g1)
     g1.press('a', n=2)
     stuck1 = False
     boom1 = False
@@ -113,7 +153,7 @@ def wall_stick_and_lv5_explosion():
     g5 = equip_spear(5, 0)
     g5.goto(GREAT_HALL, 180, 176); g5.clear(); g5.w('waves', 0); g5.w('layout', 1); g5.w('dir', 0); g5.w('face', 0); g5.step(2)
     g5.put(0, BRUTE, 212, 176, 240, 1); g5.a(0, 'open', 200); g5.step()
-    g5.w('cut_next', 2); g5.w('chain_wait', 30); g5.step()
+    ready_to_throw(g5)
     g5.press('a', n=2)
     stuck5 = False
     boom5 = False
@@ -134,7 +174,7 @@ def lv7_return_explosions():
     g = equip_spear(7, 0)
     g.goto(GREAT_HALL, 56, 176); g.clear(); g.w('waves', 0); g.w('layout', 1); g.w('dir', 0); g.w('face', 0); g.step(2)
     g.put(0, BRUTE, 100, 176, 240, 1); g.a(0, 'open', 200); g.step()
-    g.w('cut_next', 2); g.w('chain_wait', 30); g.step()
+    ready_to_throw(g)
     g.press('a', n=2)
     saw_return_boom = False
     for _ in range(35):
@@ -147,26 +187,40 @@ def lv7_return_explosions():
 
 
 @proof
-def free_movement_and_snap_back():
-    """While spear is away, hero can move, jump, dash, and shoot; slashing snaps it back at once."""
+def free_while_it_is_away():
+    """While the spear is away he can move, jump, dash and shoot. A slash takes him to it, an aimed one calls it back at once."""
     # Test 1: move, jump, and early slash snap-back (layout 0: a=jump, b=slash)
     g = equip_spear(3, 0)
     g.goto(GREAT_HALL, 80, 176); g.clear(); g.w('waves', 0); g.w('layout', 0); g.w('glow', 9); g.step(2)
-    g.w('cut_next', 2); g.w('chain_wait', 30); g.step()
+    ready_to_throw(g)
     g.press('b', n=2); g.step(4)
     assert g.r('sp_state') == 1, 'spear should be flying'
     py0 = g.r('py'); px0 = g.r('px')
     g.hold('a', 'left'); g.step(5); g.hold()
     assert g.r('py') < py0 and g.r('px') < px0, (px0, g.r('px'), py0, g.r('py'))
     assert g.r('sp_state') != 0, 'spear should still be flying while he jumps & moves'
-    # Jump called drop_cut, so cut==0 now while spear is still away! Slashing snaps it back at once!
+    # From the air too, a slash while it's away takes him to it.
+    stuck = g.r('sp_x')
     g.press('b', n=2); g.step(2)
-    assert g.r('sp_state') == 0 and g.r('cut') > 0, (g.r('sp_state'), g.r('cut'))
+    assert g.r('sp_state') == 5, g.r('sp_state')
+    g.step(14)
+    assert g.r('sp_state') == 0 and abs(g.r('px') + 8 - stuck) <= 20, (g.r('sp_state'), g.r('px'), stuck)
+
+    # An aimed slash calls it back at once instead.
+    g = equip_spear(3, 0)
+    g.goto(GREAT_HALL, 80, 176); g.clear(); g.w('waves', 0); g.w('layout', 1); g.step(2)
+    ready_to_throw(g)
+    g.press('a', n=2); g.step(9)
+    assert g.r('sp_state') in (1, 2), g.r('sp_state')
+    g.press('up', 'a', n=2)
+    seen = []
+    for _ in range(12): g.step(); seen.append((g.r('sp_state'), g.r('cut_dir') if 'cut_dir' in SYM else 1))
+    assert (0, 1) in seen and all(s != 5 for s, _ in seen), seen
 
     # Test 2: shoot gun while spear is away (layout 1: a=slash, b=shoot)
     g2 = equip_spear(3, 0)
     g2.goto(GREAT_HALL, 100, 176); g2.clear(); g2.w('waves', 0); g2.w('layout', 1); g2.w('glow', 9); g2.step(2)
-    g2.w('cut_next', 2); g2.w('chain_wait', 30); g2.step()
+    ready_to_throw(g2)
     g2.press('a', n=2); g2.step(4)
     assert g2.r('sp_state') == 1
     # Dash left while spear flies right so it takes longer to return, and shoot while it's still away!
@@ -179,7 +233,7 @@ def free_movement_and_snap_back():
     g2.hold()
     # Also verify shooting while airborne with spear away (jump clears cut immediately via cut=0? or after landing)
     assert fired or g2.r('shots_n') > 0, (g2.r('shots_n'), g2.r('sp_state'), g2.r('cut'))
-    print('   move, jump, shoot while away, and instant snap-back on early slash verified')
+    print('   moves, jumps and shoots while it is away, flies to it from the air, calls it back with an aimed slash')
 
 
 @proof
@@ -188,7 +242,7 @@ def never_lost():
     for cause in ('hurt', 'swap', 'room', 'pit'):
         g = equip_spear(3, 0)
         g.goto(GREAT_HALL, 80, 176); g.clear(); g.w('waves', 0); g.w('layout', 1); g.w('inv', 0); g.step(2)
-        g.w('cut_next', 2); g.w('chain_wait', 30); g.step()
+        ready_to_throw(g)
         g.press('a', n=2); g.step(5)
         assert g.r('sp_state') == 1, cause
         if cause == 'hurt':
@@ -228,36 +282,33 @@ def up_down_wall_boss_fuse():
     g.w('boss_x', 132); g.w('boss_y', 176); g.w('boss_dir', 1); g.step(2)
     g.w('run_blade_level', 5); g.w('w_damage', 16); g.w('w_heavy', 16)
     hp0 = g.r('boss_hp')
-    g.w('cut_next', 2); g.w('chain_wait', 30); g.step()
+    ready_to_throw(g)
     g.press('a', n=2); g.step(35)
     assert g.r('boss_hp') < hp0 - 40, (hp0, g.r('boss_hp'))
 
-    # Forge move FUSE: Tap 1 plants fuse_one, Tap 2 plants fuse_two, Tap 3 lights them!
+    # Forge move FUSE: the poke plants a match, the throw lights it.
     g = equip_spear(3, 0, forge=True)
     g.goto(GREAT_HALL, 80, 176); g.clear(); g.w('waves', 0); g.w('layout', 1); g.step(2)
-    g.press('a', n=2); g.step(10)
-    assert g.r('fuse_one') != 0, 'FUSE tap 1 did not plant fuse_one'
-    g.press('a', n=2); g.step(10)
-    assert g.r('fuse_two') != 0, 'FUSE tap 2 did not plant fuse_two'
+    g.press('a', n=2); g.step(8)
+    assert g.r('fuse_one') != 0, 'the poke did not plant a match'
     g.press('a', n=2)
     lit_fuse = False
     for _ in range(18):
         g.step()
         if g.r('forge_age') >= 129:
             lit_fuse = True
-    assert lit_fuse, 'FUSE tap 3 did not ignite planted fuses'
+    assert lit_fuse, 'the throw did not light it'
     print('   up, down, boss fight, and forge move FUSE all verified')
 
 
 def measure_all():
     print('\n=== MEASURED MATCH SPEAR (NEW) ===')
-    for move in ['tap1', 'tap2', 'tap3', 'up', 'down', 'dash']:
+    for move in ['poke', 'throw', 'up', 'down', 'dash']:
         g = equip_spear(1, 0)
-        if move in ('tap1', 'tap2', 'tap3'):
+        if move in ('poke', 'throw'):
             x = arms.practice(g, 2, 0, BRUTE, 24)
             g.a(0, 'open', 100); g.a(0, 'x', x)
-            if move == 'tap2': g.w('cut_next', 1); g.w('chain_wait', 30)
-            if move == 'tap3': g.w('cut_next', 2); g.w('chain_wait', 30)
+            if move == 'throw': g.w('cut_next', 1); g.w('chain_wait', 30)
             g.step()
             before = g.a(0, 'hits'); g.hold('a'); hit_f = None
             for f in range(1, 30):
@@ -376,7 +427,7 @@ def record_films(out_dir):
     sheet.save(out / 'spear_all7.png')
     print('Saved', out / 'spear_all7.png')
 
-    # 2. 3x GIFs at levels I, III, V, VII (poke, poke, throw through 3 enemies into the right wall, return, catch pop!)
+    # 2. 3x GIFs at levels I, III, V, VII (poke, throw through 3 enemies, and he flies to it)
     for lv in (1, 3, 5, 7):
         g = equip_spear(lv, 0)
         g.goto(ARENA, 50, 80); g.clear(); g.w('waves', 0); g.w('layout', 1); g.w('dir', 0); g.w('face', 0); g.w('inv', 0); g.w('masks', 9); g.step(6)
@@ -389,18 +440,10 @@ def record_films(out_dir):
         def snap():
             g.w('masks', 9); g.w('inv', 0)
             frames.append(g.p.screen.image.convert('RGB').resize((480, 432), 0))
-        # Idle -> Poke 1 -> Poke 2 -> Throw 3 -> Wall stick/boom -> Return -> Catch pop -> Settle
         for f in range(6):
             g.step(); snap()
-        # Tap 1
-        for f in range(11):
-            g.hold('a') if f < 2 else g.hold(); g.step(); snap()
-        # Tap 2
-        for f in range(11):
-            g.hold('a') if f < 2 else g.hold(); g.step(); snap()
-        # Tap 3 (Throw!)
-        for f in range(56):
-            g.hold('a') if f < 2 else g.hold(); g.step(); snap()
+        for f in range(60):
+            g.hold('a') if f % 6 < 2 and f < 18 else g.hold(); g.step(); snap()
         q = [im.quantize(64, dither=0) for im in frames]
         durs = [33] * (len(q) - 1) + [400]
         q[0].save(out / f'spear_lv{lv}.gif', save_all=True, append_images=q[1:], duration=durs, loop=0, optimize=True)
@@ -418,7 +461,6 @@ def record_films(out_dir):
         g.w('masks', 9); g.w('inv', 0)
         frames.append(g.p.screen.image.convert('RGB').resize((480, 432), 0))
     for _ in range(8): g.step(); snap_f()
-    for f in range(11): g.hold('a') if f < 2 else g.hold(); g.step(); snap_f()
     for f in range(11): g.hold('a') if f < 2 else g.hold(); g.step(); snap_f()
     for f in range(42): g.hold('a') if f < 2 else g.hold(); g.step(); snap_f()
     q = [im.quantize(64, dither=0) for im in frames]
@@ -443,6 +485,6 @@ if __name__ == '__main__':
     elif '--bench' in sys.argv:
         measure_all()
     else:
-        for fn in (all_seven_levels_distinct, poke_poke_throw_catch, wall_stick_and_lv5_explosion, lv7_return_explosions, free_movement_and_snap_back, never_lost, up_down_wall_boss_fuse):
+        for fn in (all_seven_levels_distinct, poke_throw_fly, nothing_hurts_him_in_flight, comes_back_by_itself, wall_stick_and_lv5_explosion, lv7_return_explosions, free_while_it_is_away, never_lost, up_down_wall_boss_fuse):
             fn()
             print('ok  ', fn.__name__, flush=True)

@@ -470,6 +470,111 @@ def build_ui_art():
     return outlined_16, big_mask
 
 
+# At rest the spear is slim. When he strikes or throws it, its head is a dragon's, one for each level.
+# Facing right, with the end of the pole at column 6. 2 mid, 3 light, o a hole that stays one: the eye and the mouth.
+DRAGON = {
+    1: (-3, """
+..........33333...........
+......33333333333.........
+......33333oo333333333....
+......33333oo3333333333...
+......2222222oooooooo3....
+......22222222222222222...
+.......2222222222222......
+"""),
+    2: (-5, """
+.33333....................
+...333333.................
+......33333333............
+......333333333333........
+......33333oo33333333.....
+......33333oo33333333333..
+......2222233333333333....
+......222222oooooooo3.....
+.......222222222222222....
+.........2222222222.......
+"""),
+    3: (-6, """
+33333.....................
+..3333333.................
+....333333333.............
+......33333333333.........
+......33333oo33333333.....
+......33333oo3333333333...
+......22223333333333333...
+......222222oo3ooo3oo.....
+......22222oooooooooo.....
+......222222ooo2oo2o......
+.......22222222222222.....
+.........22222222222......
+"""),
+    4: (-6, """
+33333333..................
+...333333333..............
+33....3333333333..........
+.33333333333333333........
+...3333333oo3333333333....
+......3333oo333333333333..
+......222333333333333333..
+..22222222oo33oo33oo3.....
+....222222oooooooooooo....
+.22222222ooo22oo22oo2.....
+...22222222222222222222...
+......222222222222222.....
+"""),
+    5: (-6, """
+.33...33...33.............
+..333.333.3333............
+3..33333333333333.........
+.333333333333333333.......
+..33333333oo33333333333...
+333333333.oo333333333333..
+.2222233333333333333333...
+..22222222oo33oo33oo3.....
+22222222.ooooooooooooo....
+..2222222ooo22oo22oo2.....
+.22222222222222222222222..
+22..222222222222222222....
+"""),
+    6: (-6, """
+333333....................
+..33333333333.............
+.....33333333333..........
+3333333333333333333.......
+..33333333oo33333333333...
+.....33333oo333333333333..
+.....222233333333333333...
+.....222222ooo33oo33o3....
+..22222222oooooooooooo....
+22222222222ooo22oo22o.....
+.....222222222222222222...
+.......2222222222222......
+"""),
+    7: (-6, """
+33333333..................
+..33333333333.............
+33...33333333333..........
+.333333333333333333.......
+...33333333ooo333333333...
+.....333333ooo33333333333.
+.3333333333333333333333333
+...2222222oo333oo33oo33oo.
+22222222oooooooooooooooo..
+.222222222ooo22ooo22oo22..
+...2222222222222222222222.
+22..2222222222222222222...
+.2222..22222222222........
+"""),
+}
+
+
+def dragon(lv, x0, ink):
+    """That head with its neck at `x0`, and its holes."""
+    top, rows = DRAGON[lv]
+    cells = {(x0 + x - 6, top + y): c for y, row in enumerate(rows.split()) for x, c in enumerate(row)}
+    return ({q: ink[int(c) - 1] for q, c in cells.items() if c in '23'}, [q for q, c in cells.items() if c == 'o'])
+
+
 def spear_attack_lv7(f=0):
     """Full-size horizontal Level VII spear for combat (46 px long, 14 px thick at swept wings).
     Uses single FIRE palette ('a'=deep orange outline/core, 'b'=bright orange-gold, 'c'=white-cream edge/bands)
@@ -501,44 +606,9 @@ def spear_attack_lv7(f=0):
             B[cx + dx, 1] = 'b'
             B[cx + dx, 2] = 'b'
             B[cx + dx, 3] = 'a'
-    # Wide split spearhead (x = L .. L + T = 25..45, swelling to +/-3 then tapering sharply to 1px tip!)
-    for i in range(T + 1):
-        u = i / T
-        if i == 0:
-            h = 1
-        elif i == 1:
-            h = 2
-        elif u < 0.38:
-            h = 3
-        else:
-            h = max(0, round(3.2 * (1 - (u - 0.35) / 0.62)))
-        for y in range(-h, h + 2):
-            if u > 0.88 and y > 0:
-                continue
-            # White-cream upper edge & tip, bright gold body, fiery split core down y=0!
-            if y == -h or u > 0.72:
-                B[L + i, y] = 'c'
-            elif y == h + 1:
-                B[L + i, y] = 'b'
-            else:
-                B[L + i, y] = 'c' if y < 0 else 'b'
-    # Fire split down the center of the blade (like tr.py Lv 7)
-    for i in range(2, T - 4):
-        B[L + i, 0] = 'a'
-        B[L + i, 1] = 'a' if (i + f) % 3 == 0 else 'b'
-    # Long dramatic swept wings (reaching y=-6 and y=+7 = 14 px thick!!)
-    for s in (-1, 1):
-        for i in range(15):
-            wx = L + 7 - i
-            wy = (0 if s < 0 else 1) + s * round(2.0 + i * 0.36)
-            c_edge = 'c' if s < 0 else 'b'
-            c_body = 'b' if s < 0 else 'b'
-            B[wx, wy] = c_edge
-            if i < 12:
-                B[wx, wy - s] = c_body
-            if i < 7:
-                B[wx, wy - 2 * s] = 'b'
-    # Flame tongues licking back from the collar & wings
+    head, holes = dragon(7, L, 'abc')
+    B.update(head)
+    # Flame tongues licking back from the collar
     w = lambda i, n=3: (f + i) % n
     tongues(F, [
         (L - 1, -3, -10 - w(0) * 2, -2 - w(2), 1.9),
@@ -552,6 +622,8 @@ def spear_attack_lv7(f=0):
     for q, c in F.items():
         if -7 <= q[1] <= 8 and q not in B and (q not in o or q[0] < L - 1):
             o[q] = c
+    for q in holes:
+        o.pop(q, None)
     return o
 
 
@@ -585,55 +657,14 @@ def spear_attack(lv, f=0):
             B[cx + dx, 0] = 'c' if lv >= 3 else '3'
             B[cx + dx, 1] = 'b' if lv >= 3 else '2'
             B[cx + dx, 2] = 'b' if lv >= 3 else '2'
-    # Main tapered blade (swells past collar, tapers cleanly to 1px tip!)
-    W = 2 if lv >= 5 else 2 if lv >= 3 else 1
-    wave = (lv == 5)
-    for i in range(T + 1):
-        u = i / T
-        if i == 0:
-            h = 1
-        elif u < 0.36:
-            h = W
-        else:
-            h = max(0, round((W + 0.2) * (1 - (u - 0.34) / 0.62)))
-        if wave and 0.10 < u < 0.78:
-            up = h + (1 if (i // 2) % 2 == 0 else 0)
-            dn = h + (1 if (i // 2) % 2 == 1 else 0)
-        else:
-            up = dn = h
-        for y in range(-up, dn + 2):
-            if u > 0.88 and y > 0:
-                continue
-            B[L + i, y] = ink[2] if (y <= 0 or u > 0.72) else ink[1]
-    # Level-specific barbs & rear blade (every level distinct at a glance!)
-    if lv == 2:
-        for s in (-1, 1):
-            barb(B, L + 4, 7, s, ink, 1.5, 0.42)
-    elif lv == 3:
-        for s in (-1, 1):
-            barb(B, L + 5, 9, s, ink, 1.6, 0.40)
-    elif lv == 4:
-        for s in (-1, 1):
-            barb(B, L + 6, 10, s, ink, 1.6, 0.38)
-            barb(B, L - 1, 7, s, ink, 1.6, 0.40)
-    elif lv == 5:
-        for s in (-1, 1):
-            barb(B, L + 4, 8, s, ink, 1.6, 0.38)
-    elif lv == 6:
-        # Distinct blade at BOTH ends!
+    head, holes = dragon(lv, L, ink)
+    B.update(head)
+    if lv == 6:
+        # A blade at the other end too
         blade(B, 2, 10, 2, ink, 0, -1)
-        for s in (-1, 1):
-            barb(B, L + 5, 10, s, ink, 1.7, 0.38)
-    # Hot spine & tip on Lv 3-4 + collar flame tongues on Lv 3-6
+    # Flame tongues at the collar on Lv 3-6
     w = lambda i, n=3: (f + i) % n
     if lv in (3, 4):
-        for i in range(1, T - 2):
-            B[L + i, 0] = 'c'
-            B[L + i, 1] = 'b'
-        for i in range(T - 4, T + 1):
-            for y in (-1, 0, 1):
-                if (L + i, y) in B:
-                    B[L + i, y] = 'c' if y < 1 else 'b'
         tongues(F, [(L - 1, s * 2, -8 - w(0 if s < 0 else 1), s * (1.2 + w(2) * 0.5), 1.6) for s in (-1, 1)])
     elif lv in (5, 6):
         tongues(F, [(L - 1, s * 2, -10 - w(0 if s < 0 else 1) * 2, s * (1.4 + w(2) * 0.5), 1.8) for s in (-1, 1)])
@@ -650,6 +681,8 @@ def spear_attack(lv, f=0):
     for q, c in F.items():
         if -6 <= q[1] <= 7 and q not in B and (q not in o or q[0] < L - 1):
             o[q] = c
+    for q in holes:
+        o.pop(q, None)
     return o
 
 
@@ -1246,6 +1279,57 @@ def render_preview(held, strokes, icon_16, big_32, out_path):
     im.resize((im.width * 3, im.height * 3), 0).save(out_path)
 
 
+# The fire he trails while he flies to his spear: two pictures of 24x16, three sprites, his side on the right.
+RUSH_STREAK = ("""
+........................
+........................
+.................11.....
+...........11..1112211..
+.....11..11222222222222.
+.........222222333333332
+..1112222222333333333333
+.11222222333333333333333
+111222223333333333333333
+...112222222333333333333
+......11122222223333333.
+...11.....1122222222222.
+.............111..11221.
+.........11.............
+........................
+........................
+""", """
+........................
+.............11.........
+........11.....1111.....
+...........111222222211.
+....1112.222222222333322
+.......22222223333333333
+11.112222233333333333333
+..1222222223333333333333
+.11112222222233333333333
+.....1112222222333333333
+.11.......12222222223332
+.......11...11222222211.
+................1111....
+............11..........
+........................
+........................
+""")
+
+
+def rush_streak():
+    out = bytearray()
+    for text in RUSH_STREAK:
+        rows = text.split()
+        assert len(rows) == 16 and all(len(r) == 24 for r in rows), [len(r) for r in rows]
+        for x in (16, 8, 0):
+            for r in rows:
+                cell = [0 if c == '.' else int(c) for c in r[x:x + 8]]
+                for plane in (1, 2):
+                    out.append(sum(bool(c & plane) << 7 - i for i, c in enumerate(cell)))
+    return bytes(out)
+
+
 def hex_lines(data, per_line=64):
     h = data.hex().upper()
     return '\n'.join('    ' + h[i:i + per_line * 2] for i in range(0, len(h), per_line * 2))
@@ -1368,6 +1452,9 @@ def build_blood_art():
         '',
         'const STROKE_TILES_HEX: str = """',
         hex_lines(bytes(stroke_tiles), 48),
+        '    """',
+        'const RUSH_TILES_HEX: str = """',
+        hex_lines(rush_streak(), 48),
         '    """',
         '',
     ]

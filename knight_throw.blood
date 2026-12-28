@@ -259,6 +259,10 @@ priv fn daze(mut p: pepper.sm83.Asm) {
     p.hl("leaping")
     p.op([0xB6])
     p.ret_if(.Z)
+    // On his way to the spear he flies past everyone.
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p => p.load("sp_state"); p.cp(pepper.knight_spear.RUSH); p.ret_if(.Z) }
     p.load("cut")
     p.sub(1)
     p.cp(SWUNG)

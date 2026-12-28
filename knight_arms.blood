@@ -201,8 +201,8 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
             near: box(5,21,41,15), far: box(5,25,44,22), moves: looks("needles"), strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
-            id: pepper.knight_weapons.MATCH, name: "Match spear", says: "3RD THRUST IGNITES", crit: "crit_last_step",
-            damage: 2, heavy: 3, every: 11, pause: 21, active: 6, knock: 0, shove: 0, stun: 18, effect: 1,
+            id: pepper.knight_weapons.MATCH, name: "Match spear", says: "TAP TO FLY TO IT", crit: "crit_last_step",
+            damage: 2, heavy: 3, steps: 2, every: 7, pause: 15, active: 5, knock: 0, shove: 0, stun: 18, effect: 1,
             near: box(19,22,32,17), far: box(19,34,38,32), moves: ["jab","jab","strike","air_a","air_a","strike","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
@@ -316,7 +316,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.label("forget_targets")
         p.op([0xAF])
         for i in 0..12u64 { p.store_at("arm_drag",i) }
-        for name in ["pull","burst_age","sewn","boss_sewn","forge_age","fuse_one","fuse_two"] { p.store(name) }
+        for name in ["pull","burst_age","sewn","boss_sewn","forge_age","fuse_one"] { p.store(name) }
         p.call("spear_drop")
         // Pictures are known by an address alone, and two weapons may have one each at the same.
         for i in 0..3u64 { p.store_at("pictures",i*6+1) }
@@ -2730,8 +2730,7 @@ pub fn floor(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.Z) { p =>
         p.load("fuse_one")
-        p.hl("fuse_two")
-        p.op([0xB6])
+        p.test_a()
         p.when(.NZ) { p => pepper.knight.call_far(mut p,"smith_flames") }
         p.load("shake")
         p.cp(BLAST_SHAKE/2)
@@ -2912,7 +2911,7 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.ret_if(.NC)
     p.op([0xF0,0x44,0xFE,84])
     p.when(.NC) { p =>
-        p.cp(92)
+        p.cp(100)
         p.ret_if(.NC)
         p.load("boss_phase")
         p.test_a()
