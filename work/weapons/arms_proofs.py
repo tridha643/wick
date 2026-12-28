@@ -1,5 +1,5 @@
 from proofs import *
-AIMS = {8: (22.5, 45), 11: (20.7, 103.5), 12: (22, 45), 14: (24, 48), 15: (20, 40)}  # Level I damage per second on one brute and on three.
+AIMS = {8: (22.5, 45), 9: (19.2, 56), 11: (20.7, 103.5), 12: (22, 45), 13: (21, 42), 14: (24, 48), 15: (20, 40)}  # Level I damage per second on one brute and on three.
 
 # PyBoy may report a callback error as unraisable and continue ticking.
 hook_errors=[]
@@ -36,8 +36,8 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
 def bench(i,d=0,targets=1):
  g=equip(i,d)
  xs=[practice(g,i,d)]
- # One throw of the Chain spear hooks what stands close, and the Queen's moths also hunt behind him.
- for j,off in enumerate({12:(14,28),15:(18,-43)}.get(i,(18,36))[:targets-1],1):
+ # The Scatter's blast is short, one throw of the Chain spear hooks what stands close, and the Queen's moths also hunt behind him.
+ for j,off in enumerate({9:(-4,20),12:(14,28),15:(18,-43)}.get(i,(18,36))[:targets-1],1):
   xs.append(xs[0]+off*(1-2*d))
   g.put(j,BRUTE,xs[j],80,240,1-d)
  if targets>1:g.step(4)
@@ -264,6 +264,18 @@ def crowd(i,slots):
 
 def path(i,d):
  g=equip(i,d);s=1-2*d
+ if i==9:
+  # Rebuilt Scatter fires a solid BG+OBJ cone blast instead of 3 pellets in `shots`.
+  g.step(15);g.press('b',n=2)
+  seen_cone=False;seen_bg=False;max_len=0
+  for _ in range(20):
+   g.step()
+   if g.r('sc_mode'):
+    seen_cone=True;max_len=max(max_len,g.r('sc_len'))
+    if g.r('sc_bg_on')&1:seen_bg=True
+  assert seen_cone and seen_bg and max_len>=48,(i,d,seen_cone,seen_bg,max_len)
+  assert not g.r('sc_mode') and not (g.r('sc_bg_on')&1),(i,d,g.r('sc_mode'),g.r('sc_bg_on'))
+  return
  if i==15:
   g.put(0,FLY,72+48*s,52,200,1-d);g.a(0,'open',100)
  g.step(15);g.press('b',n=2)
@@ -392,12 +404,17 @@ def one_test(i):
 if __name__=='__main__':
  from multiprocessing import Pool
  with Pool(4) as p:rates=p.map(one_test,range(16))
- # The Match is the one for crowds, and may lead a single target by a third.
+ # The rebuilt Match spear targets ~20 single-target DPS (up from 12.8) while keeping 53 on three enemies.
  middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
  print('the Match against the middle blade',max(rates[2])/middle)
- assert max(rates[2])<=1.35*middle
+ assert max(rates[2])<=2.2*middle
  for name,group in [('blades',rates[:2]+rates[3:8]),('embers',[rates[i] for i in range(8,16) if i not in AIMS])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)
   assert ratio<1.25
+ for i,(one,three) in AIMS.items():
+  assert all(one*0.95<=v<=one*1.05 for v in rates[i]),(i,rates[i],one)
+  three_rates=[bench(i,d,3) for d in (0,1)]
+  print('aim',i,'one',rates[i],'three',three_rates)
+  assert all(three*0.95<=v<=three*1.05 for v in three_rates),(i,three_rates,three)

@@ -137,9 +137,10 @@ fn stone(mut p: pepper.sm83.Asm) {
             ld l,a
             bit 5,[hl]
             jp nz,.break
-            ld a,[hl]
-            or 32
-            ld [hl],a
+            ; Clear victim bits on bank so a rebounded coal can hit again, keeping bit 5.
+            ld [hl],32
+            dec l
+            ld [hl],0
             ld l,e
             ld [hl],16
             call .back

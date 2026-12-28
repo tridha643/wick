@@ -17,6 +17,9 @@ pub fn follow(mut p: pepper.sm83.Asm, end: str) {
     p.cp(SPARK)
     p.when(.NZ) { p => p.cp(NEEDLE) }
     p.jump_if(.NZ,other)
+    p.load("gun_age")
+    p.cp(40)
+    p.jump_if(.NC,end)
     p.load("grip")
     p.test_a()
     p.jump_if(.NZ,end)
@@ -329,6 +332,12 @@ pub fn touch(mut p: pepper.sm83.Asm) {
         p.jump_if(.NC,"arm_missed")
         p.jump("arm_mask")
     }
+}
+
+/// Another gun is taken in hand, and may write over the list of cells.
+pub fn put_away(mut p: pepper.sm83.Asm) {
+    p.op([0xAF])
+    for name in ["ray_n","ray_time","ray_due","ray_dirty"] { p.store(name) }
 }
 
 pub fn accepted(mut p: pepper.sm83.Asm) {

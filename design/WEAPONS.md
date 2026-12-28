@@ -53,7 +53,7 @@ Looks only: `knight_shots.blood` reads the shots and never changes them. The art
 | Ember | Muzzle | Shot | Hit |
 |---|---|---|---|
 | Lightning fork | a live arc climbs the horns and snaps off the tips | a bolt at I, a twisting pair at III, a broad jagged bolt at V | jumps to two more bodies for half damage. At V a cross flashes on each one. At VII lightning falls from above |
-| Scatter | a big fan of fire | lumps of coal, cooling from white to ash | a ragged star that comes apart into four |
+| Scatter | a blinding barrel core | steel barrels growing across all seven levels (1, 2, 3, then 4 in a spiked iron crown); blast grows from one tongue of fire to two, three as a wall, and a roar that leaves the floor burning | throws light enemies off their feet and into those behind; point blank turns white-gold with a held frame |
 | Gob | a slow spit | a glob with a hot belly, longer the faster it falls | a splat with fingers, then a spout that comes down as drops |
 | Long needle | a glint in the eye, then a shock ring | a white lance grows wider every two levels, with one burning thread at V and two at VII | pulls and pins the row. The hot core fades to embers behind the creatures |
 | Halo | an arc that spreads | a ring that turns over, its near edge bright | rings out like a bell and breaks into arcs |

@@ -198,7 +198,7 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
         },
         pepper.knight.Blade {
             id: pepper.knight_weapons.MATCH, name: "Match spear", says: "3RD THRUST IGNITES", crit: "crit_last_step",
-            damage: 2, heavy: 3, every: 13, pause: 25, active: 6, knock: 2, shove: 13, stun: 20, effect: 1,
+            damage: 2, heavy: 3, every: 11, pause: 21, active: 6, knock: 0, shove: 0, stun: 18, effect: 1,
             near: box(19,22,32,17), far: box(19,34,38,32), moves: ["jab","jab","strike","air_a","air_a","strike","up","down"], strokes: true, arc: arc.clone(), big_arc: arc.clone(),
         },
         pepper.knight.Blade {
@@ -233,11 +233,11 @@ pub fn blades() -> Vec<pepper.knight.Blade> {
 pub fn embers() -> Vec<pepper.knight.Ember> {
     [
         pepper.knight.Ember { id: pepper.knight_weapons.SPARK_EMBER, name: "Lightning fork", says: "SLASH, THEN SHOOT", crit: "crit_slashed", damage: 3, every: 8, shots_per_glow: 3, speed: 5, life: 26 },
-        pepper.knight.Ember { id: pepper.knight_weapons.SCATTER_EMBER, name: "Scatter", says: "POINT BLANK", crit: "arm_close", damage: 2, every: 24, shots_per_glow: 1, speed: 4, life: 9, pellets: 3, knock: 6 },
+        pepper.knight.Ember { id: pepper.knight_weapons.SCATTER_EMBER, name: "Scatter", says: "POINT BLANK", crit: "arm_close", damage: 8, every: 25, shots_per_glow: 1, speed: 4, life: 12, pellets: 1, knock: 12 },
         pepper.knight.Ember { id: pepper.knight_weapons.GOB_EMBER, name: "Gob", says: "DROP IT ON HEADS", crit: "arm_falling", damage: 3, every: 21, shots_per_glow: 2, speed: 3, life: 46, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.NEEDLE_EMBER, name: "Long needle", says: "LINE UP TWO", crit: "arm_lined", damage: 9, every: 26, shots_per_glow: 1, speed: 7, life: 124, knock: 6 },
         pepper.knight.Ember { id: pepper.knight_weapons.MINES, name: "Chain spear", says: "HOOK A RUSH", crit: "chain_contact", damage: 8, every: 22, shots_per_glow: 1, speed: 10, life: 18, knock: 0 },
-        pepper.knight.Ember { id: pepper.knight_weapons.HALO_EMBER, name: "Halo", says: "SWAT A SHOT FIRST", crit: "arm_swat", damage: 4, every: 17, shots_per_glow: 2, speed: 3, life: 38, knock: 2 },
+        pepper.knight.Ember { id: pepper.knight_weapons.HALO_EMBER, name: "Halo", says: "SWAT A SHOT FIRST", crit: "arm_swat", damage: 2, every: 17, shots_per_glow: 2, speed: 6, life: 38, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.JET_EMBER, name: "Fire gatling", says: "PIN TO A WALL", crit: "arm_wall", damage: 1, every: 3, shots_per_glow: 10, speed: 3, life: 15, knock: 5 },
         pepper.knight.Ember { id: pepper.knight_weapons.MOTHS, name: "Moth Queen", says: "DURING A KILL RUSH", crit: "arm_rush", damage: 1, every: 12, shots_per_glow: 2, speed: 4, life: 48, pellets: 3 },
         pepper.knight.Ember { id: pepper.knight_bow.BOW, name: "Dawn bow", says: "NEVER RUNS OUT", crit: "arm_lined", damage: 4, every: 6, shots_per_glow: 1, speed: 10, life: 26 },
@@ -262,7 +262,8 @@ pub fn bars(id: u8) -> [u8; 3] {
         frames = e.every.to_u64()
         reach = match id { pepper.knight_weapons.GOB_EMBER => 55, pepper.knight_weapons.MINES => 80, pepper.knight_weapons.HALO_EMBER => 48, _ => e.speed.to_u64() * e.life.to_u64() }
     }
-    [(damage + 1).to_u8(), (8 - (frames + 2) / 4).to_u8(), if reach >= 84 { 7 } else { ((reach + 11) / 12).to_u8() }]
+    let power = if damage + 1 > 7 { 7u8 } else { (damage + 1).to_u8() }
+    [power, (8 - (frames + 2) / 4).to_u8(), if reach >= 84 { 7 } else { ((reach + 11) / 12).to_u8() }]
 }
 
 fn slot(mut p: pepper.sm83.Asm, name: str) {
@@ -312,13 +313,23 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.op([0xAF])
         for i in 0..12u64 { p.store_at("arm_drag",i) }
         for name in ["pull","burst_age","sewn","boss_sewn","forge_age","fuse_one","fuse_two"] { p.store(name) }
+        p.call("spear_drop")
         p.ret()
     }
     p.sub(pepper.knight_weapons.SPARK_EMBER)
     p.op([0x47,0x87,0x80])
     p.store("arm_gun")
-    // First, for the gatling keeps its own things in the same memory.
+    // Whatever the last gun painted comes off the wall. A page has the map to itself, and gives it back when it goes.
+    p.load("page_up")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.store("send_row")
+        p.set("send_rows", pepper.knight.WHOLE_WALL)
+        p.set("palette_dirty", 1)
+    }
+    // First, for the next gun keeps its own things in the same memory.
     pepper.knight_gun_chain.put_away(mut p)
+    pepper.knight_gun_ray.put_away(mut p)
     pepper.knight_gun_gatling.swap(mut p)
     pepper.knight_shots.taken(mut p)
     p.op([0xAF])
@@ -326,8 +337,12 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.store("arm_halo")
     p.store("shots_n")
     for i in 0..6u64 { p.store_at("shots", i * 8) }
+    pepper.knight.call_far(mut p, "sc_equip")
     p.hl("bow_equip")
     p.bank_of("bow_equip")
+    p.call("far")
+    p.hl("halo_equip")
+    p.bank_of("halo_equip")
     p.jump("far")
 
     p.label("arm_ready")
@@ -550,6 +565,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
         let icon = pepper.knight_weapons.icon(i.to_u8(), false)
         for k in 0..64u64 { p.rom.items.set(sheet + i*64 + k, icon[k]) }
     }
+    pepper.knight_gun_halo.patch_icon(mut p)
     let tile = sheet + 1024
     for effect in [0u64,10,12,17,21,26,28,34,2,10,13,19,22,27,30,35,14,23] {
         let at = pepper.knight_rooms.place(p,"weapon_tiles_effects$effect")
@@ -592,6 +608,18 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_pose"); p.ret() }
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p,"spear_pose")
+        p.ret_if(.NC)
+        p.load_at("body",10)
+        p.op([0xF5,0x3E,255])
+        p.store_at("body",10)
+        p.call("draw_held")
+        p.op([0xF1])
+        p.store_at("body",10)
+        p.ret()
+    }
     pepper.knight_shots.carry(mut p)
     p.load("pull")
     p.hl("burst_age")
@@ -1008,6 +1036,9 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     pepper.knight_sweep.moves(mut p)
     // C blade, B step. Resolve once. The air pair launches without a windup.
     p.label("arms_start")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"spear_start"); p.ret() }
     p.load("arm_arc")
     p.cp(LUNGE_ROWS)
     p.jump_if(.NC,"arm_lunges")
@@ -1135,6 +1166,8 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     // The engine has checked the active window and will use this box for contact.
     p.label("arms_active")
     p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"spear_active"); p.ret() }
     p.cp(pepper.knight_weapons.NEEDLES)
     p.jump_if(.Z,"needles_active")
     p.label("arms_box")
@@ -1982,6 +2015,8 @@ fn projectiles(mut p: pepper.sm83.Asm) {
         pepper.knight.call_far(mut p,"queen_launch")
         p.jump("swarm_launch")
     }
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"halo_shoot"); p.ret() }
     p.op([0xAF,0xC9])
     pepper.knight_wax.combat(mut p)
     p.label("arm_launch")
@@ -1996,6 +2031,8 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.op([0x7D])
     p.store("arm_slot")
     p.load("ember")
+    p.cp(pepper.knight_weapons.GOB_EMBER)
+    p.ret_if(.C)
     p.cp(pepper.knight_bow.BOW)
     p.jump_if(.Z,"bow_fly")
     p.cp(pepper.knight_weapons.GOB_EMBER)
@@ -2033,12 +2070,10 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     }
     p.cp(pepper.knight_weapons.HALO_EMBER)
     p.when(.Z) { p =>
-        p.op([0x7E])
-        p.cp(39)
-        p.jump_if(.C,"arm_return")
-        p.hl("forge_orbit")
-        p.bank_of("forge_orbit")
-        p.jump("far")
+        p.op([0x7D, 0xC6, 7, 0x6F, 0x46, 0x7D, 0xD6, 7, 0x6F, 0xCB, 0x78])
+        p.jump_if(.Z, "arm_return")
+        pepper.knight.call_far(mut p,"halo_fly")
+        p.ret()
     }
     p.cp(pepper.knight_weapons.NEEDLE_EMBER)
     p.when(.Z) { p =>
@@ -2110,6 +2145,15 @@ fn projectiles(mut p: pepper.sm83.Asm) {
 
     // A = blocking cell, HL = shot. Water always wins.
     p.label("arm_ground")
+    p.op([0xF5])
+    p.load("ember")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p =>
+        p.op([0xF1])
+        pepper.knight.call_far(mut p,"halo_ground")
+        p.ret()
+    }
+    p.op([0xF1])
     p.cp(pepper.knight_rooms.WATER)
     p.jump_if(.Z,"arm_burst")
     p.load("ember")
@@ -2297,19 +2341,11 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.label("match_ashes")
     match_only(mut p)
     p.set("fx_kind",4)
-    p.call("add_fx")
-    p.a(BLOWN)
-    p.jump("match_jumps")
+    p.jump("add_fx")
 
     // Every frame for a burning one.
     p.label("match_glows")
     match_only(mut p)
-    // The engine is about to take a bite of it. Same sum as there.
-    p.load("m_i")
-    p.op([0x0F,0x0F])
-    p.add_var("m_timer")
-    p.and(31)
-    p.when(.Z) { p => p.a(JUMP); p.call("match_jumps") }
     // This late the list is as good as full.
     p.call("lines_gone")
     p.cp(pepper.knight_throw.CROWNS_BY)
@@ -2392,6 +2428,8 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"fists_stop"); p.ret() }
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"spear_stop"); p.ret() }
     p.load("stop_used")
     p.test_a()
     p.ret_if(.NZ)
@@ -2444,15 +2482,9 @@ fn blaze(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.op([0x36,1]) }
     p.jump("shove")
 
-    // A body in flight trails fire and lights whoever it passes.
+    // A body in flight trails fire.
     p.label("match_body")
     match_only(mut p)
-    p.load("jump_left")
-    p.and(15)
-    p.when(.Z) { p =>
-        p.a(18)
-        p.call("match_jumps")
-    }
     p.jump("match_burning")
 
     // The floor fire gains a flame's width each frame, as long as there's floor under it and room to burn. Bits 0-3 of
@@ -2549,10 +2581,20 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.add(8)
         p.op([0x47])
-        // A stab is slim, and two of its sprites are a loose slab. The needles keep up to four, no more than three of them
-        // beside each other: that's a stab, or the middle of the cross.
+        // A stab is slim, and two of its sprites are a loose slab. The needles and match spear keep up to four
+        // core sprites in front of enemies (yielding to two in a packed ambush).
         p.load("blade")
         p.cp(pepper.knight_weapons.NEEDLES)
+        p.when(.NZ) { p =>
+            p.cp(pepper.knight_weapons.MATCH)
+            p.when(.Z) { p =>
+                p.load("arm_count")
+                p.cp(3)
+                p.a(0)
+                p.when(.C) { p => p.op([0xAF]) }
+                p.when(.NC) { p => p.a(1); p.test_a() }
+            }
+        }
         p.op([0x78])
         p.when(.Z) { p =>
             p.load("arm_gives")
@@ -2627,6 +2669,12 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
 pub fn floor(mut p: pepper.sm83.Asm) {
     // Draws what burns on the floor after everything else, so a full line drops a flame and never a creature.
     p.label("match_floor")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p,"spear_floor")
+        p.ret()
+    }
     // His blast's shake dies down.
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
@@ -2924,7 +2972,7 @@ fn contact(mut p: pepper.sm83.Asm) {
     // A whole line can land together. The Match resolved its critical at the start.
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
-    p.ret_if(.Z)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"spear_contact"); p.ret() }
     p.cp(pepper.knight_weapons.NEEDLES)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"needles_sew"); p.ret() }
     pepper.knight_blades.passing(mut p)
@@ -2969,8 +3017,49 @@ fn contact(mut p: pepper.sm83.Asm) {
         p.op([0xF1,0x3D])
         p.jump(steps)
     }
-    p.cp(pepper.knight_weapons.SCISSORS)
-    p.jump_if(.C,"match_watch")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.ret_if(.C)
+    p.when(.Z) { p =>
+        p.load("arm_count")
+        p.cp(4)
+        p.when_else(.C, { p =>
+            p.load("sp_boss")
+            p.and(8)
+            p.a(64)
+            p.when(.NZ) { p => p.a(44) }
+        }, { p =>
+            p.load("sp_boss")
+            p.and(8)
+            p.a(36)
+            p.when(.NZ) { p => p.a(22) }
+        })
+        p.op([0x47])
+        p.call("lines_gone")
+        p.op([0xB8])
+        p.ret_if(.NC)
+        pepper.knight.call_far(mut p,"spear_watch")
+        p.test_a()
+        p.ret_if(.Z)
+        p.op([0xF5,0x3E,pepper.knight_weapons.MATCH])
+        p.store("wound_by")
+        p.op([0x78])
+        p.store("blow")
+        p.op([0x7A])
+        p.store("soft")
+        p.op([0x79])
+        p.store("crit")
+        p.load("m_i")
+        p.cp(192)
+        p.when_else(.Z,{ p =>
+            p.assign("fx_x","m_x")
+            p.assign("fx_y","m_y")
+            p.op([0xF1,0x47,0x1E,0])
+            p.jump("tell_boss")
+        },{ p =>
+            p.op([0xF1])
+            p.jump("wound")
+        })
+    }
     p.cp(pepper.knight_fists.FISTS)
     p.when(.Z) { p =>
         p.load("fi_any")
@@ -3085,7 +3174,7 @@ fn contact(mut p: pepper.sm83.Asm) {
     p.label("arm_shove")
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
-    p.jump_if(.Z,"match_shove")
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"spear_shove"); p.ret() }
     p.load("arm_arc")
     p.cp(pepper.knight_sweep.FIRST)
     p.jump_if(.NC,"sweep_shove")
@@ -3204,7 +3293,20 @@ fn contact(mut p: pepper.sm83.Asm) {
         p.jump("arm_mask")
     }
     p.cp(pepper.knight_weapons.HALO_EMBER)
-    p.jump_if(.Z,"arm_mask")
+    p.when(.Z) { p =>
+        p.op([0x7D, 0xC6, 7, 0x6F, 0x46, 0x7D, 0xD6, 7, 0x6F, 0xCB, 0x78])
+        p.jump_if(.Z, "arm_mask")
+        pepper.knight.call_far(mut p,"halo_touch")
+        p.jump_if(.C,"arm_missed")
+        p.op([0x26, 0xC6])
+        p.jump("arm_accepted")
+    }
+    p.cp(pepper.knight_weapons.SCATTER_EMBER)
+    p.when(.Z) { p =>
+        p.op([0x7C])
+        p.cp(0xDF)
+        p.jump_if(.Z, "arm_mask")
+    }
     pepper.knight_gun_gatling.pierces(mut p)
     p.label("arm_single")
     p.call("shot_waits")
