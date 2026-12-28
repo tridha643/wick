@@ -20,7 +20,7 @@ Most Dead Cells weapons come down to one rule for when they hit critically. Ours
 
 | Ember | Card line | Meaning |
 |---|---|---|
-| Spark | SLASH, THEN SHOOT | critical on a creature you slashed in the last second |
+| Lightning fork | SLASH, THEN SHOOT | critical on a creature you slashed in the last second |
 | Scatter | POINT BLANK | critical within one cell |
 | Gob | DROP IT ON HEADS | critical when it lands from above |
 | Long needle | LINE UP TWO | critical when one shot hits two or more |
@@ -52,10 +52,10 @@ Looks only: `knight_shots.blood` reads the shots and never changes them. The art
 
 | Ember | Muzzle | Shot | Hit |
 |---|---|---|---|
-| Spark | white burst with loose arcs | a crackling bolt that forks as it goes | lightning forks over the body and breaks into bits |
+| Lightning fork | a live arc climbs the horns and snaps off the tips | a bolt at I, a twisting pair at III, a broad jagged bolt at V | jumps to two more bodies for half damage. At V a cross flashes on each one. At VII lightning falls from above |
 | Scatter | a big fan of fire | lumps of coal, cooling from white to ash | a ragged star that comes apart into four |
 | Gob | a slow spit | a glob with a hot belly, longer the faster it falls | a splat with fingers, then a spout that comes down as drops |
-| Long needle | a thin cross | a white needle with a glint running down it | a tall thin gleam, while the needle goes on through |
+| Long needle | a glint in the eye, then a shock ring | a white lance grows wider every two levels, with one burning thread at V and two at VII | pulls and pins the row. The hot core fades to embers behind the creatures |
 | Halo | an arc that spreads | a ring that turns over, its near edge bright | rings out like a bell and breaks into arcs |
 | Drain jet | a hot tap that spits | a wave of fire, swelling as it leaves | flames climb the body and lift off |
 | Dawn bow | a flash on the draw | a sun arrow cuts a white beam to the first rock. Fired up, it calls down six pillars of light, widest over enemies | each landing throws up gold splinters and leaves a glowing arrow in the floor that fades |

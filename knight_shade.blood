@@ -1,0 +1,1356 @@
+/// The Shade interrupts a doorway. The destination stays in run_node until
+/// the right door of the hall finally calls rx_enter for it.
+namespace pepper.knight_shade
+
+pub const BOSS: u8 = 7
+pub const ART: u8 = pepper.knight_boss_art.SHADE
+pub const HALL: str = "the shadow hall"
+const FLOOR: u8 = 160
+const HITS: [u8; 3] = [126, 111, 113]
+
+pub fn room() -> pepper.knight_rooms.Room {
+    pepper.knight_rooms.Room { name: HALL, area: 2, map_x: 0, map_y: 0, left: "", right: "", up: "", down: "",
+        grid: "############### #.............# #.............# #.............# #.............# #.............# #.............# #..--.....--..# ............... .........B..... ############### ###############" }
+}
+
+priv fn rig() -> pepper.knight_rig.Rig {
+    pepper.knight_rig.Rig { boss: ART.to_u64(), name: "sh", floor: FLOOR, crowd: 0, at: [0, 4, 8, 10, 18, 20], acts: 0,
+        stay: [("flying_1", 36), ("flying_2", 56), ("flying_3", 72), ("flying_4", 88)] }
+}
+
+pub fn boss() -> pepper.knight.Boss {
+    pepper.knight.Boss { name: "Shade", area: 2, hits: HITS[0].to_u64(), start: "sh_start", think: "sh_think",
+        draw: "sh_draw", hit: "sh_hit", over: "sh_over", song: pepper.knight_music.SHADE, art: ART, crowd: 0, tiles: pepper.knight_rig.rig_tiles(rig()) }
+}
+
+// run_sold has five shop items (0..4), reset by rx_arrive. The remaining
+// bits mean warned, in the hall and beaten. run_visited has only areas 1..5.
+// Its top two bits count meetings until rx_fresh. Both were zero in old saves.
+pub fn doors(mut p: pepper.sm83.Asm, hall: u64, seconds: u64) {
+    pepper.knight_run.code(mut p, "
+        sh_door:
+            ld a,[run_sold]
+            bit 6,a
+            jp nz,.out
+            bit 7,a
+            jp nz,rx_enter
+            ld d,a
+            and 31
+            ld [run_sold],a
+            ld a,[run_area]
+            sub 2
+            cp 3
+            jp nc,rx_enter
+            ld a,[lit]
+            and 30
+            jp z,rx_enter
+            ld a,[run_visited]
+            bit 7,a
+            jp nz,rx_enter
+            ; Only consecutive unprized fights leading up to the fork.
+            ld a,[run_node]
+            ld b,a
+            ld a,[run_came]
+            inc a
+            cp b
+            jp nz,rx_enter
+            ld a,[run_fork]
+            cp b
+            jp c,rx_enter
+            ld a,b
+            get run_state
+            bit 0,a
+            jp nz,rx_enter
+            ld a,[run_visited]
+            bit 6,a
+            jp nz,.pace
+            ; One roll per run, independent of room generation.
+            ld a,[run_seed]
+            ld hl,run_seed+1
+            xor [hl]
+            and 3
+            jp z,.fast
+        .pace:
+            ld a,[run_area_time+1]
+            or a
+            jp nz,rx_enter
+            ld a,b
+            get sh_limit
+            ld hl,run_area_time
+            cp [hl]
+            jp c,rx_enter
+            jp z,rx_enter
+        .fast:
+            bit 5,d
+            jp nz,.caught
+            ld a,[run_fork]
+            cp b
+            jp z,rx_enter
+            ld hl,run_sold
+            ld a,[hl]
+            or 32
+            ld [hl],a
+            jp rx_enter
+        .caught:
+            ld hl,run_visited
+            ld a,[hl]
+            add 64
+            ld [hl],a
+            ld hl,run_sold
+            ld a,[hl]
+            or 64
+            ld [hl],a
+            jp sh_hall
+        .out:
+            and 159
+            ld [run_sold],a
+            ld a,[run_node]
+            dec a
+            ld [run_came],a
+            jp rx_enter
+        sh_hall:
+            ld a,[run_sold]
+            bit 6,a
+            ret z
+            ld a,${pepper.knight_run.BOSS}
+            ld [run_kind],a
+            ld a,$hall
+            ld [run_room],a
+            xor a
+            ld [run_flip],a
+            ld [run_arrive],a
+            ld [run_reward],a
+            ld [run_smoke_here],a
+            ld [run_cache],a
+            ld [run_locks+1],a
+            ld a,255
+            ld [run_exits+2],a
+            ld [run_exits+3],a
+            ld a,[run_node]
+            ld [run_exits+1],a
+            dec a
+            ld [run_exits],a
+            ld a,128
+            ld [run_locks],a
+            ld a,[run_sold]
+            bit 7,a
+            ret nz
+            ld a,128
+            ld [run_locks+1],a
+            ret")
+    p.label("sh_limit")
+    for n in 0..4u64 { p.op([(seconds * n).to_u8()]) }
+}
+
+pub fn home(mut p: pepper.sm83.Asm) {
+    p.label("sh_load")
+    p.set("sh_watch", 0)
+    p.set("sh_visible", 0)
+    p.load("run_sold")
+    p.and(0xE0)
+    p.cp(32)
+    p.when(.Z) { p => p.set("sh_watch", 85); p.set("sh_best", 255) }
+    p.load("room_boss")
+    p.cp(BOSS)
+    p.ret_if(.NZ)
+    p.assign("area", "run_area")
+    p.load("run_sold")
+    p.and(128)
+    p.store("room_clear")
+    p.ret_if(.Z)
+    p.jump("sh_flare")
+
+    p.label("sh_won")
+    p.hl("run_sold")
+    p.op([0xCB, 0xFE])
+    p.call("make_whole")
+    p.a(pepper.knight_run.WAX_BOSS)
+    p.call("more_rain")
+    p.a(0)
+    p.store_at("run_locks", 1)
+    p.call("open_doors")
+    p.call("say_open")
+    p.call("sh_flare")
+    p.call("area_song")
+    p.jump("run_save")
+
+    p.label("sh_flare")
+    p.set("m_x", 192)
+    p.set("m_y", FLOOR - 16)
+    pepper.knight.call_far(mut p, "sh_leave_flare")
+    p.ret()
+
+}
+
+pub fn fixed(mut p: pepper.sm83.Asm) {
+    // Rows of tiles then rows of attributes. An empty column on either
+    // side puts back the wall as he crosses a cell, in the very same DMA.
+    p.label("sh_copy")
+    p.op([0xEA, 0, 0x20, 0x06, 2])
+    p.label("sh_page")
+    p.op([0xD5, 0x0E, 10])
+    p.label("sh_row")
+    for _ in 0..15u64 { p.op([0x2A, 0x12, 0x1C]) }
+    p.op([0x7B, 0xC6, 17, 0x5F])
+    p.when(.C) { p => p.op([0x14]) }
+    p.op([0x0D])
+    p.jump_if(.NZ, "sh_row")
+    p.op([0xD1, 0x14, 0x14, 0x14, 0x14, 0x05])
+    p.jump_if(.NZ, "sh_page")
+    pepper.knight.own_bank(mut p)
+    p.ret()
+}
+
+pub fn map(mut p: pepper.sm83.Asm, cells: [u8]) {
+    assert cells.len() == 260
+    for page in 0..2u64 {
+        let empty: u8 = if page == 0 { pepper.knight_rooms.KEPT_FROM } else { 8 }
+        for y in 0..10u64 {
+            p.op([empty])
+            for x in 0..13u64 {
+                let at = (y * 13 + x) * 2
+                p.op([if cells[at + 1] == 0 { empty } else { cells[at + page] }])
+            }
+            p.op([empty])
+        }
+    }
+}
+
+pub fn emit(mut p: pepper.sm83.Asm, baked: [u8]) {
+    pepper.knight_rig.rig_tables(mut p, rig())
+    pepper.knight_rig.rig_code(mut p, rig())
+    p.place("sh_watch", 0xDE7F)
+    hood(mut p)
+    let at: u64 = 0xDE00
+    for name in "sh_shown sh_pose sh_other sh_x sh_half sh_face sh_bare sh_age sh_next sh_turning sh_hits sh_crack sh_hand sh_spot sh_disc sh_height sh_return sh_high sh_again sh_sent sh_split".split(" ") {
+        p.place(name, at)
+        at += 1
+    }
+    brain(mut p)
+    contact(mut p)
+    drawing(mut p)
+    // Keep both charge poses resident. The rest stream into the hidden
+    // half. Only move the rig when every tile in the new wall is ready.
+    p.label("sh_wall")
+    p.load("send_rows")
+    p.hl("bgq_n")
+    p.op([0xB6])
+    p.ret_if(.NZ)
+    p.load("bg_left")
+    p.test_a()
+    p.jump_if(.NZ, "bg_tiles")
+    p.load("sh_pose")
+    p.cp_var("sh_shown")
+    p.ret_if(.Z)
+    p.cp_var("sh_other")
+    p.when(.NZ) { p =>
+        p.store("sh_other")
+        p.call("bg_read")
+        p.assign("bg_left", "bg_count")
+        p.set("bg_sent", 0)
+        p.load("sh_half")
+        p.xor(1)
+        p.store("bg_half")
+        p.jump("bg_tiles")
+    }
+    p.assign("sh_other", "sh_shown")
+    p.assign("sh_shown", "sh_pose")
+    p.call("bg_read")
+    p.load("sh_half")
+    p.xor(1)
+    p.store("sh_half")
+    p.store("bg_half")
+    p.assign("rig_x_2", "sh_x")
+    p.label("sh_paint")
+    p.load("rig_x_2")
+    p.op([0x0F, 0x0F, 0x0F, 0xE6, 31, 0xC6, 57, 0x5F, 0x16, 0xD1])
+    p.load("sh_shown")
+    p.cp(255)
+    p.when(.Z) { p =>
+        p.hl("sh_empty")
+        p.bank_of("sh_empty")
+        p.jump("sh_blit")
+    }
+    p.load("bg_half")
+    p.test_a()
+    p.hl("bg_map")
+    p.when(.NZ) { p => p.hl("bg_map_b") }
+    p.op([0x2A, 0x66, 0x6F])
+    p.load("bg_map_bank")
+    p.label("sh_blit")
+    p.call("sh_copy")
+    // His outline hides the planks, but never changes their collision.
+    for y in 14..16u64 { for x in [6u64, 20] { for i in 0..4u64 {
+        p.addr(0x21, "map_tiles", y * 32 + x + i)
+        p.op([0x7E, 0xFE, pepper.knight_rooms.KEPT_FROM, 0x20, 6])
+        let at = 180 + y * 30 + x + i
+        p.op([0x36, baked[at], 0xCB, 0xD4, 0x36, baked[at + 720]])
+    } } }
+    p.load("sh_shown")
+    p.cp(255)
+    p.jump_if(.Z, "sh_flush")
+    p.op([0x6F, 0x26, 0, 0x29, 0x54, 0x5D, 0x29, 0x19, 0x29, 0x29])
+    p.de("sh_poses")
+    p.op([0x19, 0x7D])
+    p.store("rig_pose")
+    p.op([0x7C])
+    p.store("rig_pose_2")
+    p.call("sh_rig")
+    p.label("sh_flush")
+    p.set("send_row", 10)
+    p.set("send_rows", 10)
+    p.ret()
+    p.label("sh_empty")
+    for v in [pepper.knight_rooms.KEPT_FROM, 8] { for _ in 0..150u64 { p.op([v]) } }
+}
+
+// The same multiplier (night and region) as that area's boss.
+pub fn health(mut p: pepper.sm83.Asm) {
+    p.load("run_area")
+    p.cp(3)
+    p.when(.Z) { p => p.set("bk_hits", HITS[1]) }
+    p.load("run_area")
+    p.cp(4)
+    p.when(.Z) { p => p.set("bk_hits", HITS[2]) }
+}
+
+// boss_state: guard, slam, charge, reach, throw, knee, stun, fists.
+// sh_age counts active ticks, so the warning survives hit stop and slow motion.
+priv fn brain(mut p: pepper.sm83.Asm) {
+    let slam = pepper.knight.sound_id("shade_slam")
+    let charge = pepper.knight.sound_id("shade_charge")
+    let hand = pepper.knight.sound_id("shade_hand")
+    let toss = pepper.knight.sound_id("shade_throw")
+    pepper.knight_run.code(mut p, "
+        sh_start:
+            ld b,148
+            ld c,160
+            call sh_begin
+            ld a,1
+            ld [rig_time],a
+            ld a,148
+            ld [boss_x],a
+            ld [sh_x],a
+            ld a,120
+            ld [boss_y],a
+            ld a,255
+            ld [sh_shown],a
+            ld [sh_other],a
+            ld a,37
+            ld [sh_face],a
+            ld [sh_pose],a
+            clr bg_left
+            ret
+        sh_think:
+            call sh_act
+            call sh_wall
+            call sh_bits
+            jp sh_boxes
+        sh_act:
+            ld hl,sh_age
+            inc [hl]
+            ld a,[boss_state]
+            or a
+            jp z,sh_guard
+            cp 1
+            jp z,sh_slam
+            cp 2
+            jp z,sh_charge
+            cp 3
+            jp z,sh_reach
+            cp 4
+            jp z,sh_throw
+            cp 5
+            jp z,sh_knee
+            cp 6
+            jp z,sh_stun
+            jp sh_slam
+        sh_show:
+            ld hl,sh_face
+            add [hl]
+            ld [sh_pose],a
+            ret
+        sh_side:
+            ld a,[px]
+            add 8
+            ld hl,rig_x_2
+            cp [hl]
+            ld a,0
+            ret nc
+            ld a,37
+            ret
+        sh_rest:
+            clr boss_state
+            ld [sh_age],a
+            ld [sh_turning],a
+            ld a,[sh_bare]
+            or a
+            jp z,sh_show
+            ld a,20
+            jp sh_show
+        sh_guard:
+            call sh_side
+            ld hl,sh_face
+            cp [hl]
+            jp z,.near
+            ld hl,sh_turning
+            inc [hl]
+            ld a,[hl]
+            cp 17
+            ret c
+            cp 24
+            jp nc,.turn
+            ld a,[sh_bare]
+            or a
+            ret nz
+            ld a,2
+            jp sh_show
+        .turn:
+            call sh_side
+            ld [sh_face],a
+        .near:
+            clr sh_turning
+            ld a,[sh_bare]
+            or a
+            ld a,[sh_age]
+            jp nz,.quick
+            cp 64
+            jp nc,sh_attack
+            jp .walk
+        .quick:
+            cp 32
+            jp nc,sh_attack
+        .walk:
+            and 7
+            ret nz
+            ld a,[sh_age]
+            sub 8
+            cp 32
+            jp nc,.breath
+            ld a,[px]
+            add 8
+            ld hl,rig_x_2
+            sub [hl]
+            add 36
+            cp 73
+            jp c,.breath
+            ld a,[sh_age]
+            sub 8
+            srl a
+            srl a
+            srl a
+            ld b,a
+            ld a,[sh_bare]
+            or a
+            ld a,b
+            jp z,.armed
+            add 19
+        .armed:
+            add 3
+            jp sh_show
+        .breath:
+            ld a,[sh_age]
+            cp 40
+            jp nz,.still
+            ld a,[sh_pose]
+            ld hl,sh_face
+            sub [hl]
+            cp 6
+            call z,sh_stride
+        .still:
+            ld a,[sh_age]
+            swap a
+            and 1
+            ld b,a
+            ld a,[sh_bare]
+            or a
+            ld a,b
+            jp z,sh_show
+            add 20
+            jp sh_show
+        sh_stride:
+            ld a,[sh_face]
+            or a
+            ld a,[sh_x]
+            jp nz,.left
+            cp 164
+            ret nc
+            add 8
+            jp .set
+        .left:
+            cp 77
+            ret c
+            sub 8
+        .set:
+            ld [sh_x],a
+            ret
+        sh_attack:
+            clr sh_age
+            ld a,[sh_next]
+            ld b,a
+            inc a
+            cp 3
+            jp c,.remember
+            xor a
+        .remember:
+            ld [sh_next],a
+            ld a,[sh_bare]
+            or a
+            jp nz,.second
+            ld a,b
+            or a
+            jp z,.slam
+            dec a
+            jp z,.charge
+            jp sh_hand_start
+        .second:
+            ld a,b
+            or a
+            jp z,.throw
+            dec a
+            jp z,.fists
+            ld a,1
+            ld [sh_again],a
+            jp sh_hand_start
+        .throw:
+            ld a,4
+            ld [boss_state],a
+            ld a,26
+            call sh_show
+            ld a,$toss
+            jp say_world
+        .charge:
+            ld a,2
+            ld [boss_state],a
+            ld a,12
+            call sh_show
+            ld a,$charge
+            jp say_world
+        .slam:
+            ld a,1
+            ld [boss_state],a
+            ld a,7
+            jp .lift
+        .fists:
+            ld a,7
+            ld [boss_state],a
+            ld a,28
+        .lift:
+            call sh_show
+            ld a,$slam
+            jp say_world
+        sh_slam:
+            ld a,[sh_age]
+            cp 16
+            jp nz,.fall
+            ld a,[sh_bare]
+            or a
+            ret nz
+            ld a,8
+            jp sh_show
+        .fall:
+            cp 34
+            jp nz,.impact
+            ld a,[sh_bare]
+            or a
+            ld a,9
+            jp z,sh_show
+            ld a,29
+            jp sh_show
+        .impact:
+            cp 42
+            ret c
+            cp 82
+            jp nc,sh_rest
+            ld hl,boss_open
+            ld [hl],1
+            cp 42
+            jp nz,.bent
+            ld a,12
+            ld [shake],a
+            ld a,${pepper.knight.sound_id("slam")}
+            call say_world
+            ld a,[rig_x_2]
+            sub 8
+            ld b,a
+            ld c,144
+            jp wave_both
+        .bent:
+            ld b,a
+            ld a,[sh_bare]
+            or a
+            ret nz
+            ld a,b
+            cp 50
+            ld a,10
+            jp c,sh_show
+            ld a,11
+            jp sh_show
+        sh_charge:
+            ld a,[sh_age]
+            cp 16
+            ret c
+            cp 24
+            ld b,13
+            jp c,.picture
+            cp 40
+            ld b,12
+            jp c,.picture
+            ld a,[sh_face]
+            or a
+            ld a,[sh_x]
+            jp z,.right
+            cp 76
+            jp z,.wall
+            jp .run
+        .right:
+            cp 164
+            jp z,.wall
+        .run:
+            ld a,[sh_age]
+            and 1
+            ld b,13
+            jp z,.picture
+            call sh_stride
+            ld b,12
+        .picture:
+            ld a,b
+            jp sh_show
+        .wall:
+            ld a,18
+            ld [shake],a
+            ld a,${pepper.knight.sound_id("wall")}
+            call say_world
+        sh_stunned:
+            ld a,6
+            ld [boss_state],a
+            clr sh_age
+        sh_stun:
+            ld a,[sh_age]
+            cp 45
+            jp nc,sh_rest
+            ld hl,boss_open
+            ld [hl],1
+            ld a,[sh_bare]
+            or a
+            ld a,30
+            jp nz,sh_show
+            ld a,[sh_age]
+            swap a
+            and 1
+            add 14
+            jp sh_show
+        sh_hand_start:
+            clr sh_age
+            ld a,3
+            ld [boss_state],a
+            ld a,[px]
+            add 8
+            ld [sh_spot],a
+            ld a,44
+            ld [sh_hand],a
+            ld a,16
+            call sh_show
+            ld a,$hand
+            jp say_world
+        sh_reach:
+            ld a,[sh_age]
+            cp 28
+            ret c
+            cp 36
+            ld b,48
+            jp c,.send
+            cp 60
+            ld b,52
+            jp c,.send
+            cp 70
+            ld b,56
+            jp c,.send
+            clr sh_hand
+            ld a,[sh_again]
+            or a
+            jp z,sh_rest
+            clr sh_again
+            jp sh_hand_start
+        .send:
+            ld a,b
+            ld [sh_hand],a
+            ret
+        sh_knee:
+            ld a,[boss_broken]
+            or a
+            jp z,.rise
+            swap a
+            and 1
+            add 17
+            jp sh_show
+        .rise:
+            ld a,[sh_age]
+            cp 164
+            jp nc,sh_rest
+            ld a,19
+            jp sh_show")
+    disc(mut p)
+}
+
+priv fn disc(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p, "
+        sh_throw:
+            ld a,[sh_age]
+            cp 32
+            ret c
+            cp 40
+            jp nc,.send
+            ld a,27
+            jp sh_show
+        .send:
+            jp nz,.flight
+            ld a,[sh_high]
+            xor 1
+            ld [sh_high],a
+            ld a,144
+            jp nz,.height
+            ld a,116
+        .height:
+            ld [sh_height],a
+            ld a,[rig_x_2]
+            ld [sh_disc],a
+            clr sh_return
+        .flight:
+            ld a,[sh_return]
+            or a
+            jp nz,.back
+            ld a,[sh_face]
+            or a
+            ld a,[sh_disc]
+            jp nz,.left
+            add 4
+            cp 226
+            jp nc,.gone
+            jp .save
+        .left:
+            sub 4
+            cp 14
+            jp c,.gone
+        .save:
+            ld [sh_disc],a
+            ret
+        .gone:
+            clr sh_disc
+            jp sh_rest
+        .back:
+            ld a,[sh_disc]
+            ld hl,rig_x_2
+            sub [hl]
+            add 10
+            cp 21
+            jp c,.land
+            ld a,[sh_face]
+            or a
+            ld a,[sh_disc]
+            jp nz,.right
+            sub 6
+            jp .save
+        .right:
+            add 6
+            jp .save
+        .land:
+            clr sh_disc
+            ld [sh_return],a
+            ld [part_i],a
+            call sh_stunned
+            ld a,[rig_x_2]
+            ld [fx_x],a
+            ld a,112
+            ld [fx_y],a
+            ld b,48
+            ld c,1
+            ld e,0")
+    pepper.knight.call_far(mut p, "tell_boss")
+    p.ret()
+}
+
+// Give the soft spots and the shield separate boxes. The shield covers
+// the whole front below the rim. A strike from the back ignores it.
+priv fn box_part(mut p: pepper.sm83.Asm, i: u64, flags: u8, x: str, dx: u8, y: u8, w: u8, h: u8) {
+    p.load(x)
+    p.sub(dx)
+    p.addr(0x21, "parts", 8 * i)
+    p.op([0x36, flags, 0x23, 0x22, 0x36, y, 0x23, 0x36, w, 0x23, 0x36, h])
+}
+
+priv fn contact(mut p: pepper.sm83.Asm) {
+    p.label("sh_boxes")
+    p.a(0)
+    for i in 0..6u64 { p.store_at("parts", 8 * i) }
+    p.assign("boss_x", "rig_x_2")
+    p.load("sh_shown")
+    p.cp(255)
+    p.ret_if(.Z)
+    p.load("sh_disc")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("sh_return")
+        p.test_a()
+        p.when(.Z) { p =>
+            // Before the body, so a slash at point blank can still parry.
+            box_part(mut p, 0, 5, "sh_disc", 13, 0, 26, 26)
+            p.load("sh_height")
+            p.sub(13)
+            p.store_at("parts", 2)
+        }
+    }
+    p.load("sh_hand")
+    p.cp(52)
+    p.when(.Z) { p => box_part(mut p, 5, 11, "sh_spot", 12, 131, 24, 29) }
+    p.load("boss_broken")
+    p.test_a()
+    p.when(.NZ) { p => box_part(mut p, 0, 10, "rig_x_2", 12, 116, 24, 24) }
+    p.load_at("rig_parts", 9)
+    p.sub(14)
+    p.store_at("parts", 9)
+    p.load_at("rig_parts", 11)
+    p.sub(13)
+    p.store_at("parts", 10)
+    p.hl("parts")
+    p.op([0x2E, 0xC8, 0x36, 10, 0x2E, 0xCB, 0x36, 28, 0x23, 0x36, 24])
+    p.load("sh_bare")
+    p.hl("boss_open")
+    p.op([0xB6])
+    p.jump_if(.NZ, "sh_soft")
+    p.call("sh_side")
+    p.cp_var("sh_face")
+    p.jump_if(.NZ, "sh_back")
+    box_part(mut p, 3, 10, "rig_x_2", 28, 107, 56, 53)
+    p.load("boss_state")
+    p.cp(2)
+    p.ret_if(.NZ)
+    p.load("sh_age")
+    p.cp(40)
+    p.ret_if(.C)
+    p.load("dash_time")
+    p.hl("roll_time")
+    p.op([0xB6])
+    p.ret_if(.NZ)
+    p.a(11)
+    p.store_at("parts", 24)
+    p.ret()
+    p.label("sh_back")
+    box_part(mut p, 2, 10, "rig_x_2", 24, 109, 48, 51)
+    p.ret()
+    p.label("sh_soft")
+    box_part(mut p, 4, 10, "rig_x_2", 24, 110, 48, 50)
+    p.ret()
+
+    p.label("sh_hit")
+    pepper.knight_rig.breaks(mut p, { p => p.jump("sh_break") })
+    p.op([0xCB, 0x49])
+    p.when(.NZ) { p =>
+        p.set("sh_return", 1)
+        p.set("part_does", 0)
+        p.ret()
+    }
+    p.load("part_hit")
+    // During the reach the Pin's split mark can read as another pair
+    // of eyes on the cloak. Keep low cuts down by his outstretched hand.
+    p.cp(1)
+    p.when(.Z) { p =>
+        p.load("sh_hand")
+        p.test_a()
+        p.ret_if(.Z)
+        p.load("blade")
+        p.cp(pepper.knight_weapons.PIN)
+        p.ret_if(.NZ)
+        p.load("fx_y")
+        p.cp(124)
+        p.ret_if(.C)
+        p.set("fx_y", FLOOR - 18)
+        p.ret()
+    }
+    p.cp(5)
+    p.when(.Z) { p =>
+        p.set("part_does", 0)
+        p.set("sh_age", 60)
+        p.ret()
+    }
+    p.cp(3)
+    p.ret_if(.NZ)
+    p.inc("sh_hits")
+    p.op([0x7E])
+    p.cp(9)
+    p.when(.NC) { p =>
+        p.call("sh_break")
+        p.set("stop", 14)
+        p.set("shake", 24)
+        p.a(pepper.knight.sound_id("shade_break"))
+        p.jump("sh_ring")
+    }
+    p.cp(3)
+    p.when(.Z) { p => p.set("sh_crack", 20); p.jump("sh_fracture") }
+    p.cp(6)
+    p.when(.Z) { p => p.set("sh_crack", 24); p.jump("sh_fracture") }
+    p.a(pepper.knight.sound_id("shade_ring"))
+    p.jump("sh_ring")
+    p.label("sh_fracture")
+    p.a(pepper.knight.sound_id("shade_crack"))
+    p.label("sh_ring")
+    p.call("say_world")
+    p.op([0x06, 0])
+    p.ret()
+    p.label("sh_break")
+    p.set("boss_broken", 150)
+    p.set("sh_bare", 1)
+    p.set("boss_state", 5)
+    p.a(0)
+    for name in ["sh_crack", "sh_hand", "sh_disc", "sh_again", "sh_age", "sh_next", "part_does"] { p.store(name) }
+    p.store_at("parts", 40)
+    p.a(17)
+    p.jump("sh_show")
+}
+
+priv fn drawing(mut p: pepper.sm83.Asm) {
+    p.label("sh_bits")
+    for pair in [("sh_crack", "sh_split", 10u8), ("sh_hand", "sh_sent", 20)] {
+        let skip = p.fresh()
+        p.load(pair.0)
+        p.cp_var(pair.1)
+        p.jump_if(.Z, skip)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x47, 0x1E, pair.2])
+            p.call("sh_send")
+            p.ret_if(.NC)
+            p.load(pair.0)
+        }
+        p.store(pair.1)
+        p.label(skip)
+    }
+    p.ret()
+    p.label("sh_draw")
+    p.load("boss_phase")
+    p.cp(3)
+    p.jump_if(.Z, "sh_fall")
+    p.call("sh_draw_all")
+    p.load("sh_split")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x6F, 0x0E, 10])
+        p.load("sh_shown")
+        p.cp(37)
+        p.when(.NC) { p => p.op([0x2C, 0x2C]) }
+        p.load_at("rig_parts", 25)
+        p.store("rig_dx")
+        p.load_at("rig_parts", 27)
+        p.call("sh_sprites")
+    }
+    p.load("sh_sent")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.op([0x6F, 0x0E, 20])
+        p.assign("rig_dx", "sh_spot")
+        p.a(FLOOR)
+        p.jump("sh_sprites")
+    }
+    p.assign("rig_dx", "sh_disc")
+    p.test_a()
+    p.ret_if(.Z)
+    p.load("sh_age")
+    p.op([0xCB, 0x3F, 0xE6, 3, 0x5F, 0x16, 0])
+    p.hl("sh_turns")
+    p.op([0x19, 0x4E, 0x7B, 0x87, 0x87, 0xC6, 28, 0x6F])
+    p.load("sh_height")
+    p.jump("sh_sprites")
+    p.label("sh_turns")
+    for i in [36u8, 56, 72, 88] { p.op([pepper.knight_rig.tile(0, i)]) }
+    p.label("sh_over")
+    p.set("boss_open", 0)
+    p.a(pepper.knight.sound_id("shade_melt"))
+    p.jump("say_world")
+    p.label("sh_fall")
+    p.load("boss_wait")
+    p.cp(17)
+    p.when(.C) { p =>
+        p.load("sh_shown")
+        p.cp(255)
+        p.ret_if(.Z)
+        p.set("sh_shown", 255)
+        p.jump("sh_paint")
+    }
+    p.op([0x06, 31])
+    for t in [128u8, 106, 84, 62, 40] {
+        p.cp(t)
+        p.jump_if(.NC, "sh_melt")
+        p.op([0x04])
+    }
+    p.label("sh_melt")
+    p.op([0x78])
+    p.call("sh_show")
+    p.call("sh_wall")
+    p.jump("sh_draw_all")
+}
+
+// Two full-width crests in the Shade's own sprite sheet. Wave motion,
+// jump clearance, damage and colour all belong to the ordinary throw.
+pub fn crest(mut p: pepper.sm83.Asm, to: u64, frame: u64) {
+    let px = pepper.art.pixels(if frame == 5 { """
+        ...........11...
+        ..........121...
+        ....1....1221...
+        ...131..12221...
+        ....1..122321...
+        .......1233211..
+        ...1..12233221..
+        ..121.12333221..
+        ..131122333321..
+        ..1212233323211.
+        .12222333322321.
+        .12322333332321.
+        .12332333333321.
+        1223333333333221
+        1222222222222221
+        1111111111111111
+    """ } else { """
+        ..........1.....
+        .....1...121....
+        ....131..1221...
+        .....1...13221..
+        ........123321..
+        ........123221..
+        ..11...122321...
+        .121..12233221..
+        ..1..122333321..
+        ....12233333211.
+        ...122333332321.
+        .11233333322321.
+        .12233333332321.
+        1223333333333221
+        1222222222222221
+        1111111111111111
+    """ })
+    let at = to
+    for x in [0u64, 8] { for y in [0u64, 8] {
+        for b in pepper.art.tile(px, 16, x, y) { p.rom.items.set(at, b); at += 1 }
+    } }
+}
+
+// The bell and signs glow in palette 6. The lamp's palette 5 is unused
+// throughout the eligible fights. Check the actual baked attributes.
+pub fn check_walls(baked: [Vec<u8>]) {
+    let pool = pepper.knight_pool.pool()
+    for i in 0..pool.len() {
+        let r = pool[i].room
+        if r.area < 2 || r.area > 4 || pool[i].kind != pepper.knight_pool.FIGHT { continue }
+        let n = r.width() * r.picture_rows() * 4
+        let at = r.width() * r.height() + n
+        for j in 0..n { assert (baked[i][at + j] & 7) != 5 }
+    }
+}
+
+// In ordinary rooms only. Fifteen tiles in bank 0 are enough for the
+// mirrored hood. Save both planes in the sleeping boss's work memory.
+priv fn hood(mut p: pepper.sm83.Asm) {
+    p.place("sh_saved", 0xDE00)
+    p.place("sh_best", 0xDE40)
+    p.place("sh_col", 0xDE41)
+    p.place("sh_row_at", 0xDE42)
+    p.place("sh_visible", 0xDE43)
+    p.place("sh_candidate", 0xDE44)
+    p.place("sh_top", 0xDE45)
+    let beat = pepper.knight.sound_id("shade_beat")
+    pepper.knight_run.code(mut p, "
+        sh_hood:
+            ld a,[send_rows]
+            ld hl,bgq_n
+            or [hl]
+            ret nz
+            call lines_gone
+            cp 101
+            ret nc
+            ld a,[fi_ring]
+            ld hl,fi_tiles
+            or [hl]
+            ld hl,sky_age
+            or [hl]
+            jp z,.clear
+            ld a,[sh_visible]
+            or a
+            ret z
+            call sh_erase
+            ld a,85
+            ld [sh_watch],a
+            ld a,255
+            ld [sh_best],a
+            ret
+        .clear:
+            ld hl,sh_watch
+            dec [hl]
+            ld a,[hl]
+            cp 69
+            jp nc,sh_find
+            cp 68
+            jp nz,.show
+            ld a,[sh_best]
+            cp 255
+            jp nz,.load
+            ; No safe wall here. The following door can warn again.
+            clr sh_watch
+            ld a,[run_sold]
+            and 223
+            ld [run_sold],a
+            ret
+        .load:
+            ld hl,sh_closed
+            jp sh_look
+        .show:
+            or a
+            jp z,sh_erase
+            cp 67
+            jp nz,.blink
+            call sh_save_wall
+            ld a,1
+            ld [sh_visible],a
+            jp sh_faint
+        .blink:
+            cp 63
+            jp z,sh_half_light
+            cp 59
+            jp z,.open
+            cp 27
+            jp z,.half
+            cp 24
+            jp z,.shut
+            cp 21
+            jp z,.wide
+            cp 10
+            jp z,.half
+            cp 7
+            jp z,.close
+            cp 4
+            jp z,sh_faint
+            ret
+        .open:
+            ld a,$beat
+            call say_world
+            call sh_full
+        .wide:
+            ld hl,sh_wide
+            jp sh_look
+        .half:
+            ld hl,sh_lids
+            jp sh_look
+        .close:
+            call sh_half_light
+        .shut:
+            ld hl,sh_closed
+        sh_look:
+            ld a,l
+            ld [bgq_src],a
+            ld a,h
+            ld [bgq_src_2],a
+            clr bgq_side
+            ld a,224
+            ld [bgq_dst],a
+            ld a,22
+            ld [bgq_dst_2],a
+            ld a,15
+            ld [bgq_n],a")
+    p.bank_of("sh_wide")
+    p.store("bgq_bank")
+    p.ret()
+    pepper.knight_run.code(mut p, "
+        sh_faint:
+            ld hl,sh_colours+2
+            jp sh_ink
+        sh_half_light:
+            ld hl,sh_colours+10
+            jp sh_ink
+        sh_full:
+            ld hl,sh_colours+18
+        sh_ink:
+            ld de,worn+42
+            ld b,6
+        .one:
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            dec b
+            jp nz,.one
+            ld a,[palette_page]
+            ld hl,area_palettes
+            add h
+            ld h,a
+            ld l,192
+            ld de,worn+40
+            ld c,2")
+    p.bank_of("area_palettes")
+    p.call("fetch")
+    p.op([0x0E, 5])
+    p.call("worn_bit")
+    p.op([0xB6, 0x77])
+    p.ret()
+    // Score one candidate a frame. Stay inside the doors, away from
+    // actors. Prefer the plain wall over windows, beams and masonry.
+    pepper.knight_run.code(mut p, "
+        sh_find:
+            sub 69
+            ld b,a
+            and 3
+            get sh_columns
+            ld c,a
+            ld a,[cam_x]
+            srl a
+            srl a
+            srl a
+            add c
+            ld [sh_candidate],a
+            add a
+            add a
+            add a
+            ld d,a
+            ld a,b
+            and 12
+            srl a
+            add 2
+            ld c,a
+            ld a,[cam_y]
+            srl a
+            srl a
+            srl a
+            add c
+            ld [sh_top],a
+            add a
+            add a
+            add a
+            ld e,a
+            ld hl,actors
+            ld b,12
+        .actor:
+            ld a,[hl]
+            or a
+            jp z,.next
+            inc l
+            ld a,[hl+]
+            sub d
+            add 16
+            cp 64
+            jp nc,.next
+            ld a,[hl]
+            sub e
+            add 16
+            cp 56
+            ret c
+        .next:
+            ld a,l
+            and 240
+            add 16
+            ld l,a
+            dec b
+            jp nz,.actor
+            ; The 48 by 40 footprint can touch up to four by three cells.
+            ld a,d
+            swap a
+            and 15
+            ld l,a
+            ld a,e
+            and 240
+            or l
+            ld l,a
+            ld h,199
+            ld b,3
+        .cells:
+            ld a,[hl+]
+            or [hl]
+            inc l
+            or [hl]
+            bit 3,d
+            jp z,.tested
+            inc l
+            or [hl]
+            dec l
+        .tested:
+            or a
+            ret nz
+            ld a,l
+            add 14
+            ld l,a
+            dec b
+            jp nz,.cells
+            ld a,[sh_candidate]
+            ld c,a
+            ld a,[sh_top]
+            call sh_address
+            ld b,0
+            ld c,5
+            ld de,26
+        .score:")
+    for _ in 0..6u64 { p.op([0x2A, 0xB7, 0x28, 1, 0x04]) }
+    p.op([0x19, 0x0D])
+    p.jump_if(.NZ, "sh_find.score")
+    p.load("sh_best")
+    p.op([0xB8])
+    p.ret_if(.C)
+    p.ret_if(.Z)
+    p.op([0x78])
+    p.store("sh_best")
+    p.assign("sh_col", "sh_candidate")
+    p.assign("sh_row_at", "sh_top")
+    p.ret()
+    p.label("sh_columns")
+    p.op([4, 12, 6, 8])
+    pepper.knight_run.code(mut p, "
+        sh_address:
+            ld h,0
+            ld l,a
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,l
+            add c
+            ld l,a
+            ld a,h
+            add 208
+            ld h,a
+            ret
+        sh_restore_at:
+            ld a,[sh_col]
+            ld c,a
+            ld a,[sh_row_at]
+            ld [send_row],a
+            call sh_address
+            ld a,5
+            ld [send_rows],a
+            ld de,sh_saved
+            ret
+        sh_erase:
+            clr sh_visible
+            ld c,5
+            call unwear")
+    for save in [false,true] {
+        if save { p.label("sh_save_wall") }
+        p.call("sh_restore_at")
+        for y in 0..5u64 {
+            for x in 0..6u64 {
+                if save {
+                    let tile = (110 + 3 * y + (if x < 3 { x } else { 5 - x })).to_u8()
+                    p.op([0x7E, 0x12, 0x1C, 0x36, tile, 0xCB, 0xD4, 0x7E, 0x12, 0x1C, 0x36, if x < 3 { 5 } else { 37 }])
+                } else {
+                    p.op([0x1A, 0x13, 0x77, 0xCB, 0xD4, 0x1A, 0x13, 0x77])
+                }
+                p.op([0xCB, 0x94, 0x23])
+            }
+            p.op([0x01, 26, 0, 0x09])
+        }
+        p.ret()
+    }
+    p.label("sh_colours")
+    p.op(pepper.knight_shade_art.hood_colours())
+    p.align_page()
+    for pair in [("sh_wide", 0u64), ("sh_lids", 1), ("sh_closed", 2)] {
+        p.label(pair.0)
+        let tiles = pepper.knight_shade_art.hood(pair.1)
+        assert tiles.len() == 240
+        p.op(tiles)
+    }
+}

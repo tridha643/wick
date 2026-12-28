@@ -16,13 +16,13 @@ pub const MOVES: [(u8,str,str,str); 17] = [
     (pepper.knight_fists.FISTS,"RISE","PUNCH THEM SKYWARD","FISTS"),
     (pepper.knight_weapons.PIN,"WAVE","LAST CUT FLIES","PIN"),
     (pepper.knight_weapons.HAMMER,"QUAKE","SLAM BOTH WAYS","HAMMER"),
-    (pepper.knight_weapons.SPARK_EMBER,"FORK","JUMPS TO ONE MORE","SPARK"),
+    (pepper.knight_weapons.SPARK_EMBER,"LEAP","JUMPS TO ONE MORE","FORK"),
     (pepper.knight_weapons.SCATTER_EMBER,"BANK","BANK OFF WALLS","SCATTER"),
     (pepper.knight_weapons.GOB_EMBER,"POOL","LEAVE A HOT POOL","GOB"),
     (pepper.knight_weapons.NEEDLE_EMBER,"REEL","FIRE AGAIN TO REEL","NEEDLE"),
-    (pepper.knight_weapons.MINES,"SPLIT","BURSTS INTO THREE","MINES"),
+    (pepper.knight_weapons.MINES,"SPLIT","HOOK A SECOND ROW","CHAIN"),
     (pepper.knight_weapons.HALO_EMBER,"TWIN","TWO RINGS","HALO"),
-    (pepper.knight_weapons.JET_EMBER,"FORK","FORK THE STREAM","JET"),
+    (pepper.knight_weapons.JET_EMBER,"FORK","FORK THE STREAM","GATLING"),
     (pepper.knight_weapons.MOTHS,"DIVE","RELEASE TO DIVE","MOTHS"),
 ]
 
@@ -109,9 +109,6 @@ pub fn combat(mut p: pepper.sm83.Asm) {
     p.place("forge_y",0xC0F9)
     p.place("forge_east",0xC0FA)
     p.place("forge_west",0xC0FB)
-    p.place("forge_arc",0xC0FC)
-    p.place("forge_arc_x",0xC0FD)
-    p.place("forge_arc_y",0xC0FE)
     p.label("forge_swing")
     pepper.knight_smith.swing(mut p)
     pepper.knight_run.code(mut p, "
@@ -227,7 +224,6 @@ pub fn combat(mut p: pepper.sm83.Asm) {
             ld [de],a
             ret
     ")
-    fork(mut p)
     drops(mut p)
 }
 
@@ -292,7 +288,6 @@ pub fn fight(mut p: pepper.sm83.Asm) {
     p.hl("forge_crest")
     p.bank_of("forge_crest")
     p.jump("far")
-    spark_hit(mut p)
     split_hit(mut p)
 }
 
@@ -310,146 +305,6 @@ pub fn send(mut p: pepper.sm83.Asm) {
             }
         }
     }
-}
-
-// A spent Spark borrows its own slot for the jump. A high life byte holds
-// the first victim until the next update, when all the actors are in RAM.
-fn spark_hit(mut p: pepper.sm83.Asm) {
-    pepper.knight_run.code(mut p, "
-        forge_spark_hit:
-            ld a,[arm_second]
-            or a
-            jp nz,.second
-            ld a,[m_i]
-            swap a
-            add 224
-            ld [hl],a
-            jp arm_accepted
-        .second:
-            ld a,[power_pierce]
-            or a
-            jp z,.end
-            ld a,l
-            add 7
-            ld l,a
-            bit 5,[hl]
-            jp nz,.spent
-            ld a,[hl]
-            or 32
-            ld [hl],a
-            jp arm_accepted
-        .spent:
-            ld a,[arm_slot]
-            ld l,a
-        .end:
-            ld [hl],0
-            jp arm_accepted
-    ")
-}
-
-fn fork(mut p: pepper.sm83.Asm) {
-    pepper.knight_run.code(mut p, "
-        forge_jump:
-            ld a,l
-            ld [arm_slot],a
-            ld a,[hl+]
-            swap a
-            and 240
-            ld e,a
-            ld a,[hl+]
-            ld b,a
-            ld c,[hl]
-            ld hl,actors
-        .find:
-            ld a,l
-            cp e
-            jp z,.next
-            ld a,[hl+]
-            dec a
-            cp ${pepper.knight.kind_of("smoke")-1}
-            jp nc,.next
-            ld a,[hl+]
-            sub b
-            ; Reject distances that wrapped around a whole room.
-            ld d,a
-            rr a
-            xor d
-            rlca
-            jp c,.next
-            ld a,d
-            add 4
-            ld d,a
-            add 56
-            cp 113
-            jp nc,.next
-            ld a,[hl]
-            sub c
-            jp c,.above
-            cp 41
-            jp nc,.next
-            jp .state
-        .above:
-            cp 216
-            jp c,.next
-        .state:
-            ld a,l
-            add 4
-            ld l,a
-            ld a,[hl]
-            cp 5
-            jp z,.next
-            cp 6
-            jp z,.next
-            ld a,l
-            sub 4
-            ld l,a
-            ld a,[hl]
-            sub c
-            ld e,a
-            ; Reach its centre over four steps, rounding instead of drifting up.
-            ld a,[arm_slot]
-            ld l,a
-            ld h,198
-            ld [hl],6
-            inc l
-            inc l
-            inc l
-            ld a,b
-            ld [forge_arc_x],a
-            ld a,c
-            ld [forge_arc_y],a
-            ld a,d
-            add 2
-            sra a
-            sra a
-            ld [hl+],a
-            sra a
-            add 7
-            ld [forge_arc_dx],a
-            ld a,e
-            add 2
-            sra a
-            sra a
-            ld [hl],a
-            sra a
-            add 5
-            ld [forge_arc_dy],a
-            ld a,5
-            ld [forge_arc],a
-            ret
-        .next:
-            ld a,l
-            and 240
-            add 16
-            ld l,a
-            cp 192
-            jp c,.find
-            ld a,[arm_slot]
-            ld l,a
-            ld h,198
-            ld [hl],1
-            ret
-    ")
 }
 
 // One blast mask, two instants of contact. At life 7 the three embers

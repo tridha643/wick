@@ -467,7 +467,7 @@ priv fn pitches(mut p: pepper.sm83.Asm) {
     p.ret()
 
     // Share keys across songs. Each row starts with two tonic-based octaves.
-    p.data("fx_song_keys", [0, 1, 2, 3, 4, 5, 6, 6, 7, 6, 6, 6, 6, 2, 3, 4, 7, 1, 6])
+    p.data("fx_song_keys", [0, 1, 2, 3, 4, 5, 6, 6, 7, 6, 6, 6, 6, 2, 3, 4, 7, 1, 6, 0])
     let minor = [0u64, 2, 3, 5, 7, 8, 10, 12]
     let dorian = [0u64, 2, 3, 5, 7, 9, 10, 12]
     let major = [0u64, 2, 4, 5, 7, 9, 11, 12]
@@ -786,15 +786,7 @@ priv fn scripts(mut p: pepper.sm83.Asm) {
         (1, 1, 0x71, 330), (1, 0, 0x61, 1760), (2, 0, 0x41, 1976), (TAIL + 5, 0, 0x32, 2217),
     ], [(1, 0x61, 0x45), (2, 0x41, 0x24), (2, 0x31, 0x14)])
 
-    // Wax mines: a safety catch and arming chirp, then two shock waves.
-    effect(mut p, "mines", 2, [
-        (1, 1, 0x71, 175), (4, 1, 8, 175), (2, 2, 0x61, 1175), (2, 0, 0x41, 1175),
-    ], [(1, 0x91, 0x4B), (2, 0x51, 0x54)])
-    effect(mut p, "hit_mines", 4, [
-        (1, 2, 0x71, 87), (1, 2, 8, 87), (1, 2, 0x71, 196),
-        (2, 2, 0x51, 98), (TAIL + 2, 2, 0x41, 131), (4, 1, 0x31, 73),
-    ], [(1, 0x71, 0x33), (1, 8, 0x33), (2, 0x41, 0x55), (2, 0x51, 0x54),
-        (TAIL + 2, 0x41, 0x55), (2, 0x31, 0x63), (3, 0x21, 0x65)])
+    pepper.knight_gun_chain.sounds(mut p)
 
     // Halo: a rotating octave that folds back on itself.
     effect(mut p, "halo", 2, [
@@ -805,13 +797,9 @@ priv fn scripts(mut p: pepper.sm83.Asm) {
         (1, 1, 0x61, 1047), (1, 2, 0x51, 523), (2, 1, 0x51, 1568), (TAIL + 4, 0, 0x41, 1047),
     ], [(1, 0x51, 0x34), (2, 0x31, 0x14)])
 
-    // Drain jet: open the valve once and let white noise carry the stream.
-    effect(mut p, "jet", 2, [], [
-        (9, 0x50, 0x25), (4, 0x41, 0x25),
-    ])
-    effect(mut p, "hit_jet", 4, [
-        (1, 2, 0x31, 247), (1, 2, 0x31, 165),
-    ], [(1, 0x41, 0x34), (TAIL + 5, 0x34, 0x23)])
+    // A hard tooth, then the low exhaust. Retrigger on every round.
+    effect(mut p, "jet", 2, [], [(1, 0x71, 0x24), (1, 0x51, 0x46)])
+    effect(mut p, "hit_jet", 4, [], [(1, 0x81, 0x35), (1, 0x51, 0x47)])
 
     // Moth swarm: two close beats and a longer third, buzzing against a detuned pulse.
     effect(mut p, "swarm", 2, [

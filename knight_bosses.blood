@@ -36,9 +36,12 @@ pub fn emit(mut p: pepper.sm83.Asm) {
 // ---- how much they take ----
 
 // Health, in plain hits. The engine turns a row's `hits` into quarters itself.
-const WORM_HITS: u64 = 180
-const BELL_HITS: u64 = 190
-const DRAIN_HITS: u64 = 242
+// Rootwell x1, Belfry x1.5, Cistern x1.75, Mothwood x2.25, Hall x3 on Normal.
+const WORM_HITS: u64 = 184
+const BELL_HITS: u64 = 214
+const DRAIN_HITS: u64 = 312
+pub const MOTH_HITS: u64 = 106
+pub const SNUFFER_HITS: u64 = 172
 /// What a plain hit of one is worth when it gets to a boss's `hit`: damage is in quarters.
 const WHOLE: u8 = 4
 
@@ -137,7 +140,7 @@ const W_MID: u64 = 5
 
 fn worm_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
-        boss: 0, name: "worm", wince: true, floor: WORM_FLOOR, acts: COILS, at: [0, 16, 20, 24, 28, 32, 36, 40],
+        boss: 0, name: "worm", wince: true, floor: WORM_FLOOR, red: [HEAD], acts: COILS, at: [0, 16, 20, 24, 28, 32, 36, 40],
         stay: [("thorn_1", 44), ("thorn_2", 46), ("dust_1", 48), ("dust_2", 54), ("dust_3", 60), ("flower_1", 68), ("flower_2", 72), ("flower_3", 76)],
     }
 }
@@ -149,7 +152,7 @@ priv fn worm_bursting() -> Vec<pepper.knight_rig.Step> {
     // Only the rising head bites. The rest of the arc carries it into a harmless slump.
     pepper.knight_rig.Step { pose: LEAP, frames: 30, vx: 16, vy: -92, ay: 44, flags: pepper.knight_rig.TRAIL, hurts: HEAD, soft: HEAD, cue: C_BURST },
     pepper.knight_rig.Step { pose: LEAP, frames: 26, ay: 44, flags: pepper.knight_rig.TRAIL | pepper.knight_rig.KEEP, soft: HEAD },
-    pepper.knight_rig.Step { pose: FLOP, frames: 60, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
+    pepper.knight_rig.Step { pose: FLOP, frames: 52, low: 40, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
     pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
     ]
 }
@@ -158,10 +161,10 @@ priv fn worm_sweeping(speed: i64, frames: u8) -> Vec<pepper.knight_rig.Step> {
     [
     pepper.knight_rig.Step { pose: DEEP, frames: 6, vy: 40, flags: pepper.knight_rig.REACH, cue: C_RUMBLE },
     pepper.knight_rig.Step { pose: STAND, frames: 24, vy: -40, flags: pepper.knight_rig.REACH, soft: HEAD, low: 18 },
-    pepper.knight_rig.Step { pose: REAR, frames: 36, vx: -5, vy: -46, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_HISS, low: 32 },
+    pepper.knight_rig.Step { pose: REAR, frames: 36, vx: -5, vy: -46, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_HISS, warn: HEAD, low: 32 },
     pepper.knight_rig.Step { pose: PLOUGH, frames: frames, vx: speed, vy: -25, ay: 2, flags: pepper.knight_rig.REACH, hurts: HEAD, soft: HEAD, clash: HEAD },
     pepper.knight_rig.Step { pose: FLOP, frames: 12, vx: 14, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
-    pepper.knight_rig.Step { pose: FLOP, frames: 66, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
+    pepper.knight_rig.Step { pose: FLOP, frames: 54, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
     pepper.knight_rig.Step { pose: GASP, frames: 12, vy: -11, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
     pepper.knight_rig.Step { pose: FLOP, frames: 12, vy: -9, flags: pepper.knight_rig.REACH | pepper.knight_rig.OPEN, soft: HEAD },
     pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
@@ -169,7 +172,7 @@ priv fn worm_sweeping(speed: i64, frames: u8) -> Vec<pepper.knight_rig.Step> {
 }
 
 priv fn worm_up(pose: u64, frames: u8, h: i64, cue: u8) -> pepper.knight_rig.Step {
-    pepper.knight_rig.Step { pose: pose, frames: frames, vy: h, flags: pepper.knight_rig.REACH, soft: HEAD, cue: cue }
+    pepper.knight_rig.Step { pose: pose, frames: frames, vy: h, flags: pepper.knight_rig.REACH, soft: HEAD, cue: cue, warn: if pose == GULP { HEAD } else { 0 } }
 }
 
 priv fn worm_ending(pose: u64, frames: u8, h: i64, cue: u8) -> pepper.knight_rig.Step {
@@ -189,10 +192,10 @@ priv fn worm(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.Step { pose: ROAR, frames: 36, vy: -44, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, soft: HEAD, cue: C_ROAR },
         pepper.knight_rig.Step { pose: DEEP, frames: 18, vy: 56, flags: pepper.knight_rig.REACH },
     ])
-    pepper.knight_rig.move_table(mut p, r, "under", [pepper.knight_rig.Step { pose: DEEP, frames: 10, vy: 56, flags: pepper.knight_rig.REACH, low: 8 }])
+    pepper.knight_rig.move_table(mut p, r, "under", [pepper.knight_rig.Step { pose: DEEP, frames: 6, vy: 56, flags: pepper.knight_rig.REACH, low: 4 }])
     pepper.knight_rig.move_table(mut p, r, "burst", worm_bursting())
     pepper.knight_rig.move_table(mut p, r, "sweep", worm_sweeping(36, 56))
-    pepper.knight_rig.move_table(mut p, r, "sweep_fast", worm_sweeping(42, 48))
+    pepper.knight_rig.move_table(mut p, r, "sweep_fast", worm_sweeping(48, 42))
     pepper.knight_rig.move_table(mut p, r, "clashed", [
         pepper.knight_rig.Step { pose: HURT, frames: 10, vx: -20, vy: -22, ay: 1, flags: pepper.knight_rig.REACH, soft: HEAD },
         pepper.knight_rig.Step { pose: FLOP, frames: 10, vy: -9, ay: 2, flags: pepper.knight_rig.REACH, soft: HEAD, cue: C_THUD },
@@ -244,6 +247,14 @@ priv fn worm(mut p: pepper.sm83.Asm) {
 
     p.label("worm_think")
     p.call("worm_rig")
+    // The first answer always leaves a red trail of dust and time to walk clear.
+    p.load("boss_reply")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.inc("boss_reply")
+        p.set("rig_y_2", WORM_FLOOR + 40)
+        p.call("worm_go_${W_BURST}")
+    }
     p.load("rig_done")
     p.test_a()
     p.when(.NZ) { p => p.call("worm_choose") }
@@ -269,6 +280,14 @@ priv fn worm(mut p: pepper.sm83.Asm) {
     // third time, as that is when its head lies down.
     p.label("worm_choose")
     p.load("boss_state")
+    // Below half, the short leap leads straight into a sweep, with its own hiss.
+    p.cp(W_BURST)
+    p.when(.Z) { p =>
+        p.load("boss_low")
+        p.test_a()
+        p.jump_if(.NZ, "worm_go_${W_SWEEP}")
+        p.load("boss_state")
+    }
     p.cp(W_UNDER)
     p.when(.NZ) { p =>
         p.set("boss_state", W_UNDER)
@@ -659,7 +678,7 @@ pub fn wave_picture(mut p: pepper.sm83.Asm) {
 fn bell_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
         boss: 1, name: "bell", floor: BELL_FLOOR, at: [0, 14, 32, 26, 42, 42, 42], spare: [44, 58, 70], more: bell_poses(),
-        acts: BRONZE | CLAPPER, rank: [3, 1, 2], ahead: [3, 1, 0, 2], stay: [("link", 42)],
+        red: [LIP], acts: BRONZE | CLAPPER, rank: [3, 1, 2], ahead: [3, 1, 0, 2], stay: [("link", 42)],
     }
 }
 
@@ -689,7 +708,7 @@ priv fn bell_still(pose: u64, frames: u8, cue: u8) -> pepper.knight_rig.Step {
 
 /// Lifted and trembling. It follows the candle unless told not to.
 priv fn bell_lifted(pose: u64, frames: u8, low: u8, follows: bool, cue: u8) -> pepper.knight_rig.Step {
-    pepper.knight_rig.Step { pose: pose, frames: frames, vy: LIFTED, ay: 2, flags: pepper.knight_rig.REACH | (if follows { pepper.knight_rig.FOLLOW } else { 0 }), cue: cue, low: low }
+    pepper.knight_rig.Step { pose: pose, frames: frames, vy: LIFTED, warn: LIP, ay: 2, flags: pepper.knight_rig.REACH | (if follows { pepper.knight_rig.FOLLOW } else { 0 }), cue: cue, low: low }
 }
 
 /// Over it goes, and lies there with its clapper out. Laid open by its own slam it takes double. `low` is for below half
@@ -708,12 +727,12 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     pepper.knight_rig.rig_tables(mut p, r)
 
     pepper.knight_rig.move_table(mut p, r, "enter", [bell_still(CALM, 40, 0), bell_still(GLARE, 40, C_WAKES), bell_still(CALM, 14, 0)])
-    pepper.knight_rig.move_table(mut p, r, "hang", [pepper.knight_rig.Step { pose: CALM, frames: 48, vy: HANGS, flags: pepper.knight_rig.REACH, soft: CLAPPER, low: 38 }])
+    pepper.knight_rig.move_table(mut p, r, "hang", [pepper.knight_rig.Step { pose: CALM, frames: 26, vy: HANGS, flags: pepper.knight_rig.REACH, soft: CLAPPER, low: 16 }])
     // Two passes of 48 frames, or three of 42.
     for side in [("right", FAR), ("left", FAR_LEFT)] {
         pepper.knight_rig.move_table(mut p, r, "swing_${side.0}", [
-            pepper.knight_rig.Step { pose: GLARE, frames: 12, vy: AWAY, flags: pepper.knight_rig.REACH, cue: C_CREAK },
-            pepper.knight_rig.Step { pose: side.1, frames: 34, vy: AWAY, flags: pepper.knight_rig.REACH, low: 28 },
+            pepper.knight_rig.Step { pose: GLARE, frames: 12, vy: AWAY, flags: pepper.knight_rig.REACH, cue: C_CREAK, warn: LIP },
+            pepper.knight_rig.Step { pose: side.1, frames: 34, vy: AWAY, flags: pepper.knight_rig.REACH, warn: LIP, low: 28 },
             pepper.knight_rig.Step { pose: side.1, frames: 96, hurts: LIP, clash: BRONZE | CLAPPER, low: 126 },
             pepper.knight_rig.Step { pose: CALM, frames: 30, vy: HANGS, flags: pepper.knight_rig.REACH, soft: CLAPPER },
         ])
@@ -725,7 +744,7 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH | pepper.knight_rig.SHAKE, hurts: LIP, cue: C_LANDS })
     slam.push(pepper.knight_rig.Step { pose: GLARE, frames: 5, vy: DOWN - 7, ay: 1, flags: pepper.knight_rig.REACH })
     slam.push(pepper.knight_rig.Step { pose: CALM, frames: 14, vy: DOWN, ay: 1, flags: pepper.knight_rig.REACH })
-    for s in bell_tips(102, 126, pepper.knight_rig.OPEN) { slam.push(s.clone()) }
+    for s in bell_tips(84, 96, pepper.knight_rig.OPEN) { slam.push(s.clone()) }
     pepper.knight_rig.move_table(mut p, r, "slam", slam)
     pepper.knight_rig.move_table(mut p, r, "call", [
         bell_still(RING, 9, C_CALLS), bell_still(RING_BACK, 9, 0), bell_still(RING, 9, C_TOLLS), bell_still(RING_BACK, 9, 0),
@@ -770,6 +789,13 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.label("bell_think")
     p.call("bell_swung")
     p.call("bell_rig")
+    p.load("boss_reply")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.inc("boss_reply")
+        p.set("rig_face", 0)
+        p.call("bell_go_${B_SLAMS}")
+    }
     p.load("rig_done")
     p.test_a()
     p.when(.NZ) { p => p.call("bell_choose") }
@@ -877,6 +903,14 @@ priv fn bell(mut p: pepper.sm83.Asm) {
     p.op([0xAF])
     p.store("rig_face")
     p.load("boss_state")
+    // Chase the last pass with a marked drop. A parry still earns the whole tipped opening.
+    p.cp(B_SWINGS)
+    p.when(.Z) { p =>
+        p.load("boss_low")
+        p.test_a()
+        p.jump_if(.NZ, "bell_go_${B_SLAMS}")
+        p.load("boss_state")
+    }
     p.cp(B_HANGS)
     p.when(.NZ) { p =>
         p.set("boss_state", B_HANGS)
@@ -1236,7 +1270,7 @@ const D_WATER: u64 = 8
 fn drain_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
         boss: 2, name: "drain", floor: DRAIN_FLOOR, crowd: 0, at: [56, 0, 6, 20, 40, 40, 40, 34, 34, 34],
-        acts: DB_HEAD | DB_EYES | DB_HANDS, rank: [0, 2, 3, 1], ahead: [1, 2, 3, 0], more: drain_poses(), stay: [("suck_1", 46), ("suck_2", 50)],
+        red: [DB_HEAD | DB_EYES, DB_LEFT, DB_RIGHT], acts: DB_HEAD | DB_EYES | DB_HANDS, rank: [0, 2, 3, 1], ahead: [1, 2, 3, 0], more: drain_poses(), stay: [("suck_1", 46), ("suck_2", 50)],
     }
 }
 
@@ -1273,7 +1307,8 @@ priv fn drain_poses() -> Vec<Vec<i64>> {
 
 /// A step with the calm mouth behind it, broken below half health.
 priv fn drain_step(pose: u64, frames: u8, low: u8, soft: u8, cue: u8) -> pepper.knight_rig.Step {
-    pepper.knight_rig.Step { pose: pose, frames: frames, low: low, soft: soft, cue: cue, wall: 0, wall_low: 1 }
+    let warn = if pose == DP_RAISE || pose == DP_FIST { DB_LEFT } else if pose == DP_WIDE || pose == DP_WIDE_2 || pose == DP_SLAP { DB_RIGHT } else { 0 }
+    pepper.knight_rig.Step { pose: pose, frames: frames, low: low, soft: soft, cue: cue, warn: warn, wall: 0, wall_low: 1 }
 }
 
 /// The fist comes down, sticks, and is pulled at. `deep`: 1 over a pool.
@@ -1292,7 +1327,7 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     pepper.knight_rig.rig_tables(mut p, r)
 
     pepper.knight_rig.move_table(mut p, r, "enter", pepper.knight_rig.art_move(pepper.knight_boss_art.DRAIN, "enter"))
-    pepper.knight_rig.move_table(mut p, r, "watch", [drain_step(DP_WATCH, 30, 24, DB_HANDS, 0), drain_step(DP_WATCH_2, 30, 24, DB_HANDS, 0)])
+    pepper.knight_rig.move_table(mut p, r, "watch", [drain_step(DP_WATCH, 15, 12, DB_HANDS, 0), drain_step(DP_WATCH_2, 15, 12, DB_HANDS, 0)])
     pepper.knight_rig.move_table(mut p, r, "sweep", [
         drain_step(DP_WIDE, 10, 9, DB_HANDS, DC_CREAK), drain_step(DP_WIDE_2, 10, 8, DB_HANDS, 0), drain_step(DP_WIDE, 8, 7, DB_HANDS, 0),
         drain_step(DP_SLAP, 14, 11, DB_HANDS, DC_SLAP),
@@ -1323,7 +1358,7 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     // The mouth turns behind it: three pictures, 7 frames each.
     let breath: Vec<pepper.knight_rig.Step> = []
     for s in pepper.knight_rig.art_move(pepper.knight_boss_art.DRAIN, "inhale") { breath.push(s.clone()) }
-    breath.items.set(0, pepper.knight_rig.Step { pose: breath[0].pose, frames: 36, low: 32, flags: pepper.knight_rig.SHAKE, soft: DB_HANDS, cue: DC_BRACE, wall: 0, wall_low: 1 })
+    breath.items.set(0, pepper.knight_rig.Step { pose: breath[0].pose, frames: 36, low: 32, flags: pepper.knight_rig.SHAKE, soft: DB_HANDS, warn: DB_EYES, cue: DC_BRACE, wall: 0, wall_low: 1 })
     for i in 1..13u64 {
         let s = breath[i].clone()
         breath.items.set(i, pepper.knight_rig.Step { pose: s.pose, frames: s.frames, hurts: DB_HEAD, soft: DB_HEAD | DB_HANDS, wall: s.wall, wall_low: s.wall_low })
@@ -1360,6 +1395,12 @@ priv fn drain(mut p: pepper.sm83.Asm) {
     }
     p.call("drain_reach")
     p.call("drain_rig")
+    p.load("boss_reply")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.inc("boss_reply")
+        p.call("drain_go_${DS_SWEEPS}")
+    }
     p.load("rig_done")
     p.test_a()
     p.when(.NZ) { p => p.call("drain_choose") }
@@ -1517,6 +1558,14 @@ priv fn drain(mut p: pepper.sm83.Asm) {
         }
         pepper.knight_rig.play(mut p, r, "slam_shallow")
         p.ret()
+    }
+    // Jump the scraping hand, then move clear of the fist as it locks on. A clash stops the pair.
+    p.cp(DS_SCRAPES)
+    p.when(.Z) { p =>
+        p.load("boss_low")
+        p.test_a()
+        p.jump_if(.NZ, "drain_go_${DS_AIMS}")
+        p.load("boss_state")
     }
     p.cp(DS_WATCHES)
     p.when(.NZ) { p =>

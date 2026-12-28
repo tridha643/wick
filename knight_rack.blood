@@ -134,9 +134,20 @@ pub fn send(mut p: pepper.sm83.Asm) {
     p.load("loan_due")
     p.test_a()
     p.ret_if(.Z)
+    pepper.knight_blade_looks.send(mut p)
     p.select_bank("arc_data")
     p.io(0x4F, 1)
     p.call("loan_moves")
+    for i in 0..extras().len() {
+        p.load_at("loans", i)
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.op([0x3D, 0x87, 0x87, 0xC6, own, 0x57, 0x06, (FIRST_EXTRA + i).to_u8()])
+            p.load("run_level")
+            p.op([0x4F])
+            pepper.knight.call_far(mut p, "looks_icon_dma")
+        }
+    }
     p.io(0x4F, 0)
     pepper.knight.own_bank(mut p)
     p.ret()
@@ -145,6 +156,22 @@ pub fn send(mut p: pepper.sm83.Asm) {
     p.select_bank("arc_data")
     p.io(0x4F, 1)
     for i in 0..extras().len() { p.op([0x01, first + 4 * i.to_u8(), first + 4 * i.to_u8()]); p.call("loan_copy") }
+    p.load("ember")
+    p.cp(pepper.knight_bow.BOW)
+    p.when(.Z) { p =>
+        p.op([0x06, pepper.knight_bow.BOW, 0x16, icon(pepper.knight_bow.BOW.to_u64())])
+        p.load("run_ember_level")
+        p.op([0x4F])
+        pepper.knight.call_far(mut p, "looks_icon_dma")
+    }
+    p.load("blade")
+    p.cp(pepper.knight_fists.FISTS)
+    p.when(.Z) { p =>
+        p.op([0x06, pepper.knight_fists.FISTS, 0x16, icon(pepper.knight_fists.FISTS.to_u64())])
+        p.load("run_blade_level")
+        p.op([0x4F])
+        pepper.knight.call_far(mut p, "looks_icon_dma")
+    }
     p.io(0x4F, 0)
     pepper.knight.own_bank(mut p)
     p.ret()

@@ -8262,17 +8262,25 @@ pub fn tables(mut p: pepper.sm83.Asm) {
             i += 1
         }
     }
+    // Most kinds move alike, so a list that is already in the ROM is only pointed at.
+    let lists: Vec<Vec<u8>> = []
+    let rows: Vec<u64> = []
     for k in 0..LETTERS.len() {
-        let i: u64 = 0
         for m in moves(k) {
-            p.label("creature_steps_${k}_$i")
-            p.op([m.steps.len().to_u8() | (if m.loops { 128 } else { 0 })])
-            for s in m.steps { p.op([s.0, s.1]) }
-            i += 1
+            let list: Vec<u8> = [m.steps.len().to_u8() | (if m.loops { 128 } else { 0 })]
+            for s in m.steps { list.push(s.0); list.push(s.1) }
+            let row = lists.len()
+            for i in 0..lists.len() { if lists[i] == list { row = i } }
+            if row == lists.len() {
+                p.label("creature_steps_$row")
+                p.op(list)
+                lists.push(list)
+            }
+            rows.push(row)
         }
     }
     p.label("creature_moves")
-    for k in 0..LETTERS.len() { for i in 0..STATES { word(mut p, "creature_steps_${k}_$i") } }
+    for row in rows { word(mut p, "creature_steps_$row") }
     p.label("creature_shots")
     let i: u64 = 0
     for s in shots() {

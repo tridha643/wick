@@ -1,10 +1,10 @@
-/// What six of the guns look like, all but the Wax mines and the Moth swarm: the gun in his hand, his stance, the muzzle, each shot on its way and what it leaves.
+/// What six of the guns look like, all but the Chain spear and the Moth swarm: the gun in his hand, his stance, the muzzle, each shot on its way and what it leaves.
 /// Nothing in here changes a rule. It reads the shots and never writes them.
 ///
 /// One gun's 18 sprites are in video memory at a time, in OBJ tiles 82 to 117 of bank one. The muzzle borrows the place of a
 /// blade's stroke, and the gun itself that of the blade in his hand, a drawing at a time.
 /// `gun_age` counts the frames since the last shot, and everything about him goes by it. A shot goes by what is left of its life.
-/// The art is drawn by work/art/draw/guns.py, which writes the end of this file.
+/// Drawings by work/art/draw/guns.py and gun_ray.py.
 namespace pepper.knight_shots
 
 const GUNS: u64 = 6
@@ -156,7 +156,8 @@ pub fn art(mut p: pepper.sm83.Asm) {
     p.label("gun_tiles")
     for look in all {
         let start = p.rom.len()
-        for q in pictures(look.shots) { p.op(sprite(q, Spot { x: 0, y: 0, at: [(0, 0)] }, 0).0) }
+        if look.shots == JET_SHOTS { pepper.knight_gun_gatling.sheet(mut p) }
+        else { for q in pictures(look.shots) { p.op(sprite(q, Spot { x: 0, y: 0, at: [(0, 0)] }, 0).0) } }
         assert p.rom.len() - start <= SHEET
         while p.rom.len() - start < SHEET { p.op([0]) }
     }
@@ -212,6 +213,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     // A third of the gun's tiles in each blank after it's taken in hand, when nothing big goes. The mines and the
     // swarm have theirs in knight_wax, and the bow sends its own. Any other's are in the sheet all of video memory starts with.
     p.label("gun_vblank")
+    pepper.knight_gun_chain.sheet(mut p)
     p.dec("gun_left")
     p.load("gun_left")
     p.op([0x47])
@@ -224,7 +226,11 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
         p.cp(pepper.knight_weapons.MINES)
         p.when(.NZ) { p => p.cp(pepper.knight_weapons.MOTHS) }
         p.when_else(.Z, { p =>
-            pepper.knight_forge_fx.sheet(mut p,"wax_tiles")
+            p.cp(pepper.knight_weapons.MOTHS)
+            p.when_else(.Z, { p =>
+                p.de("queen_tiles")
+                p.select_bank("queen_tiles")
+            }, { p => pepper.knight_forge_fx.sheet(mut p,"wax_tiles") })
         }, { p =>
             p.addr(0x11, "arc_data", pepper.knight_arms.SHOT_TILES)
             p.select_bank("arc_data")
@@ -278,6 +284,7 @@ pub fn taken(mut p: pepper.sm83.Asm) {
 
 /// Every frame the world moves, before his animation: a new shot starts everything again.
 pub fn step(mut p: pepper.sm83.Asm) {
+    p.tick_down("ray_window")
     // Not across a door, or with another gun.
     p.load("room")
     p.cp_var("gun_room")
@@ -378,6 +385,11 @@ pub fn follows(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.when(.Z) { p =>
         p.load("gun_age")
+        let end = p.fresh()
+        p.cp(40)
+        p.jump_if(.NC, end)
+        pepper.knight_gun_ray.follow(mut p, end)
+        p.load("gun_age")
         p.cp(FOLLOWS)
         p.when(.C) { p =>
             p.load("ground")
@@ -403,6 +415,7 @@ pub fn follows(mut p: pepper.sm83.Asm) {
                 }
             }
         }
+        p.label(end)
     }
 }
 
@@ -436,23 +449,33 @@ pub fn carry(mut p: pepper.sm83.Asm) {
         p.store_at("body", 13)
         p.label(none)
     }
+    let finished = p.fresh()
     // Only a gun pose can keep him turned. A slash or a roll takes over at once.
     p.load_at("body", 10)
     p.and(0xE0)
     p.cp(32)
-    p.when(.Z) { p =>
+    p.when(.NZ) { p =>
         p.load("gun_age")
-        p.cp(FOLLOWS)
+        p.cp(40)
         p.when(.C) { p =>
-            p.load("gun_aimed")
-            p.and(3)
-            p.store_at("body", 15)
-            p.load("gun_aimed")
-            p.and(128)
-            p.store_at("body", 14)
+            p.load("gun_n")
+            p.test_a()
+            p.when(.NZ) { p => p.cp(NEEDLE) }
+            p.when(.Z) { p => p.set("gun_age", 255) }
         }
+        p.jump(finished)
     }
-    armed(mut p)
+    p.load("gun_age")
+    p.cp(FOLLOWS)
+    p.when(.C) { p =>
+        p.load("gun_aimed")
+        p.and(3)
+        p.store_at("body", 15)
+        p.load("gun_aimed")
+        p.and(128)
+        p.store_at("body", 14)
+    }
+    ours(mut p)
     p.when(.NZ) { p =>
         p.load("gun_age")
         p.cp(KICKS)
@@ -487,6 +510,7 @@ pub fn carry(mut p: pepper.sm83.Asm) {
             })
         }
     }
+    p.label(finished)
 }
 
 /// Carry when the frame is past this line of the screen. It begins at 144. Overwrites A.
@@ -586,6 +610,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
     let all = looks()
     // Two pages a gun, tiles and then colours: the side's 64, up and down, and the trail of each.
     p.align_page()
+    pepper.knight_gun_ray.lanes(mut p,TILES)
     p.label("gun_looks")
     for g in 0..GUNS {
         let look = all[g].clone()
@@ -646,12 +671,14 @@ pub fn code(mut p: pepper.sm83.Asm) {
 
     // Before the creatures are drawn, and right after him: what's new to flash.
     p.label("gun_front")
+    pepper.knight_gun_gatling.skip(mut p)
     p.load("gun_awake")
     p.test_a()
     p.when(.NZ) { p => p.dec("gun_awake") }
     p.load("shots_n")
     p.test_a()
     p.when(.NZ) { p => p.set("gun_awake", AWAKE) }
+    pepper.knight_gun_ray.front(mut p)
     marks(mut p)
     // Anything to flash?
     p.load("gun_age")
@@ -767,7 +794,10 @@ pub fn code(mut p: pepper.sm83.Asm) {
     // The hits and the muzzle, when there are any: after the creatures and the shots, so they're what gives way on a full line,
     // and after the words and the glow over his head.
     p.label("gun_flashes")
+    let trails = p.fresh()
+    pepper.knight_gun_ray.flashes(mut p,trails)
     hits(mut p, BEHIND)
+    p.label(trails)
     // The trails have begun by the time it fades.
     late(mut p, TRAIL_BY)
     p.when(.NC) { p => p.call("gun_tails") }
@@ -775,6 +805,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
 
     // Without any, the trails are last of all.
     p.label("gun_trails")
+    pepper.knight_gun_gatling.skip(mut p)
     ours(mut p)
     p.ret_if(.Z)
     p.load("gun_busy")
@@ -805,6 +836,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
         }
         p.load("gun_n")
         p.op([0x4F, 0x87])
+        pepper.knight_gun_ray.lane(mut p)
         p.hl("gun_looks")
         p.op([0x84])
         p.store("gun_page")
@@ -821,6 +853,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
     }
 
     // At the end of the barrel, as long as he holds it.
+    pepper.knight_gun_ray.muzzle(mut p)
     p.label("gun_flash")
     p.load("gun_age")
     p.cp(FLASH)
@@ -837,6 +870,8 @@ pub fn code(mut p: pepper.sm83.Asm) {
     armed(mut p)
     p.ret_if(.Z)
     p.load("gun_n")
+    p.test_a()
+    p.jump_if(.Z,"ray_muzzle")
     p.op([0x87, 0x87, 0x87, 0xB1, 0x5F, 0x16, 0])
     p.hl("gun_flash_at")
     p.op([0x19, 0x7E, 0xB7])
@@ -993,6 +1028,14 @@ pub fn code(mut p: pepper.sm83.Asm) {
     listed(mut p)
     p.ret()
     pepper.knight_forge_fx.gob_height(mut p)
+    p.label("ray_height")
+    p.load("gun_n")
+    p.test_a()
+    p.ret_if(.NZ)
+    p.op([0xCB,0x75])
+    p.ret_if(.NZ)
+    p.op([0x79,0xD6,6,0x4F])
+    p.ret()
     p.label("gun_end")
 }
 
@@ -1159,6 +1202,11 @@ fn shot(mut p: pepper.sm83.Asm, i: u64, mode: u8, tail: bool) {
     p.test_a()
     p.jump_if(.Z, done)
     p.op([0x4F])
+    if mode == FLIES {
+        p.sub(121)
+        p.cp(6)
+        p.jump_if(.C, done)
+    }
     // A blast has a picture of its own.
     p.load_at("shots", at + 7)
     p.op([0xCB, 0x7F])
@@ -1207,6 +1255,7 @@ fn shot(mut p: pepper.sm83.Asm, i: u64, mode: u8, tail: bool) {
         }
         on_screen(mut p, done, "cam_y", 16, 159)
         p.op([0x4F])
+        if mode == FLIES { p.call("ray_height") }
         p.load_at("shots", at + 1)
         on_screen(mut p, done, "cam_x", 8, 167)
         p.op([0x47])
@@ -1242,6 +1291,7 @@ fn shot(mut p: pepper.sm83.Asm, i: u64, mode: u8, tail: bool) {
         p.load_at("shots", at + 2)
         p.op([0x91, 0x4F])
     }
+    if mode == FLIES { p.call("ray_height") }
     p.call("gun_spot")
     p.label(done)
 }
@@ -1269,24 +1319,7 @@ test "a gun in his hand is never wider than it was" {
 
 // ---- drawn by work/art/draw/guns.py ----
 
-const SPARK_SHOTS: str = """
-    ..2..... .1...... ......2. ...131.. ...131.. ...131.. ..1..... ........ ..131... ....131. ........ ....232. ...232.. ........ ........ ........ ........ ........
-    ....1... .1...... ........ ..1313.. ...3131. ..1313.. .....1.. ........ .131.... ....131. ........ ....232. ..232... ........ ........ ....2... ........ ........
-    ....31.. .31..... ....1... .1313... ....3131 ..133... 1....31. ..1..... 1331.... .....131 ........ ...232.. ..232... ........ ........ ........ ........ .....1..
-    ...1331. 133..... ...1311. 1331.... .....133 .131.... 3...1331 .131.... ..1331.. ...1331. ........ ...232.. ..232... ........ ...3.... ........ ...2.... ........
-    1..31131 3131..31 1..31331 ..1331.. ...1331. ..1331.. 31..3113 .3131... ....1331 ..131... ........ ..2332.. ...232.. ........ ....3... .....1.. ....2... ........
-    3.13.313 3.13.313 3.13.313 ....1331 .1331... ....131. 13.13..1 13.13.11 .....133 .131.... ........ ...2232. ....232. ........ .....3.. ........ .....2.. ........
-    3131..31 1..31131 3131..31 .....133 1331.... .....131 .3131... 31..3133 ...1331. ..1331.. ........ .....232 .....232 ........ ......3. ........ ........ ........
-    133..... ...1331. 131..... ...1331. ..1331.. ...1331. .133.... 1...1311 .1331... ....131. .......2 .....233 ....232. 2....... .....3.. ........ ........ ........
-    .31..... ....31.. .1...... .1331... ....1331 ..131... ..31.... .....1.. ........ ........ ........ ....2322 ...232.. 322..... ....3... 22...... ........ 1.......
-    .1...... ....1... ........ 1331.... .....133 .131.... ..1..... ........ ........ ........ 222..... ...232.. ..2332.. 2332.... ....3... ..2..... ........ .1......
-    .....1.. ....2... 2....... ..1331.. ...1331. ..1331.. ........ .....1.. ........ ........ 3332.... ..232... ...2232. .2232... ........ ...2.... .......1 ..1.....
-    ........ ........ ........ ....1331 .1331... ....131. ........ ........ ........ ........ 22232222 ...23222 .....232 ..232... ........ ...2.... ........ ........
-    ........ ........ ........ .....133 1331.... .....131 ........ ........ ........ ........ ..232333 22..2333 ......23 ..232..2 ........ ...2.... ........ ........
-    ........ ........ ........ ...1331. ..1331.. ...1331. ........ ........ ........ ........ ...23333 33223333 22222233 ..232.33 2......1 ........ .2...... ........
-    ........ ........ ........ .1331... ....1331 ..131... ........ ........ ........ ........ ...23333 22323333 33333333 ..233333 .2...... ......2. ........ ........
-    ........ ........ ........ 1331.... .....133 .131.... ........ ........ ........ ........ ...23333 ..233333 22222333 ...22333 ..2..... ........ ........ ........
-    """
+const SPARK_SHOTS: str = pepper.knight_gun_ray.BOLTS
 
 const SPARK_FLASH: str = """
     ...........2222.. ..........3 .......1.. ........1.......... 3.....................3 .........2...........
@@ -1530,39 +1563,6 @@ const NEEDLE_SHOTS: str = """
     ........ ........ ........ ........ ........ ........ ...232.. ...232.. ...232.. ........ ........ 23333332 12333321 ........ ........
     """
 
-const NEEDLE_FLASH: str = """
-    ....2......................... .2........................... 1........................ 1.................... ...........3........... ........2........ .........1......... ..........1..........
-    ....2......................... .2........................... .1....................... ..................... ...........3........... ........2........ .........1......... .....................
-    ....2......................... 1.2.......................... .1....................... ..................... ...........3........... ........2........ .........1......... .....................
-    ....2......................... .12.......................... ..1...................... ..................... ...........3........... ........2........ .........1......... .....................
-    ....3......................... .1.2......................... ..1...................... ..................... ...........3........... ........2........ .........2......... .....................
-    ....3......................... ..12......................... ...1..................... ..................... ...........3........... ........2........ .........1......... ..........1..........
-    ...232........................ ..12......................... ......................... ..................... ...........3........... ........2........ .........1......... .....................
-    ...232........................ ...12........................ ......................... ..................... ...........3........... ........2........ .........1......... .....................
-    ...232........................ ...12222233333333333222222222 ......................... ..................... ...........3........... ........2........ .........1......... .....................
-    ...111111..................... ...12........................ ........11111121111121111 ..................... ...........3........... ........3........ .........1......... .....................
-    ..22322222222222222........... ..12......................... ......................... ..........1....1....1 ...........3........... ........3........ .........2......... ..........1..........
-    333232333333333333333333333333 ..12......................... ......................... ..................... ..........232.......... ........3........ .........1......... .....................
-    ..22322222222222222........... .1.2......................... ......................... ..................... ..........232.......... ........3........ .........1......... .....................
-    ...111111..................... .12.......................... ...1..................... ..................... ..........232.......... ........3........ .........1......... .....................
-    ...232........................ 1.2.......................... ..1...................... ..................... ..........232.......... ........3........ .........1......... .....................
-    ...232........................ .2........................... ..1...................... ..................... ..........232.......... ........3........ .........1......... .....................
-    ...232........................ .2........................... .1....................... ..................... ..........232.......... ........3........ .........1......... .....................
-    ....3......................... ............................. .1....................... ..................... ..........232.......... ........3........ ................... .....................
-    ....3......................... ............................. 1........................ ..................... ..........232.......... ........3........ ................... .....................
-    ....2......................... ............................. ......................... ..................... ..........232.......... ........3........ ................... .....................
-    ....2......................... ............................. ......................... 1.................... ..........232.......... ........2........ ................... 1...................1
-    ....2......................... ............................. ......................... ..................... .........12321......... ........2........ .....1.......1..... .....................
-    ....2......................... ............................. ......................... ..................... .........12321......... ........2........ ...11.........11... .....................
-    .............................. ............................. ......................... ..................... .........12321......... ........2........ .11.............11. .....................
-    .............................. ............................. ......................... ..................... ......22212221222...... .......222....... 1.................1 .....................
-    .............................. ............................. ......................... ..................... 22223333313331333332222 ....222111222.... ................... .....................
-    .............................. ............................. ......................... ..................... ......22212221222...... ..22.11...11.22.. ................... .....................
-    .............................. ............................. ......................... ..................... ..........232.......... 22.11.......11.22 ................... .....................
-    .............................. ............................. ......................... ..................... ...........3........... ..1...........1.. ................... .....................
-    .............................. ............................. ......................... ..................... ...........3........... ................. ................... .....................
-    """
-
 const NEEDLE_HELD_RIGHT: str = """
     .11........... .11........... .11........... .11........... .11........... .11........... .11........... .11...........
     1331111111111. 13311111aaaaa. 13311111aaaaa. 13311111aaaaa. 1331111111111. 1331111111111. 1331111111111. 1331111111111.
@@ -1768,18 +1768,18 @@ fn looks() -> Vec<Look> {
     [
         Look {
             shots: SPARK_SHOTS, mode: FLIES,
-            side: "AACCBBAACCBBAACCBBAACCBBAaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            up: "DDFFEEDDFFEEDDFFEEDDFFEEDddddddddddddddddddddddddddddddddddddddd",
-            tail: "GGHHGGHHGGHHGGHHGGHHGGHHG.......................................",
-            tail_up: "IIJJIIJJIIJJIIJJIIJJIIJ.........................................",
-            hit: "KKMMMOOQQ", hit_right: "LLNNNPPRR", hot: 1, tall: true, thin: false, lift: 0, sink: 252, on: 8, front: 2, blast: "", blast_at: "", blast_dy: "",
-            flash: SPARK_FLASH, flash_at: "11223300", flashes: [
-                Spot { x: 5, y: -10, at: [(5, -8), (13, -10), (13, 6), (21, -2)] },
-                Spot { x: 6, y: -13, at: [(5, -9), (13, -13), (13, 5)] },
-                Spot { x: 11, y: -13, at: [(11, -13), (11, 4), (19, -4)] },
-                Spot { x: -12, y: -20, at: [(-12, -18), (-4, -20), (-4, -4), (4, -17)] },
-                Spot { x: -15, y: -15, at: [(-15, -15), (-7, -9), (1, -15)] },
-                Spot { x: -15, y: -19, at: [(-15, -17), (-7, -19), (1, -16)] },
+            side: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            up: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            tail: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            tail_up: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            hit: "QQRRR....", hit_right: "QQRRR....", hot: 1, tall: true, thin: false, lift: 0, sink: 252, on: 8, front: 255, blast: "", blast_at: "", blast_dy: "",
+            flash: SPARK_FLASH, flash_at: "11000000", flashes: [
+                Spot { x: 16, y: -10, at: [(16, -8), (24, -10), (24, 6), (32, -2)] },
+                Spot { x: 17, y: -13, at: [(16, -9), (24, -13), (24, 5)] },
+                Spot { x: 22, y: -13, at: [(22, -13), (22, 4), (30, -4)] },
+                Spot { x: -12, y: -31, at: [(-12, -29), (-4, -31), (-4, -15), (4, -28)] },
+                Spot { x: -15, y: -26, at: [(-15, -26), (-7, -20), (1, -26)] },
+                Spot { x: -15, y: -30, at: [(-15, -28), (-7, -30), (1, -27)] },
             ],
             held: [SPARK_HELD_RIGHT, SPARK_HELD_UP, SPARK_HELD_DOWN], held_at: "11223456444444440000000000000000", holds: [
                 Spot { x: 0, y: -3, at: [(0, -3)] },
@@ -1903,15 +1903,15 @@ fn looks() -> Vec<Look> {
             tail: "FFEEDDFFEEDDFFEEDDFFEEDDFFEED...................................",
             tail_up: "JJKKJJKKJJKKJJKKJJKKJJKKJJKK....................................",
             hit: "LLMMMNNOO", hit_right: "LLMMMNNOO", hot: 1, tall: false, thin: true, lift: 0, sink: 8, on: 9, front: 1, blast: "", blast_at: "", blast_dy: "",
-            flash: NEEDLE_FLASH, flash_at: "11223344", flashes: [
-                Spot { x: 12, y: -13, at: [(12, -13), (12, 3), (20, -4), (28, -3), (36, -2)] },
-                Spot { x: 15, y: -10, at: [(15, -10), (15, 6), (23, -2), (31, -2), (39, -2)] },
-                Spot { x: 18, y: -11, at: [(18, -11), (18, 5), (26, -2), (34, -2), (42, -2)] },
-                Spot { x: 20, y: -12, at: [(20, -12), (20, 8), (28, -2), (36, -2)] },
-                Spot { x: -15, y: -40, at: [(-15, -16), (-7, -40), (-7, -24), (1, -16)] },
-                Spot { x: -12, y: -42, at: [(-12, -18), (-4, -42), (-4, -26), (4, -15)] },
-                Spot { x: -13, y: -41, at: [(-13, -20), (-5, -41), (-5, -25), (3, -18)] },
-                Spot { x: -14, y: -39, at: [(-14, -19), (-6, -39), (2, -19)] },
+            flash: pepper.knight_gun_ray.COIL, flash_at: "11223344", flashes: [
+                Spot { x: 20, y: -14, at: [(20,-14),(28,-14),(20,2),(28,2)] },
+                Spot { x: 20, y: -14, at: [(20,-14),(28,-14),(20,2),(28,2)] },
+                Spot { x: 23, y: -14, at: [(23,-14),(31,-14),(23,2),(31,2)] },
+                Spot { x: 28, y: -14, at: [(28,-14),(36,-14),(28,2),(36,2)] },
+                Spot { x: -11, y: -34, at: [(-11,-34),(-3,-34),(5,-34),(13,-34)] },
+                Spot { x: -11, y: -34, at: [(-11,-34),(-3,-34),(5,-34),(13,-34)] },
+                Spot { x: -11, y: -37, at: [(-11,-37),(-3,-37),(5,-37),(13,-37)] },
+                Spot { x: -11, y: -41, at: [(-11,-41),(-3,-41),(5,-41),(13,-41)] },
             ],
             held: [NEEDLE_HELD_RIGHT, NEEDLE_HELD_UP, NEEDLE_HELD_DOWN], held_at: "11122233334444400000555660000000", holds: [
                 Spot { x: 0, y: -4, at: [(0, -4), (8, -4)] },

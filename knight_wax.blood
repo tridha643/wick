@@ -50,12 +50,7 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.when(.NZ) { p => p.op([0x36,0]) }
     p.ret()
 
-    p.label("wax_batted")
-    p.load("arm_slot")
-    p.op([0xF6,7,0x6F,0x26,0xC6,0x7E])
-    p.and(BAT)
-    p.ret()
-
+    pepper.knight_gun_chain.fixed(mut p)
     // BCDE hold the victim expanded by a shot. Grow by another 26 across
     // and 23 down, clipping the corners to approximate a 60 px circle.
     p.label("wax_near")
@@ -84,6 +79,15 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.op([0x7E,0x92,0xC6,14,0x93])
     p.ret_if(.C)
     p.cp(28)
+    p.ret()
+}
+
+// No longer emitted. The chain needs its space in fixed ROM.
+fn stick(mut p: pepper.sm83.Asm) {
+    p.label("wax_batted")
+    p.load("arm_slot")
+    p.op([0xF6,7,0x6F,0x26,0xC6,0x7E])
+    p.and(BAT)
     p.ret()
 
     // A direct hit rides the victim for three frames. An armoured boss
@@ -173,7 +177,7 @@ pub fn feel(mut p: pepper.sm83.Asm) {
 pub fn update(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MINE)
-    p.jump_if(.Z,"wax_update")
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"chain_step"); p.ret() }
     p.cp(MOTHS)
     p.when(.Z) { p =>
         // Stagger the searches. Only one moth scans the room in a frame.
@@ -184,6 +188,7 @@ pub fn update(mut p: pepper.sm83.Asm) {
         p.store("swarm_turn")
         p.dec("swarm_phase")
         p.set("swarm_hits",0)
+        pepper.knight.call_far(mut p,"queen_tick")
     }
 }
 
@@ -205,59 +210,11 @@ pub fn front(mut p: pepper.sm83.Asm) {
     }
 }
 
-// On the ground the empty hand follows through, gathers the next lump and
-// winds back over the shoulder. Use his outfit's frames and palm anchors.
 pub fn pose(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MOTHS)
     p.when(.Z) { p =>
-        // Rows zero and one show the closed lantern and the lifted lid.
-        p.load_at("body",10)
-        p.and(0xE0)
-        p.cp(32)
-        p.when(.Z) { p =>
-            p.load("gun_wait")
-            p.cp(10)
-            p.a(32)
-            p.when(.NC) { p => p.a(33) }
-            p.store_at("body",10)
-        }
-    }
-    p.load("ember")
-    p.cp(MINE)
-    p.when(.Z) { p =>
-        p.load("anim_now")
-        p.cp(pepper.knight_hero.animation_id("fire"))
-        p.when_else(.Z,{ p =>
-            p.load("gun_wait")
-            p.op([0x47])
-            p.cp(22)
-            p.when(.NC) { p => p.a(22) }
-            p.op([0x5F,0x16,0])
-            p.hl("wax_poses")
-            p.op([0x19,0x19,0x2A,0x56,0xC5])
-            p.call("hero_pose")
-            p.op([0xC1,0x78])
-            p.cp(14)
-            p.a(32)
-            p.when(.NC) { p => p.a(255) }
-            p.store_at("body",10)
-            p.jump("wax_done")
-            p.label("wax_poses")
-            for pair in [("fire_2",1u64),("up_1",2),("up_2",3),("fire_up_2",3),("fire_1",2),("fire_2",3),("slash_a2",3),("thrust_2",3),("slash_b1",3)] {
-                let id = pepper.knight_hero.frame_id(pair.0)
-                for _ in 0..pair.1 { p.op([(id & 255).to_u8(), (id >> 8).to_u8()]) }
-            }
-        },{ p =>
-            p.load("gun_wait")
-            p.cp(14)
-            p.when(.NC) { p =>
-                p.load_at("body",10)
-                p.and(32)
-                p.when(.NZ) { p => p.a(255); p.store_at("body",10) }
-            }
-        })
-        p.label("wax_done")
+        pepper.knight_gun_queen.pose(mut p)
     }
 }
 
@@ -265,12 +222,12 @@ pub fn draw(mut p: pepper.sm83.Asm) {
     p.load("ember")
     p.cp(MOTHS)
     p.when(.Z) { p =>
-        pepper.knight.call_far(mut p,"swarm_draw")
+        pepper.knight.call_far(mut p,"queen_draw")
         p.ret()
     }
     p.cp(MINE)
     p.when(.Z) { p =>
-        pepper.knight.call_far(mut p,"wax_draw")
+        pepper.knight.call_far(mut p,"chain_draw")
         p.ret()
     }
 }
@@ -775,6 +732,7 @@ fn pictures(mut p: pepper.sm83.Asm) {
 // a turn to search, sharing its choice with the next two. Each can bite
 // twice, with the normal shot mask excluding anything it has already hit.
 fn moths(mut p: pepper.sm83.Asm) {
+    pepper.knight_gun_queen.dive(mut p)
     p.label("swarm_launch")
     p.load("shots_n")
     p.test_a()
@@ -784,8 +742,7 @@ fn moths(mut p: pepper.sm83.Asm) {
         p.set("swarm_recent",255)
         p.set("swarm_last",255)
     }
-    // Keep the three youngest when opening the jar again. A lone volley
-    // gets the full orbit, held fire always has space for the next fan.
+    // Leave room for the new fan, retiring the oldest hunters first.
     p.label("swarm_room")
     p.hl("shots")
     p.op([0x06,0,0x16,255])
@@ -796,7 +753,10 @@ fn moths(mut p: pepper.sm83.Asm) {
         p.when(.C) { p => p.op([0x57,0x5D]) }
     }
     next(mut p,"swarm_oldest")
-    p.op([0x78,0xFE,4])
+    p.load("run_ember_level")
+    p.cp(3)
+    p.op([0x78])
+    p.when_else(.C,{ p => p.cp(4) },{ p => p.cp(3) })
     p.when(.NC) { p =>
         p.op([0x6B,0x36,0])
         p.jump("swarm_room")

@@ -199,14 +199,6 @@ pub fn tiles(mut p: pepper.sm83.Asm) {
             for y in [0u64,8] { p.op(pepper.art.tile(px,wide,n*8,y)) }
         }
     }
-    for i in 0..all.len() {
-        p.label("sweep_list$i")
-        let tile: u8 = 0
-        for s in all[i].spots {
-            p.op([byte(s.1),byte(s.0),tile,s.2])
-            tile += 2
-        }
-    }
     // Rows share the held bank with their tiles and lists. Keep their addresses
     // between the other strokes and the fists for the picture cache.
     p.label("sweep_rows")
@@ -217,6 +209,14 @@ pub fn tiles(mut p: pepper.sm83.Asm) {
         p.op([0,0])
     }
     p.label("sweep_rows_end")
+    for i in 0..all.len() {
+        p.label("sweep_list$i")
+        let tile: u8 = 0
+        for s in all[i].spots {
+            p.op([byte(s.1),byte(s.0),tile,s.2])
+            tile += 2
+        }
+    }
     pepper.knight_run.code(mut p, "
         sweep_draw:
             ld a,[cut_face]

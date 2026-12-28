@@ -1,10 +1,9 @@
-/// All six moves share the existing shot slots. Long needle and Halo use
-/// ages above their normal lifetimes for the return and the inner orbit.
+/// All six moves share the existing shot slots. Long needle uses
+/// 127 for a pin and 63..33 on the return. Halo's inner orbit starts at 63.
 namespace pepper.knight_forge_guns
 
 pub fn ground(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.SCATTER_EMBER)
-    p.when(.NZ) { p => p.cp(pepper.knight_weapons.NEEDLE_EMBER) }
     p.when(.Z) { p =>
         p.load("run_ember_level")
         p.and(pepper.knight_forge.MOVE)
@@ -45,6 +44,7 @@ pub fn whirl(mut p: pepper.sm83.Asm) {
             ld l,a
             ld h,198
             ld [hl],38
+            call queen_plunge
         .done:
     ")
 }
@@ -132,17 +132,6 @@ fn stone(mut p: pepper.sm83.Asm) {
         forge_wall:
             ld h,198
             ld l,e
-            ld a,[ember]
-            cp ${pepper.knight_weapons.NEEDLE_EMBER}
-            jp nz,.pellet
-            ld a,[hl]
-            cp 33
-            jp nc,.break
-            ld [hl],127
-            call .back
-            or a
-            ret
-        .pellet:
             ld a,l
             add 7
             ld l,a
@@ -342,6 +331,9 @@ fn thread(mut p: pepper.sm83.Asm) {
             ld a,[hl]
             or a
             jp z,.skip
+            sub 121
+            cp 6
+            jp c,.skip
             push hl
             inc l
             ld a,[hl+]
@@ -572,6 +564,7 @@ pub fn art(mut p: pepper.sm83.Asm, g: u64, first: u64) {
         pepper.knight_forge_fx.tiles(mut p,COALS)
         return
     }
+    if g==5 { pepper.knight_gun_gatling.sheet(mut p); return }
     let art = [BANK,POOL,LANCE,RING,JET][g-1]
     pepper.knight_forge_fx.tiles(mut p,art)
     let n = (art.trim().split("\n")[0].len()+1)/9

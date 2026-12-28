@@ -864,6 +864,12 @@ pub fn data(mut p: pepper.sm83.Asm, places: [Place], ready: u64, kept: [(str, u6
     emit_builder(mut p)
     emit_answers(mut p, places)
     emit_doors(mut p)
+    if p.labels.contains("sh_room") {
+        // A fifth of the par per room in each middle region: running past rooms, not fighting well.
+        let pace = graphs()[1].target / graphs()[1].path.split(" ").len() / 5
+        for i in 2..4u64 { assert graphs()[i].target / graphs()[i].path.split(" ").len() / 5 == pace }
+        pepper.knight_shade.doors(mut p, where_is(p, "sh_room"), pace)
+    }
     emit_prizes(mut p)
     pepper.knight_forge.offers(mut p)
     emit_events(mut p)
@@ -2251,7 +2257,7 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
             ret
 
         .weapon:
-            ; Treasure rooms are where the Wax fists, Long needle and Wax mines are first found.
+            ; Treasure rooms are where the Wax fists, Long needle and Chain spear are first found.
             ld a,[run_kind]
             cp $SHRINE
             jp z,.better
@@ -2476,6 +2482,7 @@ priv fn emit_answers(mut p: pepper.sm83.Asm, places: [Place]) {
 
 /// Walking: through a door, into an area, and what happens on the far side.
 priv fn emit_doors(mut p: pepper.sm83.Asm) {
+    let enter = if p.labels.contains("sh_room") { "sh_door" } else { "rx_enter" }
     // DE = those anyone may find. With those he has found, and only what works.
     let pool = ""
     for i in 0..pepper.knight_rack.SET {
@@ -2514,7 +2521,7 @@ priv fn emit_doors(mut p: pepper.sm83.Asm) {
         .chosen:
             ld a,b
             ld [run_node],a
-            call rx_enter
+            call $enter
             scf
             ret
         rx_no:
@@ -4573,6 +4580,7 @@ const LATE: u8 = 255
 /// else, so a copy cut short by a dead battery never passes for a good one and the other copy still stands.
 /// A copy is: the mark, the version, the count, the rest of `run_saved`, the engine's own bytes, and a checksum.
 priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
+    let hall = if p.labels.contains("sh_room") { "call sh_hall" } else { "" }
     // The third byte of each set came with version 4. They are written last, so an old save is a new one cut short.
     let late = [where_is(p, "run_found") + 2, where_is(p, "run_pool") + 2]
     let spans: Vec<(u64, u64)> = []
@@ -4853,6 +4861,7 @@ priv fn emit_save(mut p: pepper.sm83.Asm, kept: [(str, u64)]) {
             call rx_flare_due
             call rx_build
             call rx_look
+            $hall
             scf
             ret
         .none:

@@ -395,6 +395,15 @@ def video_memory_only_in_vblank():
 @proof
 def hero_pixels_match_the_frame():
     g=arena(); seen=set(); last={}; bad=[]; rom=open(ROOT+'.gbc','rb').read(); T5=[200,206,218,212,240]
+    # Read each row while its bank is mapped. The two hands and the stroke
+    # can all come from different banks, even at the same row address.
+    rows={}
+    def picture(_):
+        f=g.p.register_file
+        i=(f.B*256+f.C-SYM['pictures'])//6
+        rows[i,f.HL]=g.p.memory[f.HL:f.HL+4]
+    g.p.hook_register(BANK['read_picture'],SYM['read_picture'],picture,None)
+    g.step(2)  # observe the starting pose before the first comparison
     def check(c):
         m=g.p.memory
         for i in range(5):
@@ -402,8 +411,7 @@ def hero_pixels_match_the_frame():
             if r[2] or not at: continue
             if not r[1]: at=last[i]  # it will be sent again, from another bank. Until then the last one is on the screen
             last[i]=at
-            own='weapon_held' if i<2 else 'weapon_arcs' if i==2 and SYM['weapon_arcs']<=at<SYM['strokes_end'] else 'hero_frames'  # what he holds and his strokes have a bank each
-            row=rom[BANK[own]*0x4000+at-0x4000:][:4]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=(row[3]&15)*32; to=0x8000+T5[i]*16
+            row=rows[i,at]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=(row[3]&15)*32; to=0x8000+T5[i]*16
             if bytes(m[0,to:to+n])!=rom[src:src+n]: bad.append((i,hex(at)))
             seen.add((i,at))
     g.p.hook_register(BANK['wait_frame'],SYM['wait_frame'],check,None)
@@ -1114,14 +1122,17 @@ def every_place_has_its_song():
 def hits_on_one_frame_share_one_sound():
     "three shots reach three brutes at once: each is hurt and flashes, and one sound and one burst go with it. The next ones have their own"
     g=arena(x=40); n={'burst':0,'say_hit':0}
-    for i in range(3): g.put(i,BRUTE,80+i*30,80,200,1,rest=250)
-    g.step(2); hp=[g.a(i,'hits') for i in range(3)]
+    # Just outside the Lightning fork's reach. Spread their slots so all three settle on the same tick.
+    targets=[(0,6),(4,72),(8,138)]
+    for i,x in targets: g.put(i,BRUTE,x,80,200,1,rest=250)
+    g.step(2); hp=[g.a(i,'hits') for i,_ in targets]
     for name in n: g.p.hook_register(BANK[name],SYM[name],lambda _,k=name:n.__setitem__(k,n[k]+1),None)
     def shoot():
-        for k in range(3): [g.w('shots',v,k*8+j) for j,v in enumerate((9,84+k*30,86,0,0))]
-        g.step(2); return [g.a(i,'flash') for i in range(3)]
+        for k,(_,x) in enumerate(targets):
+            for j,v in enumerate((9,x+4,86,0,0,0,0,0)): g.w('shots',v,k*8+j)
+        g.step(2); return [g.a(i,'flash') for i,_ in targets]
     flash=shoot()
-    lost=[a-g.a(i,'hits') for i,a in enumerate(hp)]; assert all(lost) and all(flash),(lost,flash)
+    lost=[a-g.a(i,'hits') for (i,_),a in zip(targets,hp)]; assert all(lost) and all(flash),(lost,flash)
     eq(n,{'burst':1,'say_hit':1}); g.step(8); shoot(); eq(n,{'burst':2,'say_hit':2})
 @proof
 def every_boss_exit_is_safe():
@@ -1667,9 +1678,9 @@ def old_candle(g):
 @proof
 def the_old_candle_says_how_it_ended():
     "a line for each way a run can end, and he picks the right one"
-    src=open(os.path.join(os.environ['WORK'],'knight_rooms.blood')).read(); lines=re.findall(r'\("([^"]*)", "([^"]*)"\)',src[src.index('pub const ELDER_LINES'):src.index('pub const ELDER_LETTERS')]); eq(len(set(lines)),13)
+    src=open(os.path.join(os.environ['WORK'],'knight_rooms.blood')).read(); lines=re.findall(r'\("([^"]*)", "([^"]*)"\)',src[src.index('pub const ELDER_LINES'):src.index('pub const ELDER_LETTERS')]); eq(len(set(lines)),14)
     g=G(); g.walk(0x80); g.step(30)
-    ends=[(0,0,0)]+[(a,1,a) for a in range(1,6)]+[(6,1,0)]+[(max(1,b),0x41+b,6+b) for b in range(6)]+[(5,0xFE,12)]
+    ends=[(0,0,0)]+[(a,1,a) for a in range(1,6)]+[(6,1,0)]+[(max(1,b),0x41+b,6+b) for b in range(6)]+[(2,0x47,12),(5,0xFE,13)]
     for area,killer,n in ends:
         g.w('run_shelf',area*16+3); g.w('run_shelf',killer,1); old_candle(g); g.step(90); eq(words(g),lines[n],f'{area} {killer:x}')
 @proof

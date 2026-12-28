@@ -110,6 +110,43 @@ pub fn player(mut p: pepper.sm83.Asm) {
     p.io(0x40,0xE7)
     p.ret()
 
+    // The weight of both hands, current on the left, after the swap on the right.
+    p.label("pg_loadout")
+    p.load("heft")
+    word(mut p,0x11,pos(LEFT,1))
+    p.jump("pg_weight")
+    p.label("pg_compare_load")
+    p.load("heft")
+    word(mut p,0x11,pos(LEFT,0))
+    p.call("pg_weight")
+    pepper.knight.call_far(mut p,"swap_weight")
+    word(mut p,0x11,pos(RIGHT-4,0))
+    p.cp(1)
+    p.when(.Z) { p => p.op([0x1B]) }
+    p.label("pg_weight")
+    p.hl("pg_weight_light")
+    p.op([6,5,0xB7])
+    p.when(.NZ) { p =>
+        p.hl("pg_heavy")
+        p.op([0x3D])
+        p.when(.Z) { p => p.hl("pg_medium"); p.op([4]) }
+    }
+    p.op([14,VALUE])
+    p.label("pg_line")
+    p.op([0x2A])
+    p.call("pg_cell")
+    p.op([5])
+    p.jump_if(.NZ,"pg_line")
+    p.ret()
+    p.label("pg_cell")
+    p.op([0x12,0x7A,0xC6,3,0x57,0x79,0x12,0x7A,0xD6,3,0x57,0x13,0xC9])
+    p.label("pg_weight_light")
+    ink(mut p,"LIGHT")
+    p.label("pg_medium")
+    ink(mut p,"MEDIUM")
+    p.label("pg_heavy")
+    ink(mut p,"HEAVY")
+
     p.label("pg_rom_dma")
     p.op([0xEA,0,0x20,0x7C,0xE0,0x51,0x7D,0xE0,0x52,0x7A,0xE0,0x53,0xAF,0xE0,0x54,0x79,0xE0,0x55])
     pepper.knight.own_bank(mut p)
@@ -489,8 +526,22 @@ fn skin(mut p: pepper.sm83.Asm, i: u64) {
             plane.items.set(0x300+at,if y<4 { plane[0x300+at+32] } else { 4u8 })
         }}
     }
-    if name=="weapons" || name=="cabinet" {
-        // These two headings span seven cells. Resolve the half-cell at
+    if name=="weapons" {
+        // Four letters leave six cells to the left for MEDIUM.
+        let tall = source(p,"ui_tall")
+        for y in 0..2u64 {
+            for x in 6..14u64 { plane.items.set(y*32+x,0) }
+            for x in 0..4u64 {
+                let id = y*4+x
+                let at = tall+(glyph("ARMS".byte(x)).to_u64()-1)*32+y*16
+                for j in 0..16u64 { upper.items.set(id*16+j,p.rom[at+j]) }
+                plane.items.set(y*32+8+x,52+id.to_u8())
+                plane.items.set(y*32+8+x+0x300,4)
+            }
+        }
+    }
+    if name=="cabinet" {
+        // The heading spans seven cells. Resolve the half-cell at
         // either end into eight, recycling unused tiles from this skin.
         let old = upper.clone()
         let next = 52u8
@@ -662,6 +713,14 @@ pub fn data(mut p: pepper.sm83.Asm, bank: u64) {
     pepper.knight_forge.words(mut p)
     p.label("pg_split_names")
     for i in 0..ALL.to_u64() {
+        if i==pepper.knight_weapons.SPARK_EMBER.to_u64() {
+            for name in ["LIGHTNING","FORK"] {
+                p.op([name.len().to_u8()])
+                ink(mut p,name)
+                for _ in name.len()..15u64 { p.op([0]) }
+            }
+            continue
+        }
         if i>=RACK {
             let e = pepper.knight_rack.extras()[i-RACK]
             for name in [e.first.clone(),e.last.clone()] {
@@ -892,7 +951,7 @@ const TIPS: [str; 23] = [
     "ROLL THEN STAB","EIGHT CLEAN HITS","THIRD HIT BURNS","STAB FROM BEHIND",
     "HOOK THEN HIT","HIT WITH THE TIP","HIT THE STUNNED","FINISH WEAK FOES",
     "SLASH THEN SHOOT","SHOOT UP CLOSE","DROP ON HEADS","LINE UP TWO",
-    "SLASH THE MINE","SWAT THEN SHOOT","PIN TO A WALL","OPEN IN KILL RUSH",
+    "HOOK A RUSH","SWAT THEN SHOOT","PIN TO A WALL","OPEN IN KILL RUSH",
     "FREE FAST SHOTS","DOUBLE SLASH","BLOCK THREE HITS","ROLL NONSTOP","DOUBLE WAX",
     "START TO COMPARE","DASH INTO STARS",
 ]
@@ -1478,14 +1537,6 @@ fn drawing(mut p: pepper.sm83.Asm) {
     p.op([0xE1])
     p.call("pg_line")
     p.op([0xE9])
-    p.label("pg_line")
-    p.op([0x2A])
-    p.call("pg_cell")
-    p.op([5])
-    p.jump_if(.NZ,"pg_line")
-    p.ret()
-    p.label("pg_cell")
-    p.op([0x12,0x7A,0xC6,3,0x57,0x79,0x12,0x7A,0xD6,3,0x57,0x13,0xC9])
     p.label("pg_digits")
     p.op([0x2A,0x3C])
     p.call("pg_cell")
@@ -2717,6 +2768,7 @@ fn choices(mut p: pepper.sm83.Asm) {
         p.store("pg_temp")
         p.cp(EXTRA_WORDS)
         p.when_else(.NC,{ p => extra_picture(mut p,true,PICS+(4+i*16)*16,EXTRA_WORDS) },{ p => tile_set(mut p,"shelf",16,4+i*16) })
+        if i==0 { pepper.knight.call_far(mut p,"blade_shelf") }
         p.load("pg_temp")
         p.cp(EXTRA_WORDS)
         p.when_else(.NC,{ p => p.sub(EXTRA_WORDS-RACK.to_u8()); p.call("pg_hand_color") },{ p =>
@@ -2740,6 +2792,7 @@ fn choices(mut p: pepper.sm83.Asm) {
         }
         p.label(skip)
     }
+    pepper.knight.call_far(mut p,"looks_ui_shelves")
     p.load("pg_item")
     p.cp(33)
     p.when(.Z) { p => text(mut p,1,12,3,"EMPTY SLOT"); p.ret() }
@@ -3131,6 +3184,7 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.op([0x47,0x23,0x4E,0xC9])
     p.label("pg_arms")
     p.call("pg_skin_weapons")
+    p.call("pg_loadout")
     text(mut p,14,1,VALUE,"A")
     text(mut p,16,1,1,"TAB")
     p.set("pg_extra",1)
@@ -3161,6 +3215,8 @@ fn arms(mut p: pepper.sm83.Asm) {
         })
         tint(mut p,x,y,2,(n/2).to_u8())
     }
+    pepper.knight.call_far(mut p,"blade_rack")
+    pepper.knight.call_far(mut p,"looks_ui_rack")
     // One tile of a bare slab, turned four ways.
     copy(mut p,"pg_bare",48,PICS+79*16,1)
     for id in RACK..ALL.to_u64() {
@@ -3213,12 +3269,13 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.load("pg_item")
         p.call("pg_hand_color")
     },{ p =>
-        tile_set(mut p,"big",16,80)
+        pepper.knight_blade_looks.board(mut p,"pg_item","run_blade_level",PICS+80*16)
         p.load("pg_item")
         get(mut p,"pg_slot_palettes")
     })
     p.op([0xF5])
     tint(mut p,BOARD_X,BOARD_Y,6,8)
+    pepper.knight.call_far(mut p,"looks_ui_wbig")
     p.op([0xF1])
     p.or(8)
     p.store("pg_color")
@@ -3310,6 +3367,8 @@ fn arms(mut p: pepper.sm83.Asm) {
     p.cp(7)
     p.when(.NC) { p => p.set("pg_level",1); clear(mut p,"pg_bits") }
     p.call("pg_skin_card")
+    p.call("pg_compare_load")
+    text(mut p,8,0,LABEL,"LOAD")
     copy(mut p,"pg_slab_edges",0,PICS+60*16,12)
     copy(mut p,"ui_lit",0,PICS,2)
     copy(mut p,"ui_compare_words",0,PICS+32,22)
@@ -3347,12 +3406,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.load(weapon)
         p.cp(RACK.to_u8())
         p.when_else(.NC,{ p => extra_picture(mut p,false,TOP+(9+i*16)*16,RACK.to_u8()) },{ p =>
-            p.op([0x67,0x2E,0])
-            p.de("ui_big")
-            p.op([0x19,6,16])
-            word(mut p,0x11,TOP+(9+i*16)*16)
-            p.bank_of("ui_big")
-            p.call("pg_copy")
+            pepper.knight_blade_looks.board(mut p,weapon,level,TOP+(9+i*16)*16)
         })
         p.load(level)
         p.and(pepper.knight_forge.MOVE)
@@ -3401,6 +3455,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.set("pg_slot",if i==0 { 24 } else { 36 })
         p.call("pg_badges")
     }
+    pepper.knight.call_far(mut p,"looks_ui_cards")
     p.call("pg_boss_row")
     for i in 0..2u64 {
         p.load(if i==0 { "pg_high" } else { "pg_low" })
