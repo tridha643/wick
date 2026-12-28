@@ -156,7 +156,8 @@ pub fn art(mut p: pepper.sm83.Asm) {
     p.label("gun_tiles")
     for look in all {
         let start = p.rom.len()
-        for q in pictures(look.shots) { p.op(sprite(q, Spot { x: 0, y: 0, at: [(0, 0)] }, 0).0) }
+        if look.shots == JET_SHOTS { pepper.knight_gun_gatling.sheet(mut p) }
+        else { for q in pictures(look.shots) { p.op(sprite(q, Spot { x: 0, y: 0, at: [(0, 0)] }, 0).0) } }
         assert p.rom.len() - start <= SHEET
         while p.rom.len() - start < SHEET { p.op([0]) }
     }
@@ -646,6 +647,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
 
     // Before the creatures are drawn, and right after him: what's new to flash.
     p.label("gun_front")
+    pepper.knight_gun_gatling.skip(mut p)
     p.load("gun_awake")
     p.test_a()
     p.when(.NZ) { p => p.dec("gun_awake") }
@@ -775,6 +777,7 @@ pub fn code(mut p: pepper.sm83.Asm) {
 
     // Without any, the trails are last of all.
     p.label("gun_trails")
+    pepper.knight_gun_gatling.skip(mut p)
     ours(mut p)
     p.ret_if(.Z)
     p.load("gun_busy")

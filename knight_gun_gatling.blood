@@ -1,0 +1,1198 @@
+/// Fire gatling. One live round per trigger, with a rolling bed of fire
+/// behind the sprites. The floor stays in the room when he moves away.
+namespace pepper.knight_gun_gatling
+
+const GUN: u8 = pepper.knight_weapons.JET_EMBER
+const OWNER: u8 = GUN + 1
+
+fn tail(mut p: pepper.sm83.Asm, label: str) {
+    p.hl(label)
+    p.bank_of(label)
+    p.jump("far")
+}
+
+pub fn swap(mut p: pepper.sm83.Asm) {
+    p.op([0xC5])
+    pepper.knight.call_far(mut p,"gat_equip")
+    p.op([0xC1])
+}
+
+pub fn blank(mut p: pepper.sm83.Asm) {
+    p.cp(128)
+    p.when(.NC) { p => tail(mut p,"gat_send") }
+}
+
+pub fn held(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(GUN)
+    p.when(.Z) { p =>
+        p.load_at("body",10)
+        p.and(224)
+        p.cp(32)
+        p.when(.Z) { p => tail(mut p,"gat_hand") }
+        p.load("anim_now")
+        p.cp(pepper.knight_hero.animation_id("run"))
+        p.when(.C) { p => tail(mut p,"gat_idle") }
+    }
+}
+
+pub fn skip(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(GUN)
+    p.ret_if(.Z)
+}
+
+pub fn fire(mut p: pepper.sm83.Asm) {
+    p.op([0x79])
+    p.cp(GUN)
+    p.when(.Z) { p => tail(mut p,"gat_fire") }
+}
+
+pub fn tick(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(GUN)
+    p.when(.Z) { p => pepper.knight.call_far(mut p,"gat_tick") }
+}
+
+pub fn draw(mut p: pepper.sm83.Asm) {
+    p.load("ember")
+    p.cp(GUN)
+    p.when(.Z) { p => tail(mut p,"gat_draw") }
+}
+
+pub fn wall(mut p: pepper.sm83.Asm) {
+    p.cp(GUN)
+    p.when(.Z) { p => p.op([0x5D]); tail(mut p,"gat_wall") }
+}
+
+/// Bit 13 belongs to the round. The other thirteen bits remember hits.
+pub fn pierces(mut p: pepper.sm83.Asm) {
+    p.cp(GUN)
+    p.when(.Z) { p =>
+        p.op([0x7D,0xC6,7,0x6F,0xCB,0x6E])
+        p.load("arm_slot")
+        p.op([0x6F])
+        p.jump_if(.NZ,"arm_mask")
+    }
+}
+
+/// Keep the engine's deferred payment, replacing only the flight of the body.
+pub fn charcoal(mut p: pepper.sm83.Asm) {
+    p.load("wound_by")
+    p.cp(GUN)
+    p.a(255)
+    p.when(.Z) { p => p.a(254) }
+    p.store("m_rest")
+}
+
+pub fn ash(mut p: pepper.sm83.Asm) {
+    p.load("m_rest")
+    p.cp(254)
+    p.when(.Z) { p => tail(mut p,"gat_ash") }
+}
+
+pub fn data(mut p: pepper.sm83.Asm) {
+    let at: u64 = 0xC5EA
+    for name in "gat_owner gat_room gat_spin gat_heat gat_burn gat_x gat_y gat_width gat_old gat_row gat_col gat_len gat_dir gat_wide".split(" ") {
+        p.place(name,at)
+        at += 1
+    }
+    assert at <= 0xC5FA
+    p.label("gat_begin")
+    rounds(mut p)
+    hand(mut p)
+    show(mut p)
+    paint(mut p)
+    barrels(mut p)
+    p.label("gat_end")
+    assert p.banks.get_cloned("gat_begin")==p.banks.get_cloned("gat_end")
+}
+
+fn rounds(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        gat_equip:
+            ld a,[gun_n]
+            cp 5
+            jp nz,.new
+            ld a,[gat_owner]
+            cp $OWNER
+            call z,gat_restore
+        .new:
+            ld a,[ember]
+            cp $GUN
+            ret nz
+        gat_reset:
+            ld hl,gat_owner
+            ld b,16
+            xor a
+        .clear:
+            ld [hl+],a
+            dec b
+            jp nz,.clear
+            ld a,$OWNER
+            ld [gat_owner],a
+            ld a,[room]
+            ld [gat_room],a
+            clr gun_busy
+            ret
+
+        gat_fire:
+            ; Alternate two and three ticks. A flare still halves the wait.
+            ld a,[pw_trigger]
+            and 1
+            jp z,.aim
+            ld hl,gun_wait
+            ld a,[hl]
+            cp 2
+            jp c,.aim
+            dec [hl]
+        .aim:
+            ld a,[gun_aim]
+            or a
+            jp nz,.vertical
+            ld de,0x17F8
+            ld a,[face]
+            or a
+            ld a,3
+            jp z,.across
+            ld d,241
+            ld a,253
+        .across:
+            ld [shot_vx],a
+            xor a
+            ld [shot_vy],a
+            ld a,[run_ember_level]
+            bit 7,a
+            jp z,.launch
+            ; The low row skims the ground. The high one fans out above.
+            ld e,253
+            jp .launch
+        .vertical:
+            cp 1
+            ld de,0x04E0
+            ld a,253
+            jp z,.up
+            ld e,12
+            ld a,3
+        .up:
+            ld [shot_vy],a
+            clr shot_vx
+            ld a,[run_ember_level]
+            bit 7,a
+            jp z,.launch
+            ld a,3
+            ld [shot_vx],a
+        .launch:
+            ld a,[px]
+            add d
+            ld [shot_x],a
+            ld a,[py]
+            add e
+            ld [shot_y],a
+            call gat_edge
+            ret c
+            ld a,[run_ember_level]
+            bit 7,a
+            ld a,[e_life]
+            jp z,.life
+            ; Leave slots for both sides of each split salvo.
+            ld a,8
+        .life:
+            ld [shot_life],a
+            call gat_round
+            ld a,[run_ember_level]
+            bit 7,a
+            jp z,.done
+            ld a,[gun_aim]
+            or a
+            jp nz,.fork
+            ld a,[py]
+            sub 8
+            ld [shot_y],a
+            ld a,253
+            ld [shot_vy],a
+            jp .second
+        .fork:
+            ld a,253
+            ld [shot_vx],a
+        .second:
+            ld a,7
+            ld [shot_life],a
+            call gat_round
+        .done:
+            scf
+            ret
+
+        gat_round:
+            call add_shot
+            ; add_shot leaves HL at the mask on success, after the slots on failure.
+            ld a,l
+            and 7
+            ret z
+            ld a,[pw_trigger]
+            and 1
+            ret z
+            ld a,[hl]
+            or 32
+            ld [hl],a
+            ret
+
+        gat_tick:
+            ld a,[room]
+            ld hl,gat_room
+            cp [hl]
+            call nz,gat_reset
+            ld a,[gat_owner]
+            cp $OWNER
+            call nz,gat_reset
+            ld a,[gat_burn]
+            or a
+            ret z
+            dec a
+            ld [gat_burn],a
+            and 15
+            ret nz
+            ld a,[gun_age]
+            cp 6
+            ret c
+            ; A fresh pulse can catch a newcomer after he lets go.
+            ld a,[gat_y]
+            sub 16
+            ld [shot_y],a
+            ld a,2
+            ld [shot_life],a
+            clr shot_vx
+            ld [shot_vy],a
+            ld a,[gat_x]
+            ld [shot_x],a
+            call add_shot
+            ld a,[gat_width]
+            cp 3
+            ret c
+            ld a,[gat_x]
+            add 16
+            ld [shot_x],a
+            call add_shot
+            ld a,[gat_width]
+            cp 5
+            ret c
+            ld a,[gat_x]
+            add 32
+            ld [shot_x],a
+            jp add_shot
+
+        gat_wall:
+            ld h,198
+            ld l,e
+            ld a,[run_ember_level]
+            and 127
+            cp 7
+            jp c,.end
+            inc l
+            inc l
+            inc l
+            ld a,[hl]
+            or a
+            jp z,.end
+            ld [hl],0
+            inc l
+            ld [hl],252
+            dec l
+            dec l
+            dec l
+            bit 7,a
+            ld a,[hl]
+            jp z,.right
+            add 6
+            jp .rise
+        .right:
+            sub 6
+        .rise:
+            ld [hl-],a
+            ld [hl],12
+            ret
+        .end:
+            ld l,e
+            ld [hl],0
+            ret
+
+        gat_ash:
+            ld a,[ember]
+            cp $GUN
+            jp nz,.out
+            ld hl,m_wait
+            inc [hl]
+            ld a,[run_ember_level]
+            and 127
+            cp 5
+            ld a,[hl]
+            jp c,.coal
+            add 3
+        .coal:
+            cp 12
+            jp nc,.out
+            ld d,102
+            cp 5
+            jp c,.show
+            ld d,106
+            cp 9
+            jp c,.drift
+            ld d,110
+        .drift:
+            ld hl,m_y
+            dec [hl]
+            ld hl,m_x
+            ld a,[m_knock_dir]
+            or a
+            jp nz,.left
+            inc [hl]
+            jp .show
+        .left:
+            dec [hl]
+        .show:
+            ld a,[m_x]
+            ld b,a
+            ld a,[m_y]
+            ld c,a
+            ld e,11
+            jp show
+        .out:
+            clr m_kind
+            ret
+    ")
+}
+
+pub fn cinders(mut p: pepper.sm83.Asm) {
+    p.load("m_state")
+    p.cp(pepper.knight.FLUNG)
+    p.when(.Z) { p =>
+        p.load("m_rest")
+        p.cp(254)
+        p.when(.Z) { p => p.load("m_wait"); p.test_a(); p.ret_if(.NZ) }
+    }
+}
+
+fn hand(mut p: pepper.sm83.Asm) {
+    p.label("gat_edge")
+    for axis in [("shot_x","px"),("shot_y","py")] {
+        p.load(axis.0)
+        p.sub_var(axis.1)
+        p.op([0x47,0x1F,0xA8,0x07])
+        p.ret_if(.C)
+    }
+    p.ret()
+    pepper.knight_run.code(mut p,"
+        gat_idle:
+            xor a
+            jp gat_pose
+        gat_hand:
+            ld a,[body+15]
+            and 3
+        gat_pose:
+            ld b,a
+            ld a,[gun_age]
+            cp 3
+            ld a,64
+            jp c,.spin
+            ld hl,gat_heat
+            ld a,[hl]
+            srl a
+            add [hl]
+            add 8
+        .spin:
+            ld hl,gat_spin
+            add [hl]
+            ld [hl],a
+            rlca
+            rlca
+            and 3
+            ld c,a
+            ld a,b
+            add a
+            add a
+            add c
+            ld c,a
+            ld a,[run_ember_level]
+            and 127
+            dec a
+            ld b,a
+            add a
+            add b
+            add a
+            add a
+            add c
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,gat_rows
+            add hl,de
+            ld a,[pin_flash]
+            and 2
+            ld [p_paint],a
+            xor a
+            ld [pictures+8],a
+            dec a
+            ld [pictures+6],a
+            ld a,200
+            ld [p_tile],a
+            ld bc,pictures
+            call read_picture
+            ; The tank is last. A packed line needs a place for the next creature.
+            ld a,[arm_count]
+            cp 4
+            jp c,picture_from
+            dec b
+            jp picture_from
+    ")
+}
+
+fn barrels(mut p: pepper.sm83.Asm) {
+    while p.rom.len()%16!=0 { p.op([0]) }
+    for lv in 1..8u64 {
+        for tall in 0..2u64 { for phase in 0..4u64 {
+            p.label("gat_art_${lv}_${tall}_$phase")
+            for part in 0..4u64 {
+                let px: Vec<u8> = []
+                for y in 0..16u64 { for x in 0..8u64 {
+                    let ink = if part==3 { tank(lv,x,y) }
+                        else if part==0 { sleeve(lv,x,y) }
+                        else if tall==1 { pipe(lv,phase,15-y,(part-1)*8+x) }
+                        else { pipe(lv,phase,(part-1)*8+x,y) }
+                    px.push(ink)
+                } }
+                for y in [0u64,8] { p.op(pepper.art.tile(px,8,0,y)) }
+            }
+        } }
+        let iron = if lv>=5 { 4u8 } else { 3u8 }
+        let gold = if lv>=5 { 3u8 } else { 4u8 }
+        let tip = if lv==4 || lv==5 { 3u8 } else if lv==6 { 4u8 } else { gold }
+        for way in 0..3u64 {
+            p.label("gat_parts_${lv}_$way")
+            if way==0 {
+                p.op([234,1,0,iron, 234,9,2,gold, 234,17,4,tip])
+            } else if way==1 {
+                p.op([230,253,0,iron, 214,249,2,gold, 214,1,4,tip])
+            } else {
+                p.op([242,253,0,iron|64, 2,249,2,gold|64, 2,1,4,tip|64])
+            }
+            p.op([234,244,6,iron])
+        }
+    }
+    p.label("gat_rows")
+    for lv in 1..8u64 { for way in 0..3u64 { for phase in 0..4u64 {
+        let tall = if way==0 { 0u64 } else { 1u64 }
+        let art = "gat_art_${lv}_${tall}_$phase"
+        let a = p.labels.get_cloned(art) ?? 0
+        p.op([(p.banks.get_cloned(art) ?? 0).to_u8(),(a&255).to_u8(),(a>>8).to_u8()])
+        p.addr(4,"gat_parts_${lv}_$way",0)
+        p.op([0,0])
+    } } }
+}
+
+fn tank(lv: u64,x: u64,y: u64) -> u8 {
+    let top = if lv>=5 { 0u64 } else if lv>=3 { 1u64 } else { 3u64 }
+    if y<top || y>15-top || (x==0 || x==7) && (y==top || y==15-top) { return 0 }
+    if x==0 || x>=6 || y==top || y==15-top { return 1 }
+    if y==top+2 || y==13-top { return 3 }
+    if lv>=5 && x>3 { return if x==5 { 2 } else { 1 } }
+    if lv==2 && y>7 || lv>=6 && x==2 { return 3 }
+    if x==2 || x==3 && lv<5 { return 3 }
+    2
+}
+
+fn sleeve(lv: u64,x: u64,y: u64) -> u8 {
+    if lv==2 && y<4 && x>1 && x<7 { return if x==2 || y==0 || y==3 { 3 } else { 1 } }
+    if lv>=3 && y<4 && x%3<2 && y+x%3>=1 { return if x%3==0 { 3 } else { 2 } }
+    if lv>=5 && y>=11 {
+        if y==11 || y==15 || x==0 || x==7 { return 1 }
+        return if x<3 || y==12 { 3 } else { 2 }
+    }
+    if y<4 || y>12 { return 0 }
+    if y==4 || y==12 || x==0 { return 1 }
+    if x==2 || x==7 || y==5 { return 3 }
+    if lv>=5 && y>8 { return 1 }
+    if y<7 { 3 } else if y<10 { 2 } else { 1 }
+}
+
+/// The lit faces travel down the near side, behind the two fixed races.
+fn pipe(lv: u64,f: u64,x: u64,y: u64) -> u8 {
+    let r = 3+lv/2
+    let end = if lv<3 { 12u64 } else if lv<5 { 14u64 } else { 15u64 }
+    if x>end { return 0 }
+    if lv==7 && y<4 && x%5<2 { return if x%5==0 { 3 } else { 2 } }
+    if lv>=6 && x>=end-3 && (y<3 || y>=13) { return if x==end-3 || y==1 || y==14 { 3 } else { 2 } }
+    if lv>=4 && x<3 && (y<8-r || y>8+r) { return if x==1 { 3 } else { 2 } }
+    if y<7-r || y>9+r { return 0 }
+    if x==4 || x==end-3 || lv>=6 && x==end-4 {
+        return if y<=7 { 3 } else { 2 }
+    }
+    if y==7-r || y==9+r { return 1 }
+    let k = (y+4-f)%4
+    if lv>=5 && k==1 && x%5==0 { return 3 }
+    if x==end && k>=2 { return 0 }
+    if k==0 { return 3 }
+    if k==1 { return 2 }
+    1
+}
+
+pub const ICON: str = """
+................
+..11....1..1....
+13331..13.13....
+132211133133111.
+.133333333333331
+.122212232223221
+.13221..3...3...
+.133333333333331
+.122212232223221
+.11221..3...3...
+...1333333333331
+...122212222221.
+..122211111111..
+..1111..........
+................
+................
+"""
+
+/// The last blank in each table supplies the dithered slab.
+pub fn card(which: str, mut data: Vec<u8>) {
+    if which=="words_of" {
+        let name = "FIRE GATLING"
+        for i in 0..name.len() { data.items.set(14*32+i,pepper.knight_ui.glyph(name.byte(i))) }
+        data.items.set(14*32+31,name.len().to_u8())
+        return
+    }
+    if which!="big" && which!="rack" && which!="slots" { return }
+    let large = which=="big"
+    let rack = which=="rack"
+    let w = if large { 32u64 } else { 16u64 }
+    let stride = if rack { 96u64 } else { w*w/4 }
+    let at = if rack { 7*stride } else { 14*stride }
+    let px = pepper.art.pixels(if large { PLATE } else { ICON })
+    assert px.len()==w*w
+    for y in 0..w { for x in 0..w {
+        let row = if rack { y+4 } else { y }
+        let i = (row/8*(w/8)+x/8)*16+(row%8)*2
+        let mask = 128u8>>(x%8).to_u8()
+        let v = px[y*w+x]
+        for k in 0..2u64 {
+            let ink = if v==0 {
+                if rack || large { data[data.len()-stride+i+k]&mask }
+                else if k==0 && (y%2==1 && x%2==0 || (x+3*y)%9==0) { mask } else { 0u8 }
+            } else if v&(1u8<<k.to_u8())!=0 { mask } else { 0u8 }
+            data.items.set(at+i+k,(data[at+i+k] & (255-mask))|ink)
+        }
+    } }
+}
+
+const PLATE: str = """
+................................
+................................
+................................
+................................
+................................
+...........1..1..1..............
+..........13.13.13..............
+...1111...13313313..............
+..133331.133333333111111111111..
+.133222311322221333333333333331.
+.132222311332221322222322232231.
+.13333331132222131111131113111..
+.132222311322221333333333333331.
+.132222331333333322222322232231.
+.13222231122222131111131113111..
+.133333311222221333333333333331.
+.122222311222221322222322232231.
+..122221.112222131111131113111..
+...111131.133333133333333333331.
+.......131122221322222322232231.
+........1111111111111111111111..
+.........133221.................
+........132221..................
+........122211..................
+.......122221...................
+.......11111....................
+................................
+................................
+................................
+................................
+................................
+................................
+"""
+
+/// Bank-one OBJ sheet. The last four pairs are the coal, the shower
+/// breaking off it, the scattered flecks, and the big leading roll.
+pub fn sheet(mut p: pepper.sm83.Asm) {
+    pepper.knight_forge_fx.tiles(mut p, """
+........ ........ ........ ........ ........ ........ ....2... ........ ........ ........
+........ ........ ........ ........ ........ ........ ....2... ..2..... ........ ........
+........ ........ ........ ........ ........ ........ ..1.21.. ..21.... ........ ........
+........ ........ ........ ........ .1...... ......2. ..2121.. ..12..1. ........ ........
+........ ........ ........ ........ ...111.. ..1111.. .12221.. .121..2. ........ ........
+........ ........ ..1111.. ...111.. ..12221. .122221. .12321.. .122122. ........ ........
+...11... ..111... .122221. ..12221. .1223221 12233221 1233221. .123221. ...2.... ......2.
+..1221.. .12221.. .123321. .1233221 12333321 12333221 12333221 12233221 ...32... ..21....
+.123321. .123321. 12333321 12333221 12333221 12232221 12233221 12333221 ..2321.. ..32....
+.123321. .123321. 12333221 12233221 12232221 .1222211 .1222221 12332221 ..2221.. .2321...
+..1221.. .12221.. .122221. .1222221 .1222211 ..11111. .1122211 .1222221 .122321. .2321...
+...11... ..111... ..1111.. .112221. ..11111. ........ ..11111. .112221. .123321. 122221..
+........ ........ ........ ...111.. ........ ........ ........ ..1111.. 12333221 1233221.
+........ ........ ........ ........ ........ ........ ........ ........ 12332221 12333221
+........ ........ ........ ........ ........ ........ ........ ........ .122221. .122221.
+........ ........ ........ ........ ........ ........ ........ ........ ..1111.. ..1111..
+""")
+    pepper.knight_forge_fx.tiles(mut p, """
+.....222 221..... ........ ....2... ........ ........ ........ ........
+....2111 1111.... .....32. ........ ....2... .......2 .....111 11......
+...21111 11112... ....2112 21...... ........ .3...... ...11222 2211....
+...21121 11111... .2.21211 112.2... .2...... ........ ..122222 22221...
+...11111 11111... ...11111 12...... .....1.. ....2... .1223333 32221...
+....1121 1111.... ....1211 112...3. ........ ..2..... .1223333 332221..
+...22111 11221... .2...111 11.2.... ..32.... ........ 12233333 332221..
+..211112 111112.. ...21112 2111.... .......2 ......1. 12333333 322221..
+.2112111 1112121. .3.11111 12112... ....2... .3...... 12233333 322221..
+.1111111 1211111. ...11211 1111..2. ........ .....2.. 12223333 222221..
+.1121111 1111111. ..211111 21121... ..1..... ........ .1222222 222211..
+..111121 111112.. ..1112.1 1111.... .....2.. ...2.... .1122222 22211...
+..111111 112211.. ..211111 112.2... ........ ........ ..112222 2111....
+...12111 11111... ...1211. 1112.... ...2.... ..1..... ....1111 11......
+...1111. .1111... ...11... .12..... ........ ........ ........ ........
+..2111.. ..1112.. ..21.... ...1.... ........ ........ ........ ........
+""")
+}
+
+fn show(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        gat_draw:
+            ld a,[gun_left]
+            or a
+            ret nz
+            ld a,[gun_age]
+            cp 3
+            jp nc,.cool
+            ld hl,gat_heat
+            ld a,[hl]
+            cp 32
+            jp nc,.hot
+            inc [hl]
+        .hot:
+            ld a,[gun_aimed]
+            and 3
+            jp nz,.clear
+            call gat_span
+            jp .balls
+        .cool:
+            ld hl,gat_heat
+            ld a,[hl]
+            or a
+            jp z,.pool
+            dec [hl]
+        .pool:
+            ld a,[gat_burn]
+            or a
+            jp z,.clear
+            ld a,[gat_y]
+            sub 24
+            srl a
+            srl a
+            srl a
+            ld [gat_row],a
+            ld a,[gat_x]
+            srl a
+            srl a
+            srl a
+            ld [gat_col],a
+            ld a,[gat_width]
+            ld [gat_len],a
+            clr gat_dir
+            ld a,4
+            ld [gat_wide],a
+            call gat_queue
+            jp .balls
+        .clear:
+            call gat_restore
+        .balls:
+            ld a,[shots_n]
+            or a
+            ret z
+            ld a,[0xFF44]
+            cp 108
+            ret nc
+            ld hl,shots
+        .next:
+            ld a,[hl]
+            or a
+            jp z,.skip
+            push hl
+            ld e,a
+            inc l
+            ld b,[hl]
+            inc l
+            ld c,[hl]
+            inc l
+            ld a,[hl+]
+            or [hl]
+            jp z,.still
+            ld a,[hl]
+            cp 252
+            jp z,.big
+            ld a,e
+            cp 8
+            jp nc,.small
+            ld a,[frame]
+            xor b
+            and 3
+            sub 2
+            add c
+            ld c,a
+            ld a,e
+            cp 4
+            jp nc,.medium
+        .big:
+            ld a,[arm_count]
+            cp 3
+            jp nc,.medium
+            ld a,b
+            sub 4
+            ld b,a
+            ld de,0x720B
+            call to_screen
+            call pair
+            jp .still
+        .medium:
+            ld a,90
+            jp .hotspot
+        .small:
+            ld a,e
+            sub 8
+            and 6
+            xor 6
+            add 82
+        .hotspot:
+            ld d,a
+            ld e,11
+            call to_screen
+            call dot
+        .still:
+            pop hl
+        .skip:
+            ld a,l
+            add 8
+            ld l,a
+            cp 176
+            jp c,.next
+            ret
+
+        ; A column is eight pixels. Stop at the first closed cell. The
+        ; last row is lit only where there's ground to catch the oil.
+        gat_span:
+            ld a,[py]
+            cp 8
+            jp c,gat_restore
+            cp 240
+            jp nc,gat_restore
+            sub 8
+            srl a
+            srl a
+            srl a
+            ld [gat_row],a
+            ld a,[gat_heat]
+            srl a
+            cp 5
+            jp c,.growing
+            ld a,5
+        .growing:
+            inc a
+            ld b,a
+            ld a,[gun_aimed]
+            and 128
+            ld [gat_dir],a
+            ld a,[px]
+            ld d,8
+            jp nz,.left
+            add 32
+            jp c,gat_restore
+            jp .probe
+        .left:
+            ld d,248
+            sub 24
+            jp c,gat_restore
+        .probe:
+            and 248
+            ld [qx],a
+            ld e,a
+            ld c,0
+        .scan:
+            ld a,[py]
+            dec a
+            call probe_row
+            cp 128
+            jp nc,.done
+            cp ${pepper.knight_rooms.WATER}
+            jp z,.done
+            inc c
+            ld a,[qx]
+            add d
+            ld [qx],a
+            ; Crossing a room edge flips carry relative to the step's sign.
+            rr a
+            xor d
+            bit 7,a
+            jp nz,.done
+            dec b
+            jp nz,.scan
+        .done:
+            ld a,c
+            or a
+            jp z,gat_restore
+            ld [gat_len],a
+            ld a,e
+            srl a
+            srl a
+            srl a
+            ld [gat_col],a
+            ld a,[run_ember_level]
+            ld b,a
+            bit 7,a
+            ld a,3
+            jp nz,.size
+            ld a,[gat_heat]
+            cp 9
+            ld a,0
+            jp c,.size
+            ld a,b
+            cp 3
+            ld a,0
+            jp c,.size
+            ld a,[gat_heat]
+            cp 21
+            ld a,1
+            jp c,.size
+            ld a,b
+            cp 5
+            ld a,1
+            jp c,.size
+            inc a
+        .size:
+            ld [gat_wide],a
+            ld a,b
+            and 127
+            cp 3
+            jp c,gat_queue
+            ld a,[ground]
+            or a
+            jp z,gat_queue
+            ld a,[gat_dir]
+            or a
+            jp z,.check
+            ld a,[qx]
+            add 8
+            ld e,a
+        .check:
+            ld a,e
+            ld [qx],a
+            ld a,[py]
+            add 16
+            call probe_row
+            cp 128
+            jp c,gat_queue
+            ld a,e
+            ld [gat_x],a
+            ld a,[py]
+            add 16
+            ld [gat_y],a
+            ld a,c
+            ld [gat_width],a
+            ld a,60
+            ld [gat_burn],a
+        gat_queue:
+            ld a,[run_kind]
+            cp ${pepper.knight_run.CHASE}
+            jp z,gat_restore
+            ld a,[boss_phase]
+            ld hl,words
+            or [hl]
+            ld hl,fi_ring
+            or [hl]
+            ld hl,page_up
+            or [hl]
+            ld hl,send_map
+            or [hl]
+            jp nz,gat_restore
+            ld a,[send_rows]
+            or a
+            ret nz
+            ld a,[q_read]
+            ld hl,q_write
+            cp [hl]
+            ret nz
+            ld a,[marks_due]
+            or a
+            ret nz
+            ld a,128
+            ld [gun_left],a
+            ret
+        gat_restore:
+            ld a,[gat_old]
+            or a
+            ret z
+            ld a,[send_rows]
+            or a
+            ret nz
+            ld a,[gat_old]
+            dec a
+            ld [send_row],a
+            ld a,3
+            ld [send_rows],a
+            ld [palette_dirty],a
+            clr gat_old
+            ret
+    ")
+}
+
+/// Eighteen spare tiles, outside arenas and chases. Keep the room's WRAM
+/// plane intact so one DMA per plane restores even a moving stream.
+fn paint(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p,"
+        gat_send:
+            clr gun_left
+            ld a,[0xFF44]
+            cp 148
+            ret nc
+            ld a,[send_rows]
+            or a
+            ret nz
+            ld a,[gat_old]
+            or a
+            jp z,.new
+            dec a
+            ld hl,gat_row
+            cp [hl]
+            jp nz,.back
+            ; These are the old jet's unused trail slots.
+            ld a,[gun_was]
+            ld hl,gat_col
+            cp [hl]
+            jp nz,.back
+            ld a,[gun_was+1]
+            ld hl,gat_len
+            cp [hl]
+            jp nz,.back
+            ld a,[gun_was+2]
+            ld hl,gat_dir
+            cp [hl]
+            jp z,.texture
+        .back:
+            ld a,[gat_old]
+            dec a
+            call gat_line
+            call gat_back
+            ld a,1
+            ld [0xFF4F],a
+            ld a,h
+            add 4
+            ld h,a
+            call gat_back
+            xor a
+            ld [0xFF4F],a
+        .new:
+            ld a,[gat_col]
+            ld [gun_was],a
+            ld e,a
+            ld a,[gat_len]
+            ld [gun_was+1],a
+            ld b,a
+            ld a,[gat_dir]
+            ld [gun_was+2],a
+            or a
+            ld c,6
+            ld d,1
+            jp z,.right
+            ld c,38
+            ld d,255
+        .right:
+            ld a,[gat_row]
+            inc a
+            ld [gat_old],a
+            dec a
+            call gat_line
+            ld a,l
+            add e
+            ld l,a
+            push hl
+            push bc
+            ld e,93
+        .column:
+            push hl
+            ld a,e
+            ld [hl],a
+            ld a,l
+            add 32
+            ld l,a
+            jp nc,.second
+            inc h
+        .second:
+            ld a,e
+            add 6
+            ld [hl],a
+            ld a,l
+            add 32
+            ld l,a
+            jp nc,.third
+            inc h
+        .third:
+            ld a,e
+            add 12
+            ld [hl],a
+            pop hl
+            inc e
+            ld a,l
+            add d
+            ld l,a
+            dec b
+            jp nz,.column
+            pop bc
+            pop hl
+            ld a,1
+            ld [0xFF4F],a
+        .colour:
+            push hl
+            ld [hl],c
+            ld a,l
+            add 32
+            ld l,a
+            jp nc,.middle
+            inc h
+        .middle:
+            ld [hl],c
+            ld a,l
+            add 32
+            ld l,a
+            jp nc,.bottom
+            inc h
+        .bottom:
+            ld [hl],c
+            pop hl
+            ld a,l
+            add d
+            ld l,a
+            dec b
+            jp nz,.colour
+            xor a
+            ld [0xFF4F],a
+        .texture:
+            ld a,[gat_wide]
+            add a
+            add a
+            ld b,a
+            ld a,[frame]
+            and 3
+            add b
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld d,h
+            ld e,l
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,de
+            ld de,gat_roll
+            add hl,de
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,21
+            ld [0xFF53],a
+            ld a,208
+            ld [0xFF54],a
+            ld a,17
+            ld [0xFF55],a
+    ")
+    p.io(0x68,0xB2)
+    for ink in [0xF5u8,0x04,0x3F,0x0A,0xFF,0x4B] { p.io(0x69,ink) }
+    p.ret()
+    pepper.knight_run.code(mut p,"
+        gat_line:
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,h
+            add 152
+            ld h,a
+            ret
+        gat_back:
+            ld a,h
+            add 56
+            ld [0xFF51],a
+            ld a,h
+            and 27
+            ld [0xFF53],a
+            ld a,l
+            ld [0xFF52],a
+            ld [0xFF54],a
+            ld a,5
+            ld [0xFF55],a
+            ret
+    ")
+    while p.rom.len()%16!=0 { p.op([0]) }
+    p.label("gat_roll")
+    for size in 0..5u64 { for phase in 0..4u64 {
+        let px: Vec<u8> = []
+        for y in 0..24u64 { for x in 0..48u64 {
+            let ink = 0u8
+            if size==4 {
+                let u = (x+phase)%12
+                let h = (x/12+phase)%4
+                ink = roll(u,y,5,22,4+h%2)
+                let lick = roll(u,y,5+h%2,19-h,2)
+                if lick>ink { ink = lick }
+                if u==4 && y==13+h { ink = 2 }
+            } else {
+                // Two trains of rolls. Close to the muzzle they're white
+                // and tight. The outside curls rise and cool as they grow.
+                for i in 0..4u64 {
+                    let a = i*12+phase*3
+                    let b = (a+6)%48
+                    let spread = if size==3 { 5u64 } else { 1+i }
+                    let r = 3+i/2+if size==3 { 1u64 } else { size }
+                    let first = roll(x,y,a,10-spread+phase%2,r)
+                    let second = roll(x,y,b,12+spread+(i+phase)%3,r)
+                    if first>0 { ink = first }
+                    if second>0 { ink = second }
+                }
+                if size==2 {
+                    for i in 0..3u64 {
+                        let c = (i*16+phase*4+7)%48
+                        let core = roll(x,y,c,9+(phase+i)%3,5)
+                        if core>0 { ink = core }
+                    }
+                }
+                if ink==0 && (x+phase*3)%17==0 && y==3+x%7 { ink = 2 }
+            }
+            px.push(ink)
+        } }
+        for i in 0..18u64 { p.op(pepper.art.tile(px,48,i%6*8,i/6*8)) }
+    } }
+}
+
+fn roll(x: u64,y: u64,cx: u64,cy: u64,r: u64) -> u8 {
+    let dx = x.to_i64()-cx.to_i64()
+    let dy = y.to_i64()-cy.to_i64()
+    let rr = (r*r).to_i64()
+    if dx*dx+dy*dy>rr { return 0 }
+    if (dx+1)*(dx+1)+(dy+1)*(dy+1)>rr*5/8 { return 1 }
+    if (dx+1)*(dx+1)+(dy+1)*(dy+1)>rr/5 { return 2 }
+    3
+}
