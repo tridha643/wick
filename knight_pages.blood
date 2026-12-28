@@ -2717,6 +2717,7 @@ fn choices(mut p: pepper.sm83.Asm) {
         p.store("pg_temp")
         p.cp(EXTRA_WORDS)
         p.when_else(.NC,{ p => extra_picture(mut p,true,PICS+(4+i*16)*16,EXTRA_WORDS) },{ p => tile_set(mut p,"shelf",16,4+i*16) })
+        if i==0 { pepper.knight.call_far(mut p,"blade_shelf") }
         p.load("pg_temp")
         p.cp(EXTRA_WORDS)
         p.when_else(.NC,{ p => p.sub(EXTRA_WORDS-RACK.to_u8()); p.call("pg_hand_color") },{ p =>
@@ -3161,6 +3162,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         })
         tint(mut p,x,y,2,(n/2).to_u8())
     }
+    pepper.knight.call_far(mut p,"blade_rack")
     // One tile of a bare slab, turned four ways.
     copy(mut p,"pg_bare",48,PICS+79*16,1)
     for id in RACK..ALL.to_u64() {
@@ -3213,7 +3215,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.load("pg_item")
         p.call("pg_hand_color")
     },{ p =>
-        tile_set(mut p,"big",16,80)
+        pepper.knight_blade_looks.board(mut p,"pg_item","run_blade_level",PICS+80*16)
         p.load("pg_item")
         get(mut p,"pg_slot_palettes")
     })
@@ -3347,12 +3349,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.load(weapon)
         p.cp(RACK.to_u8())
         p.when_else(.NC,{ p => extra_picture(mut p,false,TOP+(9+i*16)*16,RACK.to_u8()) },{ p =>
-            p.op([0x67,0x2E,0])
-            p.de("ui_big")
-            p.op([0x19,6,16])
-            word(mut p,0x11,TOP+(9+i*16)*16)
-            p.bank_of("ui_big")
-            p.call("pg_copy")
+            pepper.knight_blade_looks.board(mut p,weapon,level,TOP+(9+i*16)*16)
         })
         p.load(level)
         p.and(pepper.knight_forge.MOVE)

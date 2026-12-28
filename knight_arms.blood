@@ -399,9 +399,6 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 
-    p.label("arm_tints")
-    for i in 0..8u8 { p.op(pepper.knight_weapons.tint(i)) }
-    p.op(pepper.knight_fists.tint())
     // The blade's own tiles, 160 bytes for each: its marks, or the Match's flames. They wait until nothing else has to be sent.
     pepper.knight_rack.send(mut p)
     p.label("send_marks")
@@ -435,15 +432,9 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.load("shade_obj")
     p.cp(3)
     p.ret_if(.NZ)
-    p.load("blade")
-    p.cp(pepper.knight_fists.FISTS)
-    p.when(.Z) { p => p.a(8) }
-    p.op([0x87,0x87,0x87,0x5F,0x16,0])
-    p.hl("arm_tints")
-    p.op([0x19])
-    p.io(0x6A,0xA0)
-    for _ in 0..8u64 { p.op([0x2A,0xE0,0x6B]) }
-    p.ret()
+    p.hl("blade_tint")
+    p.bank_of("blade_tint")
+    p.jump("far")
 }
 
 /// The sprite lists from `first` to `last` number their palettes from nought. The engine's are spread among the rest.
@@ -497,7 +488,9 @@ fn draw_strokes(mut p: pepper.sm83.Asm) {
     // Row A of the strokes, for the others. What only trails after the blade gives way on a full line.
     p.label("arm_placed")
     p.op([0x6F])
+    pepper.knight_blade_looks.stroke(mut p)
     stroke_row(mut p)
+    p.label("blade_placed")
     p.op([0x7D,0xF6,6,0x4F,0x44,0x0A,0x87,0x87,0x47])
     p.load("oam_i")
     p.op([0x80])
