@@ -1,5 +1,5 @@
 from proofs import *
-AIMS = {8: (22.5, 45), 11: (20.7, 103.5), 12: (22, 45), 14: (24, 48)}  # Level I damage per second on one brute and on three.
+AIMS = {8: (22.5, 45), 11: (20.7, 103.5), 12: (22, 45), 14: (24, 48), 15: (20, 40)}  # Level I damage per second on one brute and on three.
 
 # PyBoy may report a callback error as unraisable and continue ticking.
 hook_errors=[]
@@ -36,9 +36,9 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
 def bench(i,d=0,targets=1):
  g=equip(i,d)
  xs=[practice(g,i,d)]
- gap=14 if i==12 else 18    # one throw of the Chain spear hooks what stands close
- for j in range(1,targets):
-  xs.append(xs[0]+gap*j*(1-2*d))
+ # One throw of the Chain spear hooks what stands close, and the Queen's moths also hunt behind him.
+ for j,off in enumerate({12:(14,28),15:(18,-43)}.get(i,(18,36))[:targets-1],1):
+  xs.append(xs[0]+off*(1-2*d))
   g.put(j,BRUTE,xs[j],80,240,1-d)
  if targets>1:g.step(4)
  # Strength runs out in ten seconds, so what's lost is counted and given back each frame.

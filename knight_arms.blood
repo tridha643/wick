@@ -239,7 +239,7 @@ pub fn embers() -> Vec<pepper.knight.Ember> {
         pepper.knight.Ember { id: pepper.knight_weapons.MINES, name: "Chain spear", says: "HOOK A RUSH", crit: "chain_contact", damage: 8, every: 22, shots_per_glow: 1, speed: 10, life: 18, knock: 0 },
         pepper.knight.Ember { id: pepper.knight_weapons.HALO_EMBER, name: "Halo", says: "SWAT A SHOT FIRST", crit: "arm_swat", damage: 4, every: 17, shots_per_glow: 2, speed: 3, life: 38, knock: 2 },
         pepper.knight.Ember { id: pepper.knight_weapons.JET_EMBER, name: "Fire gatling", says: "PIN TO A WALL", crit: "arm_wall", damage: 1, every: 3, shots_per_glow: 10, speed: 3, life: 15, knock: 5 },
-        pepper.knight.Ember { id: pepper.knight_weapons.MOTHS, name: "Moth swarm", says: "DURING A KILL RUSH", crit: "arm_rush", damage: 1, every: 12, shots_per_glow: 2, speed: 4, life: 48, pellets: 3 },
+        pepper.knight.Ember { id: pepper.knight_weapons.MOTHS, name: "Moth Queen", says: "DURING A KILL RUSH", crit: "arm_rush", damage: 1, every: 12, shots_per_glow: 2, speed: 4, life: 48, pellets: 3 },
         pepper.knight.Ember { id: pepper.knight_bow.BOW, name: "Dawn bow", says: "NEVER RUNS OUT", crit: "arm_lined", damage: 4, every: 6, shots_per_glow: 1, speed: 10, life: 26 },
     ]
 }
@@ -1978,7 +1978,10 @@ fn projectiles(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.MINES)
     p.when(.Z) { p => pepper.knight.call_far(mut p,"chain_launch"); p.ret() }
     p.cp(pepper.knight_weapons.MOTHS)
-    p.jump_if(.Z,"swarm_launch")
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p,"queen_launch")
+        p.jump("swarm_launch")
+    }
     p.op([0xAF,0xC9])
     pepper.knight_wax.combat(mut p)
     p.label("arm_launch")
@@ -3237,7 +3240,10 @@ fn contact(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.GOB_EMBER)
     p.when(.Z) { p => p.call("arm_splash") }
     p.cp(pepper.knight_weapons.MOTHS)
-    p.when(.Z) { p => p.call("swarm_bite") }
+    p.when(.Z) { p =>
+        pepper.knight.call_far(mut p,"queen_bite")
+        p.call("swarm_bite")
+    }
 
     p.label("arm_accepted")
     p.load("arm_slot")
