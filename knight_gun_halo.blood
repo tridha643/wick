@@ -2253,20 +2253,45 @@ fn blood_and_splits(mut p: pepper.sm83.Asm) {
             or a
             jp z,.bd_draw
             ld c,a
+            ; B walks HB_FLAME_C alongside, up to HB_TMP2: flames mostly stay in their cells, so the same place is a hit.
+            ld a,[$HB_FLAME_CN]
+            add a
+            add a
+            add ${HB_FLAME_C & 255}
+            ld [$HB_TMP2],a
+            ld b,${HB_FLAME_C & 255}
             ld hl,$HB_FLAME_P
         .bd_rlp:
-            ld e,[hl]
-            inc hl
-            ld d,[hl]
-            inc hl
+            ld a,[hl+]
+            ld e,a
+            ld a,[hl+]
+            ld d,a
             push hl
+            ld a,[$HB_TMP2]
+            ld l,a
+            ld a,b
+            cp l
+            jp nc,.bd_look
+            ld l,a
+            ld h,${HB_FLAME_C >> 8}
+            ld a,[hl+]
+            cp e
+            jp nz,.bd_look
+            ld a,[hl]
+            cp d
+            jp z,.bd_skip
+        .bd_look:
             push bc
             call halo_in_cur_flames
-            jp c,.bd_skip
+            jp c,.bd_lit
             call halo_emit_restore
-        .bd_skip:
+        .bd_lit:
             pop bc
+        .bd_skip:
             pop hl
+            ld a,b
+            add 4
+            ld b,a
             dec c
             jp nz,.bd_rlp
 
@@ -2281,36 +2306,55 @@ fn blood_and_splits(mut p: pepper.sm83.Asm) {
             ld hl,$HB_FLAME_C
             ld de,$HB_FLAME_P
         .bd_dlp:
-            push bc
-            push de
-            ld e,[hl]       ; vram_lo
-            inc hl
-            ld d,[hl]       ; vram_hi
-            inc hl
-            ld b,[hl]       ; tile
-            inc hl
-            ld a,[hl+]      ; attr
-            push hl
-            call halo_append_op
-            pop hl
-            ; Store (E, D) into HB_FLAME_P
-            pop de
-            ; Re-read vram_lo, vram_hi from hl-4, hl-3
-            dec hl
-            dec hl
-            dec hl
-            dec hl
-            ld a,[hl+]
+            ld a,[hl+]      ; vram_lo
             ld [de],a
-            inc de
-            ld a,[hl+]
+            inc e
+            ld a,[hl+]      ; vram_hi
             ld [de],a
-            inc de
-            inc hl
-            inc hl
-            pop bc
+            inc e
+            inc l
+            inc l
             dec c
             jp nz,.bd_dlp
+            ; As many ops as still fit in 32.
+            ld a,[$HB_OPS_N]
+            ld b,a
+            ld a,32
+            sub b
+            jp z,.bd_fin
+            ld c,a
+            ld a,[$HB_FLAME_CN]
+            cp c
+            jp nc,.bd_fit
+            ld c,a
+        .bd_fit:
+            ld a,b
+            add c
+            ld [$HB_OPS_N],a
+            ld l,b
+            ld h,0
+            add hl,hl
+            add hl,hl
+            ld de,$HB_OPS
+            add hl,de
+            ld d,h
+            ld e,l
+            ld hl,$HB_FLAME_C
+        .bd_olp:
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            ld a,[hl+]
+            ld [de],a
+            inc de
+            dec c
+            jp nz,.bd_olp
 
         .bd_fin:
             ; Trigger VBlank if we have BG ops or need to restore palettes!
@@ -2443,7 +2487,7 @@ fn blood_and_splits(mut p: pepper.sm83.Asm) {
             srl a
             cp 30
             ret nc
-            ld [$HB_TMP],a  ; col0
+            ld b,a          ; B = col0
             ld a,e
             add 12
             srl a
@@ -2451,65 +2495,15 @@ fn blood_and_splits(mut p: pepper.sm83.Asm) {
             srl a
             cp 30
             ret nc
-            ld [$HB_TMP2],a ; row0 (bottom)
+            ld c,a          ; C = row0 (bottom)
             ; Animation phase bit (frame >> 2) & 1 in HB_TMP3
             ld a,[frame]
             rrc a
             rrc a
             and 1
             ld [$HB_TMP3],a
-            ; Loop r = 0..(height-1) going UP from row0!
-            ld c,0
-        .fc_rlp:
-            ld a,[$HB_TMP2]
-            sub c
-            ret c
-            ld b,a          ; cur row
-            ; Pick tile & attr for left col (col0) and right col (col0+1)
-            push bc
-            ld a,[$HB_TMP]
-            ld d,a          ; col0
-            ld e,b          ; row
-            call .fc_emit_cell
-            ld a,[$HB_TMP]
-            inc a
-            ld d,a          ; col0 + 1
-            pop bc
-            push bc
-            ld e,b
-            ld a,c
-            or 128
-            ld c,a          ; mark right col for H-flip!
-            call .fc_emit_cell
-            pop bc
-            inc c
-            ld a,[$HB_TMP6]
-            cp c
-            jp nz,.fc_rlp
-            ret
-
-        ; Emit one flame cell at tile coords (D=col, E=row), C = r (bit 7 = right col).
-        .fc_emit_cell:
-            ld a,[$HB_FLAME_CN]
-            cp 18
-            ret nc
-            ; Check air cell in 0xC700: cell = ((row >> 1) << 4) | (col >> 1)
-            ld a,e
-            srl a
-            swap a
-            and 0xF0
-            ld l,a
-            ld a,d
-            srl a
-            and 15
-            or l
-            ld l,a
-            ld h,0xC7
-            ld a,[hl]
-            or a
-            ret nz          ; never overwrite solid floor/wall/hazard!
-            ; Compute VRAM addr = 0x9800 + E*32 + D
-            ld l,e
+            ; DE = VRAM addr of (B, C) = 0x9800 + row0*32 + col0
+            ld l,c
             ld h,0
             add hl,hl
             add hl,hl
@@ -2517,80 +2511,115 @@ fn blood_and_splits(mut p: pepper.sm83.Asm) {
             add hl,hl
             add hl,hl
             ld a,l
-            add d
+            add b
             ld e,a
             ld a,h
             add 0x98
-            ld d,a          ; DE = VRAM addr
-            ; Pick animated tile from r = (C & 7), right_bit = (C & 128), anim = HB_TMP3
-            ld a,c
-            and 7
-            or a
-            jp z,.fc_base
-            ld b,a
+            ld d,a
+            ; From the floor up: base A/B (77/78), a roaring middle (79) if it's three rows tall, and the leaping tip A/B (80/81).
+            ld l,${BG_TILE + 3}
+            call .fc_pair
             ld a,[$HB_TMP6]
-            dec a
-            cp b
-            jp z,.fc_tip
-            ; Mid roaring column (tile 79, H-flips dynamically!)
-            ld b,${BG_TILE + 5}
+            cp 3
+            jp nz,.fc_tip
+            call .fc_up
+            ret c
+            ; The middle turns over with the phase, both halves the same way.
+            ld l,${BG_TILE + 5}
+            ld h,$BG_PAL_FIRE
             ld a,[$HB_TMP3]
-            xor c
-            and 1
-            ld a,$BG_PAL_FIRE
-            jp z,.fc_put
-            or 0x20
-            jp .fc_put
-        .fc_base:
-            ; Base A/B (77/78)
-            ld a,[$HB_TMP3]
-            bit 7,c
-            jp z,.fcb_l
-            xor 1
-        .fcb_l:
-            add ${BG_TILE + 3}
-            ld b,a
-            ld a,$BG_PAL_FIRE
-            bit 7,c
-            jp z,.fc_put
-            or 0x20
-            jp .fc_put
+            or a
+            jp nz,.fc_mid
+            set 5,h
+        .fc_mid:
+            push hl
+            call .fc_cell
+            pop hl
+            inc e
+            inc b
+            call .fc_cell
         .fc_tip:
-            ; Leaping tip A/B (80/81)
+            call .fc_up
+            ret c
+            ld l,${BG_TILE + 6}
+
+        ; Two cells side by side from tile L: this phase's drawing, then the other one's turned over.
+        .fc_pair:
+            ld h,$BG_PAL_FIRE
             ld a,[$HB_TMP3]
-            bit 7,c
-            jp z,.fct_l
-            xor 1
-        .fct_l:
-            add ${BG_TILE + 6}
-            ld b,a
-            ld a,$BG_PAL_FIRE
-            bit 7,c
-            jp z,.fc_put
-            or 0x20
-        .fc_put:
-            ld [$HB_TMP4],a ; attr
-            ld a,[$HB_FLAME_CN]
-            push af
-            inc a
-            ld [$HB_FLAME_CN],a
-            pop af
+            add l
+            ld l,a
+            push hl
+            call .fc_cell
+            pop hl
+            ld h,${BG_PAL_FIRE | 0x20}
+            ld a,[$HB_TMP3]
+            or a
+            jp z,.fc_odd
+            dec l
+            dec l
+        .fc_odd:
+            inc l
+            inc e
+            inc b
+
+        ; One flame cell at (B=col, C=row), VRAM addr DE: tile L, attr H. Never over a solid floor, wall or hazard. Keeps BC and DE.
+        .fc_cell:
+            push hl
+            ld a,c
+            and 0x1E
+            add a
             add a
             add a
             ld l,a
-            ld h,0
-            push de
-            ld de,$HB_FLAME_C
-            add hl,de
-            pop de
+            ld a,b
+            srl a
+            or l
+            ld l,a
+            ld h,0xC7
+            ld a,[hl]
+            pop hl
+            or a
+            ret nz
+            ld a,[$HB_FLAME_CN]
+            cp 18
+            ret nc
+            push bc
+            ld b,h
+            ld c,l
+            ld l,a
+            inc a
+            ld [$HB_FLAME_CN],a
+            ld a,l
+            add a
+            add a
+            add ${HB_FLAME_C & 255}
+            ld l,a
+            ld h,${HB_FLAME_C >> 8}
             ld [hl],e
-            inc hl
+            inc l
             ld [hl],d
-            inc hl
+            inc l
+            ld [hl],c
+            inc l
             ld [hl],b
-            inc hl
-            ld a,[$HB_TMP4]
-            ld [hl],a
+            pop bc
+            ret
+
+        ; Back to the left column, one row up. Carry if there's none.
+        .fc_up:
+            dec b
+            ld a,c
+            sub 1
+            ret c
+            ld c,a
+            ld a,e
+            sub 33
+            ld e,a
+            jp nc,.fc_same
+            dec d
+        .fc_same:
+            or a
             ret
 
         ; Check if VRAM addr (E=lo, D=hi) is in HB_FLAME_C or inside an active pool. Carry set if YES!

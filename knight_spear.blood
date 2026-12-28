@@ -328,6 +328,9 @@ pub fn data(mut p: pepper.sm83.Asm, art_bank: u64, code_bank: u64, bg_lo_bank: u
     p.label("bg_spear_hi")
     p.op(hex_bytes(BG_SPEAR_HI_HEX))
     while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.data("spear_lamps", LAMPS)
+    p.op([255])
+    while p.rom.len() % 16 != 0 { p.op([0]) }
     p.label("bg_fx_a")
     p.op(hex_bytes(BG_FX_A_HEX))
     while p.rom.len() % 16 != 0 { p.op([0]) }
@@ -2424,12 +2427,65 @@ fn emit_code(mut p: pepper.sm83.Asm) {
     ")
 }
 
+/// The rooms with a lamp, which glows in background palette 5. All others light their bells and candles from 6, so the spear
+/// takes whichever is free.
+const LAMPS: [u8; 17] = [14, 15, 31, 32, 47, 48, 65, 66, 81, 82, 84, 87, 88, 93, 96, 97, 98]
+
+pub fn check_lamps(baked: [Vec<u8>]) {
+    let pool = pepper.knight_pool.pool()
+    for i in 0..pool.len() {
+        let r = pool[i].room
+        let n = r.width() * r.picture_rows() * 4
+        let at = r.width() * r.height() + n
+        let lamp = false
+        for j in 0..n { lamp = lamp || (baked[i][at + j] & 7) == 5 }
+        let listed = false
+        for room in LAMPS { listed = listed || room.to_u64() == i }
+        assert lamp == listed
+    }
+}
+
+/// `n` cells of a run, each unless the room is solid there: tile B and attr C at DE, the room's cells at HL. Both wrap after 32
+/// columns. B takes a `step` a cell.
+priv fn run(n: u64, step: str) -> str {
+    let out = ""
+    for i in 0..n {
+        out.push("
+            ld a,[hl]
+            cp $SOLID
+            jp nc,.${step}_solid_$i
+            ld a,b
+            ld [de],a
+            inc d
+            ld a,c
+            ld [de],a
+            dec d
+        .${step}_solid_$i:
+            $step b
+            inc e
+            bit 0,e
+            jp nz,.${step}_next_$i
+            inc l
+            ld a,e
+            and 31
+            jp nz,.${step}_next_$i
+            ld a,e
+            sub 32
+            ld e,a
+            ld a,l
+            sub 16
+            ld l,a
+        .${step}_next_$i:")
+    }
+    out
+}
+
 /// WRAM-staged BG composer (`spear_bg_compose`, runs outside VBlank in `under` 0xCC00..0xCE01)
 /// + ultra-fast ~1.4-scanline GDMA VBlank blitter (`spear_vblank`, runs in VBlank).
 /// Lives in `spear_bg_bank` alongside BG tiles so GDMA is single-bank with ZERO Mode 3 lockouts!
 fn emit_vblank(mut p: pepper.sm83.Asm) {
     code(mut p, "
-        ; ---- PHASE 1: COMPOSITE 5 BG ROWS IN WRAM `under` (0xCC00 tiles, 0xCD00 attrs, 0xCE00 want, 0xCE01 sp_idx) ----
+        ; ---- PHASE 1: COMPOSITE 2 OR 5 BG ROWS IN WRAM `under` (0xCC00 tiles, 0xCD00 attrs, 0xCE00 want, 0xCE01 sp_idx) ----
         spear_bg_compose:
             ; Guard: ALL 7 levels! Non-boss, non-smoke, no elder words, no menu/fade, not gatling BG
             ld a,[boss_phase]
@@ -2460,30 +2516,31 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             call lines_gone
             cp b
             ret nc
-            ; Check if ANYTHING is active to paint this frame
-            call vb_spear_active
-            jp c,.cmp_go
-            ; Floor fire only visible from Lv V+ (level >= 4)
+            ; Flames and booms take five rows around him, and the spear on its own only its two.
             call vb_level
             cp 2
-            jp c,.cmp_none
+            jp c,.cmp_calm
             cp 4
             jp c,.cmp_chk_fx
+            ; The burning floor starts at Lv V.
             ld a,[fire_age]
             or a
-            jp nz,.cmp_go
+            jp nz,.cmp_five
             ld a,[sp_boss]
             and 0xE0
-            jp nz,.cmp_go
+            jp nz,.cmp_five
         .cmp_chk_fx:
             ld hl,arm_drag
             ld b,12
         .cmp_any:
             ld a,[hl+]
             and 0xF8
-            jp nz,.cmp_go
+            jp nz,.cmp_five
             dec b
             jp nz,.cmp_any
+        .cmp_calm:
+            call vb_spear_active
+            jp c,.cmp_two
         .cmp_none:
             ; Only clear [0xCE00] if safe to touch `under` (boss/smoke/words/page all 0)!
             ld a,[boss_phase]
@@ -2498,46 +2555,65 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             ld [0xCE00],a
             ret
 
-        .cmp_go:
-            ; 1. At Lv I-II, only the 2-row spear is painted (centered on sp_y if flying, else py). At Lv III+, 5 rows cover flames & 32x32 booms.
-            call vb_level
-            cp 2
-            jp nc,.cmp_go5
+        .cmp_two:
             ld a,[sp_state]
             or a
             ld a,[py]
-            jp z,.cmp_go2_y
+            jp z,.cmp_two_y
             ld a,[sp_y]
-        .cmp_go2_y:
+        .cmp_two_y:
             srl a
             srl a
             srl a
             and 31
-            ld [0xCE02],a         ; top_row
-            inc a
-            ld [0xCE00],a         ; bg_want = top_row + 1
-            ld a,2
-            ld [0xCE03],a         ; row_count = 2
-            ld a,255
-            ld [0xCE01],a
-            jp .cmp_copy
-        .cmp_go5:
+            ld c,a
+            ; The blitter only clears the old rows when the top one moves, so five that start here stay five.
+            call vb_get_top
+            dec a
+            cp c
+            ld b,2
+            jp nz,.cmp_rows
+            ld a,[0xCE03]
+            cp 5
+            jp nz,.cmp_rows
+            ld b,a
+            jp .cmp_rows
+        .cmp_five:
             ld a,[py]
             srl a
             srl a
             srl a
             sub 2
             and 31
+            ld c,a
+            ld b,5
+        .cmp_rows:
+            ld a,b
+            ld [0xCE03],a         ; row_count
+            ld a,c
             ld [0xCE02],a         ; top_row (0..31)
             inc a
             ld [0xCE00],a         ; bg_want = top_row + 1
-            ld a,5
-            ld [0xCE03],a         ; row_count = 5
             ld a,255
             ld [0xCE01],a         ; bg_sp_idx = 255 (none yet)
+            ; [0xCE04] = the background palette this room has no use for: 6 where a lamp glows in 5, else 5.
+            ld a,[room]
+            ld b,a
+            ld c,6
+            ld hl,spear_lamps
+        .cmp_lamp:
+            ld a,[hl+]
+            cp b
+            jp z,.cmp_pal
+            inc a
+            jp nz,.cmp_lamp
+            dec c
+        .cmp_pal:
+            ld a,c
+            ld [0xCE04],a
 
         .cmp_copy:
-            ; 2. Unrolled 8-byte copy of [0xCE03] rows (2 rows=64B at Lv I-II, 5 rows=160B at Lv III+) of map_tiles -> 0xCC00 & map_colours -> 0xCD00
+            ; 2. Unrolled 8-byte copy of [0xCE03] rows (2 or 5, 32B each) of map_tiles -> 0xCC00 & map_colours -> 0xCD00
             ld a,[0xCE03]
             ld b,a
             ld a,[0xCE02]
@@ -2642,10 +2718,10 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             dec b
             jp nz,.cmp_cp_a
 
-            ; Fast path for Lv I-II: skip floor fire, standing flames, and explosions -> straight to Layer 4 spear!
-            call vb_level
-            cp 2
-            jp c,.cmp_l4
+            ; Nothing burns in two rows: straight to the spear.
+            ld a,[0xCE03]
+            cp 5
+            jp nz,.cmp_l4
 
             ; ---- LAYER 1: BURNING FLOOR PATH (tiles 113..114) — ONLY FROM LEVEL V+ (level >= 4)! ----
             call vb_level
@@ -2687,10 +2763,10 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             ld b,a
             ld a,e
             and 2
-            ld c,0x06
-            jp z,.cmp_fl_put
-            ld c,0x26
-        .cmp_fl_put:
+            swap a
+            ld hl,0xCE04
+            or [hl]
+            ld c,a
             call wr_put_cell
             pop de
             pop bc
@@ -2709,9 +2785,6 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
 
             ; ---- LAYER 2: 16PX TALL STANDING ENEMY FLAMES (tiles 109..112) — FROM LEVEL III+! ----
         .cmp_l2:
-            call vb_level
-            cp 2
-            jp c,.cmp_l4
             ld b,0
         .cmp_sf_loop:
             ld a,b
@@ -2742,52 +2815,21 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             and 31
             ld d,a
             push bc
+            ld a,[0xCE04]
+            ld c,a
             bit 0,b
             jp nz,.cmp_sf_flip
-            ld c,0x06
             ld b,109
-            call wr_put_cell
-            ld a,e
-            inc a
-            and 31
-            ld e,a
-            ld b,110
-            call wr_put_cell
-            ld a,d
-            inc a
-            and 31
-            ld d,a
-            ld b,112
-            call wr_put_cell
-            ld a,e
-            dec a
-            and 31
-            ld e,a
+            call wr_run_2
             ld b,111
-            call wr_put_cell
+            call wr_down_2
             jp .cmp_sf_pop
         .cmp_sf_flip:
-            ld c,0x26
             ld b,110
-            call wr_put_cell
-            ld a,e
-            inc a
-            and 31
-            ld e,a
-            ld b,109
-            call wr_put_cell
-            ld a,d
-            inc a
-            and 31
-            ld d,a
-            ld b,111
-            call wr_put_cell
-            ld a,e
-            dec a
-            and 31
-            ld e,a
+            set 5,c
+            call wr_back_2
             ld b,112
-            call wr_put_cell
+            call wr_down_back_2
         .cmp_sf_pop:
             pop bc
         .cmp_sf_next:
@@ -3001,69 +3043,60 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             srl a
             and 31
             ld l,a                ; L = col0
+            ; What shows around it is the wall behind its far end: [0xCE05] = that colour's place, colour 1 of palette 1 in the
+            ; walls and colour 0 of palette 0 in the picture beyond.
+            push hl
+            bit 0,d
+            ld b,5
+            jp z,.cmp_far
+            ld b,2
+        .cmp_far:
+            ld a,l
+            add b
+            and 31
+            ld b,a
+            ld l,h
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,l
+            or b
+            ld l,a
+            ld a,h
+            add 0xD4
+            ld h,a
+            ld a,[hl]
+            and 7
+            dec a
+            ld a,10
+            jp z,.cmp_wall
+            xor a
+        .cmp_wall:
+            ld [0xCE05],a
+            pop hl
+            ld a,[0xCE04]
+            or 0x80
+            ld c,a
             ld a,d
+            ld d,h
+            ld e,l
             or a
             jp nz,.cmp_sp_left
-            ld b,0
-        .cmp_srl:
-            push bc
-            push hl
-            ld d,h
-            ld a,l
-            add b
-            and 31
-            ld e,a
-            ld a,b
-            add 93
-            ld b,a
-            ld c,0x86
-            call wr_put_cell
-            ld a,d
-            inc a
-            and 31
-            ld d,a
-            ld a,b
-            add 8
-            ld b,a
-            call wr_put_cell
-            pop hl
-            pop bc
-            inc b
-            ld a,b
-            cp 8
-            jp c,.cmp_srl
-            ret
+            ld b,93
+            call wr_run_8
+            call wr_next_row
+            ld b,101
+            jp wr_run_8
         .cmp_sp_left:
-            ld b,0
-        .cmp_sll:
-            push bc
-            push hl
-            ld d,h
-            ld a,l
-            add b
-            and 31
-            ld e,a
-            ld a,7
-            sub b
-            add 93
-            ld b,a
-            ld c,0xA6
-            call wr_put_cell
-            ld a,d
-            inc a
-            and 31
-            ld d,a
-            ld a,b
-            add 8
-            ld b,a
-            call wr_put_cell
-            pop hl
-            pop bc
-            inc b
-            ld a,b
-            cp 8
-            jp c,.cmp_sll
-            ret
+            ld b,100
+            set 5,c
+            call wr_back_8
+            call wr_next_row
+            ld b,108
+            jp wr_back_8
 
         ; ---- PHASE 2: ULTRA-FAST ~1.4-SCANLINE GDMA VBLANK BLITTER ----
         spear_vblank:
@@ -3116,7 +3149,7 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             ld a,e
             or a
             jp nz,.vb_blit
-            ; Nothing to paint: if we just restored old rows, restore room Palette 6!
+            ; Nothing to paint: if we just restored old rows, give the room its palette back!
             ld a,d
             or a
             ret z
@@ -3129,45 +3162,48 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             push de
             ld a,e
             call vb_set_top
-            ; 1. Write BG Palette 6 (Lv I..II: crisp steel-white! Lv III..VII: blazing fire!)
-            ld a,0xB2
-            ld [0xFF68],a
+            ; 1. Write our palette (Lv I..II: crisp steel-white! Lv III..VII: blazing fire!), its colour 0 the wall's behind it.
+            ld a,[0xCE05]
+            and 10
+            ld hl,0xFF68
+            ld [hl],a
+            inc l
+            ld b,[hl]
+            dec l
+            inc a
+            ld [hl],a
+            inc l
+            ld c,[hl]
+            dec l
+            ld a,[0xCE04]
+            add a
+            add a
+            add a
+            or 0x80
+            ld [hl],a
+            inc l
+            ld [hl],b
+            ld [hl],c
             call vb_level
             cp 2
             jp nc,.vb_pal_fire
             ; Cool steel-white ramp: dark steel (0x30C4), bright steel (0x76D2), pure white (0x7FFF)
-            ld a,0xC4
-            ld [0xFF69],a
-            ld a,0x30
-            ld [0xFF69],a
-            ld a,0xD2
-            ld [0xFF69],a
-            ld a,0x76
-            ld [0xFF69],a
-            ld a,0xFF
-            ld [0xFF69],a
-            ld a,0x7F
-            ld [0xFF69],a
-            jp .vb_pal_done
+            ld [hl],0xC4
+            ld [hl],0x30
+            ld [hl],0xD2
+            ld [hl],0x76
+            ld [hl],0xFF
+            ld [hl],0x7F
+            jp .vb_sp_chk
         .vb_pal_fire:
             ; Blazing fire ramp: deep orange (0x04D6), bright gold-orange (0x0A5F), blinding white-cream (0x77FF)
-            ld a,0xD6
-            ld [0xFF69],a
-            ld a,0x04
-            ld [0xFF69],a
-            ld a,0x5F
-            ld [0xFF69],a
-            ld a,0x0A
-            ld [0xFF69],a
-            ld a,0xFF
-            ld [0xFF69],a
-            ld a,0x77
-            ld [0xFF69],a
-        .vb_pal_done:
+            ld [hl],0xD6
+            ld [hl],0x04
+            ld [hl],0x5F
+            ld [hl],0x0A
+            ld [hl],0xFF
+            ld [hl],0x77
             ; 2. GDMA 18 animated FX tiles (109..126) -> 0x96D0 (for Lv III+ flames/floor/explosions!)
-            call vb_level
-            cp 2
-            jp c,.vb_sp_chk
             ld a,[frame]
             and 2
             ld hl,bg_fx_a
@@ -3220,7 +3256,7 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
     pepper.knight.call_far(mut p, "vb_dma_lo_do")
     code(mut p, "
         vb_map_dma:
-            ; 4. GDMA [0xCE03] staged rows (2 at Lv I-II, 5 at Lv III+) from 0xCC00 & 0xCD00 -> VRAM 0x9800!
+            ; 4. GDMA [0xCE03] staged rows (2 or 5) from 0xCC00 & 0xCD00 -> VRAM 0x9800!
             pop de
             ld a,[0xCE03]
             ld b,a
@@ -3404,75 +3440,127 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
 
         ; Stamp a 4x4 (32x32px) mirrored explosion into WRAM 0xCC00/0xCD00 at top-left (D=row0, E=col0), timer A (1..14).
         wr_stamp_boom:
-            cp 12
-            jp nc,.wsb_white
-            cp 5
-            jp nc,.wsb_orange
-            ld b,123
-            ld c,0x06
-            jp .wsb_draw
-        .wsb_white:
+            ld c,a
+            ld a,[0xCE04]
+            or 0x80
             ld b,115
-            ld c,0x86
-            jp .wsb_draw
-        .wsb_orange:
+            ld l,c
+            ld c,a
+            ld a,l
+            cp 12
+            jp nc,.wsb_draw
             ld b,119
             cp 8
-            ld c,0x86
             jp nc,.wsb_draw
-            ld c,0x06
+            res 7,c
+            cp 5
+            jp nc,.wsb_draw
+            ld b,123
         .wsb_draw:
             call wr_boom_row
             inc b
             inc b
-            ld a,d
-            inc a
-            and 31
-            ld d,a
+            call wr_next_row
             call wr_boom_row
             ld a,c
             or 0x40
             ld c,a
-            ld a,d
-            inc a
-            and 31
-            ld d,a
+            call wr_next_row
             call wr_boom_row
             dec b
             dec b
+            call wr_next_row
+
+        ; Two cells and their mirror picture. Keeps B, C, D and E.
+        wr_boom_row:
+            push de
+            push bc
+            call wr_place
+            jp nc,.off
+            ${run(2, "inc")}
+            set 5,c
+            dec b
+            ${run(2, "dec")}
+        .off:
+            pop bc
+            pop de
+            ret
+
+        ; The same column one row down.
+        wr_next_row:
             ld a,d
             inc a
             and 31
             ld d,a
-            jp wr_boom_row
+            ret
 
-        wr_boom_row:
+        ; Cells side by side from (D=row, E=col), tile B and up, or down for a run drawn from its end. Attr C. Keep C, D and E.
+        ; `down` is one row lower, and leaves D there.
+        wr_down_2:
+            call wr_next_row
+        wr_run_2:
             push de
-            call wr_put_cell
-            ld a,e
-            inc a
-            and 31
-            ld e,a
-            inc b
-            call wr_put_cell
-            ld a,e
-            inc a
-            and 31
-            ld e,a
-            ld a,c
-            or 0x20
-            ld c,a
-            call wr_put_cell
-            ld a,e
-            inc a
-            and 31
-            ld e,a
-            dec b
-            call wr_put_cell
-            ld a,c
-            and 0xDF
-            ld c,a
+            call wr_place
+            jp nc,.off
+            ${run(2, "inc")}
+        .off:
             pop de
+            ret
+        wr_down_back_2:
+            call wr_next_row
+        wr_back_2:
+            push de
+            call wr_place
+            jp nc,.off
+            ${run(2, "dec")}
+        .off:
+            pop de
+            ret
+        wr_run_8:
+            push de
+            call wr_place
+            jp nc,.off
+            ${run(8, "inc")}
+        .off:
+            pop de
+            ret
+        wr_back_8:
+            push de
+            call wr_place
+            jp nc,.off
+            ${run(8, "dec")}
+        .off:
+            pop de
+            ret
+
+        ; Where (D=row, E=col) is staged (DE) and in the room's cells (HL). Carry if it's one of the staged rows. Keeps B and C.
+        wr_place:
+            ld a,[0xCE02]
+            ld l,a
+            ld a,d
+            sub l
+            and 31
+            ld hl,0xCE03
+            cp [hl]
+            ret nc
+            swap a
+            add a                 ; 32 cells a row
+            or e
+            ld h,a
+            ld a,d
+            and 0x1E
+            add a
+            add a
+            add a
+            ld l,a
+            ld a,e
+            srl a
+            or l
+            ld l,a
+            ld e,h
+            ld h,0xC7
+            ld d,0xCC
+            scf
             ret
 
         ; Write tile B and attr C into WRAM staging buffer 0xCC00/0xCD00 at (D=row, E=col) if inside 5-row band and non-SOLID!

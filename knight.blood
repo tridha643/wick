@@ -13888,6 +13888,7 @@ pub fn program() -> pepper.sm83.Asm {
         baked.push(move room)
     }
     pepper.knight_shade.check_walls(baked)
+    pepper.knight_spear.check_lamps(baked)
     // Bosses with a background need room for its tiles, so their arenas get tiles of their own.
     let papers = pepper.sm83.Asm.new()
     pepper.knight_boss_art.art(mut papers, 1)

@@ -37,7 +37,7 @@ Hits per attempt count damaging events across wins and losses, before healing. R
 
 ## Campaigns
 
-Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `fb1e3dc144919c33a1a22a6fe648cbd80657a892a67431dc27373bf1dc8c2380`.
+Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `547b48071b9c49171529167f986230f667ea4164aa817a566f7b6e34be4d1e6d`. The tapes were recorded on the build before it (`fb1e3dc1…`) and all five replay to the end on this one.
 
 | Tape | Blade | Night | Wait | Seed | Tries | Frames to Crossing |
 | --- | --- | --- | ---: | --- | ---: | ---: |

@@ -67,6 +67,10 @@ const PALS: [[u8; 6]; 5] = [
     [0xC7, 0x1C, 0x6D, 0x2D, 0x96, 0x19],
 ]
 
+/// Beside four or more creatures the blast bursts out over two frames, this many columns first. All 64 cells in one frame
+/// cost a picture.
+const NEAR_COLS: u8 = 6
+
 pub fn memory(mut p: pepper.sm83.Asm) {
     // Shared gun work memory 0xC5EA..0xC5F9 (16 bytes), guarded by owner byte at 0xC5EA.
     p.place("sc_owner", 0xC5EA)
@@ -107,6 +111,8 @@ pub fn memory(mut p: pepper.sm83.Asm) {
     p.place("sc_floor_len", 0xDF59)
     p.place("sc_ring_t", 0xDF5A)
     p.place("sc_restoring", 0xDF5B)
+    // 1 while the blast is painted only as far as NEAR_COLS.
+    p.place("sc_near", 0xDF5D)
     // 0xDF5C `sc_due`, 0xDF5F `sc_bg_on`, 0xDF60..0xDF6B the tossed actors' timers (12 slots).
     p.place("sc_toss", 0xDF60)
     // Scratch temporaries 0xDFF0..0xDFFF
@@ -1053,13 +1059,18 @@ fn emit_tick(mut p: pepper.sm83.Asm) {
             xor a
             ld [sc_active],a
             ld [sc_shot],a
+            ld a,2
         .cool:
             cp $SC_END
             jp nc,.done
             ; Rebuild footprint ONLY on shape-change frames (6=big clumps, 10=shrunk drifted clumps, 12=ash wisps);
             ; all other frames only DMA 8 tiles + 6 palette bytes (0.23 scanlines)!
-            ld b,0
+            ; The far half of a big blast follows as soon as there's time.
+            ld hl,sc_near
+            ld b,[hl]
             cp 6
+            jp c,.cd_set
+            ld b,0
             jp z,.cd_dirty
             cp 10
             jp z,.cd_dirty
@@ -1734,7 +1745,10 @@ fn emit_bg_build(mut p: pepper.sm83.Asm) {
 
         ; Map relative (dx = sc_tmp3, dy = A, tile = D, vflip = E) along sc_way -> sc_add_cell.
         sc_put_rel:
-            ld [sc_tmp4],a   ; dy
+            ld c,a           ; C = dy, B = dx, HL = col0 and row0 after it
+            ld a,[sc_tmp3]
+            ld b,a
+            ld hl,sc_tmp0
             ld a,[sc_way]
             or a
             jp z,.pr_r
@@ -1743,13 +1757,12 @@ fn emit_bg_build(mut p: pepper.sm83.Asm) {
             cp $UP
             jp z,.pr_u
             ; DOWN: col = col0 + dy, row = row0 + dx; flip = 0x40 (or 0x60 if vflip)
-            ld a,[sc_tmp0]
-            ld hl,sc_tmp4
-            add [hl]
-            ld b,a
-            ld a,[sc_tmp1]
-            ld hl,sc_tmp3
-            add [hl]
+            ld a,[hl+]
+            add c
+            ld c,a
+            ld a,[hl]
+            add b
+            ld b,c
             ld c,a
             ld a,e
             and 0x40
@@ -1759,14 +1772,13 @@ fn emit_bg_build(mut p: pepper.sm83.Asm) {
             jp sc_add_cell
         .pr_u:
             ; UP: col = col0 + dy, row = row0 - 1 - dx; flip = 0x00 (or 0x20 if vflip)
-            ld a,[sc_tmp0]
-            ld hl,sc_tmp4
-            add [hl]
-            ld b,a
-            ld a,[sc_tmp1]
+            ld a,[hl+]
+            add c
+            ld c,a
+            ld a,[hl]
             dec a
-            ld hl,sc_tmp3
-            sub [hl]
+            sub b
+            ld b,c
             ld c,a
             ld a,e
             and 0x40
@@ -1774,30 +1786,60 @@ fn emit_bg_build(mut p: pepper.sm83.Asm) {
             jp z,sc_add_cell
             ld e,0x20
             jp sc_add_cell
-        .pr_r:
-            ld a,[sc_tmp0]
-            ld hl,sc_tmp3
-            add [hl]
-            ld b,a
-            ld a,[sc_tmp1]
-            ld hl,sc_tmp4
-            add [hl]
-            ld c,a
-            jp sc_add_cell
         .pr_l:
-            ld a,[sc_tmp0]
+            ld a,[hl+]
             dec a
-            ld hl,sc_tmp3
-            sub [hl]
+            sub b
             ld b,a
-            ld a,[sc_tmp1]
-            ld hl,sc_tmp4
-            add [hl]
+            ld a,[hl]
+            add c
             ld c,a
             ld a,e
             xor 0x20
             ld e,a
             jp sc_add_cell
+        .pr_r:
+            ld a,[hl+]
+            add b
+            ld b,a
+            ld a,[hl]
+            add c
+            ld c,a
+            jp sc_add_cell
+
+        ; Lists the addresses of the cells on the screen again as the first of the new ones, and takes HL past their columns.
+        sc_copy_near:
+            ld de,4
+        .cn_past:
+            ld a,[hl]
+            cp $NEAR_COLS
+            jp nc,.cn_far
+            add hl,de
+            jp .cn_past
+        .cn_far:
+            ld a,[sc_n_new]
+            add a
+            ret z
+            ld c,a
+            push hl
+            ld a,[sc_abuf]
+            ld d,a
+            xor 1            ; 0xD0 or 0xD1, the one in use
+            ld h,a
+            ld l,0
+            ld e,l
+            ld a,$NEW_BANK
+            ld [0xFF70],a
+        .cn_cell:
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            dec c
+            jp nz,.cn_cell
+            ld a,1
+            ld [0xFF70],a
+            pop hl
+            ret
 
         ; ---- BUILD LEVEL-SCALED SCATTER BG CELLS ----
         sc_build_bg:
@@ -1883,9 +1925,28 @@ fn emit_bg_build(mut p: pepper.sm83.Asm) {
             ld [sc_bg_dirty],a
             jp .queue_vb
         .rb_go:
+            call sc_prep_cells
+            ; The far half of the roar only adds to the near half, once that is on the screen.
+            ld a,[sc_near]
+            ld b,a
+            ld a,[sc_tier]
+            cp 3
+            jp nz,.rb_all
+            ld a,[sc_due]
+            and 1
+            jp nz,.rb_all
+            ld a,[sc_age]
+            sub 2
+            cp 4
+            jp nc,.rb_all
+            ld a,b
+            or a
+            jp nz,.rb_far
+        .rb_all:
             xor a
             ld [sc_n_new],a
-            call sc_prep_cells
+        .rb_far:
+            ld [sc_tmp7],a   ; 1 = far half only
             ld a,[sc_ox]
             add 4
             srl a
@@ -1927,6 +1988,20 @@ fn emit_bg_build(mut p: pepper.sm83.Asm) {
             ld a,b
         .mc2:
             ld [sc_tmp2],a   ; max_cols (1..13)
+            ld hl,sc_near
+            ld [hl],0
+            cp ${NEAR_COLS + 1}
+            jp c,.mc3
+            ld a,[sc_age]
+            cp 1
+            jp nz,.mc3
+            ld a,[arm_count]
+            cp 4
+            jp c,.mc3
+            ld [hl],1
+            ld a,$NEAR_COLS
+            ld [sc_tmp2],a
+        .mc3:
             ; Dispatch by age: 0 = muzzle burst table, 1..5 = Tier 3 sculpted boiling cloud OR Tier 0..2 cone,
             ; 6..9 = BIG uneven clumps, 10..11 = drifted/shrunk clumps, 12..14 = drifting ash wisps!
             ld a,[sc_age]
@@ -1947,6 +2022,10 @@ fn emit_bg_build(mut p: pepper.sm83.Asm) {
             cp 3
             jp nz,.emit_cone
             ld hl,sc_map_lv7
+            ld a,[sc_tmp7]
+            or a
+            jp z,.run_table
+            call sc_copy_near
             jp .run_table
         .age0:
             ld a,[sc_tier]
@@ -2183,14 +2262,22 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             jp nz,.dma_only
         .repaint:
             ; Frame 1 superset optimization: Frame 1 covers 100% of Frame 0's cells, so skip restore on age==1!
+            ; So does the far half its near half, of 30 cells at most.
             ld a,[sc_restoring]
             or a
             jp nz,.rp_rst
             ld a,[sc_age]
+            or a
+            jp z,.rp_rst
+            cp 6
+            jp nc,.rp_rst
             cp 1
-            jp nz,.rp_rst
+            ld b,17
+            jp z,.rp_all
+            ld b,31
+        .rp_all:
             ld a,[sc_n_old]
-            cp 17
+            cp b
             jp c,.do_paint
         .rp_rst:
             ld a,[sc_n_old]
