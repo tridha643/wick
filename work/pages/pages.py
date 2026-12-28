@@ -299,6 +299,8 @@ def instrument(g):
         now = g.p._cycles()
         sp = g.p.register_file.SP
         if label == 'pg_enter':
+            # As if the gun in hand had tiles of its own behind the health bar.
+            m[0,0x94a0:0x9520] = list(range(1,129))
             before.update(video(g))
             for i in range(0xffbc, sp):
                 m[i] = 0xda
@@ -1462,7 +1464,7 @@ def hints():
             for x,y,*lines in words:
                 text = lines[layout%len(lines)].ljust(max(map(len,lines)))
                 tiles = [{' ':0,'+':186}.get(c,170+ord(c)-65) for c in text]
-                for key,expected in [('map_tiles',tiles),('map_colours',[14]*len(text))]:
+                for key,expected in [('map_tiles',tiles),('map_colours',[11]*len(text))]:
                     start = SYM[key]+32*y+x
                     assert g.p.memory[start:start+len(text)]==expected,(i,layout,text,key)
             shot(g,None,f'Opening {i+1} / keys {layout+1}')

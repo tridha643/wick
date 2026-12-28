@@ -240,6 +240,9 @@ const FRAME_B: u64 = 0xD540
 const ROOMS: [u8; 9] = [0,1,5,6,7,8,9,10,11]
 const TOP: u64 = 0xD600
 const PICS: u64 = 0xD900
+/// Eight tiles from this one on belong to the gun in hand. The menu keeps them after FRAME_B and at the end of its bank.
+const OWN_TILE: u64 = 74
+const OWN_KEPT: [u64; 2] = [0xD5C0,0xDFC0]
 const SKINS: [str; 9] = ["map","weapons","oils","controls","shop","cabinet","prizes","combos","card"]
 const ARCH_TILES: u64 = 37
 // Weapons from the seventeenth on come after the last upgrade in the tables of words, and hang under the board, the bow with
@@ -1269,6 +1272,9 @@ fn video(mut p: pepper.sm83.Asm) {
     p.label("pg_visible")
     p.op([0xF0,0x44,0xFE,144])
     p.jump_if(.NC,"pg_visible")
+    // Drawing ran past a blank and it's late in the next frame: the copy below needs all of one.
+    p.cp(84)
+    p.jump_if(.NC,"pg_show")
     // Pause sprites borrow bank 3, which only the full-screen pictures
     // otherwise use. Save the actual OAM, not next frame's shadow copy.
     p.load("pg_first")
@@ -1434,10 +1440,14 @@ fn video(mut p: pepper.sm83.Asm) {
     // Preserve the actual palette, including a darkened room or a boss flash.
     p.label("pg_capture")
     // The last boss bar can still be in the window after the split ends.
-    p.op([0x21,0,0x9C,0x11,0xA0,0xDF])
-    for _ in 0..4u64 {
-        p.call("pg_hblank")
-        for _ in 0..8u64 { p.op([0x2A,0x12,0x13]) }
+    p.op([0x21,0,0x9C,0x11,0xA0,0xDF,6,4])
+    p.call("pg_take_eights")
+    // The Chain spear and the Halo load their own tiles behind the bar just once.
+    word(mut p,0x21,0x9000+OWN_TILE*16)
+    for half in OWN_KEPT {
+        word(mut p,0x11,half)
+        p.op([6,8])
+        p.call("pg_take_eights")
     }
     p.hl("pg_palette")
     p.op([6,0])
@@ -1448,14 +1458,30 @@ fn video(mut p: pepper.sm83.Asm) {
     p.jump_if(.NZ,"pg_sample")
     p.ret()
 
+    // B x 8 bytes from video memory at HL to DE.
+    p.label("pg_take_eights")
+    p.call("pg_hblank")
+    for _ in 0..8u64 { p.op([0x2A,0x12,0x13]) }
+    p.op([5])
+    p.jump_if(.NZ,"pg_take_eights")
+    p.ret()
+
     p.label("pg_restore")
-    p.op([0x21,0,0xD0,0x11,0,0xD3,0x01,0x40,2])
+    // Two cells a turn: a full-screen picture has to be gone before the beam is far down.
+    p.op([0x21,0,0xD0,0x11,0,0xD3,0x01,0x20,1])
     p.label("pg_empty")
-    p.op([0xAF,0x22,0x3E,0x87,0x12,0x13,0x0B,0x78,0xB1])
+    for _ in 0..2u64 { p.op([0xAF,0x22,0x3E,0x87,0x12,0x13]) }
+    p.op([0x0B,0x78,0xB1])
     p.jump_if(.NZ,"pg_empty")
     p.op([0x21,0xA0,0xDF,0x11,0,0xD0,1,32,0])
     p.call("memcpy")
-    copy(mut p,"pg_hud",0,TOP,41)
+    copy(mut p,"pg_hud",0,TOP,OWN_TILE-52)
+    for half in OWN_KEPT {
+        word(mut p,0x21,half)
+        p.op([1,64,0])
+        p.call("memcpy")
+    }
+    copy(mut p,"pg_hud",(OWN_TILE-44)*16,TOP+(OWN_TILE-44)*16,11)
     copy(mut p,"pg_common",0,PICS,72)
     p.load("pg_extra")
     p.test_a()

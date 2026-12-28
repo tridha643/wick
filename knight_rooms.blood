@@ -1140,7 +1140,7 @@ priv fn paint(room: Room, art: pepper.knight_scenery.Scenery, mut behind: Vec<u8
         if words.0 == r.name {
             let width = std.num.max(words.3.len(),words.4.len())
             for i in 0..width {
-                c.put(words.1+i,words.2,carving(words.3,i),pepper.knight_scenery.GLOW)
+                c.put(words.1+i,words.2,carving(words.3,i),pepper.knight_scenery.SLICK)
             }
         }
     }

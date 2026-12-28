@@ -1028,7 +1028,8 @@ fn pictures(mut p: pepper.sm83.Asm) {
             ld a,3
             ret
 
-        ; A = how high a move's name goes, for `pw_name`: B over his flame, and over the hammer too when he carries it.
+        ; A = how high a move's name goes, for `pw_name`: B over his flame, and over the hammer too when he carries it,
+        ; or over the Pin's great arc and the ring of the Wax fists.
         ; High up there's no room for both, so there it goes under his feet.
         rocket_words:
             ld a,[cam_y]
@@ -1037,9 +1038,15 @@ fn pictures(mut p: pepper.sm83.Asm) {
             sub c
             ld c,a
             ld a,[blade]
+            or a
+            jp z,.tall
+            cp ${pepper.knight_fists.FISTS}
+            jp z,.tall
             cp $HAMMER
             ld a,c
             jp nz,.over
+        .tall:
+            ld a,c
             ld b,$OVER_HAMMER
             cp $NAME_FITS
             jp nc,.over
