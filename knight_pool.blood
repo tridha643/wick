@@ -1486,6 +1486,7 @@ priv fn hall() -> Vec<PoolRoom> {
 //   rests          1 and 2 any earned bonuses, 3 to 5 the oils, 6 the forge or cabinet
 //   chandlers   1 and 2 weapons, 3 the third weapon, 4 health, 5 an oil
 // Only earned bonuses appear on the two upper shelves.
+// Never more than two on one level: with him and a big weapon beside a third, a line runs out of sprites.
 
 priv fn crossing_and_stops() -> Vec<PoolRoom> {
     [
@@ -1536,9 +1537,9 @@ priv fn crossing_and_stops() -> Vec<PoolRoom> {
             #............#
             #.*..----..*.#
             #---......---#
-            #............#
+            #...*..*.....#
             ....----.....#
-            .L.*.*.*....*#
+            .L...*......*#
             #########..###
         """).door(DOWN, 0),
 
@@ -1550,23 +1551,23 @@ priv fn crossing_and_stops() -> Vec<PoolRoom> {
             #.....----.....#
             #..............#
             #.*...----...*.#
-            #---........---#
+            #---.*....*.---#
             ....--....--....
-            .L..*.*.*....*..
+            .L.....*.....*..
             ################
         """).door(UP, 0),
 
-        // The chandler's stall, two storeys of it, because she never throws anything out.
+        // The chandler's stall, three storeys of it, because she never throws anything out.
         room(ROOTWELL, CHANDLER, "the chandler", LEFT, RIGHT, """
             ##############
             ###........###
             ##..........##
             #............#
-            #............#
-            #............#
+            #.....*......#
+            #.....--.....#
             #....*..*....#
             ....------....
-            ..N.*..*.*....
+            ..N....*.*....
             ##############
         """),
 
@@ -1574,12 +1575,12 @@ priv fn crossing_and_stops() -> Vec<PoolRoom> {
         room(CISTERN, CHANDLER, "the stockroom", UP, RIGHT, """
             ####..####
             ##......##
-            #........#
+            #.*......#
             #.---....#
             #.*.*....#
             #----....#
             ..........
-            .N.*.*.*..
+            .N...*.*..
             ##########
         """).also_enter(LEFT),
 
@@ -1589,10 +1590,10 @@ priv fn crossing_and_stops() -> Vec<PoolRoom> {
             ##......##
             #.*...*..#
             #.--.--..#
-            #........#
-            #........#
+            #.....*..#
+            #....---.#
             ..........
-            .N--*.*.*.
+            .N--.*.*..
             ##..######
         """).also_enter(LEFT),
     ]
@@ -1857,10 +1858,10 @@ priv fn after_opening() -> Vec<PoolRoom> {
             #........#
             #.*....*.#
             #---..---#
-            #..*.L...#
-            #..----..#
+            #.*.L.*..#
+            #.-----..#
             ..........
-            ..*..*..*.
+            ...*...*..
             ##########
         """).door(UP, 0),
 
@@ -1870,23 +1871,23 @@ priv fn after_opening() -> Vec<PoolRoom> {
             ##.......#
             #...*..*.#
             #..---.--#
-            #.L....*.#
+            #L.*...*.#
             #---..--.#
             ..........
-            ..*..*..*.
+            ...*....*.
             ##########
         """).door(UP, 0),
 
-        // The chandler has strung her blades between two branches.
+        // The chandler has strung her blades across three branches.
         room(MOTHWOOD, CHANDLER, "the silk market", LEFT, RIGHT, """
             ##########
             ##......##
-            #........#
-            #..*..*..#
-            #.---.--.#
-            #........#
+            #....*...#
+            #...--...#
+            #.*....*.#
+            #.--..--.#
             ..........
-            .N.*.*.*..
+            .N..*..*..
             ##########
         """),
     ]

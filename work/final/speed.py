@@ -79,7 +79,8 @@ def scan(m, group=None):
         if not 0 < y < 160:
             continue
         lo, hi = max(0, y - 16), min(144, y)
-        if 0 < x < 168 and not f & 8 and (group or t < 56):
+        # One or two columns at the edge of the screen are too few to miss.
+        if 2 < x < 166 and not f & 8 and (group or t < 56):
             slot = group(t, f) if group else t // 8
             if slot is not None and slot not in visible:
                 addr = 0x8000 + 16 * (t & 254)

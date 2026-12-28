@@ -333,6 +333,25 @@ def cover(P,most,lines=99,over=(),low=False,dear={},free=-99):
         full=out if len(out)>most else [s for s in out if any(busy(v) for v in range(s[1],s[1]+16))]
         s=min(full,key=ink);out.remove(s);LOST.append(ink(s))
     return out
+def settle(P,spots):
+    """the same sprites, slid up or down over their own empty rows. Those count on a line too, and at the bottom of a carried
+    head they'd cut off goods on the floor, so an empty one costs more the lower it is, and far more than a fuller line higher up"""
+    P={q for q,v in P.items() if v};ys=[y for _,y in spots];low=max(y for _,y in P);rooms=[]
+    for x,Y in spots:
+        ink=[v for u,v in P if x<=u<x+8 and Y<=v<Y+16] or [Y+15,Y];rooms.append(range(max(ink)-15,min(ink)+1))
+    full={v:len({i for i,(x,Y) in enumerate(spots) for u,w in P if w==v and x<=u<x+8 and Y<=v<Y+16}) for v in range(low-19,low+17)}
+    def cost():
+        n=[sum(y<=v<y+16 for y in ys) for v in range(-70,40)]
+        return sum(c*c+99*(c>6)+(3*(v-low+20)*max(0,c-full[v]) if v in full else 0) for v,c in zip(range(-70,40),n))
+    best=cost();was=None
+    while was!=best:
+        was=best
+        for i,room in enumerate(rooms):
+            for y in room:
+                old=ys[i];ys[i]=y;now=cost()
+                if now<best:best=now
+                else:ys[i]=old
+    return [(x,y) for (x,_),y in zip(spots,ys)]
 LOST=[]
 def cut8(P,x,y):
     "one sprite's 32 bytes"
@@ -375,6 +394,7 @@ class Book:
         key=('steel',lv)+s.view(lv,th,k)[:2]
         if key not in s.memo:
             _,_,t,z=key;P={q:1 if (lv,t,z,*q) in DARK else v for q,v in hammer(lv,t,z,0,0,lit=False).items() if v<4 or (lv,t,z,*q) in DARK};spots=cover(P,11,low=t<=-45);s.spots[key[1:]]=spots[:]
+            if (t,z) in [s.view(lv,c,1)[:2] for c in CARRY]:spots=settle(P,spots)
             a=math.radians(t);n=(-math.sin(a)*z,math.cos(a)*z)      # the face first, then up the head, the handle last
             def rank(q):
                 near=[(x,y) for x,y in P if q[0]<=x<q[0]+8 and q[1]<=y<q[1]+16];near=near or [q]

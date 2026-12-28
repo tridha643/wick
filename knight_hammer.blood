@@ -260,14 +260,13 @@ pub fn twin(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => pepper.knight.call_far(mut p,"rocket_twin") }
 }
 
-/// NZ sends the hammer behind a crowd. A blow or a shot has set it already, and a dash with it on his shoulder does too.
-pub fn dashes(mut p: pepper.sm83.Asm) {
+/// NZ asks `arm_yields` what goes behind the others. A blow or a shot has set it already, and the hammer always asks.
+pub fn yields(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p =>
         p.load("blade")
-        p.cp(HAMMER)
-        p.a(0)
-        p.when(.Z) { p => p.load("dash_time") }
-        p.test_a()
+        p.xor(HAMMER)
+        // 255 for the hammer and 0 for the rest.
+        p.op([0xD6, 1, 0x9F])
     }
 }
 
@@ -1055,6 +1054,16 @@ fn pictures(mut p: pepper.sm83.Asm) {
             ld hl,p_y
             dec [hl]
         .lit:
+            ; Carried, its fire gives way to whatever stands in the room.
+            ld a,[cut]
+            or a
+            jp nz,.burns
+            ld a,[boss_phase]
+            or a
+            jp nz,.burns
+            ld a,[oam_i]
+            ld [arm_gives],a
+        .burns:
             pop af
             jp rocket_burn
 
@@ -1200,6 +1209,22 @@ fn pictures(mut p: pepper.sm83.Asm) {
         ; Its fire, behind it, in two halves of three sprites.
         rocket_burn:
             ld l,a
+            ; Beside a boss who fills the rest of the list it only burns on every other picture, or parts of him would be
+            ; gone instead. That leaves 60 bytes for Wick, the stars and this.
+            ld a,[boss_phase]
+            or a
+            jp z,.fits
+            ld a,[frame]
+            and 1
+            jp z,.fits
+            ld a,[back_n]
+            ld h,a
+            ld a,[oam_i]
+            add h
+            ret c
+            cp 101
+            ret nc
+        .fits:
             ld a,[0xFF44]
             sub $FIRE_BY
             cp ${144-FIRE_BY}

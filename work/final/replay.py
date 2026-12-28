@@ -6,7 +6,7 @@ from itertools import groupby
 from pathlib import Path
 
 from battery import S, cold, layout, saved
-from klib import BANK, SMOKE
+from klib import BANK
 from playthrough import Player, RouteMiss
 from speed import scan
 
@@ -153,20 +153,37 @@ class Watch:
         if n < starts[-1]:
             return ("part", max(i for i in starts if i <= n))
 
+    def lamps(self, hidden):
+        """The Snuffer's lamp flames. One that a full list drops counts. One behind the hero, the cloak or the fallen cap doesn't."""
+        g = self.g
+        r = g.r
+        if r("room") != 82 or r("boss_phase") != 2 or not g.p.memory[S["snuf_ready"]]:
+            return hidden
+        oam = bytes(g.p.memory[0xFE00:0xFEA0])
+        if not any(oam[::4]):
+            return hidden  # his last tenth fills the screen
+        flames = {oam[i + 1] for i in range(0, 160, 4) if 0 < oam[i] < 160 and self.group(oam[i + 2], oam[i + 3]) == "lamp"}
+        m = g.p.memory
+        lit = [r("room_flip") * 16 + 53 + 128 * k for k in (0, 1) if m[S["snuf_lamps"]] & 1 << k]
+        cap, down = m[S["rig_parts"] + 9], m[S["rig_parts"] + 11] >= 112
+        lit = [x for x in lit if abs(x - r("px") - 4) > 8 and not (down and abs(x + 4 - cap) <= 16)]
+        if r("bg_on") != 254:
+            lit = [x for x in lit if not 10 <= (x - r("bg_x") * 8) % 256 < 80]
+        clear = [x for x in (x - r("cam_x") + 8 for x in lit) if 8 <= x <= 160]
+        if not clear:
+            return hidden - {"lamp"}
+        # The camera is read a moment after the list was made.
+        there = any(abs(x - f) <= 4 for x in clear for f in flames)
+        return hidden if there else hidden | {"lamp"}
+
     def quiet(self, i):
         """What may wait longer for its place on a line. None of it can hurt him."""
         r = self.g.r
-        if i == "lamp":
-            return "lamp flame"
         if i in ("gun", "blade") and r("blade") == 6:
-            return "haft and gun behind the hammer"
-        if r("slow") and r("boss_phase") == 3:
-            return "beaten boss"
+            return "fire of the hammer"
         # A leaving room's goods are still on screen after its slots are emptied.
-        if isinstance(i, int) and not r("boss_phase"):
-            kind = self.g.p.memory[0xC400 + 16 * i]
-            if not kind or kind >= SMOKE:
-                return "ware"
+        if isinstance(i, int) and not r("boss_phase") and not self.g.p.memory[0xC400 + 16 * i]:
+            return "ware of the room he left"
 
     def picture(self):
         g = self.g
@@ -176,13 +193,11 @@ class Watch:
         # The last hit holds the same picture for two or three LCD frames.
         # As in speed.py, count it once. Hit stop still rotates sprites.
         shown = bytes(g.p.memory[0xFE00:0xFEA0]) if g.r("slow") else None
-        # A boss stands frozen by its last hit. Only sparks, his flame and the score move.
-        if shown and g.r("boss_phase") == 3 and g.r("stop"):
-            shown = b"last hit"
         if shown and shown == self.shown:
             return
         self.shown = shown
         _, hidden = scan(g.p.memory, self.group)
+        hidden = self.lamps(hidden)
         self.missing = {i: self.missing.get(i, 0) + 1 for i in hidden}
         for i, frames in self.missing.items():
             quiet = self.quiet(i)

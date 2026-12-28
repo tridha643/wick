@@ -1161,7 +1161,7 @@ priv fn snuffer_rig() -> pepper.knight_rig.Rig {
 
 priv fn snuffer_memory(mut p: pepper.sm83.Asm) {
     let at: u64 = 0xDE00
-    for name in "first beat kind last again goal lamps shown ready row under side dim great wait drain echo end reach scan spark at lit placed tenth tenth_2 seen".split(" ") {
+    for name in "first beat kind last again goal lamps shown ready row under side dim great wait drain echo end reach scan spark at lit placed tenth tenth_2 seen glow".split(" ") {
         p.place("snuf_$name", at)
         at += 1
     }
@@ -1919,38 +1919,178 @@ priv fn snuffer_looks(mut p: pepper.sm83.Asm) {
     p.load("boss_state")
     p.cp(AWAY)
     p.when(.NZ) { p => p.call("snuf_body") }
-    // Both flames share a row, and flicker on opposite frames. Append
-    // them together, stopping at the end of the back list just as add_back does.
+    // `snuf_flames` draws them, once the whole list is there.
     p.load("snuf_ready")
     p.test_a()
-    p.ret_if(.Z)
-    p.load("snuf_lamps")
-    p.test_a()
-    p.ret_if(.Z)
-    p.load("back_n")
-    p.hl("back")
-    p.op([0x85, 0x6F])
-    p.ret_if(.C)
-    p.load("room_flip")
-    p.op([0xCB, 0x37, 0xC6, 53, 0x47])
-    p.load("frame")
-    p.op([0xE6, 8, 0x0F, 0x0F])
-    p.add(pepper.knight_rig.tile(0, SPARK_TILE + 2))
-    p.op([0x4F])
-    for bit in 1..3u8 {
-        p.load("snuf_lamps")
-        p.and(bit)
-        p.when(.NZ) { p =>
-            if bit == 2 { p.op([0xCB, 0xF8, 0x79, 0xEE, 2, 0x4F]) }
-            p.op([0x70, 0x2C, 0x36, (FLOOR - 33).to_u8(), 0x2C, 0x71, 0x2C, 0x36, 3, 0x2C])
-            if bit == 1 { p.jump_if(.Z, "snuf_flames_done") }
-        }
-    }
-    p.label("snuf_flames_done")
-    p.op([0x7D, 0xD6, 0xA0])
-    p.store("back_n")
+    p.when(.NZ) { p => p.load("snuf_lamps") }
+    p.store("snuf_glow")
     p.ret()
     snuffer_body(mut p)
+}
+
+/// His lamps' flames share a row, and flicker on opposite frames. At the end of the list one would be gone whenever he and
+/// the blade fill its lines. So each goes right behind the candle, and on every third picture ahead of him and his body.
+/// The sprite whose place it takes moves to the end.
+pub fn flames(mut p: pepper.sm83.Asm) {
+    pepper.knight_run.code(mut p, "
+        snuf_flames:
+            ld a,[snuf_glow]
+            or a
+            ret z
+            ld a,[marks_from]
+            ld c,a
+            ld a,[rig_last]
+            cp 3
+            jp nz,.placed
+            ld a,[arm_body]
+            ld c,a
+            ld a,[blade]
+            cp ${pepper.knight_weapons.HAMMER}
+            call z,snuf_fire
+        .placed:
+            ld a,[room_flip]
+            swap a
+            add 53
+            ld b,a
+            ld a,[snuf_glow]
+            srl a
+            push af
+            call c,snuf_flame
+            pop af
+            or a
+            ret z
+            set 7,b
+            ; Right behind the first, not in its place, or that one would move to the end.
+            ld a,c
+            add 4
+            ld c,a
+
+        ; B = where it stands in the room, C = its place in the list.
+        snuf_flame:
+            ld a,[cam_x]
+            cpl
+            add b
+            add 9
+            ld d,a
+            dec a
+            cp 167
+            ret nc
+            ; His cloak hides the lamp, so it hides the flame too.
+            ld a,[bg_on]
+            cp ${pepper.knight.BG_NONE}
+            jp z,.bare
+            ld a,[bg_x]
+            add a
+            add a
+            add a
+            cpl
+            sub 9
+            add b
+            cp 70
+            ret c
+        .bare:
+            ; Behind the cap on the floor it stays last.
+            ld a,[rig_parts+11]
+            cp 112
+            jp c,.free
+            ld a,[rig_parts+9]
+            sub b
+            add 12
+            cp 32
+            ld a,[oam_i]
+            jp c,.at
+        .free:
+            ; Never over the candle.
+            ld a,[px]
+            sub b
+            add 12
+            cp 17
+            ld a,c
+            jp nc,.at
+            ld a,[marks_from]
+        .at:
+            cp 160
+            ret nc
+            ld l,a
+            ld h,0xC0
+            push bc
+            ld a,[frame]
+            and 8
+            bit 7,b
+            jp z,.tile
+            xor 8
+        .tile:
+            rrc a
+            rrc a
+            add ${pepper.knight_rig.tile(0, SPARK_TILE + 2)}
+            ld b,d
+            ld c,a
+            ld d,h
+            ld a,[oam_i]
+            cp 160
+            jp nz,.room
+            ld a,156
+        .room:
+            ld e,a
+            ; A place left empty is just taken, unless it's the end.
+            ld a,[hl]
+            or a
+            jp nz,.move
+            ld a,l
+            cp e
+            jp nz,.write
+        .move:
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl-]
+            ld [de],a
+            inc e
+            dec l
+            dec l
+            ld a,e
+            ld [oam_i],a
+        .write:
+            ld a,[cam_y]
+            cpl
+            add ${FLOOR - 33 + 17}
+            ld [hl+],a
+            ld a,b
+            ld [hl+],a
+            ld a,c
+            ld [hl+],a
+            ld [hl],3
+            pop bc
+            ret
+
+        ; On that third picture the hammer's fire goes last. C = the place it leaves.
+        snuf_fire:
+            ld l,c
+            ld h,0xC0
+        .back:
+            ld a,l
+            or a
+            jp z,.found
+            dec l
+            dec l
+            ld a,[hl-]
+            dec l
+            sub 200
+            cp 12
+            jp c,.back
+            ld a,l
+            add 4
+            ld l,a
+        .found:
+            ld c,l")
+    pepper.knight.call_far(mut p, "arm_part")
+    p.ret()
 }
 
 // Same order as the rig. The two rotating parts are just the head and thread.
@@ -2638,7 +2778,7 @@ priv fn ending(mut p: pepper.sm83.Asm) {
 
     p.label("snuf_ending")
     p.op([0xAF])
-    for name in ["split", "speed", "cut", "roll_time", "push", "stop", "slow", "back_n", "front_n", "snuf_lit"] { p.store(name) }
+    for name in ["split", "speed", "cut", "roll_time", "push", "stop", "slow", "back_n", "front_n", "snuf_lit", "snuf_glow"] { p.store(name) }
     p.a(40)
     p.call("snuf_quiet")
     // His last spark, from where he burned up to the lamp.

@@ -177,6 +177,10 @@ class Player(Route):
         """Compare visible room tiles and CGB attributes with the engine's drawing."""
         if self.pending_map and self.frames < self.pending_map[0]:
             return
+        # The hammer's fire stays on the wall through the slow motion of a kill. Compare once that's over.
+        if self.r('slow'):
+            self.pending_map = self.frames + 12, set()
+            return
         m = self.p.memory
         width = self.r('room_w') * 2
         start, end = 0, width
@@ -201,12 +205,12 @@ class Player(Route):
 
         # Closing doors take several VBlanks to draw. Only fail if the same
         # cell in the same bank is still wrong twelve video frames later.
-        if not self.pending_map:
+        due, original = self.pending_map or (0, set())
+        self.pending_map = None
+        if not original:
             if differences:
                 self.pending_map = self.frames + 12, set(differences)
             return
-        due, original = self.pending_map
-        self.pending_map = None
         persistent = original & differences.keys()
         if persistent:
             for name, y, x in sorted(persistent):

@@ -12361,6 +12361,40 @@ priv fn draw_on(mut p: pepper.sm83.Asm) {
     p.dec("rows")
 }
 
+/// With fewer than two creatures about, the next picture starts with the next thing standing there, so none stays half drawn.
+pub fn goods_turn(mut p: pepper.sm83.Asm) {
+    let next = p.fresh()
+    p.label("goods_turn")
+    // 255 there means no second creature was drawn.
+    p.load("drawn_2")
+    p.op([0x2F])
+    p.hl("boss_phase")
+    p.op([0xB6])
+    p.ret_if(.NZ)
+    p.set("rows", ACTOR_SLOTS)
+    p.label(next)
+    draw_on(mut p)
+    p.ret_if(.Z)
+    p.load("draw_i")
+    p.op([0x6F, 0x26, 0xC4, 0x7E])
+    p.cp(kind_of("smoke"))
+    p.jump_if(.C, next)
+    // Only what's in sight and stands about as high as he does has a turn.
+    p.op([0x26, 0xDC, 0x7D, 0xC6, M_X + 3, 0x6F, 0x7E, 0x3C])
+    p.jump_if(.Z, next)
+    p.op([0x2D, 0x2D, 0x3A])
+    p.sub_var("py")
+    p.add(24)
+    p.cp(48)
+    p.jump_if(.NC, next)
+    p.op([0x7E])
+    p.sub_var("cam_x")
+    p.cp(160)
+    p.jump_if(.NC, next)
+    p.assign("draw_first", "draw_i")
+    p.ret()
+}
+
 priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.label("draw_sprites")
     zero(mut p, "arm_body")
@@ -12729,6 +12763,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     }
     draw_on(mut p)
     p.jump_if(.NZ, "draw_others_loop")
+    call_far(mut p, "goods_turn")
     p.load("arm_count")
     p.cp(3)
     // A second blade takes as many places as another creature.
@@ -12739,7 +12774,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.load("cut")
     p.hl("throws_n")
     p.op([0xB6])
-    pepper.knight_hammer.dashes(mut p)
+    pepper.knight_hammer.yields(mut p)
     p.when(.NZ) { p => call_far(mut p, "arm_yields") }
     p.ret()
 
@@ -13568,6 +13603,9 @@ priv fn emit_main(mut p: pepper.sm83.Asm) {
         p.load("boss_phase")
         p.cp(FIGHTING)
         p.when(.Z) { p => p.call("held_boss") }
+        p.load("boss_phase")
+        p.cp(DYING)
+        p.when(.Z) { p => call_far(mut p, "boss_turns") }
         call_far(mut p, "draw_sprites")
         zero(mut p, "frozen")
         p.jump("main_loop")
@@ -14057,6 +14095,7 @@ pub fn program() -> pepper.sm83.Asm {
     p.bank(mine)
     emit_behaviours(mut p)
     pepper.knight_arms.floor(mut p)
+    pepper.knight_bosses_late.flames(mut p)
     // Keep work done on entry or with time to spare out of the fight bank.
     pepper.knight_bow.altar(mut p)
     emit_boss_table(mut p)

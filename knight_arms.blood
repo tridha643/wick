@@ -78,6 +78,10 @@ const THREADS_BY: u8 = 144
 const YIELDS_BY: u8 = 108
 /// And from this one on they stay in front for a frame, or this one would be late.
 const NO_YIELDS_BY: u8 = 137
+/// The frame of its swing from which the Rocket hammer is low again.
+const HAMMER_RESTS: u8 = 19
+/// How much of a held boss goes from the front of its list to the end each picture, in bytes.
+const BOSS_TURN: u8 = 24
 /// Then the burst: frames in which it hits, in which it's seen, for how long it stops the world, and how long it shakes.
 const BURST_HURTS: u8 = 3
 const BURST_ENDS: u8 = 10
@@ -601,6 +605,7 @@ pub fn tables(mut p: pepper.sm83.Asm) {
     }
 
     arm_yields(mut p)
+    pepper.knight.goods_turn(mut p)
     match_pose(mut p)
     lunge(mut p)
     p.label("arm_shows")
@@ -2510,6 +2515,27 @@ fn blaze(mut p: pepper.sm83.Asm) {
 // In the weapons bank. Keep two sprites at the front of a stroke, except when
 // enemy shots need those places too. The rest can wait behind the crowd.
 fn arm_yields(mut p: pepper.sm83.Asm) {
+    // The last blow holds a boss still, and longest. Its sprites go round in the list, or what a full line drops of it
+    // would be gone all that time.
+    p.label("boss_turns")
+    p.load("back_n")
+    p.sub(BOSS_TURN)
+    p.ret_if(.C)
+    p.op([0xF5])
+    p.hl("back")
+    p.op([0x11,0x30,0xCF,0x06,BOSS_TURN])
+    p.call("match_moves")
+    p.op([0xF1,0x47])
+    p.de("back")
+    p.call("match_moves")
+    p.op([0x21,0x30,0xCF,0x06,BOSS_TURN])
+    p.jump("match_moves")
+
+    // The same for what's drawn of the weapon from C on.
+    p.label("arm_part")
+    p.op([0x79])
+    p.jump("arm_remainder")
+
     p.label("arm_yields")
     pepper.knight_shots.late(mut p,NO_YIELDS_BY)
     p.ret_if(.C)
@@ -2526,13 +2552,24 @@ fn arm_yields(mut p: pepper.sm83.Asm) {
     // turn it is. More neighbours or an incoming shot still come first.
     p.cp(pepper.knight_weapons.HAMMER)
     p.when(.Z) { p =>
+        // Only carried, its fire goes behind what stands in a quiet room. Beside two creatures or more it takes turns with them.
+        p.load("cut")
+        for busy in ["throws_n","dash_time"] { p.hl(busy); p.op([0xB6]) }
+        p.when(.Z) { p =>
+            p.load("drawn_2")
+            p.op([0x3C])
+            p.when(.NZ) { p => p.load("frame"); p.op([0x0F]); p.ret_if(.C) }
+            p.load("arm_gives")
+            p.jump("arm_remainder")
+        }
         p.load("arm_count")
         p.cp(3)
         p.when(.Z) { p =>
-            // As it swings round from the floor its fire would cover all three, so they take turns.
+            // As it swings round from the floor, and as it comes to rest again, it would cover all three, so they take turns.
             p.load("cut")
-            p.op([0x3D])
-            p.cp(3)
+            p.sub(4)
+            p.cp(HAMMER_RESTS-4)
+            p.op([0x3F])
             p.when(.C) { p => p.load("frame"); p.op([0x0F,0x3F]) }
             p.when(.NC) { p => p.load("throws_n"); p.test_a(); p.ret_if(.Z) }
         }
@@ -2679,6 +2716,9 @@ pub fn floor(mut p: pepper.sm83.Asm) {
     p.ret()
     // Draws what burns on the floor after everything else, so a full line drops a flame and never a creature.
     p.label("match_floor")
+    p.load("bx_art")
+    p.cp(pepper.knight_boss_art.SNUFFER)
+    p.when(.Z) { p => p.load("boss_phase"); p.test_a(); p.addr(0xC4,"snuf_flames",0) }
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.Z) { p =>
