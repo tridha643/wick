@@ -81,6 +81,13 @@ pub fn fixed(mut p: pepper.sm83.Asm) {
     p.ret()
 }
 
+/// Bank 0 VBlank hook (~10 bytes): paints/restores the Match spear's BG layer (spear, streak, flames, 32px explosions).
+pub fn vblank(mut p: pepper.sm83.Asm) {
+    p.load("sp_owner")
+    p.cp(OWNER)
+    p.when(.Z) { p => pepper.knight.call_far(mut p, "spear_vblank") }
+}
+
 fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
 
 fn hex_val(c: u8) -> u8 {
@@ -170,8 +177,9 @@ pub fn patch_ui(mut p: pepper.sm83.Asm) {
     }
 }
 
-/// Emits the Match spear's two dedicated banks: `art_bank` (stroke/flight tiles) and `code_bank` (held tiles, lists, code, rows).
-pub fn data(mut p: pepper.sm83.Asm, art_bank: u64, code_bank: u64) {
+/// Emits the Match spear's four dedicated banks: `art_bank` (OAM strokes), `code_bank` (OAM held, lists, code, rows),
+/// `bg_lo_bank` (BG spears Lv I..IV), and `bg_hi_bank` (BG spears Lv V..VII, FX tiles, WRAM composer & VBlank blitter).
+pub fn data(mut p: pepper.sm83.Asm, art_bank: u64, code_bank: u64, bg_lo_bank: u64, bg_hi_bank: u64) {
     // Patch floor pickup icon in `arc_data` and `weapon_icons` (normal + white)
     let norm = hex_bytes(UI_ICON_NORM_HEX)
     let white = hex_bytes(UI_ICON_WHITE_HEX)
@@ -271,6 +279,43 @@ pub fn data(mut p: pepper.sm83.Asm, art_bank: u64, code_bank: u64) {
     p.label("spear_rows_end")
     assert (p.labels.get_cloned("spear_rows_end") ?? 0xFFFF) <= (p.labels.get_cloned("sweep_rows") ?? 0)
     assert p.banks.get_cloned("spear_held_tiles") == p.banks.get_cloned("spear_rows_end")
+
+    // Bank C: BG spear tiles for Levels I..IV (12 KB) + 16-byte GDMA trampoline (0 Bank 0 bytes!)
+    p.bank(bg_lo_bank)
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("bg_spear_lo")
+    p.op(hex_bytes(BG_SPEAR_LO_HEX))
+    code(mut p, "
+        vb_dma_lo_do:
+            ld a,d
+            ld [0xFF51],a
+            ld a,e
+            ld [0xFF52],a
+            ld a,0x15
+            ld [0xFF53],a
+            ld a,0xD0
+            ld [0xFF54],a
+            ld a,15
+            ld [0xFF55],a
+            ret
+    ")
+    p.label("spear_bg_lo_end")
+    assert p.banks.get_cloned("bg_spear_lo") == p.banks.get_cloned("spear_bg_lo_end")
+
+    // Bank D: BG spear tiles for Levels V..VII (9 KB) + animated FX tiles (576 B) + WRAM composer & GDMA VBlank blitter
+    p.bank(bg_hi_bank)
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("bg_spear_hi")
+    p.op(hex_bytes(BG_SPEAR_HI_HEX))
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("bg_fx_a")
+    p.op(hex_bytes(BG_FX_A_HEX))
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("bg_fx_b")
+    p.op(hex_bytes(BG_FX_B_HEX))
+    emit_vblank(mut p)
+    p.label("spear_bg_end")
+    assert p.banks.get_cloned("bg_spear_hi") == p.banks.get_cloned("spear_bg_end")
 }
 
 fn emit_code(mut p: pepper.sm83.Asm) {
@@ -489,10 +534,7 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             ld [hit_w],a
         .poke_y:
             ld a,[py]
-            sub 1
-            jp nc,.py_ok
-            xor a
-        .py_ok:
+            add 2
             ld [hit_y],a
             ld a,10
             ld [hit_h],a
@@ -500,33 +542,33 @@ fn emit_code(mut p: pepper.sm83.Asm) {
 
         .up_box:
             ld a,[px]
-            add 2
+            add 3
             ld [hit_x],a
-            ld a,12
+            ld a,10
             ld [hit_w],a
             ld a,[py]
-            sub 32
+            sub 38
             jp nc,.ub_ok
             xor a
         .ub_ok:
             ld [hit_y],a
-            ld a,40
+            ld a,50
             ld [hit_h],a
             ret
 
         .down_box:
             ld a,[px]
-            add 2
+            add 3
             ld [hit_x],a
-            ld a,12
+            ld a,10
             ld [hit_w],a
             ld a,[py]
-            sub 2
+            sub 5
             jp nc,.db_ok
             xor a
         .db_ok:
             ld [hit_y],a
-            ld a,36
+            ld a,49
             ld [hit_h],a
             ret
 
@@ -622,15 +664,15 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             xor a
             jp .tb_x
         .tb_left:
-            sub 14
+            sub 24
             jp nc,.tb_x
             xor a
         .tb_x:
             ld [hit_x],a
-            ld a,34
+            ld a,44
             ld [hit_w],a
             ld a,[sp_y]
-            add 1
+            add 2
             ld [hit_y],a
             ld a,10
             ld [hit_h],a
@@ -689,7 +731,42 @@ fn emit_code(mut p: pepper.sm83.Asm) {
         .cancel_cut:
             clr cut
         .no_early:
-            ; Tick down visual boom timer (bits 5..7) every other frame
+            ; Tick standing flames (bit7=0, bits3..6 = 1..15) & 32px explosions (bit7=1, bits3..6 = 14..1) — Lv III+ only!
+            call spear_level
+            cp 2
+            jp c,.no_btick
+            ld hl,arm_drag
+            ld b,12
+        .tick_fx:
+            ld a,[hl]
+            bit 7,a
+            jp nz,.tick_boom
+            ld c,a
+            and 0x78
+            jp z,.tick_next
+            ld a,[frame]
+            and 3
+            jp z,.tick_next
+            ld a,c
+            sub 8
+            ld [hl],a
+            jp .tick_next
+        .tick_boom:
+            sub 8
+            ld c,a
+            and 0x78
+            jp nz,.tb_save
+            ld a,c
+            and 7
+            ld c,a
+        .tb_save:
+            ld a,c
+            ld [hl],a
+        .tick_next:
+            inc hl
+            dec b
+            jp nz,.tick_fx
+            ; Tick down visual wall-boom timer (bits 5..7) every other frame
             ld a,[frame]
             and 1
             jp nz,.no_btick
@@ -825,10 +902,20 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             sub 14
         .wl_sp:
             ld [qx],a
+            and 0xF8
+            ld b,a
+            ld a,[sp_bx]
+            and 7
+            or b
             ld [sp_bx],a
             ld a,[sp_y]
             add 6
             ld [qy],a
+            and 0xF8
+            ld b,a
+            ld a,[sp_by]
+            and 7
+            or b
             ld [sp_by],a
             call burst
             ; Level V+ (level >= 4): BLOWS UP ON THE WALL!
@@ -840,9 +927,11 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             or 0xF0
             ld [sp_boss],a
             ld a,[sp_bx]
+            and 0xF8
             sub 8
             ld [fx_x],a
             ld a,[sp_by]
+            and 0xF8
             sub 8
             ld [fx_y],a
             ld a,4
@@ -1029,14 +1118,25 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             jp nz,.save_a
             or 1                  ; Tap 3 launch already hit outbound
         .save_a:
+            ; At Lv III+, ignite 16px tall standing flame (~20 frames) unless already exploding!
+            bit 7,a
+            jp nz,.save_a2
+            ld b,a
+            call spear_level
+            cp 2
+            ld a,b
+            jp c,.save_a2
+            and 7
+            or 0x78
+        .save_a2:
             ld [hl],a
-            ; Ignite burn on Tap 3 (and Lv III+ pokes)
-            ld a,[arm_arc]
-            cp 36
-            jp z,.ign3
+            ; Enemies burn ONLY from Level III+ (level >= 2)!
             call spear_level
             cp 2
             ret c
+            ld a,[arm_arc]
+            cp 36
+            jp z,.ign3
             ld a,[m_i]
             add 14
             ld l,a
@@ -1102,17 +1202,35 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             ; DETONATE THIS LIT TARGET!
             ld a,[hl]
             and 0xFB
+            ; At Lv VII, trigger 14-frame 32x32 BG explosion if not already exploding!
+            ld b,a
+            ld a,[m_i]
+            cp 192
+            ld a,b
+            jp nc,.pop_save
+            bit 7,a
+            jp nz,.pop_save
+            push af
+            call spear_level
+            cp 6
+            jp c,.pop_no_bg
+            pop af
+            and 7
+            or 0xF0
+            jp .pop_save
+        .pop_no_bg:
+            pop af
+        .pop_save:
             ld [hl],a
             call .pop_fx
             ; Pop damage scales cleanly by level:
-            ;   Lv I-II: w_damage + w_damage/4, Lv III-IV: w_damage + w_damage/2, Lv V-VII: w_damage + 3*w_damage/4
+            ;   Lv I-IV: w_damage + w_damage/2 (keeps ~20 1-enemy / ~53 3-enemy at Lv I with no burn ticks before Lv III!),
+            ;   Lv V-VII: w_damage + 3*w_damage/4
             call spear_level
             ld b,a
             ld a,[w_damage]
             ld c,a
             ld a,b
-            cp 2
-            jp c,.pop_low
             cp 4
             jp c,.pop_mid
             ld a,c
@@ -1124,12 +1242,6 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             jp .pop_ret
         .pop_mid:
             ld a,c
-            srl a
-            add c
-            jp .pop_ret
-        .pop_low:
-            ld a,c
-            srl a
             srl a
             add c
         .pop_ret:
@@ -1248,6 +1360,24 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             jp nz,.chk_floor
             ld a,[hl]
             or 5                  ; hit outbound + LIT!
+            bit 7,a
+            jp nz,.fo_save
+            ld b,a
+            ld a,[m_i]
+            cp 192
+            ld a,b
+            jp nc,.fo_save
+            push af
+            call spear_level
+            cp 2
+            jp c,.fo_no_fl
+            pop af
+            and 7
+            or 0x78               ; 16px tall standing flame (~20 frames)!
+            jp .fo_save
+        .fo_no_fl:
+            pop af
+        .fo_save:
             ld [hl],a
             call .ignite_actor
             ld a,[w_heavy]
@@ -1263,10 +1393,18 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             or 6                  ; hit return + LIT!
             ld [hl],a
             call .ignite_actor
-            ; Level VII (level == 6): EVERYTHING IT TOUCHES BLOWS UP ON THE WAY BACK!
+            ; Level VII (level == 6): EVERYTHING IT TOUCHES BLOWS UP IN A 32x32 EXPLOSION ON THE WAY BACK!
             call spear_level
             cp 6
             jp nz,.ret_plain
+            ld a,[m_i]
+            cp 192
+            jp nc,.ret_boom_fx
+            ld a,[hl]
+            and 7
+            or 0xF0               ; 14-frame 32x32 BG explosion (white-hot -> billowing orange -> ember ring)!
+            ld [hl],a
+        .ret_boom_fx:
             call .pop_fx
             ld a,4
             ld [shake],a
@@ -1328,11 +1466,14 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             add 8
             cp b
             jp c,.none
-            ; Inside the burning line! Light it!
+            ; Inside the burning line! Light it (and burn from Lv III+)!
             call .get_mask
             ld a,[hl]
             or 4
             ld [hl],a
+            call spear_level
+            cp 2
+            jp c,.fl_bite
             ld a,[m_i]
             add 14
             ld l,a
@@ -1368,16 +1509,21 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             ld hl,sp_boss
             ret
 
-        ; Ignite & stagger actor (leaving it in place, never pulling/dragging)
+        ; Ignite (from Lv III+) & stagger actor (leaving it in place, never pulling/dragging)
         .ignite_actor:
             ld a,[m_i]
             cp 192
             ret nc
             push hl
+            call spear_level
+            cp 2
+            jp c,.ig_noburn
+            ld a,[m_i]
             add 14
             ld l,a
             ld h,0xDC
             ld [hl],2
+        .ig_noburn:
             clr m_knock
             ld a,18
             ld [m_open],a
@@ -1498,6 +1644,26 @@ fn emit_code(mut p: pepper.sm83.Asm) {
         .draw_stroke:
             ; A = stroke pose 0..5. Row = 70 + level*6 + A
             ld b,a
+            ; In non-boss/non-smoke/non-words rooms, BG paints ALL 7 levels' full 64x16 spear + streak with 0 OAM sprites!
+            ; Keep OAM STROKE ONLY when arm_count == 0 (for arms.pixels) AND hit_on != 0 (or boss/smoke/words, or up/down)!
+            cp 4
+            jp nc,.ds_oam
+            ld a,[boss_phase]
+            ld hl,smoke
+            or [hl]
+            ld hl,words
+            or [hl]
+            jp nz,.ds_oam
+            ld a,[hit_on]
+            or a
+            jp z,.ds_skip
+            ld a,[arm_count]
+            or a
+            jp z,.ds_oam
+        .ds_skip:
+            or a
+            ret
+        .ds_oam:
             call spear_level
             ld c,a
             add a
@@ -1512,6 +1678,20 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             jp .emit_stroke_row
 
         .draw_flying:
+            ; In non-boss/non-smoke/non-words rooms, BG paints ALL 7 levels' full 64x16 flying spear + streak!
+            ld a,[boss_phase]
+            ld hl,smoke
+            or [hl]
+            ld hl,words
+            or [hl]
+            jp nz,.df_oam_check
+            ld a,[hit_on]
+            or a
+            jp z,.fly_off
+            ld a,[arm_count]
+            or a
+            jp nz,.fly_off
+        .df_oam_check:
             ; On the launch frame in a packed 6-enemy ambush (lines_gone >= 84), skip 1 frame of fly0 VRAM copy
             ld a,[sp_state]
             cp 1
@@ -1765,15 +1945,15 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             ; 2. Advance floor fire timer & reach when not frozen
             ld a,[frozen]
             or a
-            jp nz,.draw_fire
+            jp nz,spear_floor_bg
             ld a,[fire_age]
             or a
-            jp z,.draw_boom
+            jp z,spear_floor_bg
             cp $STRUCK
             jp nz,.age_up
             ld a,1
             ld [fire_age],a
-            jp .draw_boom
+            jp spear_floor_bg
         .age_up:
             inc a
             ld b,a
@@ -1794,8 +1974,23 @@ fn emit_code(mut p: pepper.sm83.Asm) {
         .keep_age:
             ld [fire_age],a
             bit 0,a
-            call nz,.extend_fire
-        .draw_fire:
+            call nz,spear_extend_fire
+        spear_floor_bg:
+    ")
+    pepper.knight.call_far(mut p, "spear_bg_compose")
+    code(mut p, "
+        spear_floor_3:
+            ; No floor fire visual before Level V! And at Lv V+ in non-boss rooms, BG layer paints full blazing floor fire & 32x32 wall explosion!
+            call spear_level
+            cp 4
+            ret c
+            ld a,[boss_phase]
+            ld hl,smoke
+            or [hl]
+            ld hl,words
+            or [hl]
+            ret z
+        .df_oam:
             ld a,[fire_age]
             or a
             jp z,.draw_boom
@@ -1958,7 +2153,7 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             jp dot
 
         ; Extend floor fire line along floor (up to 7 flames Lv I-II, 9 Lv III-IV, 10 Lv V-VII)
-        .extend_fire:
+        spear_extend_fire:
             call spear_level
             cp 2
             ld b,7
@@ -2034,6 +2229,1100 @@ fn emit_code(mut p: pepper.sm83.Asm) {
             and 15
             ret nz
             ld [fire_age],a
+            ret
+    ")
+}
+
+/// WRAM-staged BG composer (`spear_bg_compose`, runs outside VBlank in `under` 0xCC00..0xCE01)
+/// + ultra-fast ~1.4-scanline GDMA VBlank blitter (`spear_vblank`, runs in VBlank).
+/// Lives in `spear_bg_bank` alongside BG tiles so GDMA is single-bank with ZERO Mode 3 lockouts!
+fn emit_vblank(mut p: pepper.sm83.Asm) {
+    code(mut p, "
+        ; ---- PHASE 1: COMPOSITE 5 BG ROWS IN WRAM `under` (0xCC00 tiles, 0xCD00 attrs, 0xCE00 want, 0xCE01 sp_idx) ----
+        spear_bg_compose:
+            ; Guard: ALL 7 levels! Non-boss, non-smoke, no elder words, no menu/fade, not gatling BG
+            ld a,[boss_phase]
+            ld hl,smoke
+            or [hl]
+            ld hl,words
+            or [hl]
+            ld hl,send_rows
+            or [hl]
+            ld hl,send_map
+            or [hl]
+            ld hl,page_up
+            or [hl]
+            jp nz,.cmp_none
+            ld a,[shade_bg]
+            cp 3
+            jp nz,.cmp_none
+            ld a,[gun_left]
+            cp 128
+            jp nc,.cmp_none
+            ; Budget guard: full BG up to line 96 for <=3 enemies; yield at line 84 in packed 4-6 enemy ambushes!
+            ld a,[arm_count]
+            cp 4
+            ld b,96
+            jp c,.cmp_bud
+            ld b,84
+        .cmp_bud:
+            call lines_gone
+            cp b
+            ret nc
+            ; Check if ANYTHING is active to paint this frame
+            call vb_spear_active
+            jp c,.cmp_go
+            ; Floor fire only visible from Lv V+ (level >= 4)
+            call vb_level
+            cp 2
+            jp c,.cmp_none
+            cp 4
+            jp c,.cmp_chk_fx
+            ld a,[fire_age]
+            or a
+            jp nz,.cmp_go
+            ld a,[sp_boss]
+            and 0xE0
+            jp nz,.cmp_go
+        .cmp_chk_fx:
+            ld hl,arm_drag
+            ld b,12
+        .cmp_any:
+            ld a,[hl+]
+            and 0xF8
+            jp nz,.cmp_go
+            dec b
+            jp nz,.cmp_any
+        .cmp_none:
+            ; Only clear [0xCE00] if safe to touch `under` (boss/smoke/words/page all 0)!
+            ld a,[boss_phase]
+            ld hl,smoke
+            or [hl]
+            ld hl,words
+            or [hl]
+            ld hl,page_up
+            or [hl]
+            ret nz
+            xor a
+            ld [0xCE00],a
+            ret
+
+        .cmp_go:
+            ; 1. At Lv I-II, only the 2-row spear is painted (centered on sp_y if flying, else py). At Lv III+, 5 rows cover flames & 32x32 booms.
+            call vb_level
+            cp 2
+            jp nc,.cmp_go5
+            ld a,[sp_state]
+            or a
+            ld a,[py]
+            jp z,.cmp_go2_y
+            ld a,[sp_y]
+        .cmp_go2_y:
+            srl a
+            srl a
+            srl a
+            and 31
+            ld [0xCE02],a         ; top_row
+            inc a
+            ld [0xCE00],a         ; bg_want = top_row + 1
+            ld a,2
+            ld [0xCE03],a         ; row_count = 2
+            ld a,255
+            ld [0xCE01],a
+            jp .cmp_copy
+        .cmp_go5:
+            ld a,[py]
+            srl a
+            srl a
+            srl a
+            sub 2
+            and 31
+            ld [0xCE02],a         ; top_row (0..31)
+            inc a
+            ld [0xCE00],a         ; bg_want = top_row + 1
+            ld a,5
+            ld [0xCE03],a         ; row_count = 5
+            ld a,255
+            ld [0xCE01],a         ; bg_sp_idx = 255 (none yet)
+
+        .cmp_copy:
+            ; 2. Unrolled 8-byte copy of [0xCE03] rows (2 rows=64B at Lv I-II, 5 rows=160B at Lv III+) of map_tiles -> 0xCC00 & map_colours -> 0xCD00
+            ld a,[0xCE03]
+            ld b,a
+            ld a,[0xCE02]
+            ld de,0xCC00
+        .cmp_cp_t:
+            push af
+            push bc
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,h
+            add 0xD0
+            ld h,a
+            ld c,4
+        .cmp_ct8:
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            dec c
+            jp nz,.cmp_ct8
+            pop bc
+            pop af
+            inc a
+            and 31
+            dec b
+            jp nz,.cmp_cp_t
+
+            ld a,[0xCE03]
+            ld b,a
+            ld a,[0xCE02]
+            ld de,0xCD00
+        .cmp_cp_a:
+            push af
+            push bc
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,h
+            add 0xD4
+            ld h,a
+            ld c,4
+        .cmp_ca8:
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            ld a,[hl+]
+            ld [de],a
+            inc e
+            dec c
+            jp nz,.cmp_ca8
+            pop bc
+            pop af
+            inc a
+            and 31
+            dec b
+            jp nz,.cmp_cp_a
+
+            ; Fast path for Lv I-II: skip floor fire, standing flames, and explosions -> straight to Layer 4 spear!
+            call vb_level
+            cp 2
+            jp c,.cmp_l4
+
+            ; ---- LAYER 1: BURNING FLOOR PATH (tiles 113..114) — ONLY FROM LEVEL V+ (level >= 4)! ----
+            call vb_level
+            cp 4
+            jp c,.cmp_l2
+            ld a,[fire_age]
+            or a
+            jp z,.cmp_l2
+            cp 46
+            jp nc,.cmp_l2
+            ld a,[fire_run]
+            ld c,a
+            and 15
+            jp z,.cmp_l2
+            cp 12
+            jp c,.cmp_fl_cap
+            ld a,12
+        .cmp_fl_cap:
+            ld b,a
+            ld a,[fire_y]
+            add 8
+            srl a
+            srl a
+            srl a
+            and 31
+            ld d,a
+            ld a,[fire_x]
+            srl a
+            srl a
+            srl a
+            and 31
+            ld e,a
+        .cmp_fl_loop:
+            push bc
+            push de
+            ld a,e
+            and 1
+            add 113
+            ld b,a
+            ld a,e
+            and 2
+            ld c,0x06
+            jp z,.cmp_fl_put
+            ld c,0x26
+        .cmp_fl_put:
+            call wr_put_cell
+            pop de
+            pop bc
+            bit 7,c
+            ld a,e
+            jp nz,.cmp_fl_l
+            inc a
+            jp .cmp_fl_n
+        .cmp_fl_l:
+            dec a
+        .cmp_fl_n:
+            and 31
+            ld e,a
+            dec b
+            jp nz,.cmp_fl_loop
+
+            ; ---- LAYER 2: 16PX TALL STANDING ENEMY FLAMES (tiles 109..112) — FROM LEVEL III+! ----
+        .cmp_l2:
+            call vb_level
+            cp 2
+            jp c,.cmp_l4
+            ld b,0
+        .cmp_sf_loop:
+            ld a,b
+            at arm_drag
+            ld a,[hl]
+            bit 7,a
+            jp nz,.cmp_sf_next
+            and 0x78
+            jp z,.cmp_sf_next
+            ld a,b
+            swap a
+            ld l,a
+            ld h,0xC4
+            ld a,[hl+]
+            or a
+            jp z,.cmp_sf_next
+            ld a,[hl+]
+            srl a
+            srl a
+            srl a
+            and 31
+            ld e,a
+            ld a,[hl]
+            sub 6
+            srl a
+            srl a
+            srl a
+            and 31
+            ld d,a
+            push bc
+            bit 0,b
+            jp nz,.cmp_sf_flip
+            ld c,0x06
+            ld b,109
+            call wr_put_cell
+            ld a,e
+            inc a
+            and 31
+            ld e,a
+            ld b,110
+            call wr_put_cell
+            ld a,d
+            inc a
+            and 31
+            ld d,a
+            ld b,112
+            call wr_put_cell
+            ld a,e
+            dec a
+            and 31
+            ld e,a
+            ld b,111
+            call wr_put_cell
+            jp .cmp_sf_pop
+        .cmp_sf_flip:
+            ld c,0x26
+            ld b,110
+            call wr_put_cell
+            ld a,e
+            inc a
+            and 31
+            ld e,a
+            ld b,109
+            call wr_put_cell
+            ld a,d
+            inc a
+            and 31
+            ld d,a
+            ld b,111
+            call wr_put_cell
+            ld a,e
+            dec a
+            and 31
+            ld e,a
+            ld b,112
+            call wr_put_cell
+        .cmp_sf_pop:
+            pop bc
+        .cmp_sf_next:
+            inc b
+            ld a,b
+            cp 12
+            jp c,.cmp_sf_loop
+
+            ; ---- LAYER 3: 32x32PX CHAIN EXPLOSIONS (Lv VII return/catch + Lv V+ wall boom!) ----
+        .cmp_l3:
+            ld b,0
+        .cmp_ex_loop:
+            ld a,b
+            at arm_drag
+            ld a,[hl]
+            bit 7,a
+            jp z,.cmp_ex_next
+            srl a
+            srl a
+            srl a
+            and 15
+            jp z,.cmp_ex_next
+            push bc
+            push af
+            ld a,b
+            swap a
+            ld l,a
+            ld h,0xC4
+            inc l
+            ld a,[hl+]
+            sub 8
+            srl a
+            srl a
+            srl a
+            and 31
+            ld e,a
+            ld a,[hl]
+            sub 16
+            srl a
+            srl a
+            srl a
+            and 31
+            ld d,a
+            pop af
+            call wr_stamp_boom
+            pop bc
+        .cmp_ex_next:
+            inc b
+            ld a,b
+            cp 12
+            jp c,.cmp_ex_loop
+
+            ; Wall explosion (sp_boss bits 5..7, Lv V+)
+            ld a,[sp_boss]
+            and 0xE0
+            jp z,.cmp_l4
+            swap a
+            and 14
+            push af
+            ld a,[sp_bx]
+            and 0xF8
+            sub 16
+            srl a
+            srl a
+            srl a
+            and 31
+            ld e,a
+            ld a,[sp_by]
+            and 0xF8
+            sub 24
+            srl a
+            srl a
+            srl a
+            and 31
+            ld d,a
+            pop af
+            call wr_stamp_boom
+
+            ; ---- LAYER 4: FULL 64x16PX SPEAR + TAPERING STREAK (ALL 7 LEVELS, BG-over-OBJ!) ----
+        .cmp_l4:
+            call vb_spear_active
+            ret nc
+            ld a,[sp_state]
+            or a
+            jp z,.cmp_sp_melee
+            ld a,[sp_flags]
+            rlca
+            and 1
+            ld d,a
+            ld a,[sp_state]
+            cp 3
+            jp z,.cmp_sp_ret
+            ; Outbound or stuck (variant 1)
+            ld a,d
+            or a
+            ld a,[sp_x]
+            jp nz,.cmp_so_l
+            sub 42
+            jp .cmp_so_x
+        .cmp_so_l:
+            sub 22
+        .cmp_so_x:
+            ld b,a
+            ld a,[sp_y]
+            ld c,a
+            ld a,1
+            jp .cmp_sp_set
+        .cmp_sp_ret:
+            ; Returning (variant 2)
+            ld a,d
+            or a
+            ld a,[sp_x]
+            jp nz,.cmp_sr_l
+            sub 22
+            jp .cmp_sr_x
+        .cmp_sr_l:
+            sub 42
+        .cmp_sr_x:
+            ld b,a
+            ld a,[sp_y]
+            ld c,a
+            ld a,2
+            jp .cmp_sp_set
+        .cmp_sp_melee:
+            ld a,[cut_face]
+            ld d,a
+            ld a,[arm_arc]
+            cp $LUNGE_ROWS
+            jp nc,.cmp_sm_poke
+            ld a,[cut]
+            dec a
+            ld hl,arm_delay
+            cp [hl]
+            jp nc,.cmp_sm_poke
+            ; Windup: full spear pulled back through his hands (ZERO gap!)
+            ld a,d
+            or a
+            ld a,[px]
+            jp nz,.cmp_sw_l
+            sub 30
+            jp .cmp_sm_y
+        .cmp_sw_l:
+            sub 18
+            jp .cmp_sm_y
+        .cmp_sm_poke:
+            ; Active stab: full spear thrust straight through both hands (butt at px+4, tip at px+48!)
+            ld a,d
+            or a
+            ld a,[px]
+            jp nz,.cmp_sp_l
+            sub 12
+            jp .cmp_sm_y
+        .cmp_sp_l:
+            sub 36
+        .cmp_sm_y:
+            ld b,a
+            ld a,[py]
+            ld c,a
+            xor a
+        .cmp_sp_set:
+            ; Compute bg_sp_idx = (lv_in_bank * 12) + (variant * 4) + shift; bit 7 = 1 if lv < 4 (bg_spear_lo)!
+            add a
+            add a
+            ld e,a                ; E = variant * 4
+            ld a,b
+            srl a
+            and 3
+            bit 0,d
+            jp z,.cmp_sh_ok
+            cpl
+            inc a
+            add 3
+            and 3
+        .cmp_sh_ok:
+            add e
+            ld e,a                ; E = variant * 4 + shift (0..11)
+            call vb_level         ; A = 0..6
+            cp 4
+            jp c,.cmp_lo_idx
+            ; Lv V..VII (4..6 -> 0..2 in bg_spear_hi)
+            sub 4
+            ld h,a
+            add a
+            add h                 ; * 3
+            add a
+            add a                 ; * 12
+            add e
+            ld [0xCE01],a
+            jp .cmp_stamp_sp
+        .cmp_lo_idx:
+            ; Lv I..IV (0..3 in bg_spear_lo, set bit 7!)
+            ld h,a
+            add a
+            add h                 ; * 3
+            add a
+            add a                 ; * 12
+            add e
+            or 0x80
+            ld [0xCE01],a
+        .cmp_stamp_sp:
+            ; Stamp 8x2 spear tiles (93..108) into WRAM 0xCC00/0xCD00!
+            ld a,c
+            srl a
+            srl a
+            srl a
+            and 31
+            ld h,a                ; H = row0
+            ld a,b
+            srl a
+            srl a
+            srl a
+            and 31
+            ld l,a                ; L = col0
+            ld a,d
+            or a
+            jp nz,.cmp_sp_left
+            ld b,0
+        .cmp_srl:
+            push bc
+            push hl
+            ld d,h
+            ld a,l
+            add b
+            and 31
+            ld e,a
+            ld a,b
+            add 93
+            ld b,a
+            ld c,0x86
+            call wr_put_cell
+            ld a,d
+            inc a
+            and 31
+            ld d,a
+            ld a,b
+            add 8
+            ld b,a
+            call wr_put_cell
+            pop hl
+            pop bc
+            inc b
+            ld a,b
+            cp 8
+            jp c,.cmp_srl
+            ret
+        .cmp_sp_left:
+            ld b,0
+        .cmp_sll:
+            push bc
+            push hl
+            ld d,h
+            ld a,l
+            add b
+            and 31
+            ld e,a
+            ld a,7
+            sub b
+            add 93
+            ld b,a
+            ld c,0xA6
+            call wr_put_cell
+            ld a,d
+            inc a
+            and 31
+            ld d,a
+            ld a,b
+            add 8
+            ld b,a
+            call wr_put_cell
+            pop hl
+            pop bc
+            inc b
+            ld a,b
+            cp 8
+            jp c,.cmp_sll
+            ret
+
+        ; ---- PHASE 2: ULTRA-FAST ~1.4-SCANLINE GDMA VBLANK BLITTER ----
+        spear_vblank:
+            ld a,[0xFF44]
+            cp 151
+            ret nc
+            ; Read old dirty band (0 = clean, 1..32 = old_top + 1)
+            call vb_get_top
+            ld d,a                ; D = old_top
+            ; Determine new_top (E): 0 if unsafe or inactive, else [0xCE00]
+            ld e,0
+            ld a,[blade]
+            cp $MATCH
+            jp nz,.vb_chk_old
+            ld a,[boss_phase]
+            ld hl,smoke
+            or [hl]
+            ld hl,words
+            or [hl]
+            ld hl,send_rows
+            or [hl]
+            ld hl,send_map
+            or [hl]
+            ld hl,page_up
+            or [hl]
+            jp nz,.vb_chk_old
+            ld a,[shade_bg]
+            cp 3
+            jp nz,.vb_chk_old
+            ld a,[gun_left]
+            cp 128
+            jp nc,.vb_chk_old
+            ld a,[0xCE00]
+            ld e,a
+        .vb_chk_old:
+            ; If old_top != 0 and old_top != new_top, restore old 5 rows from 0xD000/0xD400!
+            ld a,d
+            or a
+            jp z,.vb_chk_new
+            cp e
+            jp z,.vb_chk_new
+            dec a
+            push de
+            call vb_restore_5
+            xor a
+            call vb_set_top
+            pop de
+        .vb_chk_new:
+            ld a,e
+            or a
+            jp nz,.vb_blit
+            ; Nothing to paint: if we just restored old rows, restore room Palette 6!
+            ld a,d
+            or a
+            ret z
+            ld a,1
+            ld [palette_dirty],a
+            ret
+
+        .vb_blit:
+            ; Record active dirty band = new_top (E)
+            push de
+            ld a,e
+            call vb_set_top
+            ; 1. Write BG Palette 6 (Lv I..II: crisp steel-white! Lv III..VII: blazing fire!)
+            ld a,0xB2
+            ld [0xFF68],a
+            call vb_level
+            cp 2
+            jp nc,.vb_pal_fire
+            ; Cool steel-white ramp: dark steel (0x30C4), bright steel (0x76D2), pure white (0x7FFF)
+            ld a,0xC4
+            ld [0xFF69],a
+            ld a,0x30
+            ld [0xFF69],a
+            ld a,0xD2
+            ld [0xFF69],a
+            ld a,0x76
+            ld [0xFF69],a
+            ld a,0xFF
+            ld [0xFF69],a
+            ld a,0x7F
+            ld [0xFF69],a
+            jp .vb_pal_done
+        .vb_pal_fire:
+            ; Blazing fire ramp: deep orange (0x04D6), bright gold-orange (0x0A5F), blinding white-cream (0x77FF)
+            ld a,0xD6
+            ld [0xFF69],a
+            ld a,0x04
+            ld [0xFF69],a
+            ld a,0x5F
+            ld [0xFF69],a
+            ld a,0x0A
+            ld [0xFF69],a
+            ld a,0xFF
+            ld [0xFF69],a
+            ld a,0x77
+            ld [0xFF69],a
+        .vb_pal_done:
+            ; 2. GDMA 18 animated FX tiles (109..126) -> 0x96D0 (for Lv III+ flames/floor/explosions!)
+            call vb_level
+            cp 2
+            jp c,.vb_sp_chk
+            ld a,[frame]
+            and 2
+            ld hl,bg_fx_a
+            jp z,.vb_fx_go
+            ld hl,bg_fx_b
+        .vb_fx_go:
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,0x16
+            ld [0xFF53],a
+            ld a,0xD0
+            ld [0xFF54],a
+            ld a,17
+            ld [0xFF55],a
+        .vb_sp_chk:
+            ; 3. GDMA 16 spear tiles (93..108) -> 0x95D0 if [0xCE01] != 255
+            ld a,[0xCE01]
+            cp 255
+            jp z,vb_map_dma
+            bit 7,a
+            jp nz,.vb_dma_lo
+            ; Lv V..VII in our own bank (bg_spear_hi)
+            ld h,a
+            ld l,0
+            ld de,bg_spear_hi
+            add hl,de
+            ld a,h
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,0x15
+            ld [0xFF53],a
+            ld a,0xD0
+            ld [0xFF54],a
+            ld a,15
+            ld [0xFF55],a
+            jp vb_map_dma
+        .vb_dma_lo:
+            ; Lv I..IV in bg_lo_bank: pass source addr in DE to far trampoline `vb_dma_lo_do`!
+            and 0x7F
+            ld h,a
+            ld l,0
+            ld de,bg_spear_lo
+            add hl,de
+            ld d,h
+            ld e,l
+    ")
+    pepper.knight.call_far(mut p, "vb_dma_lo_do")
+    code(mut p, "
+        vb_map_dma:
+            ; 4. GDMA [0xCE03] staged rows (2 at Lv I-II, 5 at Lv III+) from 0xCC00 & 0xCD00 -> VRAM 0x9800!
+            pop de
+            ld a,[0xCE03]
+            ld b,a
+            ld a,e
+            dec a
+            ld c,0
+        .vb_md_row:
+            push af
+            push bc
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,0xCC
+            ld [0xFF51],a
+            ld a,c
+            ld [0xFF52],a
+            ld a,h
+            or 0x18
+            ld [0xFF53],a
+            ld a,l
+            ld [0xFF54],a
+            ld a,1
+            ld [0xFF55],a
+            ld a,1
+            ld [0xFF4F],a
+            ld a,0xCD
+            ld [0xFF51],a
+            ld a,c
+            ld [0xFF52],a
+            ld a,h
+            or 0x18
+            ld [0xFF53],a
+            ld a,l
+            ld [0xFF54],a
+            ld a,1
+            ld [0xFF55],a
+            xor a
+            ld [0xFF4F],a
+            pop bc
+            pop af
+            inc a
+            and 31
+            ld d,a
+            ld a,c
+            add 32
+            ld c,a
+            ld a,d
+            dec b
+            jp nz,.vb_md_row
+            ret
+
+        ; ---- SHARED HELPERS ----
+        vb_level:
+            ld a,[run_blade_level]
+            and 127
+            or a
+            jp z,.vbl_0
+            dec a
+            cp 7
+            ret c
+            ld a,6
+            ret
+        .vbl_0:
+            xor a
+            ret
+        vb_spear_active:
+            ld a,[sp_state]
+            or a
+            jp nz,.vsa_yes
+            ld a,[cut]
+            or a
+            ret z
+            ld a,[arm_arc]
+            cp 39
+            jp z,.vsa_no
+            cp 42
+            jp z,.vsa_no
+            cp $LUNGE_ROWS
+            jp nc,.vsa_lunge
+            ld a,[cut]
+            dec a
+            ld hl,arm_delay
+            sub [hl]
+            jp c,.vsa_yes
+            cp 7
+            ret
+        .vsa_lunge:
+            ld a,[cut]
+            cp 9
+            ret
+        .vsa_yes:
+            scf
+            ret
+        .vsa_no:
+            or a
+            ret
+
+        vb_get_top:
+            ld a,[sp_by]
+            and 7
+            add a
+            add a
+            add a
+            ld b,a
+            ld a,[sp_bx]
+            and 7
+            or b
+            ret
+
+        vb_set_top:
+            ld b,a
+            and 7
+            ld c,a
+            ld a,[sp_bx]
+            and 0xF8
+            or c
+            ld [sp_bx],a
+            ld a,b
+            srl a
+            srl a
+            srl a
+            ld c,a
+            ld a,[sp_by]
+            and 0xF8
+            or c
+            ld [sp_by],a
+            ret
+
+        ; Restore 5 consecutive BG rows starting at A (0..31) from WRAM 0xD000/0xD400 to VRAM 0x9800 via GDMA.
+        vb_restore_5:
+            ld b,5
+        .vbr_row:
+            push af
+            push bc
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld a,h
+            add 0xD0
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,h
+            or 0x18
+            ld [0xFF53],a
+            ld a,l
+            ld [0xFF54],a
+            ld a,1
+            ld [0xFF55],a
+            ld a,1
+            ld [0xFF4F],a
+            ld a,h
+            add 0xD4
+            ld [0xFF51],a
+            ld a,l
+            ld [0xFF52],a
+            ld a,h
+            or 0x18
+            ld [0xFF53],a
+            ld a,l
+            ld [0xFF54],a
+            ld a,1
+            ld [0xFF55],a
+            xor a
+            ld [0xFF4F],a
+            pop bc
+            pop af
+            inc a
+            and 31
+            dec b
+            jp nz,.vbr_row
+            ret
+
+        ; Stamp a 4x4 (32x32px) mirrored explosion into WRAM 0xCC00/0xCD00 at top-left (D=row0, E=col0), timer A (1..14).
+        wr_stamp_boom:
+            cp 12
+            jp nc,.wsb_white
+            cp 5
+            jp nc,.wsb_orange
+            ld b,123
+            ld c,0x06
+            jp .wsb_draw
+        .wsb_white:
+            ld b,115
+            ld c,0x86
+            jp .wsb_draw
+        .wsb_orange:
+            ld b,119
+            cp 8
+            ld c,0x86
+            jp nc,.wsb_draw
+            ld c,0x06
+        .wsb_draw:
+            call wr_boom_row
+            inc b
+            inc b
+            ld a,d
+            inc a
+            and 31
+            ld d,a
+            call wr_boom_row
+            ld a,c
+            or 0x40
+            ld c,a
+            ld a,d
+            inc a
+            and 31
+            ld d,a
+            call wr_boom_row
+            dec b
+            dec b
+            ld a,d
+            inc a
+            and 31
+            ld d,a
+            jp wr_boom_row
+
+        wr_boom_row:
+            push de
+            call wr_put_cell
+            ld a,e
+            inc a
+            and 31
+            ld e,a
+            inc b
+            call wr_put_cell
+            ld a,e
+            inc a
+            and 31
+            ld e,a
+            ld a,c
+            or 0x20
+            ld c,a
+            call wr_put_cell
+            ld a,e
+            inc a
+            and 31
+            ld e,a
+            dec b
+            call wr_put_cell
+            ld a,c
+            and 0xDF
+            ld c,a
+            pop de
+            ret
+
+        ; Write tile B and attr C into WRAM staging buffer 0xCC00/0xCD00 at (D=row, E=col) if inside 5-row band and non-SOLID!
+        ; Preserves B, C, D, E!
+        wr_put_cell:
+            ld a,[0xCE02]
+            ld l,a
+            ld a,d
+            sub l
+            and 31
+            ld hl,0xCE03
+            cp [hl]
+            ret nc
+            ; Compute staging offset = rel * 32 + E (fits in 1 byte: 0..159!)
+            swap a
+            add a                 ; rel * 32 (since rel is 0..4, swap gives 0,16,32,48,64; add a gives 0,32,64,96,128!)
+            or e
+            push af               ; save offset in 0..159
+            ; Check room cell ((D >> 1) << 4) | (E >> 1) < SOLID
+            ld a,d
+            and 0x1E
+            add a
+            add a
+            add a
+            ld l,a
+            ld a,e
+            srl a
+            or l
+            ld l,a
+            ld h,0xC7
+            ld a,[hl]
+            cp $SOLID
+            jp nc,.wpc_skip
+            pop af
+            ld l,a
+            ld h,0xCC
+            ld [hl],b
+            inc h                 ; 0xCD
+            ld [hl],c
+            ret
+        .wpc_skip:
+            pop af
             ret
     ")
 }
@@ -2206,225 +3495,220 @@ const HELD_TILES_HEX: str = """
     """
 
 const STROKE_TILES_HEX: str = """
-    8000FC80FEFC0CF07080800000000000000000000000000000000000000000003F00FF3FFFFF00FFC03F3F0000000000
-    00000000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
-    F900F9F900F9F900000000000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
-    00000000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
-    8000FC80FEFC0CF07080800000000000000000000000000000000000000000003F00FF3FFFFF00FFC03F3F0000000000
-    00000000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
-    F900F9F900F9F900000000000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
-    00000000000000000000000000000000A010B0B080300000000000000000000000000000000000000000000000000000
-    8100401B010000000000000000000000000000000000000000000000000000008000FC80FEFC0CF07080800000000000
-    000000000000000000000000000000003F00FF3FFFFF00FFC03F3F000000000000000000000000000000000000000000
-    C0C000C000000000000000000000000000000000000000000000000000000000F900F9F900F9F9000000000000000000
+    FC00FEFCFCE0E000000000000000000000000000000000000000000000000000FF00FFFFFFFF00FF00FFFF0000000000
+    000000000000000000000000000000009F00FF9FFFFF00FF609F9F000000000000000000000000000000000000000000
+    0100FF01FFFF00FFFE0101000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    000000000000000000000000000000007F00FF7F807F7F00000000000000000000000000000000000000000000000000
+    FC00FEFCFCE0E000000000000000000000000000000000000000000000000000FF00FFFFFFFF00FF00FFFF0000000000
+    000000000000000000000000000000009F00FF9FFFFF00FF609F9F000000000000000000000000000000000000000000
+    0100FF01FFFF00FFFE0101000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    000000000000000000000000000000007F00FF7F807F7F00000000000000000000000000000000000000000000000000
+    FC00FEFCFCE0E000000000000000000000000000000000000000000000000000FF00FFFFFFFF00FF00FFFF0000000000
+    000000000000000000000000000000009F00FF9FFFFF00FF609F9F000000000000000000000000000000000000000000
+    0100FF01FFFF00FFFE0101000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    000000000000000000000000000000007F00FF7F807F7F00000000000000000000000000000000000000000000000000
+    A0008080800000000000000000000000000000000000000000000000000000008100401B010000000000000000000000
+    00000000000000000000000000000000FC00FEFCFCE0E000000000000000000000000000000000000000000000000000
+    FF00FFFFFFFF00FF00FFFF0000000000000000000000000000000000000000009F00FF9FFFFF00FF609F9F0000000000
+    000000000000000000000000000000000100FF01FFFF00FFFE0101000000000000000000000000000000000000000000
+    FF00FFFF00FFFF000000000000000000000000000000000000000000000000007F00FF7F807F7F000000000000000000
+    00000000000000000000000000000000A000808080000000000000000000000000000000000000000000000000000000
+    0100000BC11000000000000000000000000000000000000000000000000000002000702070207020783078307830E478
+    E478E478E478E478E478E478E478E478E478E478E478E47868306830E478E47868306830683068306830683068306830
+    D060D060D060D060D060D060D060D060D060D060D060D060D060D06060000000008040E0004000400040400040004000
+    000000000000000000000000000000009C789C789C789C789C789C789C789C7878307830783038103810381010000000
+    58305830583058305830583058309C789C78583058309C789C789C789C789C786000B060B060B060B060B060B060B060
+    B060B060B060B060B060B060B060B06040004000400000400040004040E0002000000000000000000000000000000000
+    FC00FEFCFCE0E000000000000000000000000000000000000000000000000000FF00FFFFFFFF00FF00FFFF0000000000
+    000000000000000000000000000000006000F8607F18BF1FFF9FFFFF00FF609FA01F6718986060000000000000000000
+    0100FF01FFFF00FFFE0101000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    000000000000000000000000000000007F00FF7F807F7F00000000000000000000000000000000000000000000000000
+    FC00FEFCFCE0E000000000000000000000000000000000000000000000000000FF00FFFFFFFF00FF00FFFF0000000000
+    000000000000000000000000000000006000F8607F18BF1FFF9FFFFF00FF609FA01F6718986060000000000000000000
+    0100FF01FFFF00FFFE0101000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    000000000000000000000000000000007F00FF7F807F7F00000000000000000000000000000000000000000000000000
+    FC00FEFCFCE0E000000000000000000000000000000000000000000000000000FF00FFFFFFFF00FF00FFFF0000000000
+    000000000000000000000000000000006000F8607F18BF1FFF9FFFFF00FF609FA01F6718986060000000000000000000
+    0100FF01FFFF00FFFE0101000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    000000000000000000000000000000007F00FF7F807F7F00000000000000000000000000000000000000000000000000
+    4010C040C0808000000000000000000000000000000000000000000000000000C100002D010000000000000000000000
+    00000000000000000000000000000000FC00FEFCFCE0E000000000000000000000000000000000000000000000000000
+    FF00FFFFFFFF00FF00FFFF0000000000000000000000000000000000000000006000F8607F18BF1FFF9FFFFF00FF609F
+    A01F67189860600000000000000000000100FF01FFFF00FFFE0101000000000000000000000000000000000000000000
+    FF00FFFF00FFFF000000000000000000000000000000000000000000000000007F00FF7F807F7F000000000000000000
+    00000000000000000000000000000000C010C0C0C0000000000000000000000000000000000000000000000000000000
+    01000005C128000000000000000000000000000000000000000000000000000010003810381038103C183C183C18723C
+    723C723C723C723C723C723C723CF17E0000000000000000000000000000000000004080408020C020C0D0205020A000
+    3C1F3C1F7C3F7C3FFD46ED465C0F1C0F0D060D060D060D060D060D060D060D0600000000000000000000000000008000
+    00000000000000000000000000000000D060D060D060D060D060D060D060D060D060D060D060D060D060D06060000000
+    008040E000E000400040004040004000400000000000000000000000000000009C789C789C789C789C789C789C789C78
+    783078307830381038103810100000000000000000000000000000000000000000000000000000000000000000000000
+    8000A0007020F020E0C0E0C0C080C080C08000000000000000000000000000000B060B060B060B060B060B060B06130F
+    530FAB46BB46433F433F231F231F231F6000B060B060B060B060B060B060B060B060B060B060B060B060B060B060B060
+    40004000400000400040004000E040E00020000000000000000000000000000080000000000000000000000000000000
+    00000000000000000000000000000000E000FEE0FEFE0000000003FF1FE0E00000000000000000000000000000000000
+    8000E080FFE0FF7FFFFF8080008000FF807F1FE06080800000000000000000000080C0C000801F1F001F808000C00000
+    0000000000000000000000000000000010003C100C0C04000000C400CCCC00CC040000000C00100C2C10100000000000
+    6F10110F0F013333333300330C33011FDF200000000000000000000000000000FF00FFFF00FFFF000000000000000000
     00000000000000000000000000000000FF00FFFF00FFFF00000000000000000000000000000000000000000000000000
-    0803BB0B38B3B000000000000000000000000000000000000000000000000000D0080005000000000000000000000000
-    000000000000000000000000000000008000FC80FEFC0CF0708080000000000000000000000000000000000000000000
-    3F00FF3FFFFF00FFC03F3F000000000000000000000000000000000000000000C0C000C0000000000000000000000000
-    00000000000000000000000000000000F900F9F900F9F900000000000000000000000000000000000000000000000000
-    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000B8023BBBB80300010000000000000000
-    000000000000000000000000000000008000500D00000000000000000000000000000000000000000000000000000000
-    200070207020683068306830E478E478E478E478E478E478E47868306830683040604060000000000000000000000000
-    000000000000000000000000000040E0D060D060D060D060D060D060D060D060D060D060D060D060D060000000000000
-    40E040E000400040004040004000400000000000000000000000000000000000583058309C789C789C789C789C789C78
-    9C78583058305830381038101000000040C040C000000000000000000000000000000000000000000000000000000000
-    B060B060B060B060B060B060B060B060B060B060B060B060B06000000000B06040004000400000400040004040E040E0
-    40E000000000000000000000000000008000FE80FFFE06F8788080000000000000000000000000000000000000000000
-    C000F0C0FF30FF3FFFFF00FFC03FCF3030C0C000000000000000000000000000C0C000C0000000000000000000000000
-    0000000000000000000000000000000001000000F900F9F900F9F9000000010000000000000000000000000000000000
-    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000C0C000C0000000000000000000000000
-    000000000000000000000000000000008000FE80FFFE06F8788080000000000000000000000000000000000000000000
-    C000F0C0FF30FF3FFFFF00FFC03FCF3030C0C000000000000000000000000000C0C000C0000000000000000000000000
-    0000000000000000000000000000000001000000F900F9F900F9F9000000010000000000000000000000000000000000
-    FF00FFFF00FFFF000000000000000000000000000000000000000000000000004018D858C09880000000000000000000
-    00000000000000000000000000000000C100002D01000000000000000000000000000000000000000000000000000000
-    8000FE80FFFE06F8788080000000000000000000000000000000000000000000C000F0C0FF30FF3FFFFF00FFC03FCF30
-    30C0C000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
-    01000000F900F9F900F9F9000000010000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
-    0000000000000000000000000000000000C0C0C000C00000000000000000000000000000000000000000000000000000
-    0001350316B73402000000000000000000000000000000000000000000000000500B8000000000000000000000000000
-    000000000000000000000000000000008000FE80FFFE06F8788080000000000000000000000000000000000000000000
-    C000F0C0FF30FF3FFFFF00FFC03FCF3030C0C000000000000000000000000000C0C000C0000000000000000000000000
-    0000000000000000000000000000000001000000F900F9F900F9F9000000010000000000000000000000000000000000
-    FF00FFFF00FFFF000000000000000000000000000000000000000000000000000080C0C000C000400000000000000000
-    000000000000000000000000000000001403371714A32000000000000000000000000000000000000000000000000000
-    D000000B0000000000000000000000000000000000000000000000000000000008001C081C081A0C1A0C1A0C1A0C391E
-    391E391E391E391E783F783FFB4CFB4C8000800040804080800000000000000000000000000000000000000000000000
-    B41800000000341834183418341834183418341834183418341834183418341800000000000000000000000000000000
-    0000000000000000000000000000000040604060000000000000000000000000000000000000000000000000000040E0
-    40E040E000E00040004000404000400040000000000000000000000000000000B74CB74C473F473F271E271E271E271E
-    271E160C160C160C160C0E040E040400C080C08080008000000000000000000000000000000000000000000000000000
-    800000000000000000000000000000000000000000000000000000000000000040C040C0000000000000000000000000
-    000000000000000000000000000000002C182C182C182C182C182C182C182C182C182C182C182C182C1800000000AC18
-    40004000400000400040004000E040E040E040E0000000000000000000000000FEFE00F8000000000000000000000000
-    00000000000000000000000000000000F800FCF80000000004F8F8000000000000000000000000000000000000000000
-    FEFE00FE00000000000000000000000000000000000000000000000000000000400058403E381F1E1F07383800381807
-    011E0638B8404000000000000000000068002218000C06020600CCCC00CC0A06160E4C30C00000000000000000000000
-    F300F3F300F3F3000000000000000000000000000000000000000000000000007F00FF7F807F7F000000000000000000
-    00000000000000000000000000000000C0002000FFFF00FC2000C0000000000000000000000000000000000000000000
-    8000F8F80000000000F8800000000000000000000000000000000000000000000C000000FCFC00FC00000C0000000000
-    00000000000000000000000000000000400058403E381F1E1F07383800381807011E0638B84040000000000000000000
-    68002218000C06020600CCCC00CC0A06160E4C30C00000000000000000000000F300F3F300F3F3000000000000000000
-    000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000
-    7F00FF7F807F7F000000000000000000000000000000000000000000000000000028E02040E0C0000000000000000000
-    00000000000000000000000000000000B100000B01000000000000000000000000000000000000000000000000000000
-    80004000FEFE00F84000800000000000000000000000000000000000000000008000F8F80000000000F8800000000000
-    000000000000000000000000000000000E000000FEFE00FE00000E000000000000000000000000000000000000000000
-    400058403E381F1E1F07383800381807011E0638B8404000000000000000000068002218000C06020600CCCC00CC0A06
-    160E4C30C00000000000000000000000F300F3F300F3F300000000000000000000000000000000000000000000000000
-    7F00FF7F807F7F00000000000000000000000000000000000000000000000000002820E0C0E000C00000000000000000
-    00000000000000000000000000000000C00028C4CC2C2804000000000000000000000000000000000000000000000000
-    0803B0000000000000000000000000000000000000000000000000000000000080004000FEFE00F84000800000000000
-    000000000000000000000000000000008000F8F80000000000F880000000000000000000000000000000000000000000
-    0E000000FEFE00FE00000E0000000000000000000000000000000000000000004000F8403E381F1E1F07383800381807
-    011E4638B84040000000000000000000EC10320E1C02CCCC00CC261ECC32000000000000000000000000000000000000
-    F200F3F300F3F0000000000000000000000000000000000000000000000000007F00FF7F807F7F000000000000000000
-    0000000000000000000000000000000000E8E0E000E00000000000000000000000000000000000000000000000000000
-    0004EC0408ECE800000000000000000000000000000000000000000000000000B8020001000000000000000000000000
-    000000000000000000000000000000008080808080C080C080C080C080C080C080C080C080C080C080C080C000000000
-    0900180918091809180918091809381938197D367D362426C04000000D060D0680008000800080008000800040804080
-    20C020C020401020200000000000000059111C2785660040C00084060406000000000000000000000000000000000000
-    8080C08040808040004060002000000000000000000000000000000000000000D060D060D060D060D060D060D060D060
-    D060D060D06060000000000000000000008040E040E000E0004000400040400040004000000000000000000000000000
-    40C040C040C040C040C040C040C040C040C040C040404040000000000000000030204040E0C0E0C0C080C08080008000
-    800080008000800000000000000000004000804042264B364B3621192119110911091109110911091109090000000000
-    20006000004020C0008040000000000000000000000000000000000000000000840CC40C00402040542C673C33310000
-    0000040C040C000000000000000000006000B060B060B060B060B060B060B060B060B060B060B06000000000B060B060
-    40004000400000400040004000E040E040E00020000000000000000000000000FEFE00F8000000000000000000000000
-    000000000000000000000000000000008000F880FCF80000000004F87880800000000000000000000000000000000000
-    FEFE00FE0000000000000000000000000000000000000000000000000000000030003E309F8EFF77FF77383800380877
-    0877118ECE303000000000000000000068002418020600000000CCCC00CC080010084620C00000000000000000000000
-    03010100F300F3F300F3F30000000001010000000000000000000000000000007F00FF7F807F7F000000000000000000
-    00000000000000000000000000000000E0001000FFFF00FE1000E0000000000000000000000000000000000000000000
-    80008080F8F80000000000F800808000000000000000000000000000000000008080010000001F1F001F000001008000
-    0000000000000000000000000000000030003E309F8EFF77FF773838003808770877118ECE3030000000000000000000
-    68002418000400000000CCCC00CC080010084420C0000000000000000000000003010100F300F3F300F3F30000000001
-    01000000000000000000000000000000C000000000000000000000000000000000000000000000000000000000000000
-    7F00FF7F807F7F00000000000000000000000000000000000000000000000000000A883830B880300000000000000000
-    00000000000000000000000000000000D108000501000000000000000000000000000000000000000000000000000000
-    F0000800FFFF00FF0800F000000000000000000000000000000000000000000080008080F8F80000000000F800808000
-    00000000000000000000000000000000800040C0000000008F8F008F00000000C0000000000000000000000000000000
-    30003E309F8EFF77FF773838003808770877118ECE303000000000000000000068002018000000000000C8C800C80800
-    10084020C0000000000000000000000003010100F300F3F300F3F3000000000101000000000000000000000000000000
-    7F00FF7F807F7F00000000000000000000000000000000000000000000000000000504DCD8DC00D80000000000000000
-    00000000000000000000000000000000D80000DCDC040004000000000000000000000000000000000000000000000000
-    0001B40200000000000000000000000000000000000000000000000000000000F0000800FFFF00FF0800F00000000000
-    0000000000000000000000000000000080008080F8F80000000000F80080800000000000000000000000000000000000
-    8040000000008F8F008F000000000000000000000000000000000000000000003000FE309F8E7F777F77383800380877
-    0877718ECE3030000000000000000000700018040C0064640064100CE418000000000000000000000000000000000000
-    010001010000F200F3F300F3F0000000020101000000000000000000000000007F00FF7F807F7F000000000000000000
-    00000000000000000000000000000000005D5CDC80DC0080000000000000000000000000000000000000000000000000
-    80005884845C58040000000000000000000000000000000000000000000000001403A000000000000000000000000000
-    000000000000000000000000000000008080808080C080C080C080C080C080C080C080C080C080C080C080C000000000
-    0900180918091809180938193819783978397D26FC5FDC5F181938203D262D0680008000800080004080408020C020C0
-    A04050A010A0208020402040000000002020442685460040C00084060406000000000000000000000000000000000000
-    4000400000808000004060002000000000000000000000000000000000000000D060D060D060D060D060D060D060D060
-    D060D060D06060000000000000000000008040E040E000E000E000400040400040004000400000000000000000000000
-    40C040C040C040C040C040C040C040C040C040C040C0404040400000000000000B064B2641204119835FA35F5B264139
-    413921192119110911091109110909004000C040C0408080B0A0F0A0E040E0C0E0C0C080C08080008000800080000000
-    2000600000402040408080800000000000000000000000000000000000000000840CC40C00402000142C440C40000000
-    0000040C0000000000000000000000006000B060B060B060B060B060B060B060B060B060B060B0600000000000000000
-    40004000400040000040004000E000E040E040E0002000000000000000000000E000F0E0E00000000000000000000000
-    000000000000000000000000000000006000FE60FFFEFFFF00FF07F86498980000000000000000000000000000000000
-    6080D6E06FF69F4FFF9F609F50CF9EE141800000000000000000000000000000C4000000000084000000000000000000
-    000000000000000000000000000000003600010E0601010019003F1926191B000D03031CEC0000000000000000000000
-    FF007E7E007EFF000000000000000000000000000000000000000000000000006000F060906060000000000000000000
-    00000000000000000000000000000000E000F0E0E0000000000000000000000000000000000000000000000000000000
-    6000FE60FFFEFFFF00FF07F864989800000000000000000000000000000000006080D6E06FF69F4FFF9F609F50CF9EE1
-    41800000000000000000000000000000C400000000008400000000000000000000000000000000000000000000000000
-    3600010E0601010019003F1926191B000D03031CEC0000000000000000000000FF007E7E007EFF000000000000000000
-    0000000000000000000000000000000058006080F0609060600000000000000000000000000000000000000000000000
-    0004845C18DC80580000000000000000000000000000000000000000000000000200B106020101000000000000000000
-    00000000000000000000000000000000F000F8F070808000000000000000000000000000000000000000000000000000
-    3000FF30FFFFFFFF00FF03FC32CCCC0000000000000000000000000000000000B0406BF0B77BCF27FFCF30CFA867CFF0
-    A0400000000000000000000000000000C400000000008400000000000000000000000000000000000000000000000000
-    3600000E0600000018003E1826181A000C02021CEC0000000000000000000000FF007E7E007EFF000000000000000000
-    00000000000000000000000000000000400018C0E080F060906060000000000000000000000000000000000000000000
-    0001018786B730B60030000000000000000000000000000000000000000000001800401B994340838000000000000000
-    00000000000000000000000000000000800040002D000005050000000000000000000000000000000000000000000000
-    F000F8F0708080000000000000000000000000000000000000000000000000003000FF30FFFFFFFF00FF03FC32CCCC00
-    000000000000000000000000000000008B70F7FB8F67FFCF30CFE8E70FF0000000000000000000000000000000000000
-    84000000000004000000000000000000000000000000000000000000000000000700700F06010D001F0C130C0E01C13E
-    0E000000000000000000000000000000FF007E7E007EFF00000000000000000000000000000000000000000000000000
-    6080F060906060004218180000000000000000000000000000000000000000000006061711B7A0B100A0000000000000
-    00000000000000000000000000000000C00010C0C810100B090300030000000000000000000000000000000000000000
-    0100040101048C006000000000000000000000000000000000000000000000001000381038103810341874387638713E
-    713EF27CF27C713E713EF27CF27C723C000000000000000000000000000000000000000080000080408080C0C0804080
-    2D16563077392C775D26A740A6400D468D068600000000000000000000000000000000000000000000000000A040A040
-    00402000200020000000000000000000900000000000000080009000000000009000D060D060D060D060D060D0609000
-    6000D060D060608040E040E040E000E000E000400040400040004000400000004F3E4F3E8E7C8E7C4F3E4F3E8E7C8E7C
-    6E1C2E1C2C181C081C081C08080000000000000000000000000000000000000000000000000000000000000000000000
-    200020000040A040A040408080C0C08040808000000000000000000000000000800080008C00164CB64CAC405C20772C
-    267D5D330D21360D271E0000000000009000B060B060B060B060B060B060900000000000900010000000000000009000
-    200020002000200000200020007000702070207020706010B060B06060000000FC00FEFC0CF0F0000000000000000000
-    000000000000000000000000000000008000E080FFE0FFFFFFFF00FF00FF1FE060808000000000000000000000000000
-    C4000000000084000000000000000000000000000000000000000000000000006C001FEC6F1F170D9904FF996699B50C
-    DA3D34CBD30C0C000000000000000000FE007C7C007CFE00000000000000000000000000000000000000000000000000
-    03000000000000000100830182010100000000010E00000000000000000000000E007F0EFF7F403F310E0E0000000000
-    000000000000000000000000000000008000FE80FFFE06F8788080000000000000000000000000000000000000000000
-    C000F0C0FFF0FF7FFFFF00FF807F0FF030C0C000000000000000000000000000C4000000000084000000000000000000
-    00000000000000000000000000000000B6000F76370F0B06CC02FFCC33CCDA066D1E1AE5690606000000000000000000
-    FE007C7C007CFE0000000000000000000000000000000000000000000000000001000000000000008000C18041808000
-    00000000070000000000000000000000DE007E8EFE7E40BEF00E0E000000000000000000000000000000000000000000
-    01000001813716B78136000000000000000000000000000000000000000000000300500B830000000000000000000000
-    00000000000000000000000000000000F000FFF0FFFF00FF0FF0F0000000000000000000000000000000000000000000
-    C000F8C0FEF87FDE9F4FFF9F609F50CFA1DE46B838C0C0000000000000000000C4000000000084000000000000000000
-    000000000000000000000000000000003600010E0601010019003F1926191B000D03031CED0000000000000000000000
-    FE007C7C007CFE00000000000000000000000000000000000000000000000000E000F0E0F8F008F010E0E00000000000
-    000000000000000000000000000000000C00010C0F282FE7CCE303C00000000000000000000000000000000000000000
-    00C0C0E020EC0C2C000C0000000000000000000000000000000000000000000000030803100BA81010A0A00000000000
-    0000000000000000000000000000000050008D0004010500000000000000000000000000000000000000000000000000
-    F000FFF0FFFF00FF0FF0F0000000000000000000000000000000000000000000C000F8C03EF8FFDE1FCFFF9F609FD0CF
-    21DEC63838C0C00000000000000000008400000000000400000000000000000000000000000000000000000000000000
-    0F00E11E0D031B003F1926191D03827D1C000100000000000000000000000000FE007C7C007CFE000000000000000000
-    00000000000000000000000000000000E000F0E0F8F008F010E0E3008000000000000000000000000000000000000000
-    08C0C7E82FE7042B0B04040101000000000000000000000000000000000000000004042C28ECC0E800C0000000000000
-    000000000000000000000000000000003800803A38838003000100000000000000000000000000000000000000000000
-    810054010D0004000000000000000000000000000000000000000000000000004000E040E040D060D060D060D060C8F0
-    C8F0C8F0C8F0C8F0C4F8C4F8C2FCD26C1000100010001000100030103010703070307620F779EC775D26A740A6400D46
-    000000000000000000000000000000000000A04050A090E0E0804080A040A04090000000000000008000900000000000
-    9000D060D060D060D060D060900000008D0686000000000000000000000006000D061C0F1C0F1C0F0D060D160E04040A
-    004020002000200000000000000000000000800080008000000000000000000040E040E040E000E000E000E000400040
-    40004000400040000000000000000000B060B06070207020200000000000000000000000000000000000000000000000
-    2E107B16937EAE5956204B36433F231F231F130F130F130F130F130F0B060B065020A04070E0F0E0E040E0C0E0C0C080
-    C08080008000800080008000000000009000B060B060B060B060B0609000000000009000100000000000000090000000
-    160D160C271E271E271E160C0C00000000000000800080008C00164CB64CAC4000000000000000000000000000000000
-    0000000000000000100010000020502040004000400040000040004000E000E000E040E040E040E040A0E04000000000
-    E000F0E0E0000000000000000000000000000000000000000000000000000000E000FCE0FFFC936D00FF03FC1CE0E000
-    000000000000000000000000000000008000F080FC707FFCFF8F7F9FF4FB00FFE09F708F837C8C707080800000000000
-    800000000000000000000000000000000000000000000000000000000000000004000F04DF0306391B0706013B00FF3B
-    C43B3D03330F0CF3B30004030F000000E60000404000E600000000000000000000000000000000000000000000000000
-    01000000000000006300F7639463630000000000070000000000000000000000F800FC7838C0C0000000000000000000
-    00000000000000000000000000000000F800FFF8FFFF24DB00FF00FF07F8F80000000000000000000000000000000000
-    E000FCE0BF5CDFFFBF63DF27FDFE00FF78E7DCE320DFE31C1CE0E0000000000080000000000000000000000000000000
-    00000000000000000000000000000000010003017700010E06010100CE00FFCE31CECF000C03033CEC00010003000000
-    E60000404000E600000000000000000000000000000000000000000000000000B60018A0BD982598B800000000000100
-    00000000000000000000000000000000810000DB8B5B005B010000000000000000000000000000000000000000000000
-    0500200DC500000000000000000000000000000000000000000000000000000080000000000000000000000000000000
-    00000000000000000000000000000000E000FFE09F6F07F818E0E0000000000000000000000000000000000000000000
-    8000E080FFE0FF7FFFFFA4DB00FF00FF807F1FE060808000000000000000000080000000000000000000000000000000
-    0000000000000000000000000000000020007C20FF1C37CBDB3F370CDB04FFDF20DFEF1C9B7C649BBC23231C5C202000
-    E60000404000E60000000000000000000000000000000000000000000000000000500E50020BC00000C01900BF19A619
-    1900C10000073F02025A0050000000000002D0060A00000A0A1A5E38FE76F8F6EEF0C0A080000000D006000200000000
-    04000100000050000C5002DC05DE528F0D0302010100000001000400000000008000C000F00170073007000600000000
-    000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000
-    E000FFE02FDF07F818E0E00000000000000000000000000000000000000000008000E080FFE0FF7FFFFFC9B600FF00FF
-    807F1FE06080800000000000000000008400000000000400000000000000000000000000000000000000000000000000
-    20007C20BF9CFF2323DFDF3CA11CFF9D629DBD7C639C8403BCA3A39C5C2020000050035A3807010031007B314A313700
-    E01F07C8C21A00500000000000000000E70000424200E400000000000000000000000000000000000000000000000000
-    5006800200004820E278FCF8FEF4DAB484180802020000008002500600000000050000000000408013C00CD3035F441F
-    130C0C00000005000000000000000000000300079007F004F00060000000000000000000000000000000000000000000
-    08001C081C081C081A0C1A04311E311E3916703F703F7837703F703FF877F07F00000000000000000000000000000000
-    100010001000100010000810081024D83F1B3F193F19752F6B3D7F29F5486B112B110311210021002301030101000000
-    0000649864985AE46AF42AF4D52252A06890689080108810488048808800000080000000000000009000900000000000
-    9000B040900000000000000000000000300068B068B03040207020702070007000700070007000200020200020002000
-    000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000
-    000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000
-    936F413F433D211F211F231D211F211F130D110F110F0B040B060702070207023C183830383030203020302030203020
-    200020002000000000000000000000009000D02090000000000090009000000000000000100000000000000000000000
-    0100000011001201120111080108160916094A05AB44542F562F5A2726192619800000008000C080C48084008400C088
-    D488D688AF12FE94D6BCAEF4FC98FC9800700070007000702070207020706010B068B068000000000000000000000000
-    8000800080008000008000800000000000000000000000000000000000000000
+    E0E0FEFE0000000003FF00E00000000000000000000000000000000000000000F80007000000FFFF00FF00000700F800
+    000000000000000000000000000000008080E0E07F7FFFFF8080008000FF007F00E00080000000000000000000000000
+    E00018004780E0C040801F1F001FC08020C0C7001800E0000000000000000000100030100C0C00000000C000CCCC00CC
+    000000000000100C20101000000000006F10110F0F013333333300330C33011FDF200000000000000000000000000000
+    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    0000000000000000000000000000000080004040FCFC00E02000C0000000000000000000000000000000000000000000
+    E0E0FEFE0000000003FF00E00000000000000000000000000000000000000000F80007000000FFFF00FF00000700F800
+    000000000000000000000000000000008080E0E07F7FFFFF8080008000FF007F00E00080000000000000000000000000
+    E00018004780E0C040801F1F001FC08020C0C7001800E000000000000000000010100C0C00000000C000CCCC00CC0000
+    00000000000C00100000000000000000010002006F10110F0F013333333300330C33011FDF2001000200010000000000
+    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    0000000000000000000000000000000000055D0508DD5800000000000000000000000000000000000000000000000000
+    C0002020FEFE00F01000E0000000000000000000000000000000000000000000E0E0FEFE0000000003FF00E000000000
+    00000000000000000000000000000000FC0003000000FFFF00FF00000300FC0000000000000000000000000000000000
+    8080E0E07F7FFFFF8080008000FF007F00E00080000000000000000000000000800070008C0023C0F0E0A0C08F8F008F
+    60C010E063008C00700080000000000010100C0C00000000C000CCCC00CC000000000000000C00100000000000000000
+    01000600611E0601191919190019041BE11E0C00000001000000000000000000FF00FFFF00FFFF000000000000000000
+    00000000000000000000000000000000FF00FFFF00FFFF00000000000000000000000000000000000000000000000000
+    1601031716A100000000000000000000000000000000000000000000000000004040404040404060C0E0406040604060
+    40604060406040604060406040604060040006046624622462246224E166E166E166E166E166E166E166E166E0E7E0E7
+    080C080C080C000020212273F97FB85FA241A241589F981E8000000000000000200020007E3776236223C04040000603
+    060300000000060306030603060306030000000002050500010000000000000000000000000004000400040004000400
+    80008000408040804080A040400000000000000000000000000000000000000080008000800080008000008080008000
+    00000000000000000000000000000000D060D060D060D060D060D060D060D060D060D060D06000000000000000000000
+    40E040E040E040E000E00040004000404000400040000000000000000000000087668766876646244624462466246020
+    2000000000000000000000000000000040C040C040C040C040C040C040C040C060E040C0404040404040000000000000
+    4000A040512355234937201C201C100C100C100C100C100C000000000000000040006040C080C080C080800080000000
+    000000000000000000000000000000000C180C1800000000000005000705070707070706070607060706070600000000
+    80000CBC8D7CA241A2418E7DCF7F22670242000008180818081808180818081880008000008080008000800080000000
+    00000000000000000000000000000000B060B060B060B060B060B060B060B060B060B060B060B060B060B060B060B060
+    40004000400000400040004000E040E040E040E040E00000000000000000000080000000000000000000000000000000
+    00000000000000000000000000000000E000FEE0FEFE0000000003FF1FE0E00000000000000000000000000000000000
+    FFFF00FF00000000000000000000000000000000000000000000000000000000C000F0C0FF70FF7FFFFF8080008000FF
+    807F8F7030C0C000000000000000000006006F06636119181F1F3707333300330007001F03189E616906060000000000
+    6700110908003232333300330C320018D9200000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    00000000000000000000000000000000FF00FFFF00FFFF00000000000000000000000000000000000000000000000000
+    E0E0FEFE0000000003FF00E00000000000000000000000000000000000000000F80007000000FFFF00FF00000700F800
+    00000000000000000000000000000000C0C070707F7FFFFF8080008000FF007F007000C0000000000000000000000000
+    800070008C006380200000001F1F001F00002000E3008C00700080000000000004006E06616118181F1F370733330033
+    0007001F00189C6168060400000000006700110908003232333300330C320018D9200000000000000000000000000000
+    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    0000000000000000000000000000000080004040FCFC00E02000C0000000000000000000000000000000000000000000
+    E0E0FEFE0000000003FF00E00000000000000000000000000000000000000000F80007000000FFFF00FF00000700F800
+    00000000000000000000000000000000C0C070707F7FFFFF8080008000FF007F007000C0000000000000000000000000
+    800070008C006380200000001F1F001F00002000E3008C0070008000000000006606616118181F1F3707333300330007
+    001F0018906160060000000000000000010002006700110908003232333300330C320018D92003000200010000000000
+    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    000000000000000000000000000000000005C51D18DDC018000000000000000000000000000000000000000000000000
+    C0002020FEFE00F01000E0000000000000000000000000000000000000000000E0E0FEFE0000000003FF00E000000000
+    00000000000000000000000000000000FC0003000000FFFF00FF00000300FC0000000000000000000000000000000000
+    C0C070707F7FFFFF8080008000FF007F007000C0000000000000000000000000C0003800C60031C0100000008F8F008F
+    00001000F100C6003800C000000000006606E16118181F1F3707333300330007001F0018906160060000000000000000
+    01000300601C0400191919190019041BE01C0C00010001000000000000000000FF00FFFF00FFFF000000000000000000
+    00000000000000000000000000000000FF00FFFF00FFFF00000000000000000000000000000000000000000000000000
+    1007271710A720000000000000000000000000000000000000000000000000004040404040404060C0E0406040604060
+    40604060406040604060406040604060040006046624622462246224E166E166E166E166E166E166E166E0E7E0E7E0E7
+    2000200060207E277E2FEE4FCC4C58181E1B662360200000060306030603060300000000000003040106010600060003
+    0003000000000000040004000400040080008000408040804080A040A040C00080004080408080000000000000000000
+    080C080C080C000000000040C84C981E82002241581F981E800000000000000080000000000080008000008080008000
+    00000000000000000000000000000000D060D060D060D060D060D060D060D060D060D060D060D0600000000000000000
+    40E040E040E040E000E000E0004000404000400040004000000000000000000087668766876646244624462466246020
+    2000000000000000000000000000000040C040C040C040C040C040C040C040C060E040C0404040404040000000000000
+    0C180FDB03C306668E7E8F7ECF3C07E707E707E7876687668766876600000000C080C080000040006040E040C080C080
+    C080800080000000000000000000000020004020402020006000A040A040402040204020200020000000000000000000
+    80000CBC8D7CA24120000C3C891900010000000008180818081808180818081880008000000000008000800080000000
+    00000000000000000000000000000000B060B060B060B060B060B060B060B060B060B060B060B060B060B060B060B060
+    40004000400040000040004000E000E040E040E040E040E00000000000000000E000FEE0FFFE7EF070E060C0C0000000
+    000000000000000000000000000000003000FB30FFFBFFFFFFFF00FF00FF03FC34C8C800000000000000000000000000
+    C000F3C07FB3FFBF7FBFFFFF00FFC0BF40BFCB3434C0C00000000000000000002100CD33231F3D03FF33FFFF00FFCC33
+    463F3DC2420101000000000000000000010000000000FF00FFFF00FFFF00000007000000000000000000000000000000
+    7F00FF7F807F7F00000000000000000000000000000000000000000000000000E000FEE0FFFE7EF070E060C0C0000000
+    000000000000000000000000000000003000FB30FFFBFFFFFFFF00FF00FF03FC34C8C800000000000000000000000000
+    C000F3C07FB3FFBF7FBFFFFF00FFC0BF40BFCB3434C0C00000000000000000002100CD33231F3D03FF33FFFF00FFCC33
+    463F3DC2420101000000000000000000010000000000FF00FFFF00FFFF00000007000000000000000000000000000000
+    7F00FF7F807F7F00000000000000000000000000000000000000000000000000E000FEE0FFFE7EF070E060C0C0000000
+    000000000000000000000000000000003000FB30FFFBFFFFFFFF00FF00FF03FC34C8C800000000000000000000000000
+    C000F3C07FB3FFBF7FBFFFFF00FFC0BF40BFCB3434C0C00000000000000000002100CD33231F3D03FF33FFFF00FFCC33
+    463F3DC2420101000000000000000000010000000000FF00FFFF00FFFF00000007000000000000000000000000000000
+    18C0FF80FF7F807F7F00000000000000000000000000000000000000000000000004041C985C00D88040000000000000
+    000000000000000000000000000000003600810606010100000000000000000000000000000000000000000000000000
+    E000FEE0FFFE7EF070E060C0C0000000000000000000000000000000000000003000FB30FFFBFFFFFFFF00FF00FF03FC
+    34C8C800000000000000000000000000C000F3C07FB3FFBF7FBFFFFF00FFC0BF40BFCB3434C0C0000000000000000000
+    01007B0104FB7F07FF33FFFF00FFC43F00FFF90002010100000000000000000007000000FF00FFFF00FFFF001C030000
+    000000000000000000000000000000007F80FF7F807F7F00001818000000000000000000000000000000000000000000
+    0018185C845C00C480000000000000000000000000000000000000000000000080002100160101060600000000000000
+    0000000000000000000000000000000008001C081C081C081E0C3F1E3F1F381F793E793E381F783FF87FF87F783F783F
+    000040004000000000004000204040004000204020404080408020C0408020C07C3F7C3F3C1F3C1F7C3F7C3FFD46D57F
+    FC7F2C7F5D265D261C6FBC4F4D064D060000000000000000000020C0D02050A050A0A0C0C080408040804080A0400040
+    9A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C0C1080008000800000000000000000000000
+    0000000000000000000000000000000040E040E040E000E000E000400040400040004000400000000000000000000000
+    8E7C4F3E4F3E8E7CFE7C7E3C3C181C081C081C0808000000000000000000000000000000000000000000000000000000
+    000000000000000000000000000000003B16533FA35FAA5FBB46433F433F231F433F231F231F433F433F231F231F433F
+    A04040E0F0E0B0E0F020E0C0E0C0C080C080E0C0E0C0C080C080E0C0E0C0C080200020002000D0208060A04000000000
+    00000000000000000000000000000000160C160C160C160C160C160C160C160C560C560C560C164CB64C463E463E562C
+    200020002000200000200020007000702070207020706010B060B060B060B060E000FEE0FFFE7EF070E0E00000000000
+    00000000000000000000000000000000F800FFF8FFFFFFFF00FF00FF07F8F80000000000000000000000000000000000
+    E000F8E07FB8FFDF7FBFFFFF00FFC0BF20DFC73818E0E000000000000000000003002703CC33231F3D03FF33FFFF00FF
+    CC33463F3DC243000403030000000000010000000000FF00FFFF00FFFF00000007000000000000000000000000000000
+    C000E0C0FFE0FFFF00FF1FE020C0C0000000000000000000000000000000000003000F037F0FFF7F601F100F0C030300
+    00000000000000000000000000000000E000FEE0FFFE7EF070E0E0000000000000000000000000000000000000000000
+    F800FFF8FFFFFFFF00FF00FF07F8F80000000000000000000000000000000000E000F8E07FB8FFDF7FBFFFFF00FFC0BF
+    20DFC73818E0E000000000000000000003002703CC33231F3D03FF33FFFF00FFCC33463F3DC243000403030000000000
+    010000000000FF00FFFF00FFFF00000007000000000000000000000000000000C000E0C0FFE0FFFF00FF1FE020C0C000
+    0000000000000000000000000000000003000F037F0FFF7F601F100F0C03030000000000000000000000000000000000
+    8000000000000000000000000000000000000000000000000000000000000000F000FFF0FFFF3FF838F0F00000000000
+    00000000000000000000000000000000FC00FFFCFFFFFFFF00FF00FF03FCFC0000000000000000000000000000000000
+    8000F0807CF0BFDCFFEFBFDFFFFF00FF60DF10EFE31C8C70708080000000000001001301E619110F1E01FF19FFFF00FF
+    E619231F9E6121000201010000000000FF00FFFF00FFFF00000003000000000000000000000000000000000000000000
+    E000F0E0FFF0FFFF00FF0FF010E0E0000000000000000000000000000000000042001EC2FE8EFE7E601E100E0C020200
+    000000000000000000000000000000000001810706B79036003000000000000000000000000000000000000000000000
+    080013084803830000000000000000000000000000000000000000000000000080000000000000000000000000000000
+    00000000000000000000000000000000F000FFF0FFFF3FF838F0F0000000000000000000000000000000000000000000
+    FC00FFFCFFFFFFFF00FF00FF03FCFC00000000000000000000000000000000008000F080FC703FDCFFEFBFDFFFFF00FF
+    60DF10EF631C8C707080800000000000010003013D00827D3F03FF19FFFF00FFE21F00FF7C0001000201010000000000
+    03000000FF00FFFF00FFFF000E01000000000000000000000000000000000000E000F0E0FFF0FFFF00FF0FF010E0E000
+    0000000000000000000000000000000002000E027E8EFE7E609E104E4C121A0000000000000000000000000000000000
+    00060617913700B1802000000000000000000000000000000000000000000000C0001800030808030300000000000000
+    0000000000000000000000000000000010003810381038103C187E3C7E3C723C723C723C723CF17EF17EF17EF17EF17E
+    F17EF17EF17EF0FFF0FFF2BDF55A55FEF1FEB2FF779A759A71BEF13E3619341920002000602060206020C060C0606000
+    2000002040202000200026030603060380008000408040804080A040A040400000000000000080000000000000000000
+    0200020002001A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C1A0C391E783F783F01000100010000000000000000000000
+    00000000000000000000000001000100F17EF17E723C723C341838543810102810381038103800380038003800100010
+    80008000800080000000000000000000000000000000000000000000000000008F7E8F7E8F7E8F7E4E3C4E3C4E3C4E3C
+    7E3C7E3C3C181C081C081C08080000002D13110F110F150B5D0BA95FB14F552F552B4937211F211F110F110F110F110F
+    04000704060506010601050707070207070207050707070707060706070607068000408000808000C00060C060C0C080
+    C080C0808000800000000000000000008000800000000000000000000000000000000000000000000000000000000000
+    8F7E4E3C2C182C182C182C182C182C182C182C182C182C18AC18AC18AC182C980008001C001C001C081C081C081C0814
+    1C081C2A2C184E3C4E3C8F7E8F7E8F7E8000800080008000008000000000000000000000000000000000000000000000
+    F000FEF0FF3E7EB078F0F0000000000000000000000000000000000000000000F000FFF0FFFF3FFF3FC012ED00FF00FF
+    0FF0F000000000000000000000000000E000F8E01FF8E79FE01FF8BF8FF044BB40BFE01FE09F07F818E0E00000000000
+    BF188F77201F1B071C03FF00FF19DFFF20DFE619FF001807370FC03F38C7E71801000000000000000000FF00FF0018FF
+    E718FF00FF00000000000000000106007F00DF20F37F8C73FF007F000000000000000000000000000000000000000000
+    F000FEF0FF3E7EB078F0F0000000000000000000000000000000000000000000F000FFF0FFFF3FFF3FC012ED00FF00FF
+    0FF0F000000000000000000000000000E000F8E01FF8E79FE01FF8BF8FF044BB40BFE01FE09F07F818E0E00000000000
+    BF188F77201F1B071C03FF00FF19DFFF20DFE619FF001807370FC03F38C7E71801000000000000000000FF00FF0018FF
+    E718FF00FF00000000000000000106007F00DF20F37F8C73FF007F000000000000000000000000000000000000000000
+    F000FEF0FF3E7EB078F0F0000000000000000000000000000000000000000000F000FFF0FFFF3FFF3FC012ED00FF00FF
+    0FF0F000000000000000000000000000E000F8E01FF8E79FE01FF8BF8FF044BB40BFE01FE09F07F818E0E00000000000
+    BF188F77A09F9B871C03FF00FF19DFFF20DFE619FF001807B78FC03FFF00000001000000404056561616FF00FF0018FF
+    E718FF00FF0016165656404006010000002A006BA00118A0FF80DF20F37F8C73FF007F0000000001006B002A00000000
+    80002D0000000000800147812BC707EFAA6F4628280000002D00800000000000000A100B300BF001E000C00000000000
+    00000000000000000000000000000000F000FEF0FF3EBE7078F0F0000000000000000000000000000000000000000000
+    F000FFF0FFFF3FFF3FC024DB00FF00FF0FF0F000000000000000000000000000E000F8E01FF8E79FE01FF8BFCFF009F6
+    40BFE01FE09F07F818E0E000000000003F181F07788706FFFB07FD02FF199DFF629DE619FD02FB070CFFF8073F000000
+    161157564040FF00FF0031FFCE31FF00FF00414056551D0200000000000000000060002A000B80017F80DF20F67F8976
+    FF00FF0020191803002A0060000000000500A800000006000A07670F8B6F27E908E1608080000000A800050000000000
+    7000F008F00A800B00030001000000000000000000000000000000000000000008001C081C081E083F1E3F1E3F123916
+    78377C3378377837FC73F877E07FE07F00000000000000000000000000001000100010001000081008100810081008F0
+    190E190E190E331E321F6E336E316F3BD77BD779CF71DFA39FE3A6410741C701000008F0887004F804F832CCF20C32DC
+    29DE699E699E32CD3AC5EB04658265828601060106010701070106010601060107010701060106010701050307010300
+    E002E100E10060806080E000E000E00060806080E000E000608060806080C00040E040E040E000E000E000E000E00040
+    004040004000400040000000000000000000000000000000000000000000000000000000000000000000000000000000
+    8F73473B473B4F33473B271A3F123F1E3F1E1E040E040E04040000000000000018101000100010001000000000000000
+    000000000000000000000000000000005CA34CB396799679947B4C3B4F304C33201F201F110E100F100F100F100F100F
+    F9C7FBC5F38EEB9EEBDEF6DC768C76CC4CF8CC7898709870987038F038F0F87006010700070006010601070007000700
+    06010601870087000740A641A641D720E08060806080E080E080608060806080E080E080608060806180E380E0826582
+    00380038003800381038103810387800DC30D43800000000000000000000000080008000800080000080008000000000
+    00000000000000000000000000000000
     """
 
 const HELD_META_HEX: str = """
@@ -2454,38 +3738,506 @@ const HELD_LISTS_HEX: str = """
     FDE80003FEFE0204FE06040415FF000305F9020305000403F8FE0004F5F80203F5000403
     """
 const STROKE_META_HEX: str = """
-    00000603C0000704A00107048002070460030403E00304036004060320050704000608040007080400080603C0080603
-    80090703600A0A04A00B0A04E00C0A04200E0703000F0703E00F0703C0100A0400120A0440130A048014070360150703
-    401607032017090440180A0480190A04C01A0603801B0603401C0703201D0904401E0A04801F0A04C0200703A0210703
-    802207036023090480240A04C0250A040027080300280803
+    00000602C0000602800108028002080280030402000404028004060240050602000608020007080200080602C0080602
+    80090802800A0802800B0A02C00C0A02000E0902200F0902401008024011080240120A0280130A02C0140902E0150902
+    00170602C01706028018080280190802801A0702601B0702401C0702201D0702001E0A02401F0A028020080280210802
+    802206024023060200240802002508020026080200270802
     """
 const STROKE_LISTS_HEX: str = """
-    F1140004F10C0204F3090403F2040604F2FC0804F3FA0A03F0260004F01E0204F21B0403F1160604F10E0804F10A0A03
-    F2020C03020800040200020404FD040303F8060403F0080403E80A0304E00C03020800040200020404FD040303F80604
-    03F0080403E80A0304E00C03D0FE0004E0FF0203E2FF0404F0FF060306FD000403FF0203F6FE0404EDFF0603F1140004
-    EF0C0204F3090403F0040604F2FC0804F3FA0A03F0260004EE1E0204F21B0403EF160604F10E0804F1090A03F2010C03
-    020800040000020404FD040301F8060403F0080403EE0A0303E50C0304DD0E03020800040000020404FD040301F80604
-    03F0080403EE0A0303E50C0304DD0E03CFFC0004DB040204DFFD0404DF040604E0FF0803F0FF0A0306FB000406030204
-    0503040403FF0603F6FC0804ECFF0A03F3150003F1110204F30E0403EE090604EE050803F2010A04F2F90C04F0260003
-    F0230204F0200403ED1B0604ED170803F1130A04F00F0C03F10B0E04F1071003F2FE1203020900030205020402020403
-    FFFD0604FFF9080303F50A0403ED0C0403E90E0303E2100304D91203020900030205020402020403FFFD060401F90803
-    03F50A0403ED0C0403E90E0303E2100304D91203CF000003D4FB0204D5030404DFFB0603DF030803E6FF0A04F1FF0C03
-    0AFF00030402020403FA040400030603FFFB0803F3FE0A04EAFF0C03F3150003F0110204F30E0403EE090604EE050803
-    F0010A04F2F90C04F0250003EF230204EF1D0403ED1B0604ED170803EF130A04F00E0C03F10B0E04F1051003F2FD1203
-    020600030105020400FE0403FFFD0604FFF9080301F50A0403ED0C0403E60E0303DF100304D612030206000301050204
-    01FE0403FFFD060401F8080300F50A0403ED0C0403E60E0303DF100304D61203CF000003D4FB0204D5030404DFFB0603
-    DF030803E6FF0A04F1FF0C0309FF000301FA02040102040400030603FFFB0803F3FE0A04E9FF0C03F2190003F0110203
-    EF090403F2060604EE010803F2FC0A04F2F90C03F12B0003EF230203EE1B0403F1180604ED130803F10E0A04F00B0C03
-    F1040E03F1FB1003030C00030104020300FC040303FA0604FFF5080303F00A0401ED0C0303E40E0302DC100303D41203
-    030C00030104020301FC040303FA060400F4080303F00A0403ED0C0302E40E0302DC100302D41203CEFD0003D4030203
-    DEFB0403DE030603DFFF0804EEFF0A0308FC000308030203FD030403FBFB0603F6FE0804E8FE0A03F2140003EF0C0203
-    F2050404EE040603F2FC0804EEFC0A03F1F40C03F0250003EE1D0203F1170404ED150603F10E0804ED0D0A03F0060C03
-    F0FD0E03F1F5100302040003FFFC020303F90404FFF4060303F0080402EC0A0301E40C0303DD0E0302D4100303CC1203
-    02040003FFFC020303F9040400F4060303F0080402EC0A0302E40C0303DD0E0302D4100304CC1203D0FF0003D7FB0203
-    D7030403E0FF0604E7FB0803E7030A03F7FF0C0310FE000300FA020300020403F6FE0604F0FB0803F0020A03E2FF0C03
-    F2190003F0110203ED090403F2060604EC010803F2FC0A04EEF90C03F1290003EF210203EC190403F1180604EB110803
-    F10E0A04F0090C03F1010E03F1F910030410000302080203FF00040303FA0604FDF8080303F00A04FEF00C03FEE90E03
-    FEE0100302D812030410000302080203FF00040303F90604FDF80803FFF00A0303EF0C04FEE90E03FFE0100302D81203
-    CEFC0003CF010203DEF90403DE010603E4FF0804EEFE0A03EE010C03FE000E031600000306FA020306000403F6FE0604
-    F6F80803F6000A03ECFE0C03E6000E03
+    F7150004F60D0204F6050404F6FD0604F7F50804F7ED0A04F6250004F51D0204F5150404F50D0604F6050804F6FD0A04
+    05110004040902040401040404F9060405F1080405E90A0405E70C0306DF0E0305110004040902040401040404F90604
+    05F1080405E90A0405E70C0305DF0E03C9FE0004D9FE0204E9FF0404F7FF06030FFD0004FFFD0204EFFE0404E8FF0603
+    F7150004F60D0204F3050404F6FD0604F7F50804F7ED0A04F6250004F51D0204F2150404F50D0604F6050804F6FD0A04
+    05110004040902040101040404F9060405F1080405E90A0405E60C0306DE0E0305110004040902040101040404F90604
+    05F1080405E90A0405E60C0305DE0E03C9FD0004D0030204D9FB0404D9030604E9FF0804F7FF0A030FFD00040F020204
+    06020404FFFA0604EFFE0804E7FF0A03FA180004F5100204F3080404F5060603F2020804F4FE0A03F7F80C04F7F00E04
+    F5200004F41E0203F3180404F2160603F1120804F30E0A03F6080C04F6000E0404120003040C0204030A040302040604
+    0102080301FE0A0400FA0C0305F40E0405EC100405E3120304110003040C020403090403020406040001080301FE0A04
+    01F90C0305F40E0405EC100405E11203C9FF0003CCFD0204D9FC0403DAFA0604DAFD0804DA050A04DF040C03EAFF0E04
+    F5FF100312FC000411FF020306F904040604060404FC080401FC0A0301040C03F2FE0E04E7FF1003FA180004F5100204
+    F80E0403F3080604F2000804F4FE0A03F7F80C04F7F00E04F5200004F41E0203F3180404F1160603F1100804F30E0A03
+    F6080C04F6000E0404120003040C0204030A0403020406040002080301FC0A0400FA0C0305F40E0405EC100405E31203
+    04110003040C020403090403020406040001080301FC0A0401F90C0305F40E0405EC100405E11203C9FF0003CCFD0204
+    D9FA0404D9FD0604D9050804D9FC0A03DF040C03E9FF0E04F5FF100312FC000411FF020304FC04040304060402F90804
+    01FC0A0301040C03F2FE0E04E6FF1003F6150003F40D0203F3050403F3FD0603F4F50803F7ED0A03F5250003F31D0203
+    F2150403F20D0603F3050803F6FD0A0304110003020902030101040301F9060302F1080304E90A0305E20C0305D90E03
+    04110003020902030101040301F9060303F1080305E90A0304E20C0305D90E03C8FC0003CD030203D8FB0403D8030603
+    E8FC0803E8040A03F8FF0C0314FC00031402020304FA040304020603FE020803F4FB0A03E4FE0C03F6150003F50D0203
+    F3050403F2FD0603F4F50803F5ED0A03F5E50C03F5250003F41D0203F2150403F10D0603F3050803F4FD0A03F4F50C03
+    0618000304100203030804030000060300F8080305F00A0303E80C0303E10E0305D8100304D012030618000304100203
+    030804030000060300F8080303F00A0303E80C0303E10E0304D8100305D01203C8FD0003D8FD0203DBFA0403DB050603
+    E8FC0803E8FD0A03F8FD0C0308000E0310FC000300F9020300FC040300040603FE040803F0FC0A03E0FC0C03DB000E03
+    F6150003F40D0203F2050403F1FD0603F1F50803F6ED0A03F5250003F31D0203F1150403F00D0603F0050803F5FD0A03
+    041100030209020300010403FFF90603FFF1080300E90A0300E10C0304D90E03041100030209020300010403FFF90603
+    01F1080300E90A0300E10C0304D90E03C8FC0003C9010203D8F90403D8010603E8F90803E8010A03F8FF0C03F8010E03
+    12FB00031200020302F8040302000603F2F80803F2000A03E8FD0C03E2000E03
+    """
+
+const BG_SPEAR_LO_HEX: str = """
+    000000000000000000000100C03F010000000000000000000000C33C7FFBC43B00000000000000002000FF00FFFF00FF
+    00000000000000000000FF00FFFF00FF00000000000000000C00FF0CFFFF00FF0000000000000000FF00FFFFFFFF00FF
+    0000000000000000F800FFF8FFFF07FF00000000000000000000E000F0E0E00000000000000000000000000000000000
+    03000000000000000000000000000000FF000000000000000000000000000000FF000000000000000000000000000000
+    F30C0C0000000000000000000000000000FFFF0000000000000000000000000007F8F800000000000000000000000000
+    00000000000000000000000000000000000000000000000000000000700F000000000000000000000000700F1FFE710E
+    00000000000000000800FF00FFFF00FF00000000000000000000FF00FFFF00FF00000000000000000300FF03FFFF00FF
+    00000000000000003F00FF3FFFFF00FF0000000000000000FE00FFFEFFFF01FF00000000000000000000F800FCF8F8C0
+    0000000000000000000000000000000000000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000FC030300000000000000000000000000C03F3F00000000000000000000000000
+    01FEFE00000000000000000000000000C00000000000000000000000000000000000000000000000000000001C030000
+    000000000000000000001C0307FF1C03000000000000000002003FC0FFBF40BF00000000000000000000FF00FFFF00FF
+    00000000000000000000FF00FFFF00FF0000000000000000CF00FFCFFFFF00FF0000000000000000FF00FFFFFFFF00FF
+    00000000000000008000FE80FFFE7EF00000000000000000000000000000000000000000000000000000000000000000
+    3F000000000000000000000000000000FF000000000000000000000000000000FF000000000000000000000000000000
+    30CFCF0000000000000000000000000000FFFF0000000000000000000000000070808000000000000000000000000000
+    0000000000000000000000000700000000000000000000000000070001FF0700000000000000000000000FF0FFEF10EF
+    00000000000000008000FF00FFFF00FF00000000000000000000FF00FFFF00FF00000000000000003300FF33FFFF00FF
+    0000000000000000FF00FFFFFFFF00FF0000000000000000E000FFE0FFFF1FFC00000000000000000000000000000000
+    000000000000000000000000000000000F000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000CC33330000000000000000000000000000FFFF00000000000000000000000000
+    1CE0E000000000000000000000000000000000000000000000000F00F00F0F000000000000000000000001FE07FD02FD
+    00000000000000007F00FF00FFFF00FF0000000000000000C030FF00FFFF00FF00000000000000000600FF06FFFF00FF
+    00000000000000007F00FF7FFFFF00FF0000000000000000FC00FFFCFFFF03FF00000000000000000000F000F8F0F080
+    0000000000000000000000000000000001000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000F9060600000000000000000000000000807F7F00000000000000000000000000
+    03FCFC00000000000000000000000000800000000000000000000000000000000000000000000000000003007C030300
+    00000000000000000000C03F01FFC03F00000000000000001F007F80FF7F807F0000000000000000F00CFF00FFFF00FF
+    00000000000000000100FF01FFFF00FF00000000000000009F00FF9FFFFF00FF0000000000000000FF00FFFFFFFF00FF
+    00000000000000000000FC00FEFCFCE00000000000000000000000000000000000000000000000000000000000000000
+    7F000000000000000000000000000000FF000000000000000000000000000000FE010100000000000000000000000000
+    609F9F0000000000000000000000000000FFFF00000000000000000000000000E0000000000000000000000000000000
+    0000000000000000000000001F00000000000000000000000000F00F00FFF00F000000000000000007001FE07FDF20DF
+    0000000000000000FC03FF00FFFF00FF00000000000000000000FF00FFFF00FF00000000000000006700FF67FFFF00FF
+    0000000000000000FF00FFFFFFFF00FF0000000000000000C000FFC0FFFF3FF800000000000000000000000000000000
+    000000000000000000000000000000001F000000000000000000000000000000FF000000000000000000000000000000
+    FF0000000000000000000000000000009867670000000000000000000000000000FFFF00000000000000000000000000
+    38C0C00000000000000000000000000000000000000000000000000007000000000000000000000000003C03C03F3C03
+    0000000000000000010007F81FF708F70000000000000000FF00FF00FFFF00FF000000000000000000C0FF00FFFF00FF
+    00000000000000001900FF19FFFF00FF0000000000000000FF00FFFFFFFF00FF0000000000000000F000FFF0FFFF0FFE
+    000000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000
+    FF000000000000000000000000000000FF000000000000000000000000000000E6191900000000000000000000000000
+    00FFFF000000000000000000000000000EF0F00000000000000000000000000000000000000000000000FF00FFFF00FF
+    00000000000000000000FF00FFFF00FF00000000000000000600FF06FFFF00FF00000000000000007F00FF7FFFFF00FF
+    0000000000000000FE00FFFCFFFF03FF00000000000000000000F00FFEF7F08F000000000000000000003FC000FF3FC0
+    0000000000000000000000007C800000FF000000000000000000000000000000FF000000000000000000000000000000
+    F9060600000000000000000000000000807F7F0000000000000000000000000003FCFC00000000000000000000000000
+    800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    000000000000000000007F00FF7F807F00000000000000000000FF00FFFF00FF00000000000000000100FF01FFFF00FF
+    00000000000000009F00FF9FFFFF00FF0000000000000000FF00FFFFFFFF00FF00000000000000008000FC03FFFDFCE3
+    000000000000000000000FF080FF0FF000000000000000000000C0001FE0C0007F000000000000000000000000000000
+    FF000000000000000000000000000000FE010100000000000000000000000000609F9F00000000000000000000000000
+    00FFFF00000000000000000000000000E000000000000000000000000000000000000000000000000000000000000000
+    00000000000000000000000000000000000000000000000000001F003F1F201F00000000000000000000FF00FFFF00FF
+    00000000000000000000FF00FFFF00FF00000000000000006700FF67FFFF00FF0000000000000000FF00FFFFFFFF00FF
+    0000000000000000E000FFC0FFFF3FF80000000000000000000003FCE07F03FC00000000000000000000F00007F8F000
+    1F000000000000000000000000000000FF000000000000000000000000000000FF000000000000000000000000000000
+    9867670000000000000000000000000000FFFF0000000000000000000000000038C0C000000000000000000000000000
+    00000000000000000000000000000000000000000000000000000000000000000000000000000000000007000F070807
+    00000000000000000000FF00FFFF00FF00000000000000000000FF00FFFF00FF00000000000000001900FF19FFFF00FF
+    0000000000000000FF00FFFFFFFF00FF0000000000000000F800FFF0FFFF0FFE00000000000000000000C03FF8DFC03F
+    00000000000000000000FC0001FEFC0007000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000E619190000000000000000000000000000FFFF00000000000000000000000000
+    0EF0F0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    000000000000000000000100C03F010000000000000000000000C33C7FFBC43B00000000000000002000FF00FFFF00FF
+    00000000000000000000FF00FFFF00FF00000300070303000D00FF0CFFFF00FF00000000C000F8C0FFF8FFFFFFFF00FF
+    0000000000000000F800FFF8FFFF07FF00000000000000000000E000F0E0E00000000000000000000000000000000000
+    03000000000000000000000000000000FF000000000000000000000000000000FF000000000000000000000000000000
+    F30C0D0003000403030000000000000000FF07F838C0C000000000000000000007F8F800000000000000000000000000
+    00000000000000000000000000000000000000000000000000000000700F000000000000000000000000700F1FFE710E
+    00000000000000000800FF00FFFF00FF00000000000000000000FF00FFFF00FF00000000010000000300FF03FFFF00FF
+    0000C000F0C0FE307F3EFF3FFFFF00FF0000000000000000FE00FFFEFFFF01FF00000000000000000000F800FCF8F8C0
+    0000000000000000000000000000000000000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000FC030300000001000000000000000000C03F413ECE3030C0C000000000000000
+    01FEFE00000000000000000000000000C00000000000000000000000000000000000000000000000000000001C030000
+    000000000000000000001C0307FF1C03000000000000000002003FC0FFBF40BF00000000000000000000FF00FFFF00FF
+    00000000000000000000FF00FFFF00FF000030007C303F0CDF0FFFCFFFFF00FF0000000000008000FF80FFFFFFFF00FF
+    00000000000000008000FE80FFFE7EF00000000000000000000000000000000000000000000000000000000000000000
+    3F000000000000000000000000000000FF000000000000000000000000000000FF000000000000000000000000000000
+    30CFD00F330C4C30300000000000000000FF7F8080000000000000000000000070808000000000000000000000000000
+    0000000000000000000000000700000000000000000000000000070001FF0700000000000000000000000FF0FFEF10EF
+    00000000000000008000FF00FFFF00FF00000000000000000000FF00FFFF00FF00000C001F0C0F033703FF33FFFF00FF
+    000000000000E000FFE0FFFFFFFF00FF0000000000000000E000FFE0FFFF1FFC00000000000000000000000000000000
+    000000000000000000000000000000000F000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000CC3334030C03130C0C0000000000000000FF1FE0E00000000000000000000000
+    1CE0E000000000000000000000000000000000000000000000000F00F00F0F000000000000000000000001FE07FD02FD
+    00000000000000007F00FF00FFFF00FF0000000000000000C030FF00FFFF00FF00000100030101000600FF06FFFF00FF
+    00008000E080FC60FF7CFF7FFFFF00FF0000000000000000FC00FFFCFFFF03FF00000000000000000000F000F8F0F080
+    0000000000000000000000000000000001000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000F9060600010002010100000000000000807F837C9C6060808000000000000000
+    03FCFC00000000000000000000000000800000000000000000000000000000000000000000000000000003007C030300
+    00000000000000000000C03F01FFC03F00000000000000001F007F80FF7F807F0000000000000000F00CFF00FFFF00FF
+    00000000000000000100FF01FFFF00FF00006000F8607F18BF1FFF9FFFFF00FF0000000000000000FF00FFFFFFFF00FF
+    00000000000000000000FC00FEFCFCE00000000000000000000000000000000000000000000000000000000000000000
+    7F000000000000000000000000000000FF000000000000000000000000000000FE010100000000000000000000000000
+    609FA01F67189860600000000000000000FFFF00000000000000000000000000E0000000000000000000000000000000
+    0000000000000000000000001F00000000000000000000000000F00F00FFF00F000000000000000007001FE07FDF20DF
+    0000000000000000FC03FF00FFFF00FF00000000000000000000FF00FFFF00FF000018003E181F066F07FF67FFFF00FF
+    000000000000C000FFC0FFFFFFFF00FF0000000000000000C000FFC0FFFF3FF800000000000000000000000000000000
+    000000000000000000000000000000001F000000000000000000000000000000FF000000000000000000000000000000
+    FF0000000000000000000000000000009867680719062618180000000000000000FF3FC0C00000000000000000000000
+    38C0C00000000000000000000000000000000000000000000000000007000000000000000000000000003C03C03F3C03
+    0000000000000000010007F81FF708F70000000000000000FF00FF00FFFF00FF000000000000000000C0FF00FFFF00FF
+    000006000F0607011B01FF19FFFF00FF000000008000F080FFF0FFFFFFFF00FF0000000000000000F000FFF0FFFF0FFE
+    000000000000000000000000000000000000000000000000000000000000000007000000000000000000000000000000
+    FF000000000000000000000000000000FF000000000000000000000000000000E6191A01060109060600000000000000
+    00FF0FF07080800000000000000000000EF0F00000000000000000000000000000000000000000000000FF00FFFF00FF
+    00000000000000000000FF00FFFF00FF00000100030101000600FF06FFFF00FF00008000E080FC60FF7CFF7FFFFF00FF
+    0000000000000000FE00FFFCFFFF03FF00000000000000000000F00FFEF7F08F000000000000000000003FC000FF3FC0
+    0000000000000000000000007C800000FF000000000000000000000000000000FF000000000000000000000000000000
+    F9060600010002010100000000000000807F837C9C606080800000000000000003FCFC00000000000000000000000000
+    800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    000000000000000000007F00FF7F807F00000000000000000000FF00FFFF00FF00000000000000000100FF01FFFF00FF
+    00006000F8607F18BF1FFF9FFFFF00FF0000000000000000FF00FFFFFFFF00FF00000000000000008000FC03FFFDFCE3
+    000000000000000000000FF080FF0FF000000000000000000000C0001FE0C0007F000000000000000000000000000000
+    FF000000000000000000000000000000FE010100000000000000000000000000609FA01F671898606000000000000000
+    00FFFF00000000000000000000000000E000000000000000000000000000000000000000000000000000000000000000
+    00000000000000000000000000000000000000000000000000001F003F1F201F00000000000000000000FF00FFFF00FF
+    00000000000000000000FF00FFFF00FF000018003E181F066F07FF67FFFF00FF000000000000C000FFC0FFFFFFFF00FF
+    0000000000000000E000FFC0FFFF3FF80000000000000000000003FCE07F03FC00000000000000000000F00007F8F000
+    1F000000000000000000000000000000FF000000000000000000000000000000FF000000000000000000000000000000
+    9867680719062618180000000000000000FF3FC0C0000000000000000000000038C0C000000000000000000000000000
+    00000000000000000000000000000000000000000000000000000000000000000000000000000000000007000F070807
+    00000000000000000000FF00FFFF00FF00000000000000000000FF00FFFF00FF000006000F0607011B01FF19FFFF00FF
+    000000008000F080FFF0FFFFFFFF00FF0000000000000000F800FFF0FFFF0FFE00000000000000000000C03FF8DFC03F
+    00000000000000000000FC0001FEFC0007000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000E6191A0106010906060000000000000000FF0FF0708080000000000000000000
+    0EF0F0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    000000000000000000000E01C03F0E010000000000000000030000FF7FFF00FF0000000000000000E000FF00FFFF00FF
+    00000000010000000000FF00FFFF00FF04000F04BF43453E3F07FDCEFFFF00FF00008000E080FFE0FF7FFFFFFFFF00FF
+    000000000000E000FEE0FFFFFFFF00FF000000000000000000000000F0F0008000000000000000000000000000000000
+    03000000000000000000000000000000FF000000000000000000000000000000FF000000030000000000000000000000
+    33CE047F7F8004030B0404000000000000FF807F1FE06080800000000000000003FF1FE0E00000000000000000000000
+    80000000000000000000000000000000000000000000000000000300700F030000000000000000000000807F1FFF807F
+    0000000000000000F8003FC0FFFF00FF00000000000000000000FF00FFFF00FF010003016F10110F0F01FF33FFFF00FF
+    0000E000F8E07FB8FFDF7FBFFFFF00FF000000000000F800FFF8FFFFFFFF00FF00000000000000008000C0C0FCFC00E0
+    0000000000000000000000000000000000000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000CC33011FDF2001000201010000000000C0BF20DFC73818E0E000000000000000
+    00FF07F8F80000000000000000000000E0C0C0000000000000000000000000000000000000000000000000001C030000
+    00000000000000000000E01F07FFE01F00000000000000003E000FF0FFFF00FF00000000000000000000FF00FFFF00FF
+    000000001B0404030300FF0CFFFF00FF4000F840FE385FEEFF77DFEFFFFF00FF000000000000FE00FFFEFFFFFFFF00FF
+    0000000000000000E000F0F0FFFF00F80000000000000000000000000000000000000000000000000000000000000000
+    3F000000000000000000000000000000FF000000000000000000000000000000F30C0007370800000000000000000000
+    30EF48F7F10E4638B84040000000000000FF01FEFE000000000000000000000038F0F000000000000000000000000000
+    0000000000000000000000000700000000000000000000000000380701FF380700000000000000000F0003FCFFFF00FF
+    00000000000000008000FF00FFFF00FF00000000060101000000FF03FFFF00FF10003E10FF0E17FBFF1DF73BFFFF00FF
+    000000008000FF80FFFFFFFFFFFF00FF0000000000008000F880FCFCFFFF00FE00000000000000000000000000000000
+    000000000000000000000000000000000F000000000000000000000000000000FF000000000000000000000000000000
+    FC0300010D0200000000000000000000CC3B12FDFC03110E2E1010000000000000FF00FF7F8080000000000000000000
+    0EFC7C80800000000000000000000000000000000000000000007807F00F78070000000000000000070000FF07FF00FF
+    0000000000000100E01F7F80FFFF00FF000000000000F10000F0FF00FFFF00FF020007021B01847B1B07FE67FFFF00FF
+    0000C000F0C0FF70FFBFFF7FFFFF00FF000000000000F000FFF0FFFFFFFF00FF000000000000000000008080F8F800C0
+    0000000000000000000000000000000007000000000000000000000000000000FF000100000000000000000000000000
+    FF00F300000000000000000000000000916F847B310002010502020000000000807F40BF8F7030C0C000000000000000
+    01FF0FF0F00000000000000000000000C0808000000000000000000000000000000000000000000000001E017C031E01
+    0000000000000000010000FF01FF00FF0000000000000000F8071FE0FFFF00FF0000000000007C0000FCFF00FFFF00FF
+    000001000600611E0601FF19FFFF00FF8000F080FC703FDCFFEFBFDFFFFF00FF000000000000FC00FFFCFFFFFFFF00FF
+    0000000000000000C000E0E0FEFE00F00000000000000000000000000000000001000000000000000000000000000000
+    FF000000000000000000000000000000FF007C00000000000000000000000000E41BE11E0C0000000100000000000000
+    60DF10EF631C8C70708080000000000000FF03FCFC000000000000000000000070E0E000000000000000000000000000
+    0000000000000000000007001F00070000000000000000000000807F00FF807F00000000000000007E0107F87FFF00FF
+    0000000000001F0000FFFF00FFFF00FF00000000010018070100FF06FFFF00FF20007C20BF1C4FB7BF7BEF77FFFF00FF
+    000000000000FF00FFFFFFFFFFFF00FF0000000000000000F000F8F8FFFF00FC00000000000000000000000000000000
+    000000000000000000000000000000007F000000000000000000000000000000FF001F00000000000000000000000000
+    F906380703000000000000000000000018F744BB1807231C5C2020000000000000FF00FFFF0000000000000000000000
+    1CF8F8000000000000000000000000000000000000000000000001000700010000000000000000000000E01FC03FE01F
+    00000000000000001F0001FE1FFF00FF0000000000000700807FFF00FFFF00FF000000000000C60100C0FF01FFFF00FF
+    08001F086F0713ED6F1EFB9DFFFF00FF00000000C000FFC0FFFFFFFFFFFF00FF000000000000C000FCC0FEFEFFFF00FF
+    00000000000000000000000000000000000000000000000000000000000000001F000000000000000000000000000000
+    FF000700000000000000000000000000FE01CE0100000000000000000000000046BD11EEC60108071708080000000000
+    00FF00FF3FC0C000000000000000000007FE3EC0C00000000000000000000000000000000000000000007F00FFFF00FF
+    00000000000000000000FF00FFFF00FF02000702DF21221F1F03FE67FFFF00FF0000C000F0C0FF70FFBFFF7FFFFF00FF
+    000000000000F000FFF0FFFFFFFF00FF0000000000000000FC0080FFFEFF00FF0000000000000000000003FC00FF03FC
+    00000000000000000000E0007C80E0007F000000000000000000000000000000FF000000010000000000000000000000
+    9967023FBF4002010502020000000000807F40BF8F7030C0C00000000000000001FF0FF0F00000000000000000000000
+    FC8080000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    000000000000000000001F007F7F007F00000000000000000000FF00FFFF00FF00000100370808070700FF19FFFF00FF
+    8000F080FC70BFDCFFEFBFDFFFFF00FF000000000000FC00FFFCFFFFFFFF00FF0000000000000000FF00E0FFFFFF00FF
+    0000000000000000000000FF80FF00FF00000000000000000000F8001FE0F8001F000000000000000000000000000000
+    FF000000000000000000000000000000E619000F6F100000010000000000000060DF90EFE31C8C707080800000000000
+    00FF03FCFC00000000000000000000007FE0E00000000000000000000000000000000000000000000000000000000000
+    000000000000000000000000000000000000000000000000000007001F1F001F00000000000000000000FF00FFFF00FF
+    000000000D0202010100FF06FFFF00FF20007C20FF1C2FF7FF3BEF77FFFF00FF000000000000FF00FFFFFFFFFFFF00FF
+    0000000000000000FF00F8FFFFFF00FF0000000000000000C00000FFE0FF00FF000000000000000000003EC007F83EC0
+    07000000000000000000000000000000FF000000000000000000000000000000F90600031B0400000000000000000000
+    987724FBF807231C5C2020000000000000FF00FFFF00000000000000000000001FF8F800000000000000000000000000
+    C00000000000000000000000000000000000000000000000000000000000000000000000000000000000010007070007
+    00000000000000000000FF00FFFF00FF00000000030000000000FF01FFFF00FF08001F087F878B7D7F0EFB9DFFFF00FF
+    00000000C000FFC0FFFFFFFFFFFF00FF000000000000C000FFC0FEFFFFFF00FF0000000000000000F00000FFF8FF00FF
+    000000000000000000000FF001FE0FF001000000000000000000000000000000FF000000000000000000000000000000
+    FE010000060100000000000000000000669D09FEFE010807170808000000000000FF00FF3FC0C0000000000000000000
+    07FE3EC0C00000000000000000000000F000000000000000000000000000000000000000000000000000000000000000
+    000000000000000000000E01C03F0E010000000000000000030000FF7FFF00FF0000000000000000E000FF00FFFF00FF
+    00000000010000000000FF00FFFF00FF06006F06FF615D3E3F1FFFCFFFFF00FF0000C000F0C0FF70FF7FFFFFFFFF00FF
+    000000000000E000FEE0FFFFFFFF00FF000000000000000000000000F0F0008000000000000000000000000000000000
+    03000000000000000000000000000000FF000000000000000000000000000000FF000000030000000000000000000000
+    30CF007F67989E61690606000000000000FF807F8F7030C0C00000000000000003FF1FE0E00000000000000000000000
+    80000000000000000000000000000000000000000000000000000300700F030000000000000000000000807F1FFF807F
+    0000000000000000F8003FC0FFFF00FF00000000000000000000FF00FFFF00FF01001B017F18170F0F07FF33FFFF00FF
+    8000F080FC707F9CFFDFFFFFFFFF00FF000000000000F800FFF8FFFFFFFF00FF00000000000000008000C0C0FCFC00E0
+    0000000000000000000000000000000000000000000000000000000000000000FF000000000000000000000000000000
+    FF000000000000000000000000000000CC33001FD92627181A0101000000000000FF20DFE31C8C707080800000000000
+    00FF07F8F80000000000000000000000E0C0C0000000000000000000000000000000000000000000000000001C030000
+    00000000000000000000E01F07FFE01F00000000000000003E000FF0FFFF00FF00000000000000000000FF00FFFF00FF
+    000006001F0605030301FF0CFFFF00FF6000FC60FF1CDFE7FFF7FFFFFFFF00FF000000000000FE00FFFEFFFFFFFF00FF
+    0000000000000000E000F0F0FFFF00F80000000000000000000000000000000000000000000000000000000000000000
+    3F000000000000000000000000000000FF000000000000000000000000000000F30C0007360909060600000000000000
+    00FF08F77887E31C9C6060000000000000FF01FEFE000000000000000000000038F0F000000000000000000000000000
+    0000000000000000000000000700000000000000000000000000380701FF380700000000000000000F0003FCFFFF00FF
+    00000000000000008000FF00FFFF00FF00000100070101000000FF03FFFF00FF1800BF18FF8777F9FF7DFF3FFFFF00FF
+    00000000C000FFC0FFFFFFFFFFFF00FF0000000000008000F880FCFCFFFF00FE00000000000000000000000000000000
+    000000000000000000000000000000000F000000000000000000000000000000FF000000000000000000000000000000
+    FC0300010D0202010100000000000000C03F02FD9E617887A71818000000000000FF00FF3FC0C0000000000000000000
+    0EFC7C80800000000000000000000000000000000000000000007807F00F78070000000000000000070000FF07FF00FF
+    0000000000000100E01F7F80FFFF00FF000000000000F10000F0FF00FFFF00FF030037037F308C7F1F0FFF67FFFF00FF
+    0000E000F8E0FF38FFBFFFFFFFFF00FF000000000000F000FFF0FFFFFFFF00FF000000000000000000008080F8F800C0
+    0000000000000000000000000000000007000000000000000000000000000000FF000100000000000000000000000000
+    FF00F300000000000000000000000000906F807F330C4F30340303000000000000FF40BFC73818E0E000000000000000
+    01FF0FF0F00000000000000000000000C0808000000000000000000000000000000000000000000000001E017C031E01
+    0000000000000000010000FF01FF00FF0000000000000000F8071FE0FFFF00FF0000000000007C0000FCFF00FFFF00FF
+    00000D001F0C631F0703FF19FFFF00FFC000F8C0FE383FCEFFEFFFFFFFFF00FF000000000000FC00FFFCFFFFFFFF00FF
+    0000000000000000C000E0E0FEFE00F00000000000000000000000000000000001000000000000000000000000000000
+    FF000000000000000000000000000000FF007C00000000000000000000000000E41BE01F0C03130C0D00000000000000
+    00FF10EFF10EC63838C0C0000000000000FF03FCFC000000000000000000000070E0E000000000000000000000000000
+    0000000000000000000007001F00070000000000000000000000807F00FF807F00000000000000007E0107F87FFF00FF
+    0000000000001F0000FFFF00FFFF00FF00000300070318070100FF06FFFF00FF30007E30FF0ECFF3FFFBFF7FFFFF00FF
+    000000008000FF80FFFFFFFFFFFF00FF0000000000000000F000F8F8FFFF00FC00000000000000000000000000000000
+    000000000000000000000000000000007F000000000000000000000000000000FF001F00000000000000000000000000
+    F906380703000403030000000000000000FF04FB3CC3F10E4E3030000000000000FF00FF7F8080000000000000000000
+    1CF8F8000000000000000000000000000000000000000000000001000700010000000000000000000000E01FC03FE01F
+    00000000000000001F0001FE1FFF00FF0000000000000700807FFF00FFFF00FF000000000100C60100C0FF01FFFF00FF
+    0C00DF0CFFC333FC7F3EFF9FFFFF00FF00008000E080FFE0FFFFFFFFFFFF00FF000000000000C000FCC0FEFEFFFF00FF
+    00000000000000000000000000000000000000000000000000000000000000001F000000000000000000000000000000
+    FF000700000000000000000000000000FE01CE0100000100000000000000000040BF01FECF303CC3D30C0C0000000000
+    00FF00FF1FE06080800000000000000007FE3EC0C00000000000000000000000000000000000000000007F00FFFF00FF
+    00000000000000000000FF00FFFF00FF03003703FF302E1F1F0FFF67FFFF00FF0000E000F8E0FF38FFBFFFFFFFFF00FF
+    000000000000F000FFF0FFFFFFFF00FF0000000000000000FC0080FFFEFF00FF0000000000000000000003FC00FF03FC
+    00000000000000000000E0007C80E0007F000000000000000000000000000000FF000000010000000000000000000000
+    9867003FB34C4F30340303000000000000FF40BFC73818E0E00000000000000001FF0FF0F00000000000000000000000
+    FC8080000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+    000000000000000000001F007F7F007F00000000000000000000FF00FFFF00FF00000D003F0C0B070703FF19FFFF00FF
+    C000F8C0FE38BFCEFFEFFFFFFFFF00FF000000000000FC00FFFCFFFFFFFF00FF0000000000000000FF00E0FFFFFF00FF
+    0000000000000000000000FF80FF00FF00000000000000000000F8001FE0F8001F000000000000000000000000000000
+    FF000000000000000000000000000000E619000F6C13130C0D0000000000000000FF10EFF10EC63838C0C00000000000
+    00FF03FCFC00000000000000000000007FE0E00000000000000000000000000000000000000000000000000000000000
+    000000000000000000000000000000000000000000000000000007001F1F001F00000000000000000000FF00FFFF00FF
+    000003000F0302010100FF06FFFF00FF30007E30FF0EEFF3FFFBFF7FFFFF00FF000000008000FF80FFFFFFFFFFFF00FF
+    0000000000000000FF00F8FFFFFF00FF0000000000000000C00000FFE0FF00FF000000000000000000003EC007F83EC0
+    07000000000000000000000000000000FF000000000000000000000000000000F90600031B0404030300000000000000
+    807F04FB3CC3F10E4E3030000000000000FF00FF7F80800000000000000000001FF8F800000000000000000000000000
+    C00000000000000000000000000000000000000000000000000000000000000000000000000000000000010007070007
+    00000000000000000000FF00FFFF00FF00000000030000000000FF01FFFF00FF0C00DF0CFFC3BB7C7F3EFF9FFFFF00FF
+    00008000E080FFE0FFFFFFFFFFFF00FF000000000000C000FFC0FEFFFFFF00FF0000000000000000F00000FFF8FF00FF
+    000000000000000000000FF001FE0FF001000000000000000000000000000000FF000000000000000000000000000000
+    FE010000060101000000000000000000609F01FECF303CC3D30C0C000000000000FF00FF1FE060808000000000000000
+    07FE3EC0C00000000000000000000000F000000000000000000000000000000000000000000000000000000000000000
+    """
+const BG_SPEAR_HI_HEX: str = """
+    000000000000000000001800403F980700000000000000001C00033C3FFB44FB00000000000000000020FF00FFFF00FF
+    000001000E0101000100FF01FFFF00FF00000E006F9E1BFDEF1DFB9DFFFF00FF000000009900FF99FFFFFFFFFFFF00FF
+    000000008000D880FFD8FFFFFFFF03FF00000000000000000000F000F8F0F08000070000000000000000000000000000
+    1FC00300000000000000000000000000FF0000C0000000000000000000000000FE010201390602000000000000000000
+    669D32FDEE11110E0E0000000000000000FF00FF59A6A600000000000000000003FF1BE6A64040000000000000000000
+    80000000000000000000000000000000000000000000000000000600100F660100000000000000000700000F0FFE11FE
+    00000000000000000008FF00FFFF00FF00000000030000000000FF00FFFF00FF000043009B67463F7B07FE67FFFF00FF
+    00008000E680FF66FF7FFF7FFFFF00FF000000006000F660FFF6FFFFFFFF00FF0000000000000000C000FCC0FEFCFCE0
+    0001000000000000000000000000000007F00000000000000000000000000000FF00C030000000000000000000000000
+    FF0000000E010000000000000000000099678C7F7B8484030300000000000000807F807F966969808000000000000000
+    00FF06F9699090000000000000000000E0C0C08080000000000000000000000000000000000000000000010004031900
+    00000000000000000100800303FF847F0000000000000000C0023FC0FFBF40BF00000000000000000000FF00FFFF00FF
+    00001000E619110F1E01FF19FFFF00FF0000E000F9E0BFD9FFDFBFDFFFFF00FF000000009800FD98FFFDFFFFFFFF00FF
+    0000000000008000F080FFF0FFFF3FF800000000000000000000000000000000017C0000000000000000000000000000
+    FF00300C000000000000000000000000FF000000030000000000000000000000E619231F9E6121000000000000000000
+    60DF20DFE51A1AE0E00000000000000000FF01FE9A646400000000000000000038F0B060600000000000000000000000
+    0000000000000000000000000100060000000000000000000000600000FF611F000000000000000070000FF0FFEF10EF
+    00000000000000000080FF00FFFF00FF00000400390604030700FF06FFFF00FF00003800BE786FF6BF77EF77FFFF00FF
+    000000006600FF66FFFFFFFFFFFF00FF0000000000006000FC60FFFCFFFF0FFE00000000000000000000000000000000
+    001F00000000000000000000000000007F000C03000000000000000000000000FF000000000000000000000000000000
+    F9060807E718080000000000000000009877C8F7B9464638380000000000000000FF00FF669999000000000000000000
+    0EFC6C9898000000000000000000000000000000000000000000000FF00FF00F0000000000000000E0001DE207FD06FD
+    0000000000003F00403FFF00FFFF00FF0000000001003C03C130FF00FFFF00FF00000700EF0711EEFF1EFDCEFFFF00FF
+    00000000CC00FFCCFFFFFFFFFFFF00FF00000000C000ECC0FFECFFFFFFFF01FF00000000000000008000F880FCF8F8C0
+    F0000000000000000000000000000000E71E1C03000000000000000000000000FF003FC0400000000000000000000000
+    FF00708FC3303000000000000000000013FE01FEE7000807070000000000000000FF00FF2CD3D3000000000000000000
+    01FF0DF3D32020000000000000000000C08080000000000000000000000000000000000000000000000000037C037C03
+    0000000000000000380007F801FF01FF0000000000000F00100F7F80FF7F807F000000000000CF0030CCFF00FFFF00FF
+    000001007B0104FB7F07FF33FFFF00FF0000C000F3C07FB3FFBF7FBFFFFF00FF000000003000FB30FFFBFFFFFFFF00FF
+    0000000000000000E000FEE0FFFE7EF07C00000000000000000000000000000039070700000000000000000000000000
+    FF800FF0100000000000000000000000FF00DC23300C0C000000000000000000C43F00FFF90002010100000000000000
+    C0BF40BFCB3434C0C00000000000000000FF03FC34C8C800000000000000000070E060C0C00000000000000000000000
+    0000000000000000000000001F001F0000000000000000000E0001FE00FF00FF00000000000003000403DF207FDF60DF
+    000000000000F3000CF3FF00FFFF00FF000000001E00C13E1F01FF0CFFFF00FF00007000FC701FECFFEFDFEFFFFF00FF
+    00000000CC00FECCFFFEFFFFFFFF00FF000000000000C000F8C0FFF8FFFF1FFC1F000000000000000000000000000000
+    0E0101000000000000000000000000007FE0C33C040000000000000000000000FF00F7080C0303000000000000000000
+    F10F00FF3E000000000000000000000030EF10EF720D8D70700000000000000000FF00FFCD3232000000000000000000
+    1CF8D8303000000000000000000000000000000000000000000000000700070000000000000000000300003FC03FC03F
+    0000000000000000810077881FF718F7000000000000FC0003FCFF00FFFF00FF000000000700F00F07C0FF03FFFF00FF
+    00001C00BF1C47BBFF7BF73BFFFF00FF000000003300FF33FFFFFFFFFFFF00FF000000000000B000FEB0FFFEFFFF07FF
+    07000000000000000000000000000000C30000000000000000000000000000009F78700F010000000000000000000000
+    FF00FD02030000000000000000000000FC03C03F0FC0C00000000000000000004CFB04FB9C03231C1C00000000000000
+    00FF00FFB34C4C00000000000000000007FE36CC4C808000000000000000000000000000000000000000FF00FFFF00FF
+    00000000070000000000FF00FFFF00FF0000870037CF8D7EF70EFDCEFFFF00FF00000000CC00FFCCFFFFFFFFFFFF00FF
+    00000000C000EFC0FFECFFFFFFFF01FF00000000000000008E70FD86FEFBFCC700000000000000000000E00000FF00FF
+    000000000000000000007C807C807C80FF000000000000000000000000000000FF0001001C0301000000000000000000
+    33CE19FEF7080807070000000000000000FF00FF2CD3D300000000000000000001FF0DF3DF2020000000000000000000
+    CEB1810000000000000000000000000000FFE00000000000000000000000000000000000000000000000000000000000
+    000000000000000000007F00FF7F807F00000000010000000000FF00FFFF00FF00002100CD33231F3D03FF33FFFF00FF
+    0000C000F3C07FB3FFBF7FBFFFFF00FF000000003000FB30FFFBFFFFFFFF00FF000000000000C000E31CFFE1FFFE7FF1
+    00000000000000008000788080FF00FF000000000000000000001F201FE01FE07F000000000000000000000000000000
+    FF000000070000000000000000000000CC33463F3DC242010100000000000000C0BF40BFCB3434C0C000000000000000
+    00FF03FC37C8C800000000000000000073EC60C0C00000000000000000000000807F7800000000000000000000000000
+    00C00000000000000000000000000000000000000000000000001F003F1F201F00000000000000000000FF00FFFF00FF
+    00000800730C08070F00FF0CFFFF00FF000070007CF0DFEC7FEFDFEFFFFF00FF00000000CC00FECCFFFEFFFFFFFF00FF
+    000000000000F000F8C7FFF8FFFF1FFC0000000000000000E000DE60E0BFC07F00000000000000000000070807F807F8
+    1F000000000000000000000000000000FF000000010000000000000000000000F30C110FCF3010000000000000000000
+    30EF90EF728D8D70700000000000000000FF00FFCD32320000000000000000001CFBD830F00000000000000000000000
+    E01F1E0000000000000000000000000000F000000000000000000000000000000000000000000000000007000F070807
+    00000000000000000000FF00FFFF00FF000002001C0302010300FF03FFFF00FF00001C00DF3C37FBDF3BF73BFFFF00FF
+    000000003300FF33FFFFFFFFFFFF00FF000000000000BC00FEB1FFFEFFFF07FF000000000000000038C0F718F8EFF01F
+    00000000000000000000810201FE01FE07000000000000000000000000000000FF000000000000000000000000000000
+    FC030403730C04000000000000000000CC3B64FBDC23231C1C0000000000000000FF00FFB34C4C000000000000000000
+    07FE36CC7C808000000000000000000038C7070000000000000000000000000000FC8000000000000000000000000000
+    000000000000000000001B00473B9B040000000000001E007F1EFF7FFFFF00FF00000000000000000020FF00FFFF00FF
+    000001000E0101000100FF01FFFF00FF18003F18679F1BFDEF1EFB9DFFFF00FF00000000C000FFC0FFFFFFFFFFFF00FF
+    000000000000C000FFC0FFFFFFFF03FF00000000000000000000F000F8F0F08000070000000000000000000000000000
+    807F611E1E0000000000000000000000FF0000C0000000000000000000000000FE010201390602000000000000000000
+    669D31FEEE111807271818000000000000FF00FF3FC0C000000000000000000003FF3FC0C00000000000000000000000
+    80000000000000000000000000000000000000000000000000000600110E660100000000000007001F07FF1FFFFFC03F
+    0000000000008000C088FFC0FFFF00FF00000000030000000000FF00FFFF00FF06004F069967463F7B07FE67FFFF00FF
+    0000C000F0C0FF70FFBFFF7FFFFF00FF000000000000F000FFF0FFFFFFFF00FF0000000000000000C000FCC0FEFCFCE0
+    0001000000000000000000000000000020DF18070700000000000000000000003FC040B0800000000000000000000000
+    FF0000000E010000000000000000000099678C7F7B8486010906060000000000807F40BF8F7030C0C000000000000000
+    00FF0FF0F00000000000000000000000E0C0C00000000000000000000000000000000000000000000000010004031900
+    00000000000001000701BF077FBFB04F000000000000E000F0E2FFF0FFFF00FF00000000000000000000FF00FFFF00FF
+    01001301E619110F1E01FF19FFFF00FF8000F0807CF0BFDCFFEFBFDFFFFF00FF000000000000FC00FFFCFFFFFFFF00FF
+    0000000000000000F000FFF0FFFF3FF80000000000000000000000000000000008770601010000000000000000000000
+    0FF010ECE00000000000000000000000FF000000030000000000000000000000E619231F9E6121000201010000000000
+    60DF10EFE31C8C70708080000000000000FF03FCFC000000000000000000000038F0F000000000000000000000000000
+    00000000000000000000000001000600000000000000000001006F011FEF6C130000000000007800FC78FFFCFFFF00FF
+    00000000000000000080FF00FFFF00FF00000400390604030700FF06FFFF00FF6000FC609F7C6FF7BF7BEF77FFFF00FF
+    000000000000FF00FFFFFFFFFFFF00FF0000000000000000FC00FFFCFFFF0FFE00000000000000000000000000000000
+    021D010000000000000000000000000003FC847B780000000000000000000000FF000000000000000000000000000000
+    F9060807E718080000000000000000009877C4FBB847631C9C6060000000000000FF00FFFF0000000000000000000000
+    0EFCFC0000000000000000000000000000000000000000000000010EF30DF10E0000000000000F00FF0FFF3FFFFF807F
+    0000000000003F00C03FFF80FFFF00FF0000000001003C03C130FF00FFFF00FF0C001F0CEF0311EEFF1FFDCEFFFF00FF
+    00008000E080FFE0FF7FFFFFFFFF00FF000000000000E000FFE0FFFFFFFF01FF00000000000000008000F880FCF8F8C0
+    F0000000000000000000000000000000C03F300F0F00000000000000000000007F80BF40400000000000000000000000
+    FF00708FC3303000000000000000000013FE00FFE3000C03130C0C000000000000FF807F1FE060808000000000000000
+    01FF1FE0E00000000000000000000000C08080000000000000000000000000000000000000000000000000037C037C03
+    00000000000003003F037F8FFF7F609F000000000000CF00F0CFFFE0FFFF00FF000000000000CF0030CCFF00FFFF00FF
+    030007037B0004FB7F07FF33FFFF00FF0000E000F8E07FB8FFDF7FBFFFFF00FF000000000000F800FFF8FFFFFFFF00FF
+    0000000000000000E000FEE0FFFE7EF07C000000000000000000000000000000300F0C03030000000000000000000000
+    1FE02FD0D00000000000000000000000FF00DC23300C0C000000000000000000C43F00FFF80003000403030000000000
+    C0BF20DFC73818E0E00000000000000000FF07F8F8000000000000000000000070E0E000000000000000000000000000
+    0000000000000000000000001F001F0000000000000000000F001FE33FDF18E7000000000000F300FCF3FFF8FFFF00FF
+    000000000000F3000CF3FF00FFFF00FF000001001E00C13E1F01FF0CFFFF00FFC000F8C0FE381FEEFFF7DFEFFFFF00FF
+    000000000000FE00FFFEFFFFFFFF00FF0000000000000000F800FFF8FFFF1FFC1F000000000000000000000000000000
+    0C03030000000000000000000000000007F80BF4F40000000000000000000000FF00F7080C0303000000000000000000
+    F10F00FF3E000000010000000000000030EF08F7310EC63838C0C0000000000000FF01FEFE0000000000000000000000
+    1CF8F80000000000000000000000000000000000000000000000000007000700000000000000000003000738CF37C639
+    0000000000003C00FF3CFFFEFFFF00FF000000000000FC0003FCFF00FFFF00FF000000000700F00F07C0FF03FFFF00FF
+    30007E30BF0E47BBFF7DF73BFFFF00FF000000008000FF80FFFFFFFFFFFF00FF0000000000008000FE80FFFEFFFF07FF
+    07000000000000000000000000000000C300000000000000000000000000000001FEC23D3D0000000000000000000000
+    FF00FD02030000000000000000000000FC03C03F0FC0C00000000000000000004CFB02FD8C03310E4E30300000000000
+    00FF00FF7F808000000000000000000007FE7E8080000000000000000000000000000000000000008000FF80FFFF00FF
+    00000000070000000000FF00FFFF00FF0C009F0C33CF8D7EF70FFDCEFFFF00FF00008000E480FFE0FF7FFFFFFFFF00FF
+    000000000000E300FFE0FFFFFFFF01FF00000000000000008E70FD86FEFBFCC700000000000000000000E00000FF00FF
+    000000000000000000007C807C807C807F808000000000000000000000000000FF0001001C0301000000000000000000
+    33CE18FFF7080C03130C0C000000000000FF807F1FE06080800000000000000001FF1FE0FE0000000000000000000000
+    CEB1810000000000000000000000000000FFE00000000000000000000000000000000000000000000000000000000000
+    000000000000C000E0C0FFE0FFFF00FF00000000010000000000FF00FFFF00FF03002703CC33231F3D03FF33FFFF00FF
+    0000E000F9E07FB8FFDF7FBFFFFF00FF000000000000F800FFF8FFFFFFFF00FF000000000000C000E31CFFE1FFFE7FF1
+    00000000000000008000788080FF00FF000000000000000000001F201FE01FE01FE020C0C00000000000000000000000
+    FF000000070000000000000000000000CC33463F3DC243000403030000000000C0BF20DFC73818E0E000000000000000
+    00FF07F8FF000000000000000000000073ECE000800000000000000000000000807F7800000000000000000000000000
+    00C00000000000000000000000000000000000000000300038303F383F3F003F00000000000000000000FF00FFFF00FF
+    00000900730C08070F00FF0CFFFF00FFC000F8C03EF8DFEE7FF7DFEFFFFF00FF000000004000FE00FFFEFFFFFFFF00FF
+    0000000000003000F807FFF8FFFF1FFC0000000000000000E000DE60E0BFC07F00000000000000000000070807F807F8
+    07380830300000000000000000000000FF000000010000000000000000000000F30C110FCF3010000100000000000000
+    30EF88F7718EC63838C0C0000000000000FF01FEFF00000000000000000000001CFBF800E00000000000000000000000
+    E01F1E0000000000000000000000000000F000000000000000000000000000000000000000000C000E0C0F0E0F0F000F
+    00000000000000000000FF00FFFF00FF000002001C0302010300FF03FFFF00FF30007E30CF3E37FBDF3DF73BFFFF00FF
+    000000009000FF80FFFFFFFFFFFF00FF0000000000008C00FE81FFFEFFFF07FF000000000000000038C0F718F8EFF01F
+    00000000000000000000810201FE01FE010E020C0C0000000000000000000000FF000000000000000000000000000000
+    FC030403730C04000000000000000000CC3B62FDDC23310E4E3030000000000000FF00FF7F8080000000000000000000
+    07FE7E80F8000000000000000000000038C7070000000000000000000000000000FC8000000000000000000000000000
+    000000000000000000006018807FE01F00000000000000003B044E393FFBCCFB0000000000002000FF00FF0098FF6798
+    0403010000000000FF00FF00C6FF39C67FB807FFD83FE71CFF00FFCDFCFF02FD0000C000FFC03FFF07FFC1FF798620DF
+    000000008000F880FFF8FFFFFF01936D00000000000000008000F080F8F0F08080070000000000000000000000000000
+    3FC04300000000000000000000000000FF00FF00400000000000000000000000FF00FF00000001000601010E37000000
+    32CDFF00C73CB87F00FFC73838C0000000FF00FF00FF3FC0C00000000000000003FF07F8788080000000000000000000
+    C0808000000000000000000000000000000000000000000000001806201FF80700000000000000000E01130E0FFE33FE
+    0000000000000800FF00BF40E6FF19E60100000000000000FF00FF0031FFCE311FEE413F360F3907FF00FF33BFFF40BF
+    C000F0C03FF0CF3FC13FF07F1EE1887700000000E000FEE0FFFE7FFF7F8024DB0000000000000000E000FCE0FE7CFC60
+    200100000000000000000000000000000FF01000000000000000000000000000FF00FF00100000000000000000000000
+    FF00FF0000000000010000030D000000CC33FF00310F6E1F807F718ECE300000807FC03FC03F0FF030C0C00000000000
+    00FF01FE1EE0E0000000000000000000F0E0E00000000000000000000000000000000000000000000000060108073E01
+    00000000000000000300048303FF0CFF0000000000000200BF40EF90F9BFC6B90000000000000000FF00FF008CFF738C
+    473B100F0D030E01FF00FF0C6FFF906FF0807CF08FFC73CFF00FFCDFC7F822DD00000000F800FFF87FFF1FFF9F6009F6
+    0000000000008000F880FFF8FF1F3FD808000000000000000000000000000000037C0400000000000000000000000000
+    FF003F00040000000000000000000000FF00FF00000000000000000003000000F30CFF000C031B07601F1CE3730C0000
+    20DFF00F70CF83FC0CF070808000000000FF00FF07F8F80000000000000000003CF87880800000000000000000000000
+    00000000000000000000010002010F0000000000000000000000816000FF837F0000000000000000EF103BE4FEEF31EE
+    0000000000008000FF00FF0063FF9C63110E040303000300FF00FF031BFFE41BFCE01FFC63FF9C73FC03FF37F1FE08F7
+    00000000FE00FFFE1FFF07FFE718827D000000000000E000FEE0FFFEFF074FB602000000000000000000000000000000
+    001F0100000000000000000000000000FF000F00010000000000000000000000FF00FF00000000000000000000000000
+    FC03FF000300060118070738DC030000C837FC031CF3E0FF03FC1CE0E000000000FF00FF01FEFE000000000000000000
+    0FFE1EE0E000000000000000000000007E000100000003000C03300F003FC33C0000F8071807388719E007F81BFD1EFD
+    007F00FF00FF00BFFF007F80D8FF27D800F019E604FBF30CFF00FF00C6FF39C67F1CE31F18FFEF1EF708FF6677FF8877
+    8040E0807FE09F7F837FE0FF3CC324DB00000000C000FCC0FFFCFFFFFF00926D0000000000000000C000F8C0FCF8F8C0
+    CC30F0000000000001007E00000000001F7C271E18071807F807000000000000FF00FF00638000FF00FF007F00000000
+    FF00FF0037F808F7778800F0000000009966F708EF1E30FFE01F631C9C63000000FF807F807F1FE06080804000C00000
+    01FF03FC3CC0C0000000000000000000E0C0C0000000000000000000000000001F0000000000000003000C03800FF00F
+    80007E010601CE2106F801FE06FFC73F001F00FF00FF00EF7F00DF20F67F897600FC06F901FE3CC3FF00FF0031FFCE31
+    1F07788706FFFB07FD02FF199DFF629DE010F8E01FF8E79FE01FF8BFCFF009F600000000F000FFF0FFFF3FFF3FC024DB
+    0000000000000000F000FEF0FF3EBE70F30C7C000000000000001F0000000000071F0907060106017E01800000000000
+    FF00FF8018E000FF00FF001F00000000FF00FF00CD3E02FD1DE200FC00000000E619FD02FB070CFFF807180727180000
+    40BFE01FE09F07F818E0E01000F0000000FF00FF0FF0F000000000000000000078F0F000000000000000000000000000
+    07000000000000000000030020033C03E0001F0001003308C13E00FF01FF31CF0007807F807F807B9F007788BDDFE2DD
+    00FF01FE00FF0FF0FF00FF008CFF738C07019E6141BF3EC1FF00FF0667FF9867F8C43EF887FEF9E77887FE6F73FC827D
+    00000000FC00FFFC3FFF0FFFCF3049B6000000000000C000FCC0FFFCFF0F2FDC3C031F00000000000000070000000000
+    C1070201010001001F00E00000000000FFC07FE08678807F807F000700000000FF00FF00330F00FF07F800FF00000000
+    F906FF007E81837F7E81060109060000906F7887F8E701FE06F838C4C03C000000FF00FF03FCFC000000000000000000
+    1EFC3CC0C0000000000000000000000001000000000000000000000008000F00F800070000000C02300FC03F00FF0CF3
+    0001E01F601FE01E67801DE26FF778F700FF00FF00FF03FCFF00FF0063FF9C6301C0679810EFCF30FF00FF0119FFE619
+    FE718F7E61FFBE79DE21FF9BDCFF20DF00008000FF807FFF0FFF83FFF30C926D000000000000F000FFF0FFFFFF034BB7
+    0F00070000000000000001000000000030C1C000000000000700F800000000007FF09F78611E601FE01F000100000000
+    FF00FF008C0300FF01FE00FF00000000FE01FF00DFE020DFDF2001C002010000649BDE21BE79C0FF817E8E71708F0000
+    00FF00FF00FF7F80800000000000000007FF0FF0F000000000000000000000000000000000000000FF007F80CCFF33CC
+    0201000000000000FF00FF0063FF9C633FDC837F6C1F730EFF00FF667EFF817E800FE78F7FE09F7F837FE0FF3CC310EF
+    00FCFCFFC23FFCC3FFFCFFFFFF0049B6000000FF00FF00FFF13EFEC7FFFBFFC70CF00FF00CF000008000078000FF00FF
+    000080007C000000DC003CC03CC020C0FF00FF00000000000000000000000000FF00FF0000000000030000071B000000
+    9966FF00631EDC3F00FFE31C9C60000000FF807F807F1FE06F8F800F000E000001FF03FC3CC3C23FFCFF00FC00000000
+    F1CFCE0100FF00FF00FF00000000000000FF07F880780CF00FF00CF000000000C000000000007C008000000000000000
+    00000000000000007F00DF20F37F8C730000000000000000FF00FF0018FFE7188F77201F1B071C03FF00FF19DFFF20DF
+    E003F9E31FF8E79FE01FF8BF8FF044BB00FFFFFFF00FFFF0FFFF3FFF3FC012ED000000FF80FF00FFFC0FFFF1FF3E7FB1
+    033C03FC03FC00C0608081E0C0FFC0FF0000E0001F0000003700CF300FF008F0FF007F00000000000000000000000000
+    FF00FF00000000000000000106000000E619FF001807370FC03F38C7E718000040BFE01FE09F07F81BE3E00300030000
+    00FF00FF0FF0F00FFFFF00FF008000007CF3F30000FF80FF00FF00000000000040FF817E20DE03FC03FC033C00000000
+    30C0C00000001F00E00000000000000000000000000000001F0037083C1F231C0000000000000000FF00FF00C6FF39C6
+    231D080706010700FF00FF0637FFC837F8C03EF8C7FE39E7F807FE6FE3FC11EE00FF7FFFFC03FFFC3FFF0FFFCF3004FB
+    00C0C0FF20FFC03FFFC3FFFCFF0F9F6C000F00FF00FF00F018E0E078F0BFF07FC000F800C70000000D00730C03FC02FC
+    3F001F00000000000000000000000000FF00FF00000000000000000001000000F906FF0006010D03300F0E71B9060000
+    906FF80738E7C1FE06F838C0C000000000FF00FF03FCFC03FFFF00FF00E000001FFC3CC0C03F20FFC0FF00C000000000
+    10FFE01F08F700FF00FF000F000000000CF070800080C700F800C00000000000000000000000000007000D020F070807
+    0000000000000000FF00FF0031FFCE310807020101000100FF00FF018DFF728DFE700FFEB17FCE39FE01FF9BF8FF04FB
+    003F9F3FFF807FFF0FFF83FFF30C41BE00F0F0FF08FFF00FFFF0FFFFFF0327DB000300FF00FF00FCC6F8F81EFCEFFC1F
+    30C03EC031C0000003001C0300FF00FF0F000700000000000000000000000000FF00FF00000000000000000000000000
+    FE01FF00010003000C03031C6E010000649BFE018E7970FF01FE8E707080000000FF00FF00FF7F80BF3F003F00380000
+    07FF0FF0F00F08FFF0FF00F000000000C43F380702FD00FF00FF00030000000003FC1CE000E031C03EC030C000000000
+    """
+const BG_FX_A_HEX: str = """
+    00000020080011001100100128100070900080008200C000C40004C004E00EE00070017001702170A970A9737D3B7D3B
+    14E800FC40FCE0FCE8FCCAFCDFEEDFEE200022003A00003B00BB10BB77FF77FF200020003A0002B800BB10BB77FF77FF
+    0000000000000000000000010003000300000000000F033F07FF7FFFFFFFFFFF01030003000F030F071F071F0F3F0F3F
+    FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00000000000001000300030007000700000007007F00FC03F80700FF00FF00FF
+    0F001C033807300F300F7807601F601F03FF0FFF38FF35FF6FFF5FFFCFFFDFFF00000000000000000100070001000300
+    000010008D00E906780719E60DF018E0270019061807080759063F00001C221CB040B000C000C0000000800000000000
+    """
+const BG_FX_B_HEX: str = """
+    040000000000400010002000200070000000802044004800E80008E014E814E850200070027103711339553B3F1F3F1F
+    00FC00FC20CEE4CEE4CED5EE8FC7AFC7080088009C0000CF00EE04EEEEFF77FF080088009C0000CF00EE04EEEEFF77FF
+    0000000000000001000301070307030F0000000F027F0FFFFFFFFFFFFFFFFFFF030F031F073F0F3F1F3F1F7F1F7F1F7F
+    FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF000000000300070006010E010E011E010F00FF00F807F80708F700FF06F900FF
+    3E01700F601F601F601FE01FC03FC03F00FF07F80EF018E030C060806080408000000100000001000B00010003004100
+    200004000E005700EF00CC00E00060001A001F000E001F001A001C007C003C0000000000000000000000000000000000
     """

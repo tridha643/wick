@@ -470,6 +470,635 @@ def build_ui_art():
     return outlined_16, big_mask
 
 
+def spear_attack_lv7(f=0):
+    """Full-size horizontal Level VII spear for combat (46 px long, 14 px thick at swept wings).
+    Uses single FIRE palette ('a'=deep orange outline/core, 'b'=bright orange-gold, 'c'=white-cream edge/bands)
+    so it fits in 6 non-overlapping 8x16 OAM sprites AND renders cleanly on BG Palette 6!
+    Origin: butt at x=0, tip at x=45, shaft centered at y=0..1, wings spanning y=-6..+7 (14 px thick).
+    """
+    L = 25
+    T = 20
+    B = {}
+    F = {}
+    # Glowing banded shaft (3px thick with crisp 'a' dark-orange rim -> strong readable shaft)
+    for x in range(L + 1):
+        hot_band = (x + f) % 5 < 2
+        B[x, -1] = 'a'
+        B[x, 0] = 'c' if hot_band else 'b'
+        B[x, 1] = 'b' if hot_band else 'a'
+        B[x, 2] = 'a'
+    # Butt finial & double brass/white collars
+    for x in (0, 1, 2):
+        B[x, -1] = 'b' if x == 1 else 'a'
+        B[x, 0] = 'c'
+        B[x, 1] = 'b'
+        B[x, 2] = 'a'
+    for cx in (L - 7, L - 3):
+        for dx in (0, 1):
+            B[cx + dx, -2] = 'a'
+            B[cx + dx, -1] = 'c'
+            B[cx + dx, 0] = 'c'
+            B[cx + dx, 1] = 'b'
+            B[cx + dx, 2] = 'b'
+            B[cx + dx, 3] = 'a'
+    # Wide split spearhead (x = L .. L + T = 25..45, swelling to +/-3 then tapering sharply to 1px tip!)
+    for i in range(T + 1):
+        u = i / T
+        if i == 0:
+            h = 1
+        elif i == 1:
+            h = 2
+        elif u < 0.38:
+            h = 3
+        else:
+            h = max(0, round(3.2 * (1 - (u - 0.35) / 0.62)))
+        for y in range(-h, h + 2):
+            if u > 0.88 and y > 0:
+                continue
+            # White-cream upper edge & tip, bright gold body, fiery split core down y=0!
+            if y == -h or u > 0.72:
+                B[L + i, y] = 'c'
+            elif y == h + 1:
+                B[L + i, y] = 'b'
+            else:
+                B[L + i, y] = 'c' if y < 0 else 'b'
+    # Fire split down the center of the blade (like tr.py Lv 7)
+    for i in range(2, T - 4):
+        B[L + i, 0] = 'a'
+        B[L + i, 1] = 'a' if (i + f) % 3 == 0 else 'b'
+    # Long dramatic swept wings (reaching y=-6 and y=+7 = 14 px thick!!)
+    for s in (-1, 1):
+        for i in range(15):
+            wx = L + 7 - i
+            wy = (0 if s < 0 else 1) + s * round(2.0 + i * 0.36)
+            c_edge = 'c' if s < 0 else 'b'
+            c_body = 'b' if s < 0 else 'b'
+            B[wx, wy] = c_edge
+            if i < 12:
+                B[wx, wy - s] = c_body
+            if i < 7:
+                B[wx, wy - 2 * s] = 'b'
+    # Flame tongues licking back from the collar & wings
+    w = lambda i, n=3: (f + i) % n
+    tongues(F, [
+        (L - 1, -3, -10 - w(0) * 2, -2 - w(2), 1.9),
+        (L - 1, 4, -10 - w(1) * 2, 2 + w(2), 1.9),
+    ])
+    # Crisp dark-orange ('a') outline around blade + shaft + wings
+    S = dict(B)
+    outline(S, 'a')
+    # Clamp strictly within 16px vertical band y=-7..+8
+    o = {q: c for q, c in S.items() if -7 <= q[1] <= 8}
+    for q, c in F.items():
+        if -7 <= q[1] <= 8 and q not in B and (q not in o or q[0] < L - 1):
+            o[q] = c
+    return o
+
+
+def spear_attack(lv, f=0):
+    """Full-size horizontal combat spear for Levels 1..7 (44..46 px long, visibly growing from slim Lv 1 steel to massive 14px-thick Lv 7 winged split blade!).
+    Origin: butt at x=0, tip at x=43..45, shaft centered at y=0..1.
+    - Lv 1..2: pure STEEL ('1','2','3') — slim steel blade (Lv 1), + pair of swept barbs (Lv 2)
+    - Lv 3..4: hot-edge/fire-trimmed ('a','b','c' on BG / steel+fire in OAM) — longer barbs + hot spine + collar flame tongues (Lv 3), + 2nd pair of barbs (Lv 4)
+    - Lv 5..6: blazing FIRE ('a','b','c') — wavy flame blade (Lv 5), double-ended blade at both ends + barbs (Lv 6)
+    - Lv 7:    widest 14px winged split flame blade + glowing banded shaft + long flame tongues (APPROVED!)
+    """
+    if lv == 7:
+        return spear_attack_lv7(f)
+    L = {1: 26, 2: 26, 3: 26, 4: 26, 5: 25, 6: 25}[lv]
+    T = {1: 18, 2: 18, 3: 19, 4: 19, 5: 20, 6: 20}[lv]
+    hot = lv >= 5
+    ink = ('a', 'b', 'c') if hot else ('1', '2', '3')
+    B = {}
+    F = {}
+    # Crisp 2px-core + outline pole (x = 0..L)
+    for x in range(L + 1):
+        B[x, 0] = 'c' if (hot and (x + f) % 7 == 0) else ink[2]
+        B[x, 1] = ink[1]
+    # Butt finial & collar(s)
+    for x in (0, 1):
+        B[x, 0] = 'c' if lv >= 3 else '3'
+        B[x, 1] = 'b' if lv >= 3 else '2'
+    for cx in ((L - 4,) if lv < 3 else (L - 4, L - 8)):
+        for dx in (0, 1):
+            B[cx + dx, -1] = 'c' if lv >= 3 else '3'
+            B[cx + dx, 0] = 'c' if lv >= 3 else '3'
+            B[cx + dx, 1] = 'b' if lv >= 3 else '2'
+            B[cx + dx, 2] = 'b' if lv >= 3 else '2'
+    # Main tapered blade (swells past collar, tapers cleanly to 1px tip!)
+    W = 2 if lv >= 5 else 2 if lv >= 3 else 1
+    wave = (lv == 5)
+    for i in range(T + 1):
+        u = i / T
+        if i == 0:
+            h = 1
+        elif u < 0.36:
+            h = W
+        else:
+            h = max(0, round((W + 0.2) * (1 - (u - 0.34) / 0.62)))
+        if wave and 0.10 < u < 0.78:
+            up = h + (1 if (i // 2) % 2 == 0 else 0)
+            dn = h + (1 if (i // 2) % 2 == 1 else 0)
+        else:
+            up = dn = h
+        for y in range(-up, dn + 2):
+            if u > 0.88 and y > 0:
+                continue
+            B[L + i, y] = ink[2] if (y <= 0 or u > 0.72) else ink[1]
+    # Level-specific barbs & rear blade (every level distinct at a glance!)
+    if lv == 2:
+        for s in (-1, 1):
+            barb(B, L + 4, 7, s, ink, 1.5, 0.42)
+    elif lv == 3:
+        for s in (-1, 1):
+            barb(B, L + 5, 9, s, ink, 1.6, 0.40)
+    elif lv == 4:
+        for s in (-1, 1):
+            barb(B, L + 6, 10, s, ink, 1.6, 0.38)
+            barb(B, L - 1, 7, s, ink, 1.6, 0.40)
+    elif lv == 5:
+        for s in (-1, 1):
+            barb(B, L + 4, 8, s, ink, 1.6, 0.38)
+    elif lv == 6:
+        # Distinct blade at BOTH ends!
+        blade(B, 2, 10, 2, ink, 0, -1)
+        for s in (-1, 1):
+            barb(B, L + 5, 10, s, ink, 1.7, 0.38)
+    # Hot spine & tip on Lv 3-4 + collar flame tongues on Lv 3-6
+    w = lambda i, n=3: (f + i) % n
+    if lv in (3, 4):
+        for i in range(1, T - 2):
+            B[L + i, 0] = 'c'
+            B[L + i, 1] = 'b'
+        for i in range(T - 4, T + 1):
+            for y in (-1, 0, 1):
+                if (L + i, y) in B:
+                    B[L + i, y] = 'c' if y < 1 else 'b'
+        tongues(F, [(L - 1, s * 2, -8 - w(0 if s < 0 else 1), s * (1.2 + w(2) * 0.5), 1.6) for s in (-1, 1)])
+    elif lv in (5, 6):
+        tongues(F, [(L - 1, s * 2, -10 - w(0 if s < 0 else 1) * 2, s * (1.4 + w(2) * 0.5), 1.8) for s in (-1, 1)])
+    # Outline cleanly by layer
+    S_st = {q: c for q, c in B.items() if c in '123'}
+    S_fi = {q: c for q, c in B.items() if c in 'abc'}
+    outline(S_st, '1')
+    if hot:
+        outline(S_fi, 'a')
+    o = {q: c for q, c in S_st.items() if -6 <= q[1] <= 7}
+    for q, c in S_fi.items():
+        if -6 <= q[1] <= 7:
+            o[q] = c
+    for q, c in F.items():
+        if -6 <= q[1] <= 7 and q not in B and (q not in o or q[0] < L - 1):
+            o[q] = c
+    return o
+
+
+def build_bg_art_all():
+    """Generate BG tiles for ALL 7 levels (each 3 variants [stab, fly_out, fly_ret] x 4 shifts [0, 2, 4, 6] x 16 tiles = 3072 B):
+      - BG_SPEAR_LO (Levels 1..4 = 12288 B): Lv 1-2 steel-white spear & streak, Lv 3-4 hot-edged barbed spear & bright streak
+      - BG_SPEAR_HI (Levels 5..7 = 9216 B):  Lv 5 wavy flame spear & fire streak, Lv 6 double-ended flame spear & fire streak, Lv 7 winged split spear & comet!
+      - BG_FX_A, BG_FX_B: 2 animation frames x 18 tiles (109..126) for 16px standing flames, floor fire, and 32x32 explosions!
+    """
+    cmap_all = {'1': 1, '2': 2, '3': 3, 'a': 1, 'b': 2, 'c': 3}
+
+    def encode_bg_tile(grid, tx, ty):
+        out = bytearray()
+        for y in range(8):
+            lo = 0
+            hi = 0
+            for x in range(8):
+                v = grid.get((tx + x, ty + y), 0)
+                lo = (lo << 1) | (v & 1)
+                hi = (hi << 1) | (v >> 1)
+            out.append(lo)
+            out.append(hi)
+        return bytes(out)
+
+    def make_spear_canvas(lv, variant, f=0):
+        """Return dict (x, y) -> 1..3 inside 64x16 (x=0..63, y=0..15)."""
+        s = spear_attack(lv, f)
+        g = {}
+        # Level-scaled streak thickness: Lv 1-4 crisp tapering steel-white/bright streak; Lv 5-6 roaring fire; Lv 7 HUGE comet + twin wing trails!
+        if variant == 0:  # stab: tapering streak behind butt + full 44..46px spear (butt at x=16, tip at x=60..62)
+            ox = 16
+            r0 = 2.0 if lv <= 2 else 2.5 if lv <= 4 else 2.9 if lv <= 6 else 3.2
+            for i in range(20 if lv < 7 else 22):
+                u = i / (19 if lv < 7 else 21)
+                r = r0 * (1 - u * 0.80)
+                cx = ox + 4 - i * 1.0
+                cy = 6.5 + (math.sin(i * 0.7) * 0.8 if lv >= 5 else 0.0)
+                for dy in range(-4, 5):
+                    d = abs(dy)
+                    if d <= r:
+                        v = 3 if (d < r * 0.42 and u < 0.50) else 2 if (d < r * 0.78 and u < 0.85) else 1
+                        xx, yy = round(cx), round(cy) + dy
+                        if 0 <= xx < 64 and 0 <= yy < 16:
+                            g[xx, yy] = max(g.get((xx, yy), 0), v)
+            for (x, y), c in s.items():
+                xx, yy = ox + x, 6 + y
+                if 0 <= xx < 64 and 0 <= yy < 16:
+                    g[xx, yy] = cmap_all[c]
+        elif variant == 1:  # fly_out: thick tapering streak (steel-white I..IV, fire V..VI, HUGE comet+wings VII) + full spear!
+            ox = 17
+            r0 = 2.8 if lv <= 2 else 3.4 if lv <= 4 else 4.2 if lv <= 6 else 5.4
+            for i in range(30 if lv < 7 else 32):
+                u = i / (29 if lv < 7 else 31)
+                r = r0 * (1 - u * 0.75)
+                cx = ox + 12 - i * 0.95
+                cy = 6.5 + (math.sin(f * 1.6 - i * 0.45) * (1.3 if lv == 7 else 0.7 if lv >= 5 else 0.0))
+                for dy in range(-6, 7):
+                    d = abs(dy)
+                    if d <= r:
+                        v = 3 if (d < r * 0.40 and u < 0.55) else 2 if (d < r * 0.75 and u < 0.85) else 1
+                        xx, yy = round(cx), round(cy) + dy
+                        if 0 <= xx < 64 and 0 <= yy < 16:
+                            g[xx, yy] = max(g.get((xx, yy), 0), v)
+            if lv == 7:
+                for sgn in (-1, 1):
+                    for i in range(56):
+                        u = i / 55
+                        r = 2.2 * (1 - u * 0.72)
+                        cx = ox + 26 - i * 0.72
+                        cy = 6.5 + sgn * (5.0 + u * 0.6 + math.sin(f * 1.8 - i * 0.25) * 0.7)
+                        for dy in range(-3, 4):
+                            if abs(dy) <= r:
+                                v = 3 if (u < 0.30 and abs(dy) < 0.85) else 2 if u < 0.72 else 1
+                                xx, yy = round(cx), round(cy) + dy
+                                if 0 <= xx < 64 and 0 <= yy < 16:
+                                    g[xx, yy] = max(g.get((xx, yy), 0), v)
+            for (x, y), c in s.items():
+                xx, yy = ox + x, 6 + y
+                if 0 <= xx < 64 and 0 <= yy < 16:
+                    g[xx, yy] = cmap_all[c]
+        else:  # fly_ret: full spear pointing forward + thick tapering return streak trailing behind to the right!
+            ox = 1
+            r0 = 2.6 if lv <= 2 else 3.2 if lv <= 4 else 4.0 if lv <= 6 else 5.4
+            for i in range(42 if lv < 7 else 44):
+                u = i / (41 if lv < 7 else 43)
+                r = r0 * (1 - u * 0.75)
+                cx = ox + 30 + i * 0.78
+                cy = 6.5 + (math.sin(f * 1.7 + i * 0.28) * (1.2 if lv == 7 else 0.7 if lv >= 5 else 0.0))
+                for dy in range(-6, 7):
+                    d = abs(dy)
+                    if d <= r:
+                        v = 3 if (d < r * 0.40 and u < 0.55) else 2 if (d < r * 0.75 and u < 0.85) else 1
+                        xx, yy = round(cx), round(cy) + dy
+                        if 0 <= xx < 64 and 0 <= yy < 16:
+                            g[xx, yy] = max(g.get((xx, yy), 0), v)
+            if lv == 7:
+                for sgn in (-1, 1):
+                    for i in range(44):
+                        u = i / 43
+                        r = 2.1 * (1 - u * 0.70)
+                        cx = ox + 29 + i * 0.78
+                        cy = 6.5 + sgn * (5.0 + math.sin(f * 1.8 + i * 0.26) * 0.7)
+                        for dy in range(-3, 4):
+                            if abs(dy) <= r:
+                                v = 3 if (u < 0.32 and abs(dy) < 0.85) else 2 if u < 0.72 else 1
+                                xx, yy = round(cx), round(cy) + dy
+                                if 0 <= xx < 64 and 0 <= yy < 16:
+                                    g[xx, yy] = max(g.get((xx, yy), 0), v)
+            for (x, y), c in s.items():
+                xx, yy = ox + x, 6 + y
+                if 0 <= xx < 64 and 0 <= yy < 16:
+                    g[xx, yy] = cmap_all[c]
+        return g
+
+    lo_bytes = bytearray()
+    hi_bytes = bytearray()
+    spear_previews = {}
+    for lv in range(1, 8):
+        target = lo_bytes if lv <= 4 else hi_bytes
+        spear_previews[lv] = []
+        for variant in range(3):
+            base = make_spear_canvas(lv, variant, f=variant % 2)
+            spear_previews[lv].append(base)
+            for sh in (0, 2, 4, 6):
+                shifted = {}
+                for (x, y), v in base.items():
+                    nx = x + sh - 2
+                    if 0 <= nx < 64:
+                        shifted[nx, y] = v
+                for ty in (0, 8):
+                    for tx in range(0, 64, 8):
+                        target.extend(encode_bg_tile(shifted, tx, ty))
+
+    # Build 2 animated FX frames (18 tiles each: 109..126) — unchanged from approved Lv VII!
+    _, fx_a, fx_b, _, fx_previews = build_bg_art_lv7()
+    return bytes(lo_bytes), bytes(hi_bytes), fx_a, fx_b, spear_previews, fx_previews
+
+
+def build_bg_art_lv7():
+    """Generate Level VII BG tiles (Palette 6: 0=transparent room BG, 1=deep orange, 2=bright orange-gold, 3=white-cream):
+      - BG_SPEAR_LV7: 3 variants (stab, fly_out, fly_ret) x 4 horizontal pixel shifts (0, 2, 4, 6) x 16 tiles (8 cols x 2 rows = 64x16 px)
+      - BG_FX_A, BG_FX_B: 2 animation frames x 18 tiles (109..126):
+          109..112: 16x16 tall standing enemy flame
+          113..114: 16x8 blazing floor fire / comet wake
+          115..118: 2x2 mirrored -> 32x32 Explosion Phase D (white-hot blast, frames 0..2)
+          119..122: 2x2 mirrored -> 32x32 Explosion Phase E (huge billowing orange fireball, frames 3..9)
+          123..126: 2x2 mirrored -> 32x32 Explosion Phase F (dissolving ember ring & sparks, frames 10..13)
+    """
+    cmap = {'a': 1, 'b': 2, 'c': 3}
+
+    def encode_bg_tile(grid, tx, ty):
+        out = bytearray()
+        for y in range(8):
+            lo = 0
+            hi = 0
+            for x in range(8):
+                v = grid.get((tx + x, ty + y), 0)
+                lo = (lo << 1) | (v & 1)
+                hi = (hi << 1) | (v >> 1)
+            out.append(lo)
+            out.append(hi)
+        return bytes(out)
+
+    def make_spear_canvas(variant, f=0):
+        """Return dict (x, y) -> 1..3 inside 64x16 (x=0..63, y=0..15)."""
+        s = spear_attack_lv7(f)
+        g = {}
+        if variant == 0:  # stab: 16px fiery thrust streak + full 46px Lv7 spear (butt at x=16, tip at x=61)
+            ox = 16
+            # Thick fiery thrust streak behind butt & wings
+            for i in range(22):
+                u = i / 21
+                r = 3.2 * (1 - u * 0.78)
+                cx = ox + 4 - i * 1.0
+                cy = 6.5 + math.sin(i * 0.7) * 0.8
+                for dy in range(-4, 5):
+                    d = abs(dy)
+                    if d <= r:
+                        v = 3 if (d < r * 0.38 and u < 0.45) else 2 if (d < r * 0.75 and u < 0.82) else 1
+                        xx, yy = round(cx), round(cy) + dy
+                        if 0 <= xx < 64 and 0 <= yy < 16:
+                            g[xx, yy] = max(g.get((xx, yy), 0), v)
+            for (x, y), c in s.items():
+                xx, yy = ox + x, 6 + y
+                if 0 <= xx < 64 and 0 <= yy < 16:
+                    g[xx, yy] = cmap[c]
+        elif variant == 1:  # fly_out: roaring 22px comet tail + twin wing fire trails + full 46px spear (butt at x=17, tip at x=62)
+            ox = 17
+            # Main thick tapering blazing comet tail (fills 0..ox+12!)
+            for i in range(32):
+                u = i / 31
+                r = 5.4 * (1 - u * 0.72)
+                cx = ox + 12 - i * 0.95
+                cy = 6.5 + math.sin(f * 1.6 - i * 0.45) * 1.3
+                for dy in range(-6, 7):
+                    d = abs(dy)
+                    if d <= r:
+                        v = 3 if (d < r * 0.35 and u < 0.55) else 2 if (d < r * 0.72 and u < 0.85) else 1
+                        xx, yy = round(cx), round(cy) + dy
+                        if 0 <= xx < 64 and 0 <= yy < 16:
+                            g[xx, yy] = max(g.get((xx, yy), 0), v)
+            # Twin blazing fire trails peeling off top & bottom swept wings (smooth continuous streaks!)
+            for sgn in (-1, 1):
+                for i in range(56):
+                    u = i / 55
+                    r = 2.2 * (1 - u * 0.72)
+                    cx = ox + 26 - i * 0.72
+                    cy = 6.5 + sgn * (5.0 + u * 0.6 + math.sin(f * 1.8 - i * 0.25) * 0.7)
+                    for dy in range(-3, 4):
+                        if abs(dy) <= r:
+                            v = 3 if (u < 0.30 and abs(dy) < 0.85) else 2 if u < 0.72 else 1
+                            xx, yy = round(cx), round(cy) + dy
+                            if 0 <= xx < 64 and 0 <= yy < 16:
+                                g[xx, yy] = max(g.get((xx, yy), 0), v)
+            # Lay full 46px winged spear cleanly on top of comet fire!
+            for (x, y), c in s.items():
+                xx, yy = ox + x, 6 + y
+                if 0 <= xx < 64 and 0 <= yy < 16:
+                    g[xx, yy] = cmap[c]
+        else:  # fly_ret: full 46px spear (pointing right, butt at x=1, tip at x=46) + roaring return comet wake to the right (x=34..63)!
+            ox = 1
+            for i in range(44):
+                u = i / 43
+                r = 5.4 * (1 - u * 0.70)
+                cx = ox + 30 + i * 0.78
+                cy = 6.5 + math.sin(f * 1.7 + i * 0.28) * 1.2
+                for dy in range(-6, 7):
+                    d = abs(dy)
+                    if d <= r:
+                        v = 3 if (d < r * 0.35 and u < 0.52) else 2 if (d < r * 0.74 and u < 0.85) else 1
+                        xx, yy = round(cx), round(cy) + dy
+                        if 0 <= xx < 64 and 0 <= yy < 16:
+                            g[xx, yy] = max(g.get((xx, yy), 0), v)
+            for sgn in (-1, 1):
+                for i in range(44):
+                    u = i / 43
+                    r = 2.1 * (1 - u * 0.70)
+                    cx = ox + 29 + i * 0.78
+                    cy = 6.5 + sgn * (5.0 + math.sin(f * 1.8 + i * 0.26) * 0.7)
+                    for dy in range(-3, 4):
+                        if abs(dy) <= r:
+                            v = 3 if (u < 0.32 and abs(dy) < 0.85) else 2 if u < 0.72 else 1
+                            xx, yy = round(cx), round(cy) + dy
+                            if 0 <= xx < 64 and 0 <= yy < 16:
+                                g[xx, yy] = max(g.get((xx, yy), 0), v)
+            for (x, y), c in s.items():
+                xx, yy = ox + x, 6 + y
+                if 0 <= xx < 64 and 0 <= yy < 16:
+                    g[xx, yy] = cmap[c]
+        return g
+
+    # Pack 3 variants x 4 pixel shifts (0, 2, 4, 6) into 16 tiles each (row-major: row 0 cols 0..7, row 1 cols 0..7)
+    spear_bg_bytes = bytearray()
+    spear_previews = []
+    for variant in range(3):
+        base = make_spear_canvas(variant, f=variant % 2)
+        spear_previews.append(base)
+        for sh in (0, 2, 4, 6):
+            # Shift right by `sh` pixels inside 64x16 (for fly_ret shift left/right cleanly within 64px)
+            shifted = {}
+            for (x, y), v in base.items():
+                nx = x + sh - 2
+                if 0 <= nx < 64:
+                    shifted[nx, y] = v
+            for ty in (0, 8):
+                for tx in range(0, 64, 8):
+                    spear_bg_bytes.extend(encode_bg_tile(shifted, tx, ty))
+
+    # Build 2 animated FX frames (18 tiles each: 109..126)
+    def make_standing_flame(f):
+        """16x16 tall standing flame pillar behind an enemy (full 16px tall tongues, matching f7.png!)."""
+        g = {}
+        # Three flickering vertical tongues at x=3, 8, 13 rising from y=15 up to y=0..2!
+        specs = [
+            (3, 15, 13 if f == 0 else 11, 2.5, -0.5 if f == 0 else 0.6),
+            (8, 15, 15 if f == 0 else 14, 3.0, 0.4 if f == 0 else -0.5),
+            (13, 15, 11 if f == 0 else 13, 2.4, -0.4 if f == 0 else 0.5),
+        ]
+        for bx, by, h, r0, sway in specs:
+            for j in range(h + 1):
+                u = j / h
+                r = r0 * (1 - u * 0.78)
+                cx = bx + math.sin(u * 3.8 + f * 2.2) * sway * 2.0
+                yy = by - j
+                for dx in range(-4, 5):
+                    d = abs(dx)
+                    if d <= r:
+                        v = 3 if (u < 0.35 and d < r * 0.45) else 2 if (u < 0.72 and d < r * 0.78) else 1
+                        xx = round(cx) + dx
+                        if 0 <= xx < 16 and 0 <= yy < 16:
+                            g[xx, yy] = max(g.get((xx, yy), 0), v)
+        # Tiny rising embers near top
+        for ex, ey in ([(2, 1), (11, 0), (14, 2)] if f == 0 else [(5, 0), (10, 1), (1, 3)]):
+            g.setdefault((ex, ey), 2 if ey == 1 else 1)
+        return g
+
+    def make_floor_fire(f):
+        """16x8 roaring floor burning path."""
+        g = {}
+        peaks = [(2, 7), (6, 6), (10, 7), (14, 5)] if f == 0 else [(1, 6), (5, 7), (9, 6), (13, 7)]
+        for bx, h in peaks:
+            for j in range(h + 1):
+                u = j / max(1, h)
+                r = 2.4 * (1 - u * 0.75)
+                cx = bx + math.sin(u * 3.0 + f * 2.0) * 0.7
+                yy = 7 - j
+                for dx in range(-3, 4):
+                    d = abs(dx)
+                    if d <= r:
+                        v = 3 if (u < 0.32 and d < r * 0.5) else 2 if u < 0.68 else 1
+                        xx = (round(cx) + dx) & 15
+                        if 0 <= yy < 8:
+                            g[xx, yy] = max(g.get((xx, yy), 0), v)
+        return g
+
+    def make_boom_quad(phase, f):
+        """Top-left 16x16 quadrant (mirrored X & Y to form a HUGE billowing 32x32 fireball explosion!)
+        Center of the 32x32 explosion is at (15.5, 15.5) in quadrant coords!
+        phase 0 (D): White-hot blast (frames 0..2) — blazing puffy Color 3 core + bright Color 2 rim
+        phase 1 (E): Huge billowing orange fireball (frames 3..9) — fluffy multi-puff cloud; f=1 has dark hollow center!
+        phase 2 (F): Dissolving ember ring & sparks (frames 10..13) — round hollow ring of fiery puffs
+        """
+        g = {}
+        cx, cy = 15.5, 15.5
+        if phase == 0:  # WHITE-HOT 32x32 BILLOWING BLAST!
+            lobes = [
+                (15.5, 15.5, 11.5), (10.5, 8.0, 5.2), (7.5, 13.5, 5.0), (14.5, 5.5, 4.4), (5.5, 15.0, 3.8)
+            ] if f == 0 else [
+                (15.5, 15.5, 12.5), (9.5, 7.5, 5.6), (6.5, 12.8, 5.4), (14.0, 4.8, 4.6), (4.8, 14.5, 4.2)
+            ]
+            for y in range(16):
+                for x in range(16):
+                    best = max(lr - math.hypot(x - lx, y - ly) for lx, ly, lr in lobes)
+                    if best >= 0:
+                        g[x, y] = 3 if best >= 1.7 else 2
+        elif phase == 1:  # HUGE BILLOWING ORANGE 32x32 FIREBALL (fluffy round cloud puffs, NO square corners!)
+            # Overlapping round cloud puffs arranged radially at varied angles
+            puffs = [
+                (15.5, 15.5, 11.2), (10.2, 7.2, 5.4), (6.8, 11.8, 5.2),
+                (14.8, 4.5, 4.3), (4.5, 15.0, 4.2), (8.8, 14.8, 4.6), (13.2, 9.8, 5.0),
+            ] if f == 0 else [
+                (15.5, 15.5, 11.8), (9.4, 6.4, 5.6), (5.8, 11.2, 5.4),
+                (14.2, 3.8, 4.4), (3.8, 14.8, 4.3), (8.2, 14.2, 4.8), (12.8, 9.2, 5.2),
+            ]
+            for y in range(16):
+                for x in range(16):
+                    margins = [lr - math.hypot(x - lx, y - ly) for lx, ly, lr in puffs]
+                    best = max(margins)
+                    d_center = math.hypot(x - cx, y - cy)
+                    if best >= 0:
+                        if f == 1 and d_center < 5.6:
+                            # Dramatic dark smoke hollow in center (matches f7.png bottom row!)
+                            continue
+                        # Fluffy puff shading: outer rim = deep orange (1), body = bright orange-gold (2),
+                        # inner hot puff centers = cream-white (3) on f=0!
+                        if f == 0 and d_center < 6.2:
+                            g[x, y] = 3 if (d_center < 4.4 or (x + y) % 2 == 0 and d_center < 5.4) else 2
+                        elif best < 1.8:
+                            g[x, y] = 1
+                        elif f == 0 and best >= 3.3 and d_center < 10.0:
+                            g[x, y] = 3 if d_center < 7.8 else 2
+                        elif f == 1 and d_center < 7.0:
+                            g[x, y] = 1
+                        else:
+                            # Subtle internal puff shading
+                            g[x, y] = 2 if best >= 2.2 else 1
+        else:  # DISSOLVING 32x32 ROUND EMBER RING & SCATTERED SPARKS!
+            puffs = [
+                (9.2, 6.2, 3.5), (5.8, 10.6, 3.4), (13.8, 4.0, 3.0), (4.0, 14.5, 3.0),
+            ] if f == 0 else [
+                (8.2, 5.2, 2.7), (4.8, 9.8, 2.6), (13.2, 3.2, 2.3), (3.2, 14.2, 2.3),
+            ]
+            for y in range(16):
+                for x in range(16):
+                    d_center = math.hypot(x - cx, y - cy)
+                    if d_center < (7.8 if f == 0 else 9.2):
+                        continue
+                    best = max(lr - math.hypot(x - lx, y - ly) for lx, ly, lr in puffs)
+                    if best >= 0:
+                        if (x * 3 + y * 5 + f) % 4 == 0 and best < 1.1:
+                            continue
+                        g[x, y] = 2 if (best >= 1.6 and f == 0) else 1
+            for ex, ey in ([(5, 5), (2, 8), (8, 2), (11, 1), (1, 12)] if f == 0 else [(4, 4), (1, 7), (7, 1), (10, 0)]):
+                g[ex, ey] = 1
+        return g
+
+    fx_frames = []
+    fx_previews = []
+    for f in (0, 1):
+        buf = bytearray()
+        sf = make_standing_flame(f)
+        ff = make_floor_fire(f)
+        b0 = make_boom_quad(0, f)
+        b1 = make_boom_quad(1, f)
+        b2 = make_boom_quad(2, f)
+        fx_previews.append((sf, ff, b0, b1, b2))
+        # 109..112: standing flame (2x2 row-major: (0,0),(8,0),(0,8),(8,8))
+        for ty in (0, 8):
+            for tx in (0, 8):
+                buf.extend(encode_bg_tile(sf, tx, ty))
+        # 113..114: floor fire (2x1: (0,0),(8,0))
+        for tx in (0, 8):
+            buf.extend(encode_bg_tile(ff, tx, 0))
+        # 115..126: 3 explosion phases x 4 tiles (2x2 row-major: (0,0),(8,0),(0,8),(8,8))
+        for bq in (b0, b1, b2):
+            for ty in (0, 8):
+                for tx in (0, 8):
+                    buf.extend(encode_bg_tile(bq, tx, ty))
+        assert len(buf) == 18 * 16
+        fx_frames.append(bytes(buf))
+
+    return bytes(spear_bg_bytes), fx_frames[0], fx_frames[1], spear_previews, fx_previews
+
+
+def render_bg_preview(spear_previews, fx_previews, out_path):
+    BG = (16, 48, 64)
+    PAL6 = {1: (208, 64, 16), 2: (248, 160, 24), 3: (248, 248, 232)}
+    im = Image.new('RGB', (220, 150), BG)
+    px = im.load()
+
+    def blit(g, ox, oy, fx=False, fy=False, w=16, h=16):
+        for (x, y), v in g.items():
+            if v == 0:
+                continue
+            xx = ox + (w - 1 - x if fx else x)
+            yy = oy + (h - 1 - y if fy else y)
+            if 0 <= xx < im.width and 0 <= yy < im.height:
+                px[xx, yy] = PAL6[v]
+
+    # Row 1: stab, fly_out, fly_ret (each 64x16)
+    for i, sp in enumerate(spear_previews):
+        blit(sp, 6 + i * 70, 8, w=64, h=16)
+
+    # Row 2 & 3: Frame A and Frame B of standing flame, floor fire, and FULL 32x32 mirrored explosions D, E, F!
+    for f, (sf, ff, b0, b1, b2) in enumerate(fx_previews):
+        y0 = 36 + f * 52
+        blit(sf, 8, y0 + 8)
+        blit(ff, 32, y0 + 16, w=16, h=8)
+        blit(ff, 48, y0 + 16, fx=True, w=16, h=8)
+        for k, bq in enumerate((b0, b1, b2)):
+            bx = 76 + k * 44
+            blit(bq, bx, y0, fx=False, fy=False)
+            blit(bq, bx + 16, y0, fx=True, fy=False)
+            blit(bq, bx, y0 + 16, fx=False, fy=True)
+            blit(bq, bx + 16, y0 + 16, fx=True, fy=True)
+
+    im.resize((im.width * 3, im.height * 3), 0).save(out_path)
+
+
 def build_all():
     held = {}
     strokes = {}
@@ -532,54 +1161,47 @@ def build_all():
         held[(lv, 'dn')] = (dn, sp)
 
         # 5. Strokes (STROKE slot, up to 10 sprites, origin = hero feet!)
-        # 5a. Wind-up (horizontal spear pulled back behind hero, no streak)
-        s0 = spear_base(lv, 0)
-        wind = {(x - 6, y - 13): c for (x, y), c in s0.items()}
-        if lv == 7:
-            wind = clamp_y(wind, -21, -6)
-        sp, rst, rfi = pack_picture(wind, 10, prefer_tip_right=True)
+        # ALL 7 levels use the FULL-SIZE 44..46px horizontal spear held right in his hands (ZERO gap!)
+        s0 = spear_attack(lv, 0)
+        s1 = spear_attack(lv, 1)
+        # Wind-up: full spear pulled back through his hands
+        wind = {(x - 18, y - 8): c for (x, y), c in s0.items()}
+        sp, rst, rfi = pack_picture(wind, 8, prefer_tip_right=True)
         if rst > 0 or rfi > 0:
             wind = trim_to_sprites(wind, sp)
         strokes[(lv, 'wind')] = (wind, sp)
 
-        # 5b. Horizontal Poke (thrust forward + fiery streak! Tip reaches +46..+49)
-        poke = add_streak(s0, lv, f=0, length=10 + lv, comet=False)
+        # Poke: FULL 44..46px spear thrust straight through both hands (butt at -2, tip at +43..45!)
+        poke = {(x - 2, y - 9): c for (x, y), c in s0.items()}
         if lv in (3, 4):
-            # Avoid stacking steel & fire at the exact same X on the blade tip so crowded scanlines show full spear width
-            poke = {q: ('a' if q[0] >= LEN[lv] + 5 and c == '1' else c) for q, c in poke.items()}
-        poke = {(x + 12, y - 14): c for (x, y), c in poke.items()}
-        poke = clamp_y(poke, -22, -7)
-        sp, rst, rfi = pack_picture(poke, 10, prefer_tip_right=True)
+            poke = {q: ('a' if q[0] >= 22 and c == '1' else c) for q, c in poke.items()}
+        sp, rst, rfi = pack_picture(poke, 8, prefer_tip_right=True)
         if rst > 0 or rfi > 0:
             poke = trim_to_sprites(poke, sp)
         strokes[(lv, 'poke')] = (poke, sp)
 
-        # 5c. Flying Spear (2 animation frames! Centered on (0, 0) in spear-local coords)
-        for f in (0, 1):
-            sf = spear_base(lv, f)
-            fly = add_streak(sf, lv, f=f, length=(12 + lv * 2 if lv < 7 else 22), comet=(lv >= 5))
+        # Flying Spear: FULL spear + streak in OAM (for boss fights & arms.pixels!)
+        for f, sf in ((0, s0), (1, s1)):
+            fly = add_streak(sf, lv, f=f, length=(10 + lv if lv < 7 else 18), comet=(lv >= 5))
             if lv in (3, 4):
-                fly = {q: ('a' if q[0] >= LEN[lv] + 5 and c == '1' else c) for q, c in fly.items()}
-            # Center spear around x=0 (so butt=-18, tip=+18..+20), y centered at +4 (chest height, above floor fire)
-            fly = {(x - 18, y + 4): c for (x, y), c in fly.items()}
-            if lv < 7:
-                fly = clamp_y(fly, -4, 11)
+                fly = {q: ('a' if q[0] >= 22 and c == '1' else c) for q, c in fly.items()}
+            fly = {(x - 22, y + 6): c for (x, y), c in fly.items()}
+            fly = clamp_y(fly, -2, 13)
             sp, rst, rfi = pack_picture(fly, 10, prefer_tip_right=True)
             if rst > 0 or rfi > 0:
                 fly = trim_to_sprites(fly, sp)
             strokes[(lv, f'fly{f}')] = (fly, sp)
 
-        # 5d. Up Poke (vertical pointing UP from feet, centered over hero)
+        # Up & Down pokes with full-size spear
         up_s = add_vert_streak(upright(s0), lv, up=True)
-        up_s = {(x, y - 16): c for (x, y), c in up_s.items()}
+        up_s = {(x, y - 10): c for (x, y), c in up_s.items()}
         sp, rst, rfi = pack_picture(up_s, 9, prefer_tip_up=True)
         if rst > 0 or rfi > 0:
             up_s = trim_to_sprites(up_s, sp)
         strokes[(lv, 'up')] = (up_s, sp)
 
-        # 5e. Down Poke (vertical pointing DOWN from feet, centered under hero)
         dn_s = add_vert_streak(down_rot(s0), lv, up=False)
-        dn_s = {(x, y - 12): c for (x, y), c in dn_s.items()}
+        dn_s = {(x, y - 16): c for (x, y), c in dn_s.items()}
         sp, rst, rfi = pack_picture(dn_s, 9, prefer_tip_down=True)
         if rst > 0 or rfi > 0:
             dn_s = trim_to_sprites(dn_s, sp)
@@ -716,8 +1338,10 @@ def build_blood_art():
                 pal = 3 if is_fire else 4
                 slist.append((sy & 255, sx & 255, k * 2, pal))
             # Core spear sprites (blade + shaft) come first; trailing fire streak/comet yields in crowds!
-            firm = min(len(sprites), 4 if pose in ('poke', 'fly0', 'fly1') else 3)
+            firm = min(len(sprites), 2)
             stroke_meta.append((off, len(sprites), firm, slist))
+
+    bg_spear_lo, bg_spear_hi, bg_fx_a, bg_fx_b, _, _ = build_bg_art_all()
 
     lines = [
         '// ---- generated by work/weapons/spear_art.py ----',
@@ -775,8 +1399,21 @@ def build_blood_art():
         'const STROKE_LISTS_HEX: str = """',
         hex_lines(bytes(s_list_bytes), 48),
         '    """',
+        '',
+        'const BG_SPEAR_LO_HEX: str = """',
+        hex_lines(bg_spear_lo, 48),
+        '    """',
+        'const BG_SPEAR_HI_HEX: str = """',
+        hex_lines(bg_spear_hi, 48),
+        '    """',
+        'const BG_FX_A_HEX: str = """',
+        hex_lines(bg_fx_a, 48),
+        '    """',
+        'const BG_FX_B_HEX: str = """',
+        hex_lines(bg_fx_b, 48),
+        '    """',
     ]
-    print(f'Art sizes: held_tiles={len(held_tiles)}B, stroke_tiles={len(stroke_tiles)}B, held_lists={len(h_list_bytes)}B, stroke_lists={len(s_list_bytes)}B')
+    print(f'Art sizes: held_tiles={len(held_tiles)}B, stroke_tiles={len(stroke_tiles)}B, bg_lo={len(bg_spear_lo)}B, bg_hi={len(bg_spear_hi)}B, bg_fx={len(bg_fx_a)*2}B')
     return '\n'.join(lines) + '\n'
 
 
@@ -784,6 +1421,9 @@ if __name__ == '__main__':
     import sys
     held, strokes = build_all()
     icon_16, big_32 = build_ui_art()
+    _, _, _, sp_prev, fx_prev = build_bg_art_lv7()
+    render_bg_preview(sp_prev, fx_prev, '/tmp/lv7_bg_preview.png')
+    print('Saved /tmp/lv7_bg_preview.png')
     for lv in range(1, 8):
         print(
             f'Lv {lv}: '

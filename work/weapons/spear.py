@@ -379,18 +379,18 @@ def record_films(out_dir):
     # 2. 3x GIFs at levels I, III, V, VII (poke, poke, throw through 3 enemies into the right wall, return, catch pop!)
     for lv in (1, 3, 5, 7):
         g = equip_spear(lv, 0)
-        g.goto(ARENA, 64, 80); g.clear(); g.w('waves', 0); g.w('layout', 1); g.w('dir', 0); g.w('face', 0); g.w('inv', 0); g.w('masks', 9); g.step(6)
+        g.goto(ARENA, 50, 80); g.clear(); g.w('waves', 0); g.w('layout', 1); g.w('dir', 0); g.w('face', 0); g.w('inv', 0); g.w('masks', 9); g.step(6)
         # Ensure solid right wall at column 9 (x=144) so the spear visibly sticks & blows up on the wall!
         for row in (4, 5): g.w('cells', 0x80, row * 16 + 9)
-        for j, (kind, dx) in enumerate(((CRAWLER, 26), (CRAWLER, 44), (BRUTE, 60))):
-            g.put(j, kind, 64 + dx, 80, 120, 1); g.a(j, 'open', 200)
+        for j, (kind, dx) in enumerate(((CRAWLER, 24), (CRAWLER, 42), (BRUTE, 60))):
+            g.put(j, kind, 50 + dx, 80, 140, 1); g.a(j, 'open', 200)
         g.step(2)
         frames = []
         def snap():
             g.w('masks', 9); g.w('inv', 0)
             frames.append(g.p.screen.image.convert('RGB').resize((480, 432), 0))
         # Idle -> Poke 1 -> Poke 2 -> Throw 3 -> Wall stick/boom -> Return -> Catch pop -> Settle
-        for f in range(8):
+        for f in range(6):
             g.step(); snap()
         # Tap 1
         for f in range(11):
@@ -399,7 +399,7 @@ def record_films(out_dir):
         for f in range(11):
             g.hold('a') if f < 2 else g.hold(); g.step(); snap()
         # Tap 3 (Throw!)
-        for f in range(52):
+        for f in range(56):
             g.hold('a') if f < 2 else g.hold(); g.step(); snap()
         q = [im.quantize(64, dither=0) for im in frames]
         durs = [33] * (len(q) - 1) + [400]
@@ -437,8 +437,8 @@ def record_films(out_dir):
 
 
 if __name__ == '__main__':
+    out_dir = '/tmp/claude-1000/-home-exedev--t3-worktrees-wick-main/e69a0d2c-2927-4c0c-85d1-9ad2ab3780bc/scratchpad/build/spear'
     if '--film' in sys.argv:
-        out_dir = '/tmp/claude-1000/-home-exedev--t3-worktrees-wick-main/e69a0d2c-2927-4c0c-85d1-9ad2ab3780bc/scratchpad/build/spear'
         record_films(out_dir)
     elif '--bench' in sys.argv:
         measure_all()

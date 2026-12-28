@@ -2633,15 +2633,6 @@ pub fn floor(mut p: pepper.sm83.Asm) {
     p.load("blade")
     p.cp(pepper.knight_weapons.MATCH)
     p.when(.Z) { p =>
-        p.load("sp_boss")
-        p.and(0xE0)
-        p.hl("fire_age")
-        p.op([0xB6])
-        p.hl("fuse_one")
-        p.op([0xB6])
-        p.hl("fuse_two")
-        p.op([0xB6])
-        p.ret_if(.Z)
         pepper.knight.call_far(mut p,"spear_floor")
         p.ret()
     }
@@ -2990,10 +2981,19 @@ fn contact(mut p: pepper.sm83.Asm) {
     p.cp(pepper.knight_weapons.MATCH)
     p.ret_if(.C)
     p.when(.Z) { p =>
-        p.load("sp_boss")
-        p.and(8)
-        p.a(36)
-        p.when(.NZ) { p => p.a(22) }
+        p.load("arm_count")
+        p.cp(4)
+        p.when_else(.C, { p =>
+            p.load("sp_boss")
+            p.and(8)
+            p.a(64)
+            p.when(.NZ) { p => p.a(44) }
+        }, { p =>
+            p.load("sp_boss")
+            p.and(8)
+            p.a(36)
+            p.when(.NZ) { p => p.a(22) }
+        })
         p.op([0x47])
         p.call("lines_gone")
         p.op([0xB8])
