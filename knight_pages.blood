@@ -1391,6 +1391,26 @@ fn video(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 
+    // Append the extra Arms icons after the candles, with DE at the next OAM slot.
+    p.label("pg_extra_marks")
+    for id in RACK..ALL.to_u64() {
+        extra_found(mut p,id)
+        let (x,tile) = ((extra_x(id)*8+8).to_u8(),pepper.knight_rack.icon(id))
+        p.when(.NZ) { p =>
+            if pepper.knight_rack.is_blade(id) {
+                p.op([14,9])
+                p.load("blade")
+                p.cp(id.to_u8())
+                p.when(.Z) { p => p.op([14,12]) }
+            } else { p.op([14,8]) }
+            for i in 0..2u8 {
+                for v in [(EXTRA_Y*8+16).to_u8(),x+i*8,tile+i*2] { p.op([0x3E,v,0x12,0x13]) }
+                p.op([0x79,0x12,0x13])
+            }
+        }
+    }
+    p.ret()
+
     p.label("pg_keep_marks")
     p.io(0x70,3)
     // Even a short HBlank with several sprites must fit the last OAM read.
@@ -1423,12 +1443,17 @@ fn video(mut p: pepper.sm83.Asm) {
         p.op([0x3E,0xD0,0xCD,0x82,0xFF])
         p.hl("pg_mark_inks")
         palettes(mut p,0x6A,8)
-        p.load("run_flare")
-        p.cp(5)
-        p.when(.C) { p =>
+        // Arms can use the map flare's sprite palette for the unequipped fists.
+        p.load("pg_id")
+        p.cp(WEAPONS)
+        p.when_else(.Z,{ p => p.hl("pg_steel") },{ p =>
+            p.load("run_flare")
+            p.cp(5)
+            p.jump_if(.NC,"pg_marks_done")
             p.op([0x87,0x87,0x87,0x85,0x6F,0x8C,0x95,0x67])
-            for _ in 0..8u64 { p.op([0x2A,0xE2]) }
-        }
+        })
+        for _ in 0..8u64 { p.op([0x2A,0xE2]) }
+        p.label("pg_marks_done")
     },{ p =>
         p.op([0x3E,0xD1,0xCD,0x82,0xFF])
         word(mut p,0x21,0xD1A0)
@@ -2370,6 +2395,9 @@ fn pages(mut p: pepper.sm83.Asm) {
 // and four tiles for the active flare. The candle uses the first four
 // tiles, in place of the empty room which is in TOP.
 fn map_art(mut p: pepper.sm83.Asm) {
+    p.label("pg_steel")
+    let steel = pepper.knight_hero.palettes(0)
+    for i in 24..32u64 { p.op([steel[i]]) }
     p.label("pg_mark_inks")
     let pal = source(p,"ui_sprite_palettes")
     for i in 0..8u64 { p.op([p.rom[pal+48+i]]) }
@@ -3279,14 +3307,7 @@ fn arms(mut p: pepper.sm83.Asm) {
         p.op([0xCB,0x48+i*8])
         p.when(.NZ) { p => for v in [(EXTRA_Y*8+31).to_u8(),bow-2+i*9,130,0] { p.op([0x3E,v,0x12,0x13]) } }
     }
-    for id in RACK..ALL.to_u64() {
-        extra_found(mut p,id)
-        let (x,tile) = ((extra_x(id)*8+8).to_u8(),pepper.knight_rack.icon(id))
-        let look = if pepper.knight_rack.is_blade(id) { 12u8 } else { 8 }
-        p.when(.NZ) { p =>
-            for i in 0..2u8 { for v in [(EXTRA_Y*8+16).to_u8(),x+i*8,tile+i*2,look] { p.op([0x3E,v,0x12,0x13]) } }
-        }
-    }
+    pepper.knight.call_far(mut p,"pg_extra_marks")
     p.io(0x70,2)
     p.load("pg_item")
     p.cp(ALL)

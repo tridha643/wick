@@ -87,6 +87,7 @@ pub fn data(mut p: pepper.sm83.Asm, first_bank: u64) {
         0x20,0x79,0x03,0x60,0x79,0x03,0xA0,0x79,
     ])
 
+    pepper.knight_portraits.lookup(mut p)
     emit_all_code(mut p)
     p.label("looks_code_end")
 
@@ -170,6 +171,19 @@ fn emit_rows(mut p: pepper.sm83.Asm, first_bank: u64, slist_base: u64, rows: [(u
 }
 
 fn emit_all_code(mut p: pepper.sm83.Asm) {
+    // Strip a tile at a time to keep shelf redraws inside the frame budget.
+    // Destinations are tile aligned. Only the last row can carry into H.
+    let strip = ""
+    for row in 0..8u64 {
+        let next = if row==7 { "inc hl" } else { "inc l" }
+        strip = "${strip}
+            inc l
+            ld a,[hl-]
+            cpl
+            or [hl]
+            ld [hl+],a
+            $next"
+    }
     let fists_id = pepper.knight_fists.FISTS
     let bow_id = pepper.knight_bow.BOW
     let whip_id = pepper.knight_weapons.WHIP
@@ -525,7 +539,17 @@ fn emit_all_code(mut p: pepper.sm83.Asm) {
         ; Shelf (kind==1) copies big 16t then transforms (lo |= ~hi) in-place in WRAM (saves 6KB ROM!).
         looks_ui_copy:
             push de
-            push bc
+            call portrait_find
+            jp nc,.original
+            ld d,a
+            ld a,b
+            rlca
+            rlca
+            and 1
+            ld c,a
+            ld b,16
+            jp .copy
+        .original:
             ld a,b
             and 0x3F
             call looks_wep4
@@ -563,32 +587,22 @@ fn emit_all_code(mut p: pepper.sm83.Asm) {
             ld a,[hl+]
             ld h,[hl]
             ld l,a
-            pop af
+        .copy:
             ld a,d
             pop de
             push de
-            push bc
-            call pg_copy
-            pop bc
+            call pg_copy ; C still holds the picture kind
             pop hl
             ld a,c
             cp 1
             ret nz
-            ld b,128
+            ld b,16
         .sh_lp:
-            ld c,[hl]
-            inc hl
-            ld a,[hl]
-            cpl
-            or c
-            dec hl
-            ld [hl+],a
-            inc hl
+            $strip
             dec b
             jp nz,.sh_lp
             ret
         .no:
-            pop bc
             pop de
             ret
 
@@ -711,7 +725,8 @@ fn emit_all_code(mut p: pepper.sm83.Asm) {
             jp z,.wb
             ld hl,ember
             cp [hl]
-            ret nz
+            ld c,1
+            jp nz,looks_ui_copy
             ld a,[run_ember_level]
             ld c,a
             jp looks_ui_copy

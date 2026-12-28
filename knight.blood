@@ -14150,6 +14150,7 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_needles.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_hammer.data(mut p)
+    pepper.knight_portraits.data(mut p, next_bank(mut p))
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0
