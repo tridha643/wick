@@ -865,9 +865,9 @@ pub fn data(mut p: pepper.sm83.Asm, places: [Place], ready: u64, kept: [(str, u6
     emit_answers(mut p, places)
     emit_doors(mut p)
     if p.labels.contains("sh_room") {
-        // A tenth of the par per room in each middle region.
-        let pace = graphs()[1].target / graphs()[1].path.split(" ").len() / 10
-        for i in 2..4u64 { assert graphs()[i].target / graphs()[i].path.split(" ").len() / 10 == pace }
+        // A fifth of the par per room in each middle region: running past rooms, not fighting well.
+        let pace = graphs()[1].target / graphs()[1].path.split(" ").len() / 5
+        for i in 2..4u64 { assert graphs()[i].target / graphs()[i].path.split(" ").len() / 5 == pace }
         pepper.knight_shade.doors(mut p, where_is(p, "sh_room"), pace)
     }
     emit_prizes(mut p)
