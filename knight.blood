@@ -652,6 +652,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     pepper.knight_bow.memory(mut p)
     pepper.knight_fists.memory(mut p)
     pepper.knight_gun_scatter.memory(mut p)
+    pepper.knight_gun_halo.memory(mut p)
 
     p.vars("bank_now bank_next")
     p.vars("keys press frame stop shake seed resting saved lost asleep")
@@ -1265,6 +1266,9 @@ priv fn call_row(mut p: pepper.sm83.Asm, name: str) {
     p.call("jump_hl")
 }
 
+/// In `send_rows` with `send_row` at nought: the whole map again, eight rows a frame.
+pub const WHOLE_WALL: u8 = 0x88
+
 priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.label("jump_hl")
     p.op([0xE9])
@@ -1458,16 +1462,37 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.NZ, "send_smoke")
     pepper.knight_gun_ray.blank(mut p)
+    p.load("halo_owner")
+    p.cp(pepper.knight_gun_halo.OWNER)
+    p.when(.Z) { p =>
+        p.load("halo_bg_due")
+        p.test_a()
+        p.when(.NZ) { p =>
+            p.hl("halo_vblank")
+            p.bank_of("halo_vblank")
+            p.jump("far")
+        }
+    }
 
     // Whole rows of the map at once: a boss's background changes between two frames.
     p.load("send_rows")
     p.test_a()
     p.when(.NZ) { p =>
-        p.op([0x87, 0x3D, 0x4F, 0xAF])
+        p.op([0x87, 0x3D, 0x4F])
+        p.a(0)
+        // `WHOLE_WALL` goes on, eight rows a frame, to the last.
+        p.when(.C) { p =>
+            p.load("send_row")
+            p.cp(24)
+            p.a(0)
+            p.when(.NZ) { p => p.a(WHOLE_WALL) }
+        }
         p.store("send_rows")
         // HL = the first row's place in a map: 32 bytes each.
         p.load("send_row")
         p.op([0x6F, 0x26, 0, 0x29, 0x29, 0x29, 0x29, 0x29])
+        p.add(8)
+        p.store("send_row")
         for page in [0xD0u8, 0xD4] {
             if page == 0xD4 { p.io(0x4F, 1) }
             p.op([0x7C, 0xC6, page, 0xE0, 0x51, 0x7D, 0xE0, 0x52, 0xE0, 0x54, 0x7C, 0xF6, 0x18, 0xE0, 0x53, 0x79, 0xE0, 0x55])
@@ -1781,6 +1806,7 @@ priv fn emit_rooms(mut p: pepper.sm83.Asm, drop: u8, teeth: u8) {
     p.call("forget_targets")
     zero(mut p, "wax_first wax_pass drain_page fire_age jump_left shots_n ray_slot ray_time ray_due ray_n ray_dirty ray_streak ray_window carry throw_time hurled fi_thin fi_on fi_ring fi_up fi_paint fi_tiles fi_want fi_any")
     call_far(mut p, "sc_clear")
+    call_far(mut p, "halo_reset")
     p.op([0x0E, 0])
     p.call("power_reset")
     p.assign("room_flip", "run_flip")
@@ -7022,6 +7048,9 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     pepper.knight_gun_gatling.tick(mut p)
     zero(mut p, "ray_slot")
     pepper.knight_wax.update(mut p)
+    p.load("halo_owner")
+    p.cp(pepper.knight_gun_halo.OWNER)
+    p.when(.Z) { p => call_far(mut p, "halo_tick") }
     p.assign("shots_n", "sky_hit")
     p.hl("shots")
     p.op([0x0E, SHOT_SLOTS])
@@ -7715,6 +7744,9 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
             p.cp(pepper.knight_weapons.SCATTER_EMBER)
             p.when_else(.Z, { p => call_far(mut p, "sc_coal_dmg") }, { p => pepper.knight_gun_ray.damage(mut p) })
             p.call("wound")
+            p.load("halo_owner")
+            p.cp(pepper.knight_gun_halo.OWNER)
+            p.when(.Z) { p => call_far(mut p, "halo_post_hit") }
             p.load("k_traits")
             p.and(ALIVE)
             p.when(.NZ) { p =>
@@ -11021,6 +11053,12 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
         call_far(mut p, "sc_held")
         p.ret_if(.C)
     }
+    p.load("ember")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p =>
+        call_far(mut p, "halo_held")
+        p.ret_if(.C)
+    }
     for hand in [(8u64, HAND), (11, PALM)] {
         p.load_at("body", hand.0 + 2)
         p.op([0x3C])
@@ -12735,6 +12773,12 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     p.label("draw_cut")
     p.label("draw_shots")
     pepper.knight_gun_gatling.draw(mut p)
+    p.load("ember")
+    p.cp(pepper.knight_weapons.HALO_EMBER)
+    p.when(.Z) { p =>
+        call_far(mut p, "halo_draw_shots")
+        p.ret()
+    }
     pepper.knight_shots.ours(mut p)
     p.when(.NZ) { p =>
         p.load("shots_n")
@@ -13990,6 +14034,7 @@ pub fn program() -> pepper.sm83.Asm {
     let ui_bank = next_bank(mut p)
     pepper.knight_ui.art(mut p, ui_bank)
     pepper.knight_gun_chain.cards(mut p)
+    pepper.knight_gun_halo.patch_ui(mut p)
     let power_bank = next_bank(mut p)
     p.bank(power_bank)
     pepper.knight_power.data(mut p)
@@ -14028,6 +14073,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_gun_queen.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_gun_scatter.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_gun_halo.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

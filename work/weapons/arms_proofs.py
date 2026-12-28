@@ -1,5 +1,5 @@
 from proofs import *
-AIMS = {8: (22.5, 45), 9: (19.2, 56), 11: (20.7, 103.5), 12: (22, 45), 14: (24, 48), 15: (20, 40)}  # Level I damage per second on one brute and on three.
+AIMS = {8: (22.5, 45), 9: (19.2, 56), 11: (20.7, 103.5), 12: (22, 45), 13: (21, 42), 14: (24, 48), 15: (20, 40)}  # Level I damage per second on one brute and on three.
 
 # PyBoy may report a callback error as unraisable and continue ticking.
 hook_errors=[]

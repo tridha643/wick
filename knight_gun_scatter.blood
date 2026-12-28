@@ -105,8 +105,7 @@ pub fn memory(mut p: pepper.sm83.Asm) {
     p.place("sc_floor_len", 0xDF59)
     p.place("sc_ring_t", 0xDF5A)
     p.place("sc_restoring", 0xDF5B)
-    // Out here, for the fire still has to come off the wall after another gun has the shared block. The rays never write 0xDF5F.
-    // `sc_due` and `sc_bg_on` are at 0xDF5C and 0xDF5F; 0xDF60..0xDF6B are the tossed actors' timers (12 slots).
+    // 0xDF5C `sc_due`, 0xDF5F `sc_bg_on`, 0xDF60..0xDF6B the tossed actors' timers (12 slots).
     p.place("sc_toss", 0xDF60)
     // Scratch temporaries 0xDFF0..0xDFFF
     p.place("sc_tmp0", 0xDFF0)
@@ -328,10 +327,10 @@ fn emit_lifecycle(mut p: pepper.sm83.Asm) {
             ld a,[ember]
             cp $SCATTER
             jp z,.mine
-            ; Another gun: what's painted comes off the wall, and the rest stops at once if the block is still ours.
-            ld a,[sc_bg_on]
-            and 1
-            call nz,sc_erase
+            ; Another gun: the wall is already on its way back, and the rest stops at once if the block is still ours.
+            xor a
+            ld [sc_due],a
+            ld [sc_bg_on],a
             ld a,[sc_owner]
             cp $OWNER
             ret nz
@@ -423,7 +422,6 @@ fn emit_lifecycle(mut p: pepper.sm83.Asm) {
             ld a,[sc_bg_on]
             and 1
             ret z
-        sc_erase:
             ld a,[sc_due]
             and 4
             or 2
