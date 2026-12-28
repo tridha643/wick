@@ -15,9 +15,13 @@ def saved(m):
 
 def layout(m):
     # All map inputs, including the rolled rooms and both side-door hosts.
-    return bytes(
-        m[S["run_nodes"] : END] + m[S["run_plan"] : S["run_plan"] + 3] + m[S["run_kind"] : S["run_reward"]]
-    )
+    around = list(m[S["run_kind"] : S["run_reward"]])
+    if m[S["room"]] == S["sh_room"]:
+        # The Shade's hall has one way on. The last room's other exits and signs stay in memory unused.
+        for key, n in (("run_leave", 1), ("run_side", 1), ("run_signs", 4)):
+            at = S[key] - S["run_kind"]
+            around[at : at + n] = bytes(n)
+    return bytes(m[S["run_nodes"] : END] + m[S["run_plan"] : S["run_plan"] + 3] + around)
 
 
 def cold(ram, state, room, graph, doorway=True):

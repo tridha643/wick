@@ -6,7 +6,7 @@ from itertools import groupby
 from pathlib import Path
 
 from battery import S, cold, layout, saved
-from klib import BANK
+from klib import BANK, SMOKE
 from playthrough import Player, RouteMiss
 from speed import scan
 
@@ -88,7 +88,8 @@ class Watch:
     def __init__(self, g):
         self.g = g
         self.copies = []
-        self.longest = self.waves = self.lamp = 0
+        self.longest = self.waves = 0
+        self.hidden = Counter()
         self.nights = []
         self.attach()
 
@@ -152,6 +153,21 @@ class Watch:
         if n < starts[-1]:
             return ("part", max(i for i in starts if i <= n))
 
+    def quiet(self, i):
+        """What may wait longer for its place on a line. None of it can hurt him."""
+        r = self.g.r
+        if i == "lamp":
+            return "lamp flame"
+        if i in ("gun", "blade") and r("blade") == 6:
+            return "haft and gun behind the hammer"
+        if r("slow") and r("boss_phase") == 3:
+            return "beaten boss"
+        # A leaving room's goods are still on screen after its slots are emptied.
+        if isinstance(i, int) and not r("boss_phase"):
+            kind = self.g.p.memory[0xC400 + 16 * i]
+            if not kind or kind >= SMOKE:
+                return "ware"
+
     def picture(self):
         g = self.g
         if self.sampled == g.frames:
@@ -160,16 +176,20 @@ class Watch:
         # The last hit holds the same picture for two or three LCD frames.
         # As in speed.py, count it once. Hit stop still rotates sprites.
         shown = bytes(g.p.memory[0xFE00:0xFEA0]) if g.r("slow") else None
+        # A boss stands frozen by its last hit. Only sparks, his flame and the score move.
+        if shown and g.r("boss_phase") == 3 and g.r("stop"):
+            shown = b"last hit"
         if shown and shown == self.shown:
             return
         self.shown = shown
         _, hidden = scan(g.p.memory, self.group)
         self.missing = {i: self.missing.get(i, 0) + 1 for i in hidden}
         for i, frames in self.missing.items():
-            if i == "lamp":
-                if frames > self.lamp:
-                    self.lamp = frames
-                    g.log("lamp flame hidden", frames)
+            quiet = self.quiet(i)
+            if quiet:
+                if frames > self.hidden[quiet]:
+                    self.hidden[quiet] = frames
+                    g.log(quiet, "hidden", frames)
                 continue
             if frames > self.longest:
                 self.longest = frames
@@ -188,7 +208,7 @@ class Watch:
 
 
 def boots(g, continued=False):
-    print("longest sprite loss", g.checks.longest, "combat gaps", g.late, flush=True)
+    print("longest sprite loss", g.checks.longest, "quiet", dict(g.checks.hidden), "combat gaps", g.late, flush=True)
     copies = g.checks.copies
     route = [room for room, _ in groupby(t[3] for t in copies if t[3] == t[5])]
     expected = g.visited[1:] if continued else g.visited
