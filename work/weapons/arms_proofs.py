@@ -1,4 +1,5 @@
 from proofs import *
+AIMS = {14: (24, 48)}  # Level I damage per second on one brute and on three.
 
 # PyBoy may report a callback error as unraisable and continue ticking.
 hook_errors=[]
@@ -32,20 +33,26 @@ def practice(g,i,d=0,k=BRUTE,dist=None):
  g.put(0,k,x,80,240,1-d)
  g.w('inv',100);g.w('pin_flash',0);g.step(2)
  return x
-def bench(i,d=0):
+def bench(i,d=0,targets=1):
  g=equip(i,d);x=practice(g,i,d)
+ xs=[x+j*18*(1-2*d) for j in range(targets)]
+ for j in range(1,targets):g.put(j,BRUTE,xs[j],80,240,1-d)
+ if targets>1:g.step(2)
  # Strength runs out in ten seconds, so what's lost is counted and given back each frame.
  lost=[0]
  def count(_):
-  at=0xC400+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
+  for j in range(targets):
+   at=0xC400+16*j+F['hits'];lost[0]+=240-g.p.memory[at];g.p.memory[at]=240
  register(g,BANK['camera'],SYM['camera'],count,None)
  for f in range(600):
   for n,v in [('px',72),('push',0),('inv',100),('glow',9)]:g.w(n,v)
-  for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(0,n,v)
+  for j,x in enumerate(xs):
+   for n,v in [('x',x),('state',0),('dir',1-d),('rest',200),('knock',0)]:g.a(j,n,v)
   if i in BLADES:
    g.hold('a') if not f%2 else g.hold()
   else:g.hold('b')
   g.step()
+ g.p.stop(False)
  return lost[0]/Q/10
 
 def dash_bench(i,d):
@@ -367,6 +374,12 @@ def one_test(i):
  icons(i)
  peak=max(crowd(i,slots) for slots in ((0,1,3,6,9,11),range(6)))
  rates=[bench(i,d) for d in (0,1)]
+ if i in AIMS:
+  for d,one in enumerate(rates):
+   three=bench(i,d,3)
+   print('gun',i,'direction',d,'DPS on one and three',one,three,flush=True)
+   for actual,aim in zip((one,three),AIMS[i]):
+    assert abs(actual-aim)<=aim*0.05,(i,d,actual,aim)
  check_hooks()
  print('PASS',i,'DPS',*rates,'max consecutive misses',peak,flush=True)
  return rates
@@ -378,7 +391,8 @@ if __name__=='__main__':
  middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
  print('the Match against the middle blade',max(rates[2])/middle)
  assert max(rates[2])<=1.35*middle
- for name,group in [('blades',rates[:2]+rates[3:8]),('embers',rates[8:])]:
+ embers=[rates[i] for i in range(8,16) if i not in AIMS]
+ for name,group in [('blades',rates[:2]+rates[3:8]),('embers',embers)]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)
   print(name,'max/min',ratio)

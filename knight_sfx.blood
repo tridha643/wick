@@ -805,13 +805,9 @@ priv fn scripts(mut p: pepper.sm83.Asm) {
         (1, 1, 0x61, 1047), (1, 2, 0x51, 523), (2, 1, 0x51, 1568), (TAIL + 4, 0, 0x41, 1047),
     ], [(1, 0x51, 0x34), (2, 0x31, 0x14)])
 
-    // Drain jet: open the valve once and let white noise carry the stream.
-    effect(mut p, "jet", 2, [], [
-        (9, 0x50, 0x25), (4, 0x41, 0x25),
-    ])
-    effect(mut p, "hit_jet", 4, [
-        (1, 2, 0x31, 247), (1, 2, 0x31, 165),
-    ], [(1, 0x41, 0x34), (TAIL + 5, 0x34, 0x23)])
+    // A hard tooth, then the low exhaust. Retrigger on every round.
+    effect(mut p, "jet", 2, [], [(1, 0x71, 0x24), (1, 0x51, 0x46)])
+    effect(mut p, "hit_jet", 4, [], [(1, 0x81, 0x35), (1, 0x51, 0x47)])
 
     // Moth swarm: two close beats and a longer third, buzzing against a detuned pulse.
     effect(mut p, "swarm", 2, [

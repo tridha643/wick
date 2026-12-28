@@ -572,6 +572,7 @@ pub fn art(mut p: pepper.sm83.Asm, g: u64, first: u64) {
         pepper.knight_forge_fx.tiles(mut p,COALS)
         return
     }
+    if g==5 { pepper.knight_gun_gatling.sheet(mut p); return }
     let art = [BANK,POOL,LANCE,RING,JET][g-1]
     pepper.knight_forge_fx.tiles(mut p,art)
     let n = (art.trim().split("\n")[0].len()+1)/9

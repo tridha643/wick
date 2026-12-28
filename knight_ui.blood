@@ -43,7 +43,7 @@
 ///   ui_closets       2 tiles, 2x1: chest below its host, chest above, trial below, trial above, then an empty one below and above.
 ///   ui_pipes         1 tile wide: straight on (2), the fork (6), the bend at the end of the upper floor (7). Flip across to join again and for the bend.
 ///   ui_signs_small   1 tile each: glow, points, bank.       ui_candle   one sprite, two frames of 16, the cursor's palette: you are here.
-///   ui_rack          6 tiles, 2x3, a weapon half a tile lower: Pin, Match spear, Fishhook, Bell hammer, Spark, Gob, Wax mines, Drain jet, then an empty one.
+///   ui_rack          6 tiles, 2x3, a weapon half a tile lower: Pin, Match spear, Fishhook, Bell hammer, Spark, Gob, Wax mines, Fire gatling, then an empty one.
 ///   ui_board         6x8 tiles: the slab, its middle left for a picture of ui_big.                   ui_lit      one sprite, the cursor's palette: in his hand.
 ///   ui_keys          1 tile each: A (2), B (7), up, down, right (1), then "hold it" after a key (1), "against a wall" (0) and "on a thin shelf" (4) before one,
 ///                    then START and SELECT in 3 tiles each. The brackets hold their palettes.
@@ -3062,6 +3062,7 @@ pub fn art(mut p: pepper.sm83.Asm, bank: u64) -> u64 {
     p.bank(n)
     for b in blocks() {
         let data = bytes(b.1)
+        pepper.knight_gun_gatling.card(b.0, mut data)
         n = room_for(mut p, n, data.len())
         p.data("ui_${b.0}", data)
     }

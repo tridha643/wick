@@ -1452,6 +1452,7 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
     p.test_a()
     p.jump_if(.NZ, "send_smoke")
     p.load("gun_left")
+    pepper.knight_gun_gatling.blank(mut p)
     p.test_a()
     p.when(.NZ) { p => p.call("gun_vblank") }
 
@@ -6989,6 +6990,7 @@ priv fn emit_combat(mut p: pepper.sm83.Asm) {
     p.ret()
 
     p.label("shots_update")
+    pepper.knight_gun_gatling.tick(mut p)
     p.tick_down("forge_arc")
     pepper.knight_wax.update(mut p)
     p.assign("shots_n", "sky_hit")
@@ -7690,6 +7692,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
 
     // A body in flight: up a little, then down, until it hits a wall, the floor or another creature.
     p.label("fling")
+    pepper.knight_gun_gatling.ash(mut p)
     // Aim on the first flying tick, when the other victims of this
     // swing have all been settled. The kill and its rewards stay immediate.
     p.load("m_wait")
@@ -7832,6 +7835,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     // Steps the picture for the state it's in, and leaves where and what to draw. The tiles arrive before the frame
     // that needs them, or the old picture stays one frame more.
     p.label("look")
+    pepper.knight_gun_gatling.cinders(mut p)
     p.hl("k_look")
     p.op([0x7E, 0x23, 0xB6, 0x2B])
     p.jump_if(.NZ, "own_routine")
@@ -8329,7 +8333,7 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.set("m_state", FLUNG)
     // The first victim's slot stays on this body, even if it throws another one.
     p.assign("m_cut", "cut_id")
-    p.set("m_rest", 255)
+    pepper.knight_gun_gatling.charcoal(mut p)
     p.set("m_hits", 1)
     zero(mut p, "m_wait m_open m_vy")
     p.ret()
@@ -10893,6 +10897,7 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
     }
     p.load_at("body", 14)
     p.call("face_by")
+    pepper.knight_gun_gatling.held(mut p)
     p.call("bow_held")
     p.ret_if(.C)
     for hand in [(8u64, HAND), (11, PALM)] {
@@ -12583,6 +12588,7 @@ priv fn emit_sprites(mut p: pepper.sm83.Asm, altar_room: u8) {
     // The candle's own shots.
     p.label("draw_cut")
     p.label("draw_shots")
+    pepper.knight_gun_gatling.draw(mut p)
     pepper.knight_shots.ours(mut p)
     p.when(.NZ) { p =>
         p.load("shots_n")
@@ -13822,6 +13828,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_forge_guns.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_smith.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_gun_gatling.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0
