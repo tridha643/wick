@@ -198,7 +198,7 @@ fn selectors(mut p: pepper.sm83.Asm) {
     p.data("blade_base",[0,7,0,14,21])
     p.data("blade_angles",[1,2,2,2,3,3,3,3,3,0,4,5,5,6,7])
     p.label("arm_tints")
-    for i in 0..8u8 { p.op(pepper.knight_weapons.tint(i)) }
+    for i in 0..8u8 { p.op(if i == pepper.knight_weapons.MATCH { pepper.knight_spear.tint() } else { pepper.knight_weapons.tint(i) }) }
     p.op(pepper.knight_fists.tint())
     // Blue steel, a copper edge, a full gold face and a white edge on coal.
     for rgb in [[2u16,2,5, 13,25,31, 31,31,31], [2,2,5, 31,14,4, 31,31,27],

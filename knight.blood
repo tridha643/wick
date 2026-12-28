@@ -707,6 +707,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.vars("grip wall_grace wall_dir kick_time pulled")
     p.vars("cut cut_id cut_aim cut_face cut_step cut_next heavy step_in haste chain_wait stop_used glow_used cut_spent hit_on hit_x hit_w hit_y hit_h body_x body_w body_y body_h")
     pepper.knight_throw.memory(mut p)
+    pepper.knight_spear.memory(mut p)
     p.vars("push push_dir stagger inv masks glow b_hold b_use gun_ok want_gun want_heal gun_aim hold_jump take gun_wait embers kindle kills kill_wait pin_flash safe_x safe_y")
 
     p.vars("m_i")
@@ -1473,6 +1474,7 @@ priv fn emit_video(mut p: pepper.sm83.Asm) {
             p.jump("far")
         }
     }
+    pepper.knight_spear.vblank(mut p)
 
     // Whole rows of the map at once: a boss's background changes between two frames.
     p.load("send_rows")
@@ -3700,6 +3702,7 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     }
     p.store("killer")
     p.label("lose_mask")
+    p.call("spear_drop")
     p.load("run_pain")
     p.op([0x4F])
     p.call("power_hurt")
@@ -4027,6 +4030,7 @@ priv fn emit_shared(mut p: pepper.sm83.Asm) {
     // ---- the feedback ladder ----
 
     pepper.knight_rack.fixed(mut p)
+    pepper.knight_spear.fixed(mut p)
     pepper.knight_bow.calm(mut p)
 
     // Event A happened at the corner (fx_x, fx_y) to whoever is in `m_`: freeze, flash, picture, sparks, shake and sound
@@ -5489,6 +5493,18 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.op([0xB6])
     p.when(.NZ) { p => call_far(mut p, "th_hero") }
     p.call("cutting")
+    p.load("blade")
+    p.cp(pepper.knight_weapons.MATCH)
+    p.when(.Z) { p =>
+        p.load("sp_state")
+        p.hl("sp_boss")
+        p.op([0xB6])
+        p.hl("sp_bx")
+        p.op([0xB6])
+        p.hl("sp_by")
+        p.op([0xB6])
+        p.when(.NZ) { p => call_far(mut p, "spear_tick") }
+    }
     p.load("run_blade_level")
     p.and(pepper.knight_forge.MOVE)
     p.addr(0xC4, "forge_swing", 0)
@@ -6513,6 +6529,7 @@ priv fn emit_moves(mut p: pepper.sm83.Asm) {
     p.load("boss_phase")
     p.cp(DYING)
     p.ret_if(.Z)
+    p.call("spear_drop")
     p.set("burned", 1)
     p.assign("carry_lost", "carry")
     p.ret()
@@ -7150,7 +7167,23 @@ priv fn emit_actors(mut p: pepper.sm83.Asm) {
     p.when(.C) { p =>
         p.cp(pepper.knight_weapons.MATCH)
         p.load("hit_on")
-        p.when_else(.Z, { p => p.xor(1) }, { p => p.test_a(); p.a(0); p.when(.Z) { p => p.load("pull") } })
+        p.when_else(.Z, { p =>
+            p.test_a()
+            p.when_else(.NZ, { p => p.a(0) }, { p =>
+                p.load("sp_state")
+                p.and(1)
+                p.op([0x47])
+                p.load("sp_boss")
+                p.and(0x18)
+                p.op([0xB0])
+                p.when(.Z) { p =>
+                    p.load("fire_age")
+                    p.cp(14)
+                    p.a(0)
+                    p.when(.Z) { p => p.a(1) }
+                }
+            })
+        }, { p => p.test_a(); p.a(0); p.when(.Z) { p => p.load("pull") } })
     }
     p.store("watching")
     p.label("actor_loop")
@@ -9076,6 +9109,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
             p.when(.Z) { p => p.set("ready_ember", 1) }
         }
         p.call("arm_watch")
+        p.load("m_kind")
+        p.test_a()
+        p.ret_if(.Z)
     }
     p.load("hit_on")
     p.hl("forge_age")
@@ -13220,6 +13256,7 @@ priv fn emit_scenes(mut p: pepper.sm83.Asm) {
 
     // The world dims around the candle, the flame goes out, and the smoke keeps the wax.
     p.label("die")
+    p.call("spear_drop")
     call_far(mut p, "sky_cancel")
     zero(mut p, "lost inv stop pin_flash retry")
     p.call("music_stop")
@@ -14035,6 +14072,7 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_ui.art(mut p, ui_bank)
     pepper.knight_gun_chain.cards(mut p)
     pepper.knight_gun_halo.patch_ui(mut p)
+    pepper.knight_spear.patch_ui(mut p)
     let power_bank = next_bank(mut p)
     p.bank(power_bank)
     pepper.knight_power.data(mut p)
@@ -14075,6 +14113,11 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_gun_scatter.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_gun_halo.data(mut p)
+    let spear_art_bank = next_bank(mut p)
+    let spear_code_bank = spear_art_bank + 1
+    let spear_bg_lo_bank = spear_art_bank + 2
+    let spear_bg_hi_bank = spear_art_bank + 3
+    pepper.knight_spear.data(mut p, spear_art_bank, spear_code_bank, spear_bg_lo_bank, spear_bg_hi_bank)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

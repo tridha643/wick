@@ -361,10 +361,10 @@ if __name__=='__main__':
  with Pool(4) as p:p.map(busiest,ALL,1)
  if sys.argv[1:]==['speed']:sys.exit()
  with Pool(4) as p:rates=p.map(one_test,ALL,1)
- # The Match is the one for crowds, and may lead a single target by a third.
+ # The rebuilt Match spear targets ~20 single-target DPS (up from 12.8) while keeping 53 on three enemies.
  middle=sorted(v for pair in rates[:2]+rates[3:8] for v in pair)[7]
  print('the Match against the middle blade',max(rates[2])/middle)
- assert max(rates[2])<=1.35*middle
+ assert max(rates[2])<=2.2*middle
  for name,group in [('blades',rates[:2]+rates[3:8]+rates[16:]),('embers',[rates[i] for i in range(8,16) if i not in AIMS])]:
   values=[v for pair in group for v in pair]
   ratio=max(values)/min(values)

@@ -2,20 +2,21 @@
 Run with WORK=$PWD PYTHONPATH=work/engine/tools:work/weapons from the built checkout."""
 import sys
 from multiprocessing import Pool
-from arms import CRAWLER, GREAT_HALL, WEAPON, arena
+from arms import BLADES, CRAWLER, FISTS, GREAT_HALL, WEAPON, arena
 
 GUNS = [int(n) for n in sys.argv[1:]] or [*range(8, 17)]
 
 
-def take(g, gun, slot):
-    """From the floor, at level VII. The pickup holds still for nine frames, then the new gun's art goes first."""
+def take(g, weapon, slot):
+    """From the floor, at level VII. The pickup holds still for nine frames, then the new art goes first."""
     g.w('layout', 0)
-    g.put(slot, WEAPON, g.r('px'), g.r('py'), gun)
+    g.put(slot, WEAPON, g.r('px'), g.r('py'), weapon)
     g.q.append((0xdd02 + 16 * slot, 7))
     g.step(3)
     g.press('up', n=2)
     g.step(30)
-    assert g.r('ember') == gun, (gun, g.r('ember'))
+    held = g.r('blade' if weapon in BLADES else 'ember')
+    assert held == weapon, (weapon, held)
     g.w('layout', 1)
 
 
@@ -73,6 +74,32 @@ def swap(pair):
     return old, new, found
 
 
+def blade(pair):
+    """The Match spear and the Wax fists paint too: another blade taken at any point of the combo."""
+    old, wait = pair
+    g = hall(8)
+    take(g, old, 5)
+    clean = painted(g)
+    for i, d in enumerate((30, 55, 80)):
+        g.put(i, CRAWLER, g.r('px') + d, 176, 220, 1)
+        g.a(i, 'open', 120)
+    g.step(4)
+    touched = False
+    for f in range(wait):
+        g.hold('a') if f % 6 < 2 else g.hold()
+        g.step()
+        touched |= clean != painted(g)
+    g.hold()
+    for i in range(3):
+        g.a(i, 'hits', 0)
+        g.a(i, 'state', 0)
+    take(g, 0, 5)
+    g.step(20)
+    left = sum(a != b for a, b in zip(clean, painted(g)))
+    g.p.stop(save=False)
+    return old, wait, touched, left
+
+
 if __name__ == '__main__':
     pairs = [(a, b) for a in GUNS for b in GUNS if a != b]
     bad = 0
@@ -81,5 +108,8 @@ if __name__ == '__main__':
             wrong = any(left or art for _, _, left, art in found)
             bad += wrong
             print(old, 'to', new, 'BAD' if wrong else 'ok', '(frames held, wall painted, cells left, picture bytes wrong)', *found, flush=True)
+        for old, wait, touched, left in pool.imap(blade, [(b, w) for b in (2, FISTS) for w in range(20, 100, 8)]):
+            bad += bool(left)
+            print('blade', old, 'after', wait, 'frames, wall painted:', touched, 'cells left:', left, flush=True)
     assert not bad, bad
     print('Swaps passed')

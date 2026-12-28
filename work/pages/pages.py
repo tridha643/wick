@@ -1258,7 +1258,9 @@ def rack():
     turn(g,'right')
     for ref in ('weapons_2.png','weapons.png'):
         turn(g,'down')
-        art_match(g,ref,omit=[(104,88,120,104),(136,88,152,104)])  # the bow's place and the fists'
+        # Omit the bow, the fists, and the rebuilt Match spear's rack/big pictures (old reference PNGs show the giant match).
+        omit = [(104,88,120,104),(136,88,152,104),(8,64,24,88)] + ([(112,40,144,72)] if ref=='weapons.png' else [])
+        art_match(g,ref,omit=omit)
     shot(g,ARMS,'In hand')
     marks = []
     for _ in range(32):
@@ -1800,8 +1802,8 @@ def take():
         tap(g,'start')
         shot(g,CARD,('Compare blades','Compare embers')[layout])
         before = g.p.screen.image.convert('RGB')
-        # The rolled power and the side arrows are dynamic.
-        art_match(g,('compare.png','compare_2.png')[layout],(0,8,160,128))
+        # The rolled power and the side arrows are dynamic. Compare layout 0 shows the rebuilt Match spear at (16,8,48,48).
+        art_match(g,('compare.png','compare_2.png')[layout],(0,8,160,128),omit=[(16,8,48,48)] if layout==0 else ())
         for key in ['right','right','a','right','right','right']:
             turn(g,key)
         assert page(g)==CARD and before.tobytes()==g.p.screen.image.convert('RGB').tobytes()
