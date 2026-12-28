@@ -10,8 +10,6 @@ const FLOOR: i64 = 160
 // The engine turns a boss's `hits` into quarters itself. The blows these files deal out by themselves are counted in HIT, a plain
 // hit of one.
 const HIT: u8 = 4
-const MOTH_HITS: u64 = 105
-const SNUFFER_HITS: u64 = 145
 
 // A permanent crescent at the end of his sheet. The hero's own stroke is streamed
 // only while he swings, and the same tile numbers in bank 1 hold words.
@@ -22,11 +20,11 @@ pub fn bosses() -> Vec<pepper.knight.Boss> {
     for i in 0..64u64 { tiles.items.set(ECHO_TILE.to_u64() * 16 + i, arc[32 + i]) }
     [
         pepper.knight.Boss {
-            name: "great moth", area: 4, hits: MOTH_HITS, start: "moth_start", think: "moth_think", draw: "moth_draw", hit: "moth_hit",
+            name: "great moth", area: 4, hits: pepper.knight_bosses.MOTH_HITS, start: "moth_start", think: "moth_think", draw: "moth_draw", hit: "moth_hit",
             over: "moth_over", song: pepper.knight_music.MOTH, tiles: pepper.knight_rig.rig_tiles(moth_rig()), art: MOTH.to_u8(),
         },
         pepper.knight.Boss {
-            name: "Snuffer", area: 5, hits: SNUFFER_HITS, start: "snuf_start", think: "snuf_think", draw: "snuf_draw", hit: "snuf_hit",
+            name: "Snuffer", area: 5, hits: pepper.knight_bosses.SNUFFER_HITS, start: "snuf_start", think: "snuf_think", draw: "snuf_draw", hit: "snuf_hit",
             over: "snuf_over", song: pepper.knight_music.FINAL, tiles: move tiles, art: SNUFFER.to_u8(), crowd: 0,
         },
     ]
@@ -132,6 +130,7 @@ priv fn moth_move(name: str) -> Vec<pepper.knight_rig.Step> {
     for i in 0..steps.len() {
         let s = steps[i].clone()
         if s.hurts != 0 { s.hurts = BODY }
+        if (name == "land" && i == 0) || (name == "dive" && i < 3) || (name == "gust" && i < 4) || (name == "dust" && i < 8) { s.warn = BODY }
         // As it pulls up the wings can still be parried, but its body is safe.
         if name == "dive" && i == 4 { s.hurts = 0; s.vy = -38 }
         // Two showers leave room to get back under a wing before the next dive.
@@ -154,7 +153,7 @@ priv fn moth_move(name: str) -> Vec<pepper.knight_rig.Step> {
 
 priv fn moth_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
-        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), acts: 31, at: [0, 12, 12, 32, 32], more: moth_poses(), ahead: [3, 1, 2, 4],
+        boss: MOTH, name: "moth", floor: FLOOR.to_u8(), red: [BODY], acts: 31, at: [0, 12, 12, 32, 32], more: moth_poses(), ahead: [3, 1, 2, 4],
         stay: [("eyes", EYES_TILE), ("dust_1", DUST_TILE), ("dust_2", DUST_TILE + 2), ("gust_1", GUST_TILE), ("gust_2", GUST_TILE + 4), ("burn_2", BURN_TILE), ("burn_3", BURN_TILE + 4)],
     }
 }
@@ -169,11 +168,13 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     let enter: Vec<pepper.knight_rig.Step> = []
     for i in 0..all.len() { if i < 9 || i > 20 { enter.push(all[i].clone()) } }
     pepper.knight_rig.move_table(mut p, r, "enter", enter)
-    // Knocked out of the air: it reels, drops, and lies there as if it had landed.
+    // After a parry it reels, drops and gives him two open beats. The dive itself lifts it off the floor.
     let land = fair_move(MOTH, "land", BODY)
     let knocked = fair_move(MOTH, "hurt", BODY)
-    for i in 3..9u64 { knocked.push(land[i].clone()) }
-    for i in 12..land.len() { knocked.push(land[i].clone()) }
+    let drop = land[3].clone()
+    drop.frames = 6
+    knocked.push(drop)
+    for i in 4..6u64 { knocked.push(land[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "knocked", knocked)
     // Broken, it lies there for longer before it can fly.
     let broken: Vec<pepper.knight_rig.Step> = fair_move(MOTH, "hurt", BODY)
@@ -183,12 +184,11 @@ priv fn moth(mut p: pepper.sm83.Asm) {
         s.frames = if i < 2 { 13 } else { 12 }
         broken.push(s)
     }
-    for i in 12..land.len() { broken.push(land[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "broken", broken)
-    // Half its health gone: great beats of its wings blow the room out.
+    // One gust, on the heels of the dive that puts the room out.
     let gust = moth_move("gust")
     let out: Vec<pepper.knight_rig.Step> = []
-    for i in 0..14u64 { out.push(gust[i].clone()) }
+    for i in 0..7u64 { out.push(gust[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "blows", out)
     pepper.knight_rig.rig_code(mut p, r)
 
@@ -216,21 +216,26 @@ priv fn moth(mut p: pepper.sm83.Asm) {
     p.op([0x47])
     p.load("late_stage")
     p.op([0xA8, 0x47])
-    // Once it's up again, if it's lying there broken.
-    p.load("boss_broken")
-    p.op([0xB7, 0x3E, 0])
-    p.when(.Z) { p => p.op([0x78]) }
+    // Wait for the break unless a lethal blow brought the dive forward.
+    p.load("boss_reply")
+    p.cp(1)
+    p.when(.Z) { p => p.op([0x06, 0]) }
+    p.cp(2)
+    p.when(.Z) { p => p.inc("boss_reply") }
+    p.op([0x78])
     p.test_a()
     p.when_else(.NZ, { p =>
         p.assign("late_stage", "boss_low")
         p.set("late_fade", 1)
-        p.set("late_fade_wait", 30)
+        p.set("late_fade_wait", 14)
         p.set("boss_state", ACTS)
-        p.set("late_kind", GUST)
+        p.set("late_kind", DIVE)
         p.set("late_beat", 0xFF)
-        p.set("late_twice", 0)
-        pepper.knight_rig.play(mut p, moth_rig(), "blows")
-        pepper.knight_rig.say(mut p, "blackout")
+        p.set("late_down", 0)
+        p.set("late_twice", 2)
+        face_him(mut p)
+        pepper.knight_rig.play(mut p, moth_rig(), "dive")
+        pepper.knight_rig.say(mut p, "moth_dive")
     }, { p =>
         p.call("moth_dark")
         p.load("boss_state")
@@ -263,8 +268,16 @@ priv fn moth(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.play(mut p, moth_rig(), "hover")
         p.ret()
     }
-    // In the dark a dive comes straight back.
+    // A gust follows the blackout dive. After a fall or the first dive of a dark round it dives again.
     p.load("late_twice")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.set("late_twice", 0)
+        p.set("late_kind", GUST)
+        pepper.knight_rig.play(mut p, moth_rig(), "blows")
+        pepper.knight_rig.say(mut p, "wings_push")
+        p.ret()
+    }
     p.test_a()
     p.when(.NZ) { p =>
         p.op([0xAF])
@@ -340,8 +353,8 @@ priv fn moth_plans(mut p: pepper.sm83.Asm) {
     p.set("boss_state", HOVERS)
     p.load("boss_low")
     p.test_a()
-    p.a(26)
-    p.when(.NZ) { p => p.a(18) }
+    p.a(16)
+    p.when(.NZ) { p => p.a(9) }
     p.store("late_wait")
     p.op([0xAF])
     p.store("late_twice")
@@ -484,7 +497,7 @@ priv fn moth_plans(mut p: pepper.sm83.Asm) {
     pepper.knight_rig.say(mut p, "moth_dive")
     p.ret()
     // How far from him each of them starts.
-    p.data("moth_reach", [46, 0, 36, 48, 33])
+    p.data("moth_reach", [43, 0, 36, 48, 30])
 }
 
 /// What its moves do to the room, and what a blow does to it.
@@ -710,8 +723,8 @@ priv fn moth_moves(mut p: pepper.sm83.Asm) {
     // Out of the air, and nothing of it hurts any more.
     p.label("moth_drops")
     p.set("boss_state", ACTS)
+    p.store("late_twice") // ACTS is 1: rear up for a fresh dive as soon as the opening ends.
     p.op([0xAF])
-    p.store("late_twice")
     p.store("late_down")
     p.hl("parts")
     p.op([0x06, 40])
@@ -880,6 +893,7 @@ priv fn dark(mut p: pepper.sm83.Asm) {
 
     // The room's own colours to where a boss's go, then darker and darker.
     p.label("moth_fade_2")
+    pepper.knight_rig.say(mut p, "blackout")
     p.load("palette_page")
     p.hl("area_palettes")
     p.op([0x84, 0x67, 0x7D, 0xC6, 192, 0x6F])
@@ -1133,7 +1147,7 @@ const PINCHED: u64 = 47
 
 priv fn snuffer_rig() -> pepper.knight_rig.Rig {
     pepper.knight_rig.Rig {
-        boss: SNUFFER, name: "snuffer", floor: FLOOR.to_u8(), acts: 31, crowd: 0, walls: 5, more: snuffer_poses(),
+        boss: SNUFFER, name: "snuffer", floor: FLOOR.to_u8(), red: [6, 8, 16], acts: 31, crowd: 0, walls: 5, more: snuffer_poses(),
         at: [56, 0, 12, 66, 78, 48], spare: [24, 36],
         stay: [("spark_1", SPARK_TILE), ("spark_2", SPARK_TILE + 2), ("spark_3", SPARK_TILE + 4)],
         // His head goes before everything on every frame: with both hands and the cap out he is more than the 24 sprites a boss gets.
@@ -1164,13 +1178,22 @@ priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
 
     // The cap: 52 frames over his head, then down. It lies there for 84.
     let slam = fair_move(SNUFFER, "slam", 0)
+    for i in 0..6u64 {
+        let s = slam[i].clone()
+        s.warn = 6
+        slam.items.set(i, s)
+    }
     for i in 7..13u64 {
         let s = slam[i].clone()
         s.frames = 14
         slam.items.set(i, s)
     }
     pepper.knight_rig.move_table(mut p, r, "slam", slam)
-    pepper.knight_rig.move_table(mut p, r, "downed", some(slam, 7, slam.len()))
+    // A parried attack resumes at the opening in the same table.
+    p.label("snuffer_downed")
+    p.a((slam.len() - 7).to_u8())
+    p.addr(0x21, "snuffer_slam", 1 + 7 * pepper.knight_rig.RIG_STEP)
+    p.jump("snuffer_resume")
     // Broken, he fumbles after his cap for longer.
     let broken: Vec<pepper.knight_rig.Step> = []
     for i in 0..10u64 {
@@ -1181,9 +1204,9 @@ priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
     for i in 13..slam.len() { broken.push(slam[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "broken", broken)
     let slams = some(slam, 0, 7)
-    slams.push(pepper.knight_rig.Step { pose: slam[1].pose, frames: 10, flags: pepper.knight_rig.AIM, cue: SLAMS_AGAIN, wall: slam[1].wall })
-    slams.push(pepper.knight_rig.Step { pose: slam[2].pose, frames: 9, flags: pepper.knight_rig.AIM, wall: slam[1].wall })
-    slams.push(pepper.knight_rig.Step { pose: slam[1].pose, frames: 9, wall: slam[1].wall })
+    slams.push(pepper.knight_rig.Step { pose: slam[1].pose, warn: 6, frames: 10, flags: pepper.knight_rig.AIM, cue: SLAMS_AGAIN, wall: slam[1].wall })
+    slams.push(pepper.knight_rig.Step { pose: slam[2].pose, warn: 6, frames: 9, flags: pepper.knight_rig.AIM, wall: slam[1].wall })
+    slams.push(pepper.knight_rig.Step { pose: slam[1].pose, warn: 6, frames: 9, wall: slam[1].wall })
     for i in 6..slam.len() { slams.push(slam[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "slams", slams)
 
@@ -1192,6 +1215,7 @@ priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
     for i in 0..2u64 {
         let s = clap[i].clone()
         s.pose = WIDE + i
+        s.warn = 24
         clap.items.set(i, s)
     }
     for i in 4..14u64 {
@@ -1200,19 +1224,27 @@ priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
         clap.items.set(i, s)
     }
     pepper.knight_rig.move_table(mut p, r, "clap", clap)
-    pepper.knight_rig.move_table(mut p, r, "stuck", some(clap, 4, clap.len()))
+    p.label("snuffer_stuck")
+    p.a((clap.len() - 4).to_u8())
+    p.addr(0x21, "snuffer_clap", 1 + 4 * pepper.knight_rig.RIG_STEP)
+    p.jump("snuffer_resume")
     let claps = some(clap, 0, 3)
     claps.push(pepper.knight_rig.Step { pose: clap[3].pose, frames: 6, flags: pepper.knight_rig.SHAKE, cue: clap[3].cue, wall: clap[3].wall })
-    claps.push(pepper.knight_rig.Step { pose: WIDE_2, frames: 14, cue: CLAPS_AGAIN, wall: clap[0].wall })
-    claps.push(pepper.knight_rig.Step { pose: WIDE_2, frames: 14, flags: pepper.knight_rig.AIM, wall: clap[0].wall })
+    claps.push(pepper.knight_rig.Step { pose: WIDE_2, warn: 24, frames: 14, cue: CLAPS_AGAIN, wall: clap[0].wall })
+    claps.push(pepper.knight_rig.Step { pose: WIDE_2, warn: 24, frames: 14, flags: pepper.knight_rig.AIM, wall: clap[0].wall })
     for i in 2..clap.len() { claps.push(clap[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "claps", claps)
 
     // The echo.
     let echo = fair_move(SNUFFER, "echo", 0)
+    for i in 0..2u64 {
+        let s = echo[i].clone()
+        s.warn = 16
+        echo.items.set(i, s)
+    }
     pepper.knight_rig.move_table(mut p, r, "echo", echo)
     let echoes = some(echo, 0, 3)
-    echoes.push(pepper.knight_rig.Step { pose: echo[1].pose, frames: 26, cue: ECHOES_AGAIN, wall: echo[1].wall })
+    echoes.push(pepper.knight_rig.Step { pose: echo[1].pose, warn: 16, frames: 26, cue: ECHOES_AGAIN, wall: echo[1].wall })
     for i in 2..4u64 { echoes.push(echo[i].clone()) }
     pepper.knight_rig.move_table(mut p, r, "echoes", echoes)
 
@@ -1231,7 +1263,7 @@ priv fn snuffer_moves(mut p: pepper.sm83.Asm) {
         pepper.knight_rig.Step { pose: clap[5].pose, frames: 8, wall: 2 }, pepper.knight_rig.Step { pose: 5, frames: 24, wall: 2 },
     ])
     // Between two attacks.
-    pepper.knight_rig.move_table(mut p, r, "waits", [pepper.knight_rig.Step { pose: 5, frames: 16, wall: 2, low: 10 }, pepper.knight_rig.Step { pose: 6, frames: 16, wall: 2, low: 8 }])
+    pepper.knight_rig.move_table(mut p, r, "waits", [pepper.knight_rig.Step { pose: 5, frames: 9, wall: 2, low: 6 }, pepper.knight_rig.Step { pose: 6, frames: 9, wall: 2, low: 6 }])
 }
 
 priv fn snuffer(mut p: pepper.sm83.Asm) {
@@ -1284,8 +1316,8 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.op([0x36, 0]) }
     p.op([0x19, 0x05])
     p.jump_if(.NZ, "snuf_no_rest")
-    // The echo's cold blue. Nothing plain lives in this room.
-    p.op([0x3E, 3, 0x0E, 8 | pepper.knight.PALE])
+    // Give the echo the danger colours in its own slot.
+    p.op([0x3E, 1, 0x0E, 8 | pepper.knight.PALE])
     p.call("wear")
     p.set("boss_state", AWAY)
     p.ret()
@@ -1309,6 +1341,18 @@ priv fn snuffer(mut p: pepper.sm83.Asm) {
     p.load("snuf_end")
     p.cp(ASKED)
     p.when(.Z) { p => p.call("snuf_last_part") }
+    p.load("boss_reply")
+    p.cp(2)
+    p.when(.Z) { p =>
+        p.load("boss_state")
+        p.test_a()
+        p.when(.Z) { p =>
+            p.store("snuf_reach")
+            p.inc("boss_reply")
+            p.op([0x06, CLAP])
+            p.call("snuf_picked")
+        }
+    }
     p.load("boss_state")
     p.cp(AWAY)
     p.when_else(.Z, { p =>
@@ -1410,6 +1454,17 @@ priv fn snuffer_plans(mut p: pepper.sm83.Asm) {
     }
     p.test_a()
     p.jump_if(.NZ, "snuf_snuffs_you")
+    // In the dark the stuck hands give way to a cap strike. Saving a lamp still buys a rest.
+    p.load("boss_low")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.load("snuf_kind")
+        p.cp(CLAP)
+        p.when(.Z) { p =>
+            p.op([0x06, SLAM])
+            p.jump("snuf_picked")
+        }
+    }
     // A breath between attacks.
     p.load("snuf_kind")
     p.cp(0xFF)
@@ -1536,7 +1591,9 @@ priv fn snuffer_plans(mut p: pepper.sm83.Asm) {
     p.when(.Z) { p => p.op([0x78, 0xEE, 3, 0x47]) }
     p.op([0x78])
     p.store("snuf_reach")
-    p.store("snuf_kind")
+    p.op([0xF5])
+    p.set("snuf_kind", 3) // lamp numbers overlap CLAP and ECHO
+    p.op([0xF1])
     p.call("snuf_lamp_at")
     p.store("rig_spot")
     p.op([0x47])
@@ -1653,7 +1710,7 @@ priv fn snuffer_cues(mut p: pepper.sm83.Asm) {
     }
     p.ret()
 
-    // A blue slash along the floor at his height.
+    // A red slash along the floor at his height.
     p.label("snuf_echoes")
     p.set("snuf_echo", 100)
     p.load_at("rig_parts", 33)
@@ -1693,7 +1750,7 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
         // A slash met the cap or a hand: it stays where it is.
         p.load("part_hit")
         p.cp(3)
-        p.when_else(.C, { p => pepper.knight_rig.play(mut p, snuffer_rig(), "downed") }, { p => pepper.knight_rig.play(mut p, snuffer_rig(), "stuck") })
+        p.when_else(.C, { p => p.call("snuffer_downed") }, { p => p.call("snuffer_stuck") })
         pepper.knight_rig.say(mut p, "stagger")
         p.jump("snuf_untouchable")
     }
@@ -1786,6 +1843,15 @@ priv fn snuffer_hit(mut p: pepper.sm83.Asm) {
     p.op([0x7C, 0xB7, 0xC0, 0x78, 0xBD, 0xD8])
     p.op([0x45, 0x7D, 0xB7])
     p.when(.Z) { p => p.op([0x04]) }
+    // Keep one quarter hit above the blackout until the clap arrives.
+    p.load("boss_reply")
+    p.test_a()
+    p.when(.NZ) { p =>
+        p.cp(1)
+        p.when(.Z) { p => p.inc("boss_reply") }
+        p.op([0x05])
+        p.ret()
+    }
     p.set("snuf_end", ASKED)
     p.ret()
     // HL = what he has above his last tenth, or nought. Keeps BC.
@@ -1933,6 +1999,7 @@ priv fn snuffer_body(mut p: pepper.sm83.Asm) {
             p.test_a()
             p.when(.NZ) { p => p.op([0x0E, pepper.knight_rig.tile(0, r.spare[i - 1])]) }
         }
+        pepper.knight_rig.flag_red(mut p, r, i)
         p.jump("snuf_six")
     }
     // HL walks the picture, DE the back list, B is x and C the tile.
@@ -1941,6 +2008,7 @@ priv fn snuffer_body(mut p: pepper.sm83.Asm) {
     p.load("boss_flash")
     p.op([0xFE, 3, 0x7E])
     p.when(.NC) { p => p.op([0xE6, 0xF8, 0xF6, 2]) }
+    pepper.knight_rig.red_palette(mut p)
     p.store("rig_hue")
     p.op([0x2B, 0x2A, 0x23])
     p.cp(5)

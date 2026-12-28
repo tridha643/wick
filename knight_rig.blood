@@ -61,6 +61,7 @@ struct Step {
     flags: u8 = 0,
     /// Parts, a bit each: touching them hurts, they can be hurt, a slash stops them.
     hurts: u8 = 0, soft: u8 = 0, clash: u8 = 0,
+    warn: u8 = 0, // parts to show in red before contact
     cue: u8 = 0,
     /// Frames below half health, if not the same.
     low: u8 = 0,
@@ -85,6 +86,8 @@ struct Rig {
     more: Vec<Vec<i64>> = [],
     /// Parts the candle can ever meet, a bit each: only the first eight can.
     acts: u8,
+    /// Up to three groups of parts that light up together. Their flags fit above the five clash bits.
+    red: Vec<u8> = [],
     /// Which part goes in each of the engine's places, if not in order: a swing counts for the first it meets, so weak ones first.
     rank: Vec<u64> = [],
     /// Three groups, 8 sprites each at most, that take turns to be drawn before the candle and everything else. For a weak
@@ -167,7 +170,11 @@ fn move_table(mut p: pepper.sm83.Asm, r: Rig, name: str, steps: [Step]) {
         p.op(if reach { [byte(s.vy + r.floor.to_i64()), 0] } else { [low_byte(s.vy * 16), high_byte(s.vy * 16)] })
         p.op(if reach { [if s.ay == 0 { 3 } else { s.ay.to_u8() }, 0] } else { [low_byte(s.ay), high_byte(s.ay)] })
         let low = if s.wall_low != pepper.knight.BG_KEEP { s.wall_low } else if s.wall < pepper.knight.BG_NONE { s.wall + r.walls } else { s.wall }
-        p.op([s.hurts, s.soft, s.clash, s.cue, s.low, s.wall, low])
+        let clash = s.clash & 31
+        for i in 0..r.red.len() {
+            if (s.warn | s.hurts) & r.red[i] != 0 { clash |= 32u8 << i.to_u8() }
+        }
+        p.op([s.hurts, s.soft, clash, s.cue, s.low, s.wall, low])
     }
 }
 
@@ -435,6 +442,7 @@ fn rig_code(mut p: pepper.sm83.Asm, r: Rig) {
 
     p.label("${n}_play")
     p.op([0x2A])
+    p.label("${n}_resume")
     p.store("rig_left")
     p.op([0x7D])
     p.store("rig_at")
@@ -931,6 +939,22 @@ priv fn whole(mut p: pepper.sm83.Asm, r: Rig) {
     p.ret()
 }
 
+fn flag_red(mut p: pepper.sm83.Asm, r: Rig, i: u64) {
+    // Carry red in bit 7 of the tile until the palette has been read. Boss tiles stop at 127.
+    for k in 0..r.red.len() {
+        if i < 8 && r.red[k] >> i.to_u8() & 1 != 0 {
+            p.load("rig_clash")
+            p.and(32u8 << k.to_u8())
+            p.when(.NZ) { p => p.op([0xCB, 0xF9]) }
+        }
+    }
+}
+
+fn red_palette(mut p: pepper.sm83.Asm) {
+    p.op([0xCB, 0x79])
+    p.when(.NZ) { p => p.op([0xCB, 0xB9, 0xE6, 0xF8, 0xF6, pepper.knight.DANGER]) }
+}
+
 priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
     let n = r.name
     let order = pepper.knight_boss_art.order(r.boss)
@@ -1006,6 +1030,7 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
             p.op([0xB7, 0x0E, tile(r.crowd, r.at[i])])
             p.when(.NZ) { p => p.op([0x0E, tile(r.crowd, spare)]) }
         } else { p.op([0x0E, tile(r.crowd, r.at[i])]) }
+        flag_red(mut p, r, i)
         p.load_at("rig_parts", seat(i) + 1)
         p.store("rig_dx")
         for k in 0..r.ahead.len() {
@@ -1041,6 +1066,7 @@ priv fn drawing(mut p: pepper.sm83.Asm, r: Rig) {
         p.op([0xFE, 3, 0x2A])
         // White while it's struck.
         p.when(.NC) { p => p.op([0xE6, 0xF8, 0xF6, 2]) }
+        red_palette(mut p)
         p.store("rig_hue")
         p.addr(0x11, list, 0)
         p.load("${list}_n")
@@ -1089,7 +1115,7 @@ priv fn boxes(mut p: pepper.sm83.Asm, r: Rig) {
     p.op([0x57])
     // All of the Snuffer's damaging moves are parries.
     let paired = r.boss == pepper.knight_boss_art.SNUFFER
-    if !paired { p.load("rig_clash"); p.op([0x5F]) }
+    if !paired { p.load("rig_clash"); p.and(31); p.op([0x5F]) }
     for place in 0..(if r.rank.len() > 0 { r.rank.len() } else { parts }) {
         let i = if r.rank.len() > 0 { r.rank[place] } else { place }
         if r.acts >> i.to_u8() & 1 == 0 { continue }

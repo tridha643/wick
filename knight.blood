@@ -730,6 +730,7 @@ priv fn declare_memory(mut p: pepper.sm83.Asm) {
     p.place("parts", 0xC4C0)
     p.place("boss_bar", 0xC5C0)
     p.place("boss_ram", 0xDE00)
+    p.place("boss_reply", 0xDE1F) // 1 wait for break, 2 start, 3 warning, 4..9 strike
     at = 0xDB40
     for name in BOSS_FIELDS.split(" ") {
         p.place(name, at)
@@ -8904,7 +8905,29 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
         }
     }
     p.assign("boss_open", "boss_broken")
+    p.test_a()
+    p.when(.Z) { p =>
+        p.load("boss_reply")
+        p.cp(1)
+        p.when(.Z) { p => p.inc("boss_reply") }
+    }
     boss_hook(mut p, "bk_think")
+    // Let the strike reach the screen before another break or the last blow.
+    p.load("boss_reply")
+    p.cp(3)
+    p.when(.Z) { p =>
+        p.load("rig_hurts")
+        p.test_a()
+        p.when(.NZ) { p => p.inc("boss_reply") }
+    }
+    p.load("boss_reply")
+    p.cp(4)
+    p.when(.NC) { p =>
+        p.inc("boss_reply")
+        p.op([0x7E])
+        p.cp(10)
+        p.when(.Z) { p => zero(mut p, "boss_reply") }
+    }
     p.call("open_stars")
     boss_hook(mut p, "bk_draw")
     more(mut p, M_SLASHED)
@@ -9151,7 +9174,20 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.op([0x47])
     p.load_at("boss_hp", 1)
     p.op([0xB0])
-    p.jump_if(.Z, "boss_falls")
+    p.when(.Z) { p =>
+        // A lethal burst brings the reply forward. The very next hit once it strikes can finish it.
+        p.load("boss_reply")
+        p.test_a()
+        p.jump_if(.Z, "boss_falls")
+        p.cp(1)
+        p.when(.Z) { p => p.inc("boss_reply") }
+        p.set("boss_hp", 1)
+        p.ret()
+    }
+    // A second break mustn't swallow the warning.
+    p.load("boss_reply")
+    p.test_a()
+    p.ret_if(.NZ)
     p.load("boss_broken")
     p.op([0x47])
     // DE = health, against the mark.
@@ -9178,6 +9214,9 @@ priv fn emit_bosses(mut p: pepper.sm83.Asm) {
     p.op([0x9C])
     p.ret_if(.C)
     p.set("boss_low", 1)
+    p.load("boss")
+    p.cp(2) // no second form on the test yard's husk
+    p.when(.NC) { p => p.set("boss_reply", 1) }
     p.set("stop", 10)
     p.set("shake", 20)
     p.jump("say_phase")
