@@ -395,6 +395,15 @@ def video_memory_only_in_vblank():
 @proof
 def hero_pixels_match_the_frame():
     g=arena(); seen=set(); last={}; bad=[]; rom=open(ROOT+'.gbc','rb').read(); T5=[200,206,218,212,240]
+    # Read each row while its bank is mapped. The two hands and the stroke
+    # can all come from different banks, even at the same row address.
+    rows={}
+    def picture(_):
+        f=g.p.register_file
+        i=(f.B*256+f.C-SYM['pictures'])//6
+        rows[i,f.HL]=g.p.memory[f.HL:f.HL+4]
+    g.p.hook_register(BANK['read_picture'],SYM['read_picture'],picture,None)
+    g.step(2)  # observe the starting pose before the first comparison
     def check(c):
         m=g.p.memory
         for i in range(5):
@@ -402,8 +411,7 @@ def hero_pixels_match_the_frame():
             if r[2] or not at: continue
             if not r[1]: at=last[i]  # it will be sent again, from another bank. Until then the last one is on the screen
             last[i]=at
-            own='weapon_held' if i<2 else 'weapon_arcs' if i==2 and SYM['weapon_arcs']<=at<SYM['strokes_end'] else 'hero_frames'  # what he holds and his strokes have a bank each
-            row=rom[BANK[own]*0x4000+at-0x4000:][:4]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=(row[3]&15)*32; to=0x8000+T5[i]*16
+            row=rows[i,at]; src=row[0]*0x4000+row[1]+row[2]*256-0x4000; n=(row[3]&15)*32; to=0x8000+T5[i]*16
             if bytes(m[0,to:to+n])!=rom[src:src+n]: bad.append((i,hex(at)))
             seen.add((i,at))
     g.p.hook_register(BANK['wait_frame'],SYM['wait_frame'],check,None)

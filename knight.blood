@@ -4620,6 +4620,7 @@ priv fn emit_behaviours(mut p: pepper.sm83.Asm) {
     p.load("m_hits")
     p.call("loan_tile")
     p.jump_if(.NC, "weapon_shown")
+    pepper.knight_blade_looks.drop(mut p)
     p.label("weapon_there")
     p.call("show")
     p.label("weapon_shown")
@@ -10982,8 +10983,10 @@ priv fn emit_held(mut p: pepper.sm83.Asm) {
             p.load_at("body", hand.0 + 2)
             let done = p.fresh()
             pepper.knight_gun_ray.hand(mut p, hand.1, done)
-            pepper.knight_arms.hand(mut p)
-            show_picture(mut p, hand.1)
+            pepper.knight_blade_looks.hand(mut p, hand.1) { p =>
+                pepper.knight_arms.hand(mut p)
+                show_picture(mut p, hand.1)
+            }
             p.label(done)
         }
     }
@@ -13942,6 +13945,8 @@ pub fn program() -> pepper.sm83.Asm {
     pepper.knight_gun_ray.data(mut p)
     p.bank(next_bank(mut p))
     pepper.knight_gun_chain.data(mut p)
+    p.bank(next_bank(mut p))
+    pepper.knight_blade_looks.data(mut p)
 
     // The vertical blank leaves word that it came, and the line interrupt splits the screen.
     let split = p.labels.get_cloned("split_screen") ?? 0

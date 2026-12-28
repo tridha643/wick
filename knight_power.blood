@@ -1730,6 +1730,9 @@ priv fn transfer(mut p: pepper.sm83.Asm) {
         p.io(0x55,1)
         p.op([0x05])
         p.jump_if(.NZ,"pw_send_pair")
+        p.load("power_pop")
+        p.cp(SUPPLIES)
+        p.when(.Z) { p => pepper.knight.call_far(mut p,"blade_supplies") }
     })
     p.io(0x4F,0)
     clear(mut p,"pw_dirty")

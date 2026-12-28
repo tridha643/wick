@@ -134,6 +134,7 @@ pub fn send(mut p: pepper.sm83.Asm) {
     p.load("loan_due")
     p.test_a()
     p.ret_if(.Z)
+    pepper.knight_blade_looks.send(mut p)
     p.select_bank("arc_data")
     p.io(0x4F, 1)
     p.call("loan_moves")
