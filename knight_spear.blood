@@ -1,0 +1,2491 @@
+/// The Match spear (blade, weapon 2): poke, poke, throw, catch.
+///
+/// Slim, streamlined spear, about as tall as he is, with seven distinct visual
+/// levels (I steel, II barbs, III hot spine & flame tongues, IV two pairs of barbs,
+/// V wavy flaming blade + wall explosion, VI double-ended blade, VII winged split
+/// blade with comet tail and return explosions).
+///
+/// Taps 1 & 2: fast piercing pokes that leave enemies where they stand.
+/// Tap 3: throws the spear. It pierces everyone in line, lays a burning line along
+/// the floor, sticks in a wall (or turns at max reach), flies back through everyone
+/// to his hand, and on the catch every lit target goes off in a fiery pop.
+/// He can move, jump, dash, roll and shoot while it's away; slashing early snaps it
+/// straight back to his hand. Room change, hurt, death, swap, door or pit bring it back.
+namespace pepper.knight_spear
+
+pub const MATCH: u8 = pepper.knight_weapons.MATCH
+const OWNER: u8 = MATCH + 1
+
+const LUNGE_ROWS: u8 = 130
+const DRIVEN: u8 = 44
+const FLAMES: u8 = 118
+const BLAZE: u8 = 11
+const STRUCK: u8 = 128
+const TRAIL: u8 = 32
+const SOLID: u8 = pepper.knight_rooms.SOLID
+const LEDGE: u8 = pepper.knight_rooms.LEDGE
+const CRUMBLE: u8 = pepper.knight_rooms.CRUMBLE
+
+const HAND: u64 = 0
+const PALM: u64 = 1
+const STROKE: u64 = 2
+
+// Flight tuning (fast, responsive, matches approved spear3/tr.py rhythm)
+const FLY_OUT_STEP: u8 = 5       // 2 substeps = 10 px/frame outbound
+const FLY_MAX_DIST: u8 = 64      // open-air reach before turning (~7 frames out)
+const WALL_HOLD: u8 = 4          // frames stuck vibrating in a wall
+const AIR_HOLD: u8 = 2           // frames turning at open-air apex
+const FLY_BACK_X: u8 = 11        // px/frame homing X on return (always sweeps through nearby foes)
+const FLY_BACK_Y: u8 = 9         // px/frame homing Y on return
+const CATCH_X: u8 = 10           // catch radius X
+const CATCH_Y: u8 = 15           // catch radius Y
+const RETURN_CAP: u8 = 20        // safety cap so it can never get stuck
+
+// Picture row layout inside `spear_rows`:
+//   Held:   level (0..6) * 10 + pose (0..4: up0, up1, fwd, back, dn) * 2 + part (0=HAND, 1=PALM)  -> rows 0..69
+//   Stroke: 70 + level (0..6) * 6 + pose (0..5: wind, poke, fly0, fly1, up, down)                 -> rows 70..111
+const STROKE_BASE: u8 = 70
+
+fn rgb(r: u16, g: u16, b: u16) -> u16 { r | g << 5 | b << 10 }
+
+/// Cool bright steel for the Match spear's shaft and blades (FIRE palette carries brass & flame).
+pub fn tint() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in [0u16, rgb(2, 2, 5), rgb(17, 21, 28), rgb(31, 31, 31)] {
+        out.push((c & 255).to_u8())
+        out.push((c >> 8).to_u8())
+    }
+    out
+}
+
+/// Shared blade work memory 0xC5FA..0xC5FF (owner = MATCH + 1 = 3),
+/// plus Match-only bytes 0xCF2C..0xCF2E (formerly jump_x/jump_y/jump_left).
+pub fn memory(mut p: pepper.sm83.Asm) {
+    p.place("sp_owner", 0xC5FA)
+    p.place("sp_state", 0xC5FB)
+    p.place("sp_x",     0xC5FC)
+    p.place("sp_y",     0xC5FD)
+    p.place("sp_flags", 0xC5FE)
+    p.place("sp_dist",  0xC5FF)
+    p.place("sp_boss",  0xCF2C)
+    p.place("sp_bx",    0xCF2D)
+    p.place("sp_by",    0xCF2E)
+}
+
+/// Bank 0 helper (~10 bytes): brings the spear back on room change, swap, hurt, death, door, or pit.
+pub fn fixed(mut p: pepper.sm83.Asm) {
+    p.label("spear_drop")
+    p.op([0xAF])
+    p.store("sp_state")
+    p.store("sp_boss")
+    p.ret()
+}
+
+fn code(mut p: pepper.sm83.Asm, text: str) { pepper.knight_run.code(mut p, text) }
+
+fn hex_val(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' }
+    else if c >= 'A' && c <= 'F' { c - 'A' + 10 }
+    else if c >= 'a' && c <= 'f' { c - 'a' + 10 }
+    else { 255 }
+}
+
+fn hex_bytes(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let hi: u8 = 255
+    for i in 0..text.len() {
+        let v = hex_val(text.byte(i))
+        if v == 255 { continue }
+        if hi == 255 { hi = v } else { out.push(hi << 4 | v); hi = 255 }
+    }
+    out
+}
+
+/// Composite a 2-bit-per-pixel mask (0=keep slab, 1=black outline, 2=mid, 3=bright) onto an existing
+/// row-major tile block in `p.rom` starting at `dst`, initialized from bare slab at `slab_src`.
+fn composite_ui(mut p: pepper.sm83.Asm, dst: u64, slab_src: u64, tw: u64, th: u64, mask: [u8]) {
+    let total = tw * th * 16
+    for i in 0..total { p.rom.items.set(dst + i, p.rom[slab_src + i]) }
+    let pw = tw * 8
+    let ph = th * 8
+    for y in 0..ph {
+        for x in 0..pw {
+            let idx = (y * pw + x) / 4
+            let shift = (3 - (x % 4)) * 2
+            let v = (mask[idx] >> shift.to_u8()) & 3
+            if v == 0 { continue }
+            let tile = (y / 8) * tw + (x / 8)
+            let row_off = dst + tile * 16 + (y % 8) * 2
+            let bit: u8 = 128 >> (x % 8).to_u8()
+            let lo = p.rom[row_off] & (255 - bit)
+            let hi = p.rom[row_off + 1] & (255 - bit)
+            if v == 2 { hi = hi | bit }
+            else if v == 3 { lo = lo | bit; hi = hi | bit }
+            // v == 1 leaves lo=0, hi=0 (black outline over dithered slab)
+            p.rom.items.set(row_off, lo)
+            p.rom.items.set(row_off + 1, hi)
+        }
+    }
+}
+
+/// Build-time patch right after `knight_ui.art`: updates `ui_big`, `ui_rack`, and `ui_slots` for weapon 2
+/// so the Weapons page, card, compare, rack, supplies banner, and `ui_shelf` (Forge/Temper/Shop) all show the new spear.
+pub fn patch_ui(mut p: pepper.sm83.Asm) {
+    let ui_big = pepper.knight_rooms.place(p, "ui_big")
+    let ui_rack = pepper.knight_rooms.place(p, "ui_rack")
+    let ui_slots = pepper.knight_rooms.place(p, "ui_slots")
+    let bare_big = ui_big + 33 * 256
+    let bare_rack = ui_rack + 48 * 16
+
+    // 1. 32x32 big picture on bare slab
+    composite_ui(mut p, ui_big + MATCH.to_u64() * 256, bare_big, 4, 4, hex_bytes(UI_BIG_MASK_HEX))
+    // 2. 16x24 rack picture on bare rack slab (weapon 2 is rack entry 1 -> offset 96)
+    composite_ui(mut p, ui_rack + (MATCH.to_u64() / 2) * 96, bare_rack, 2, 3, hex_bytes(UI_RACK_MASK_HEX))
+    // 3. 16x16 slot icon on bare slab (copies top-left 2x2 tiles of bare_big, preserving exact slab dither)
+    let slot_dst = ui_slots + MATCH.to_u64() * 64
+    for ty in 0..2u64 {
+        for tx in 0..2u64 {
+            let src_t = bare_big + (ty * 4 + tx) * 16
+            let dst_t = slot_dst + (ty * 2 + tx) * 16
+            for i in 0..16u64 { p.rom.items.set(dst_t + i, p.rom[src_t + i]) }
+        }
+    }
+    let slot_mask = hex_bytes(UI_SLOT_MASK_HEX)
+    for y in 0..16u64 {
+        for x in 0..16u64 {
+            let idx = (y * 16 + x) / 4
+            let shift = (3 - (x % 4)) * 2
+            let v = (slot_mask[idx] >> shift.to_u8()) & 3
+            if v == 0 { continue }
+            let tile = (y / 8) * 2 + (x / 8)
+            let row_off = slot_dst + tile * 16 + (y % 8) * 2
+            let bit: u8 = 128 >> (x % 8).to_u8()
+            let lo = p.rom[row_off] & (255 - bit)
+            let hi = p.rom[row_off + 1] & (255 - bit)
+            if v == 2 { hi = hi | bit }
+            else if v == 3 { lo = lo | bit; hi = hi | bit }
+            p.rom.items.set(row_off, lo)
+            p.rom.items.set(row_off + 1, hi)
+        }
+    }
+}
+
+/// Emits the Match spear's two dedicated banks: `art_bank` (stroke/flight tiles) and `code_bank` (held tiles, lists, code, rows).
+pub fn data(mut p: pepper.sm83.Asm, art_bank: u64, code_bank: u64) {
+    // Patch floor pickup icon in `arc_data` and `weapon_icons` (normal + white)
+    let norm = hex_bytes(UI_ICON_NORM_HEX)
+    let white = hex_bytes(UI_ICON_WHITE_HEX)
+    let floor = pepper.knight_rooms.place(p, "arc_data") + pepper.knight_rack.icon(MATCH.to_u64()).to_u64() * 16
+    for i in 0..64u64 { p.rom.items.set(floor + i, norm[i]) }
+    let w_icons = pepper.knight_rooms.place(p, "weapon_icons") + MATCH.to_u64() * 128
+    for i in 0..64u64 { p.rom.items.set(w_icons + i, norm[i]) }
+    for i in 0..64u64 { p.rom.items.set(w_icons + 64 + i, white[i]) }
+
+    // Bank A: stroke & flight sprite tiles
+    p.bank(art_bank)
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("spear_stroke_tiles")
+    let stroke_tiles = hex_bytes(STROKE_TILES_HEX)
+    p.op(stroke_tiles)
+    p.label("spear_art_end")
+    assert p.banks.get_cloned("spear_stroke_tiles") == p.banks.get_cloned("spear_art_end")
+
+    // Bank B: held tiles, sprite lists, code, and `spear_rows` at 0x7600
+    p.bank(code_bank)
+    while p.rom.len() % 16 != 0 { p.op([0]) }
+    p.label("spear_held_tiles")
+    let held_tiles = hex_bytes(HELD_TILES_HEX)
+    p.op(held_tiles)
+
+    // Sprite lists for held (70 sub-pictures) and strokes (42 pictures)
+    let h_meta = hex_bytes(HELD_META_HEX)
+    let h_lists = hex_bytes(HELD_LISTS_HEX)
+    let s_meta = hex_bytes(STROKE_META_HEX)
+    let s_lists = hex_bytes(STROKE_LISTS_HEX)
+
+    let h_list_addrs: Vec<u64> = []
+    let h_cur: u64 = 0
+    for i in 0..70u64 {
+        let cnt = h_meta[i * 3 + 2].to_u64()
+        p.label("sp_hlist$i")
+        h_list_addrs.push(p.rom.len())
+        for k in 0..cnt * 4 { p.op([h_lists[h_cur + k]]) }
+        h_cur += cnt * 4
+    }
+
+    let s_list_addrs: Vec<u64> = []
+    let s_firms: Vec<u8> = []
+    let s_cur: u64 = 0
+    for i in 0..42u64 {
+        let cnt = s_meta[i * 4 + 2].to_u64()
+        s_firms.push(s_meta[i * 4 + 3])
+        p.label("sp_slist$i")
+        s_list_addrs.push(p.rom.len())
+        for k in 0..cnt * 4 { p.op([s_lists[s_cur + k]]) }
+        s_cur += cnt * 4
+    }
+    p.data("spear_firms", s_firms)
+
+    // Held pose mapping from hero's body[10] (0..14) -> pose index (0=up, 2=fwd, 3=back)
+    // Standing/recovery never pokes downward through solid floors!
+    p.data("spear_held_map", [2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 3, 3, 0, 0, 2])
+    // Wall vibration Y offsets (matches tr.py (0, 1, -1, 0))
+    p.data("spear_vib", [0, 1, 255, 0])
+    // Hit stops per move: tap1, tap2, throw, up, down, lunge
+    p.data("spear_stops", [2, 2, 4, 2, 2, 2])
+
+    emit_code(mut p)
+    p.label("spear_code_end")
+
+    // Place `spear_rows` in the unused 0x7600..0x7A80 window so `pictures` cache never collides
+    // with `hero_kicks`, `weapon_held`, `weapon_guns`, `gun_flash_rows`, `weapon_arcs`, `smith_rows`, `sweep_rows`, or `fists_rows`.
+    let offset = p.rom.len() % pepper.sm83.BANK_SIZE
+    assert offset <= 0x3600
+    while p.rom.len() % pepper.sm83.BANK_SIZE < 0x3600 { p.op([0]) }
+    p.label("spear_rows")
+    let rows_at = p.labels.get_cloned("spear_rows") ?? 0
+    assert (p.labels.get_cloned("strokes_end") ?? 0xFFFF) <= rows_at
+    assert (p.labels.get_cloned("smith_end") ?? 0xFFFF) <= rows_at
+
+    let ht_base = pepper.knight_rooms.place(p, "spear_held_tiles")
+    let st_base = pepper.knight_rooms.place(p, "spear_stroke_tiles")
+
+    // Emit 70 held rows (rows 0..69)
+    for i in 0..70u64 {
+        let off = h_meta[i * 3].to_u64() | (h_meta[i * 3 + 1].to_u64() << 8)
+        let cnt = h_meta[i * 3 + 2]
+        let art = ht_base + off
+        let at = art % pepper.sm83.BANK_SIZE + pepper.sm83.BANK_SIZE
+        let lst = h_list_addrs[i] % pepper.sm83.BANK_SIZE + pepper.sm83.BANK_SIZE
+        p.op([(art / pepper.sm83.BANK_SIZE).to_u8(), (at & 255).to_u8(), (at >> 8).to_u8(), cnt, (lst & 255).to_u8(), (lst >> 8).to_u8(), 0, 0])
+    }
+    // Emit 42 stroke/flight rows (rows 70..111)
+    for i in 0..42u64 {
+        let off = s_meta[i * 4].to_u64() | (s_meta[i * 4 + 1].to_u64() << 8)
+        let cnt = s_meta[i * 4 + 2]
+        let art = st_base + off
+        let at = art % pepper.sm83.BANK_SIZE + pepper.sm83.BANK_SIZE
+        let lst = s_list_addrs[i] % pepper.sm83.BANK_SIZE + pepper.sm83.BANK_SIZE
+        p.op([(art / pepper.sm83.BANK_SIZE).to_u8(), (at & 255).to_u8(), (at >> 8).to_u8(), cnt, (lst & 255).to_u8(), (lst >> 8).to_u8(), 0, 0])
+    }
+    p.label("spear_rows_end")
+    assert (p.labels.get_cloned("spear_rows_end") ?? 0xFFFF) <= (p.labels.get_cloned("sweep_rows") ?? 0)
+    assert p.banks.get_cloned("spear_held_tiles") == p.banks.get_cloned("spear_rows_end")
+}
+
+fn emit_code(mut p: pepper.sm83.Asm) {
+    let hand_tile = pepper.knight_art.HERO_TILES[HAND]
+    let palm_tile = pepper.knight_art.HERO_TILES[PALM]
+    let stroke_tile = pepper.knight_art.HERO_TILES[STROKE]
+
+    code(mut p, "
+        ; Ensure shared blade block 0xC5FA..0xC5FF belongs to Match spear.
+        spear_own:
+            ld a,[sp_owner]
+            cp $OWNER
+            ret z
+            ld a,$OWNER
+            ld [sp_owner],a
+            xor a
+            ld [sp_state],a
+            ld [sp_x],a
+            ld [sp_y],a
+            ld [sp_flags],a
+            ld [sp_dist],a
+            ld [sp_boss],a
+            ld [sp_bx],a
+            ld [sp_by],a
+            ret
+
+        ; Returns weapon level 0..6 (for levels I..VII) in A, ignoring forge bit 7.
+        spear_level:
+            ld a,[run_blade_level]
+            and 127
+            or a
+            jp z,.one
+            dec a
+            cp 7
+            ret c
+            ld a,6
+            ret
+        .one:
+            xor a
+            ret
+
+        ; Clear outbound/return pierce flags (bits 0..1) on all actors and boss.
+        spear_clear_pierce:
+            ld hl,arm_drag
+            ld b,12
+        .loop:
+            ld a,[hl]
+            and 0xFC
+            ld [hl+],a
+            dec b
+            jp nz,.loop
+            ld a,[sp_boss]
+            and 0xFC
+            ld [sp_boss],a
+            ret
+
+        ; ---- COMBAT START (called from arms_start when blade == MATCH) ----
+        spear_start:
+            call spear_own
+            ; If the spear is still flying, snap it straight back to his hand!
+            ld a,[sp_state]
+            or a
+            jp z,.ready
+            ld e,a
+            xor a
+            ld [sp_state],a
+            ld a,e
+            cp 3
+            jp nz,.snapped
+            ; Already returning: detonate anyone lit on snap-catch!
+            ld a,[sp_boss]
+            or 8
+            ld [sp_boss],a
+        .snapped:
+            call spear_clear_pierce
+        .ready:
+            ; Check dash lunge
+            ld a,[arm_arc]
+            cp $LUNGE_ROWS
+            jp nz,.normal
+            xor a
+            ld [arm_skip],a
+            ld [arm_delay],a
+            ld [arm_mark],a
+            ld [step_in],a
+            ld a,[heavy]
+            or a
+            jp z,.lunge_fire
+            xor a
+            ld [heavy],a
+            ld [cut_crit],a
+            ld a,[w_steps]
+            dec a
+            ld [cut_next],a
+        .lunge_fire:
+            ld a,[ground]
+            or a
+            ret z
+            ld a,[cut_face]
+            rrc a
+            or $TRAIL
+            ld [fire_run],a
+            rlca
+            ld a,0
+            jp nc,.lf_r
+            ld a,8
+        .lf_r:
+            ld hl,px
+            add [hl]
+            ld [fire_x],a
+            ld a,[py]
+            ld [fire_y],a
+            ld a,$STRUCK
+            ld [fire_age],a
+            ret
+        .normal:
+            xor a
+            ld [arm_mark],a
+            ld [arm_skip],a
+            ld a,[cut_aim]
+            or a
+            jp z,.level
+            cp 1
+            ld a,39
+            jp z,.aim_set
+            ld a,42
+        .aim_set:
+            ld [arm_arc],a
+            clr arm_delay
+            ret
+        .level:
+            ld a,[heavy]
+            or a
+            jp nz,.throw
+            ld a,[cut_step]
+            or a
+            ld a,30
+            jp z,.poke
+            ld a,33
+        .poke:
+            ld [arm_arc],a
+            ld a,[ground]
+            or a
+            ld a,0
+            jp z,.delay_set
+            ld a,2
+        .delay_set:
+            ld [arm_delay],a
+            ret
+        .throw:
+            ld a,36
+            ld [arm_arc],a
+            ld a,[ground]
+            or a
+            ld a,2
+            jp z,.delay_set
+            ld a,3
+            jp .delay_set
+
+        ; ---- COMBAT ACTIVE (called from arms_active when blade == MATCH) ----
+        spear_active:
+            ld a,[arm_arc]
+            cp $LUNGE_ROWS
+            jp nz,.not_lunge
+            ; Lunge waits on frame 2 while dash continues (matches lunge.py)
+            ld a,[dash_time]
+            or a
+            jp z,.poke_box
+            ld a,[cut]
+            cp 3
+            jp c,.poke_box
+            ld a,2
+            ld [cut],a
+            ld hl,chain_wait
+            inc [hl]
+            jp .poke_box
+        .not_lunge:
+            cp 39
+            jp z,.up_box
+            cp 42
+            jp z,.down_box
+            cp 36
+            jp z,.throw_active
+        .poke_box:
+            ; Horizontal poke box: right [px+6..px+53] w=48, left [px-38..px+9] w=48, y=[py-5..py+11] h=17
+            ld a,[cut_face]
+            or a
+            jp nz,.poke_left
+            ld a,[px]
+            add 6
+            jp nc,.pr_ok
+            ld a,250
+        .pr_ok:
+            ld [hit_x],a
+            ld a,48
+            ld [hit_w],a
+            jp .poke_y
+        .poke_left:
+            ld a,[px]
+            sub 38
+            jp nc,.pl_ok
+            ; Clamped at left room edge
+            ld b,a
+            xor a
+            ld [hit_x],a
+            ld a,48
+            add b
+            jp c,.pl_w
+            ld a,1
+        .pl_w:
+            ld [hit_w],a
+            jp .poke_y
+        .pl_ok:
+            ld [hit_x],a
+            ld a,48
+            ld [hit_w],a
+        .poke_y:
+            ld a,[py]
+            sub 1
+            jp nc,.py_ok
+            xor a
+        .py_ok:
+            ld [hit_y],a
+            ld a,10
+            ld [hit_h],a
+            ret
+
+        .up_box:
+            ld a,[px]
+            add 2
+            ld [hit_x],a
+            ld a,12
+            ld [hit_w],a
+            ld a,[py]
+            sub 32
+            jp nc,.ub_ok
+            xor a
+        .ub_ok:
+            ld [hit_y],a
+            ld a,40
+            ld [hit_h],a
+            ret
+
+        .down_box:
+            ld a,[px]
+            add 2
+            ld [hit_x],a
+            ld a,12
+            ld [hit_w],a
+            ld a,[py]
+            sub 2
+            jp nc,.db_ok
+            xor a
+        .db_ok:
+            ld [hit_y],a
+            ld a,36
+            ld [hit_h],a
+            ret
+
+        .throw_active:
+            ld a,[cut]
+            dec a
+            ld hl,arm_delay
+            cp [hl]
+            jp nz,.throw_box
+            ; First active frame of Tap 3: LAUNCH THE SPEAR!
+            ld a,1
+            ld [sp_state],a
+            ld a,[cut_face]
+            rrc a
+            and 128
+            ld [sp_flags],a
+            clr sp_dist
+            ld a,[py]
+            ld [sp_y],a
+            ld a,[cut_face]
+            or a
+            jp nz,.launch_left
+            ld a,[px]
+            add 26
+            jp c,.launch_rmax
+            ld hl,room_right
+            cp [hl]
+            jp c,.launch_x
+        .launch_rmax:
+            ld a,[room_right]
+            add 4
+            jp .launch_x
+        .launch_left:
+            ld a,[px]
+            sub 10
+            jp nc,.launch_lmin
+            ld a,8
+        .launch_lmin:
+            cp 8
+            jp nc,.launch_x
+            ld a,8
+        .launch_x:
+            ld [sp_x],a
+            call spear_clear_pierce
+            ; Start burning line along the floor
+            ld a,[ground]
+            or a
+            jp z,.launch_shake
+            ld a,[cut_face]
+            rrc a
+            and 128
+            or 1
+            ld [fire_run],a
+            ld a,[cut_face]
+            or a
+            ld a,16
+            jp z,.fx_add
+            ld a,0
+        .fx_add:
+            ld hl,px
+            add [hl]
+            ld [fire_x],a
+            ld a,[py]
+            ld [fire_y],a
+            ld a,1
+            ld [fire_age],a
+        .launch_shake:
+            ld a,4
+            ld [shake],a
+        .throw_box:
+            ; Keep hit_on ONLY on the launch frame (cut - 1 == arm_delay); subsequent flight frames
+            ; use spear_watch so one frame never pays for both melee strike and flying pierce!
+            ld a,[cut]
+            dec a
+            ld hl,arm_delay
+            cp [hl]
+            jp z,.tb_launch
+            clr hit_on
+            ret
+        .tb_launch:
+            ld a,[sp_state]
+            or a
+            jp nz,.tb_live
+            clr hit_on
+            ret
+        .tb_live:
+            ld a,[cut_face]
+            or a
+            ld a,[sp_x]
+            jp nz,.tb_left
+            sub 20
+            jp nc,.tb_x
+            xor a
+            jp .tb_x
+        .tb_left:
+            sub 14
+            jp nc,.tb_x
+            xor a
+        .tb_x:
+            ld [hit_x],a
+            ld a,34
+            ld [hit_w],a
+            ld a,[sp_y]
+            add 1
+            ld [hit_y],a
+            ld a,10
+            ld [hit_h],a
+            ret
+
+        ; ---- FLIGHT TICK (called every frame from player when blade == MATCH) ----
+        spear_tick:
+            call spear_own
+            ; Clear 1-frame wall-boom flag (bit 4). Keep catch-detonate (bit 3) one more frame if lit actors remain!
+            ld a,[sp_boss]
+            and 0xEF
+            bit 3,a
+            jp z,.clr_done
+            and 0xF7
+            ld [sp_boss],a
+            ; If any lit target was deferred by scanline budget, keep bit 3 for one more frame
+            ld a,[sp_state]
+            or a
+            jp nz,.clr_done2
+            ld hl,arm_drag
+            ld b,12
+        .chk_more:
+            ld a,[hl+]
+            bit 2,a
+            jp nz,.keep_pop
+            dec b
+            jp nz,.chk_more
+            ld a,[sp_boss]
+            bit 2,a
+            jp z,.clr_done2
+        .keep_pop:
+            ld a,[sp_boss]
+            or 8
+            ld [sp_boss],a
+            jp .clr_done2
+        .clr_done:
+            ld [sp_boss],a
+        .clr_done2:
+            ; Allow early slash snap-back after jumping/rolling/dashing once launch follow-through finishes!
+            ld a,[sp_state]
+            or a
+            jp z,.no_early
+            ld a,[cut]
+            cp 10
+            jp c,.no_early
+            ld a,[cut_wait]
+            or a
+            jp z,.no_early
+            ld a,[ground]
+            or a
+            jp z,.cancel_cut
+            ld a,[roll_time]
+            ld hl,dash_time
+            or [hl]
+            jp z,.no_early
+        .cancel_cut:
+            clr cut
+        .no_early:
+            ; Tick down visual boom timer (bits 5..7) every other frame
+            ld a,[frame]
+            and 1
+            jp nz,.no_btick
+            ld a,[sp_boss]
+            and 0xE0
+            jp z,.no_btick
+            sub 0x20
+            ld b,a
+            ld a,[sp_boss]
+            and 0x1F
+            or b
+            ld [sp_boss],a
+        .no_btick:
+            ld a,[sp_state]
+            or a
+            ret z
+            cp 1
+            jp z,.outbound
+            cp 2
+            jp z,.stuck
+            jp .returning
+
+        .outbound:
+            ; On the launch frame itself (timer == 0), hold sp_x at launch position so hit_x and sprite match!
+            ld a,[sp_flags]
+            ld b,a
+            and 63
+            jp nz,.out_move
+            ld a,b
+            or 1
+            ld [sp_flags],a
+            ret
+        .out_move:
+            ; Increment phase timer (bits 0..5)
+            inc a
+            cp 63
+            jp c,.ot_ok
+            ld a,63
+        .ot_ok:
+            ld c,a
+            ld a,b
+            and 0xC0
+            or c
+            ld [sp_flags],a
+            ; Move 2 substeps of FLY_OUT_STEP (10 px/frame) checking walls
+            ld b,2
+        .substep:
+            push bc
+            ld a,[sp_flags]
+            bit 7,a
+            jp nz,.go_left
+            ; Moving right
+            ld a,[sp_x]
+            add $FLY_OUT_STEP
+            jp c,.hit_wall
+            ld hl,room_right
+            ld c,a
+            ld a,[hl]
+            add 8
+            cp c
+            jp c,.hit_wall
+            ld a,c
+            ld [sp_x],a
+            add 16
+            jp c,.hit_wall
+            jp .probe_wall
+        .go_left:
+            ld a,[sp_x]
+            sub $FLY_OUT_STEP
+            jp c,.hit_wall
+            cp 8
+            jp c,.hit_wall
+            ld [sp_x],a
+            sub 16
+            jp c,.hit_wall
+        .probe_wall:
+            ld [qx],a
+            ld a,[sp_y]
+            add 6
+            call probe_row
+            cp $CRUMBLE
+            jp z,.break_wall
+            cp $SOLID
+            jp nc,.hit_wall
+            ld a,[sp_dist]
+            add $FLY_OUT_STEP
+            ld [sp_dist],a
+            pop bc
+            dec b
+            jp nz,.substep
+            ; Check open-air turnaround
+            ld a,[sp_dist]
+            cp $FLY_MAX_DIST
+            ret c
+            ld a,2
+            ld [sp_state],a
+            ld a,[sp_flags]
+            and 128
+            ld [sp_flags],a
+            ret
+
+        .break_wall:
+            call probe
+            ld c,l
+            call clear_cell
+            call burst
+            call say_wall
+            ld a,[sp_dist]
+            add $FLY_OUT_STEP
+            ld [sp_dist],a
+            pop bc
+            dec b
+            jp nz,.substep
+            ret
+
+        .hit_wall:
+            pop bc
+            ; Stick in the wall!
+            ld a,2
+            ld [sp_state],a
+            ld a,[sp_flags]
+            and 128
+            or 64
+            ld [sp_flags],a
+            ; Wall impact sparks + clink
+            ld a,[sp_flags]
+            bit 7,a
+            ld a,[sp_x]
+            jp nz,.wl_tip
+            add 14
+            jp .wl_sp
+        .wl_tip:
+            sub 14
+        .wl_sp:
+            ld [qx],a
+            ld [sp_bx],a
+            ld a,[sp_y]
+            add 6
+            ld [qy],a
+            ld [sp_by],a
+            call burst
+            ; Level V+ (level >= 4): BLOWS UP ON THE WALL!
+            call spear_level
+            cp 4
+            jp c,.wall_clink
+            ld a,[sp_boss]
+            and 0x0F
+            or 0xF0
+            ld [sp_boss],a
+            ld a,[sp_bx]
+            sub 8
+            ld [fx_x],a
+            ld a,[sp_by]
+            sub 8
+            ld [fx_y],a
+            ld a,4
+            ld [fx_kind],a
+            call add_fx
+            call burst
+            ld a,8
+            ld [shake],a
+            jp say_slam
+        .wall_clink:
+            jp say_clink
+
+        .stuck:
+            ld a,[sp_flags]
+            ld b,a
+            and 63
+            inc a
+            ld c,a
+            ld a,b
+            and 0xC0
+            or c
+            ld [sp_flags],a
+            ; Wall sticks for WALL_HOLD (5) frames; open-air apex holds AIR_HOLD (2) frames
+            bit 6,b
+            ld a,$AIR_HOLD
+            jp z,.chk_hold
+            ld a,$WALL_HOLD
+        .chk_hold:
+            cp c
+            ret nc
+            ; Transition to RETURN flight!
+            ld a,3
+            ld [sp_state],a
+            ld a,[sp_flags]
+            and 128
+            ld [sp_flags],a
+            ret
+
+        .returning:
+            ; Increment return timer (safety cap RETURN_CAP)
+            ld a,[sp_flags]
+            ld b,a
+            and 63
+            inc a
+            ld c,a
+            ld a,b
+            and 128
+            or c
+            ld [sp_flags],a
+            ; Move sp_x toward px + 8 by FLY_BACK_X
+            ld a,[px]
+            add 8
+            ld d,a
+            ld a,[sp_x]
+            sub d
+            jp c,.ret_right
+            cp $FLY_BACK_X
+            jp c,.rx_snap
+            ld a,[sp_x]
+            sub $FLY_BACK_X
+            ld [sp_x],a
+            jp .ret_y
+        .ret_right:
+            cpl
+            inc a
+            cp $FLY_BACK_X
+            jp c,.rx_snap
+            ld a,[sp_x]
+            add $FLY_BACK_X
+            ld [sp_x],a
+            jp .ret_y
+        .rx_snap:
+            ld a,d
+            ld [sp_x],a
+        .ret_y:
+            ; Move sp_y toward py by FLY_BACK_Y
+            ld a,[py]
+            ld e,a
+            ld a,[sp_y]
+            sub e
+            jp c,.ret_down
+            cp $FLY_BACK_Y
+            jp c,.ry_snap
+            ld a,[sp_y]
+            sub $FLY_BACK_Y
+            ld [sp_y],a
+            jp .chk_catch
+        .ret_down:
+            cpl
+            inc a
+            cp $FLY_BACK_Y
+            jp c,.ry_snap
+            ld a,[sp_y]
+            add $FLY_BACK_Y
+            ld [sp_y],a
+            jp .chk_catch
+        .ry_snap:
+            ld a,e
+            ld [sp_y],a
+        .chk_catch:
+            ; Check safety cap first
+            ld a,[sp_flags]
+            and 63
+            cp $RETURN_CAP
+            jp nc,.caught
+            ; Check |sp_x - (px + 8)| <= CATCH_X and |sp_y - py| <= CATCH_Y
+            ld a,[px]
+            add 8
+            ld b,a
+            ld a,[sp_x]
+            sub b
+            jp nc,.cx_pos
+            cpl
+            inc a
+        .cx_pos:
+            cp $CATCH_X
+            ret nc
+            ld a,[py]
+            ld b,a
+            ld a,[sp_y]
+            sub b
+            jp nc,.cy_pos
+            cpl
+            inc a
+        .cy_pos:
+            cp $CATCH_Y
+            ret nc
+        .caught:
+            clr sp_state
+            ; Trigger catch detonation on EVERY lit enemy & boss!
+            ld a,[sp_boss]
+            or 8
+            ld [sp_boss],a
+            ; Catch glint at hero's hand (skip extra spark burst if the room is already crowded or someone is about to pop)
+            ld a,[sp_boss]
+            bit 2,a
+            jp nz,.has_lit
+            ld hl,arm_drag
+            ld b,12
+        .find_lit:
+            ld a,[hl+]
+            bit 2,a
+            jp nz,.has_lit
+            dec b
+            jp nz,.find_lit
+            ld a,[oam_was]
+            cp 96
+            ret nc
+            ld a,[px]
+            add 8
+            ld [qx],a
+            ld a,[py]
+            add 4
+            ld [qy],a
+            jp burst
+        .has_lit:
+            call spear_level
+            cp 2
+            jp c,.pop_small
+            ld a,5
+            ld [shake],a
+            jp say_crit
+        .pop_small:
+            ld a,3
+            ld [shake],a
+            ld a,$MATCH
+            jp say_hit
+
+        ; ---- MELEE CONTACT & SHOVE (called from arm_contact / arm_shove) ----
+        spear_contact:
+            ld a,[m_i]
+            cp 192
+            jp z,.boss_c
+            ; Actor slot = m_i >> 4
+            swap a
+            and 15
+            at arm_drag
+            ld a,[hl]
+            or 4                  ; mark LIT for catch detonation!
+            ld b,a
+            ld a,[arm_arc]
+            cp 36
+            ld a,b
+            jp nz,.save_a
+            or 1                  ; Tap 3 launch already hit outbound
+        .save_a:
+            ld [hl],a
+            ; Ignite burn on Tap 3 (and Lv III+ pokes)
+            ld a,[arm_arc]
+            cp 36
+            jp z,.ign3
+            call spear_level
+            cp 2
+            ret c
+            ld a,[m_i]
+            add 14
+            ld l,a
+            ld h,0xDC
+            ld a,[hl]
+            or a
+            ret nz
+            ld [hl],1
+            ret
+        .ign3:
+            ld a,[m_i]
+            add 14
+            ld l,a
+            ld h,0xDC
+            ld [hl],2
+            ret
+        .boss_c:
+            ld a,[sp_boss]
+            or 4
+            ld b,a
+            ld a,[arm_arc]
+            cp 36
+            ld a,b
+            jp nz,.save_b
+            or 1
+        .save_b:
+            ld [sp_boss],a
+            ret
+
+        ; Leave enemies where they stand! Never pull or drag anyone.
+        spear_shove:
+            ld a,[arm_arc]
+            cp $LUNGE_ROWS
+            jp nz,.plain_shove
+            ; Dash lunge: stun long enough to pass safely through a crowd
+            ld a,$DRIVEN
+            ld [m_open],a
+            clr m_knock
+            clr m_state
+            jp unleap
+        .plain_shove:
+            clr m_knock
+            ld a,[heavy]
+            or a
+            ld a,18
+            jp z,.set_open
+            ld a,24
+        .set_open:
+            ld [m_open],a
+            clr m_state
+            jp unleap
+
+        ; ---- SPEAR WATCH (called from arm_watch in fight bank for every actor & boss part) ----
+        ; Returns A = 0 (no hit) OR A = damage quarters, B = blow, C = crit, D = soft.
+        spear_watch:
+            ; 1. Pending CATCH DETONATION (sp_boss bit 3)?
+            ld a,[sp_boss]
+            bit 3,a
+            jp z,.chk_wboom
+            call .get_mask
+            bit 2,[hl]
+            jp z,.chk_wboom
+            ; DETONATE THIS LIT TARGET!
+            ld a,[hl]
+            and 0xFB
+            ld [hl],a
+            call .pop_fx
+            ; Pop damage scales cleanly by level:
+            ;   Lv I-II: w_damage + w_damage/4, Lv III-IV: w_damage + w_damage/2, Lv V-VII: w_damage + 3*w_damage/4
+            call spear_level
+            ld b,a
+            ld a,[w_damage]
+            ld c,a
+            ld a,b
+            cp 2
+            jp c,.pop_low
+            cp 4
+            jp c,.pop_mid
+            ld a,c
+            srl a
+            ld b,a
+            srl a
+            add b
+            add c
+            jp .pop_ret
+        .pop_mid:
+            ld a,c
+            srl a
+            add c
+            jp .pop_ret
+        .pop_low:
+            ld a,c
+            srl a
+            srl a
+            add c
+        .pop_ret:
+            ld b,${pepper.knight.BLOW_BURN}
+            ld c,0
+            ld d,1
+            ret
+
+        .chk_wboom:
+            ; 2. Level V+ WALL EXPLOSION (sp_boss bit 4)?
+            ld a,[sp_boss]
+            bit 4,a
+            jp z,.chk_fly
+            ld a,[m_x]
+            add 8
+            ld hl,sp_bx
+            sub [hl]
+            jp nc,.wb_dx
+            cpl
+            inc a
+        .wb_dx:
+            cp 30
+            jp nc,.chk_fly
+            ld a,[m_y]
+            add 8
+            ld hl,sp_by
+            sub [hl]
+            jp nc,.wb_dy
+            cpl
+            inc a
+        .wb_dy:
+            cp 26
+            jp nc,.chk_fly
+            call .pop_fx
+            ld a,[w_damage]
+            ld b,${pepper.knight.BLOW_BURN}
+            ld c,0
+            ld d,1
+            ret
+
+        .chk_fly:
+            ; 3. FLYING SPEAR PIERCE (outbound state 1 or return state 3)?
+            ld a,[sp_state]
+            cp 1
+            jp z,.fly_check
+            cp 3
+            jp nz,.chk_floor
+        .fly_check:
+            ; Fast early-out if this target was already pierced on this pass!
+            call .get_mask
+            ld a,[sp_state]
+            cp 1
+            jp nz,.fc_ret
+            bit 0,[hl]
+            jp nz,.chk_floor
+            jp .fc_box
+        .fc_ret:
+            bit 1,[hl]
+            jp nz,.chk_floor
+        .fc_box:
+            ; Overlap test: spear box [sp_x-18 .. sp_x+20] (w=38), [sp_y-2 .. sp_y+14] (h=16)
+            ; vs actor/boss body [m_x + k_body_x, w=k_body_w], [m_y + k_body_y, h=k_body_h]
+            ld a,[m_x]
+            ld hl,k_body_x
+            add [hl]
+            ld b,a
+            ld a,[sp_x]
+            sub 18
+            jp nc,.fx_ok
+            xor a
+        .fx_ok:
+            ; overlap X if (sp_left < b + w) and (b < sp_left + 38)
+            ld c,a
+            ld a,b
+            ld hl,k_body_w
+            add [hl]
+            sub c
+            jp c,.chk_floor
+            jp z,.chk_floor
+            ld a,c
+            add 38
+            jp c,.fy_test
+            sub b
+            jp c,.chk_floor
+            jp z,.chk_floor
+        .fy_test:
+            ld a,[m_y]
+            ld hl,k_body_y
+            add [hl]
+            ld b,a
+            ld a,[sp_y]
+            sub 2
+            jp nc,.fy_ok
+            xor a
+        .fy_ok:
+            ld c,a
+            ld a,b
+            ld hl,k_body_h
+            add [hl]
+            sub c
+            jp c,.chk_floor
+            jp z,.chk_floor
+            ld a,c
+            add 16
+            jp c,.fly_hit
+            sub b
+            jp c,.chk_floor
+            jp z,.chk_floor
+        .fly_hit:
+            call .get_mask
+            ld a,[sp_state]
+            cp 1
+            jp nz,.fly_back
+            ; Outbound pierce (bit 0)
+            bit 0,[hl]
+            jp nz,.chk_floor
+            ld a,[hl]
+            or 5                  ; hit outbound + LIT!
+            ld [hl],a
+            call .ignite_actor
+            ld a,[w_heavy]
+            ld b,${pepper.knight.BLOW_SLASH}
+            ld c,1                ; critical!
+            ld d,0
+            ret
+        .fly_back:
+            ; Return pierce (bit 1)
+            bit 1,[hl]
+            jp nz,.chk_floor
+            ld a,[hl]
+            or 6                  ; hit return + LIT!
+            ld [hl],a
+            call .ignite_actor
+            ; Level VII (level == 6): EVERYTHING IT TOUCHES BLOWS UP ON THE WAY BACK!
+            call spear_level
+            cp 6
+            jp nz,.ret_plain
+            call .pop_fx
+            ld a,4
+            ld [shake],a
+            call say_slam
+            ld a,[w_damage]
+            ld c,a
+            srl a
+            add c
+            ld b,${pepper.knight.BLOW_BURN}
+            ld c,0
+            ld d,1
+            ret
+        .ret_plain:
+            ld a,[w_damage]
+            ld b,${pepper.knight.BLOW_BURN}
+            ld c,0
+            ld d,1
+            ret
+
+        .chk_floor:
+            ; 4. Floor burning line lights actors standing in it & bites on tick
+            ld a,[m_i]
+            cp 192
+            jp nc,.none
+            ld a,[fire_age]
+            or a
+            jp z,.none
+            cp 28
+            jp nc,.none
+            ld a,[fire_y]
+            ld hl,m_y
+            sub [hl]
+            add 8
+            cp 17
+            jp nc,.none
+            ld a,[fire_run]
+            ld c,a
+            and 15
+            jp z,.none
+            bit 7,c
+            jp nz,.fl_left
+            ld a,[m_x]
+            ld hl,fire_x
+            sub [hl]
+            add 12
+            jp .fl_span
+        .fl_left:
+            ld a,[fire_x]
+            ld hl,m_x
+            sub [hl]
+            add 4
+        .fl_span:
+            ld b,a
+            ld a,c
+            and 15
+            add a
+            add a
+            add a
+            add 8
+            cp b
+            jp c,.none
+            ; Inside the burning line! Light it!
+            call .get_mask
+            ld a,[hl]
+            or 4
+            ld [hl],a
+            ld a,[m_i]
+            add 14
+            ld l,a
+            ld h,0xDC
+            ld a,[hl]
+            or a
+            jp nz,.fl_bite
+            ld [hl],1
+        .fl_bite:
+            ld a,[fire_age]
+            cp 14
+            jp nz,.none
+            ld a,6
+            ld b,${pepper.knight.BLOW_BURN}
+            ld c,0
+            ld d,1
+            ret
+
+        .none:
+            xor a
+            ret
+
+        ; HL = &arm_drag[slot] for actor, or &sp_boss for boss (m_i == 192)
+        .get_mask:
+            ld a,[m_i]
+            cp 192
+            jp z,.gm_boss
+            swap a
+            and 15
+            at arm_drag
+            ret
+        .gm_boss:
+            ld hl,sp_boss
+            ret
+
+        ; Ignite & stagger actor (leaving it in place, never pulling/dragging)
+        .ignite_actor:
+            ld a,[m_i]
+            cp 192
+            ret nc
+            push hl
+            add 14
+            ld l,a
+            ld h,0xDC
+            ld [hl],2
+            clr m_knock
+            ld a,18
+            ld [m_open],a
+            clr m_state
+            call unleap
+            pop hl
+            ret
+
+        ; Fiery burst visual at current actor/boss (`wound` emits sparks; add_fx adds the fiery blast)
+        .pop_fx:
+            push hl
+            ld a,[m_x]
+            ld [fx_x],a
+            ld a,[m_y]
+            ld [fx_y],a
+            call spear_level
+            cp 2
+            ld a,1
+            jp c,.pf_k
+            ld a,4
+        .pf_k:
+            ld [fx_kind],a
+            call add_fx
+            pop hl
+            ret
+
+        ; ---- HIT STOP (called from arm_feels when blade == MATCH) ----
+        spear_stop:
+            ld a,[stop_used]
+            or a
+            ret nz
+            inc a
+            ld [stop_used],a
+            ld a,[arm_arc]
+            cp $LUNGE_ROWS
+            ld a,5
+            jp nc,.st_get
+            ld a,[arm_arc]
+            sub 30
+            ld e,255
+        .st_div:
+            inc e
+            sub 3
+            jp nc,.st_div
+            ld a,e
+            cp 5
+            jp c,.st_get
+            ld a,4
+        .st_get:
+            get spear_stops
+            ld [stop],a
+            ret
+
+        ; ---- DRAWING: POSE / HELD / FLYING (called from arm_pose when blade == MATCH) ----
+        ; Returns Carry SET if a gun is held in PALM and `draw_held` should still draw PALM.
+        spear_pose:
+            call spear_own
+            ; 1. Is the spear flying in the world?
+            ld a,[sp_state]
+            or a
+            jp nz,.draw_flying
+            ; 2. Is a melee stroke active (poke, windup, up, down, dash lunge)?
+            ld a,[cut]
+            or a
+            jp z,.draw_held
+            ; Determine stroke pose index 0..5 (0=wind, 1=poke, 2=fly0, 3=fly1, 4=up, 5=down)
+            ld a,[arm_arc]
+            cp 39
+            jp z,.stroke_up
+            cp 42
+            jp z,.stroke_down
+            cp $LUNGE_ROWS
+            jp z,.stroke_lunge
+            ; Horizontal tap 1, 2, or 3 windup
+            ld a,[cut]
+            dec a
+            ld hl,arm_delay
+            cp [hl]
+            jp c,.stroke_wind
+            sub [hl]
+            cp 7
+            jp nc,.draw_held
+            ; Forward poke! Lean 2px forward
+            ld b,2
+            call .lean
+            ld a,1
+            jp .draw_stroke
+        .stroke_wind:
+            call lines_gone
+            cp 80
+            jp c,.sw_ok
+            or a
+            ret
+        .sw_ok:
+            ld b,254
+            call .lean
+            xor a
+            jp .draw_stroke
+        .stroke_lunge:
+            ld a,[cut]
+            cp 9
+            jp nc,.draw_held
+            ld a,1
+            jp .draw_stroke
+        .stroke_up:
+            ld a,[cut]
+            cp 9
+            jp nc,.draw_held
+            ld a,4
+            jp .draw_stroke
+        .stroke_down:
+            ld a,[cut]
+            cp 9
+            jp nc,.draw_held
+            ld a,5
+            jp .draw_stroke
+
+        .draw_stroke:
+            ; A = stroke pose 0..5. Row = 70 + level*6 + A
+            ld b,a
+            call spear_level
+            ld c,a
+            add a
+            add c
+            add a
+            add b
+            ld c,a
+            push bc
+            ld a,[cut_face]
+            call face_by
+            pop bc
+            jp .emit_stroke_row
+
+        .draw_flying:
+            ; On the launch frame in a packed 6-enemy ambush (lines_gone >= 84), skip 1 frame of fly0 VRAM copy
+            ld a,[sp_state]
+            cp 1
+            jp nz,.df_go
+            ld a,[sp_flags]
+            and 63
+            cp 2
+            jp nc,.df_go
+            call lines_gone
+            cp 84
+            jp nc,.fly_off
+        .df_go:
+            ; Convert (sp_x, sp_y) to screen coords: p_x = sp_x - cam_x + 8, p_y = sp_y - cam_y + 16
+            ld a,[sp_x]
+            ld hl,cam_x
+            sub [hl]
+            add 24
+            cp 200
+            jp nc,.fly_off
+            sub 16
+            ld [p_x],a
+            ld a,[sp_y]
+            ld hl,cam_y
+            sub [hl]
+            add 32
+            cp 192
+            jp nc,.fly_off
+            sub 16
+            ld b,a
+            ; Wall vibration when stuck in wall (sp_state == 2 && bit 6 of sp_flags)
+            ld a,[sp_state]
+            cp 2
+            ld a,b
+            jp nz,.fly_y_ok
+            ld a,[sp_flags]
+            bit 6,a
+            ld a,b
+            jp z,.fly_y_ok
+            ld a,[sp_flags]
+            and 3
+            get spear_vib
+            add b
+        .fly_y_ok:
+            ld [p_y],a
+            ld a,[sp_flags]
+            and 128
+            ld a,0
+            jp z,.fly_f
+            ld a,32
+        .fly_f:
+            ld [p_flip],a
+            ; Alternate fly0 (2) and fly1 (3) every 2 frames for fire flicker (hold fly0 in packed ambushes past line 78)
+            call lines_gone
+            cp 78
+            ld a,2
+            jp nc,.fly_pose_ok
+            ld a,[frame]
+            rrc a
+            and 1
+            add 2
+        .fly_pose_ok:
+            ld b,a
+            call spear_level
+            ld c,a
+            add a
+            add c
+            add a
+            add b
+            ld c,a
+            call .emit_stroke_row
+        .fly_off:
+            ; While spear is away, hero's blade hand is empty; draw gun in PALM if body[13] != 255!
+            ld a,[body+13]
+            inc a
+            ret z
+            scf
+            ret
+
+        ; Draw stroke row (STROKE_BASE + C) into STROKE slot (218..239), setting arm_gives after core sprites.
+        .emit_stroke_row:
+            ld a,c
+            get spear_firms
+            add a
+            add a
+            ld hl,oam_i
+            add [hl]
+            ld [arm_gives],a
+            ld a,c
+            add $STROKE_BASE
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,spear_rows
+            add hl,de
+            ld bc,pictures+${STROKE * 6}
+            ld a,$stroke_tile
+            ld [p_tile],a
+            call read_picture
+            ; Past line 84 (packed 6-enemy ambush), draw only the 2 firm core sprites so logic stays <= 128 lines
+            call lines_gone
+            cp 84
+            jp c,.es_full
+            ld a,b
+            cp 3
+            jp c,.es_full
+            ld b,2
+        .es_full:
+            call picture_from
+            clr kick_left
+            or a
+            ret
+
+        ; Shift feet_x by signed B along cut_face
+        .lean:
+            ld a,[cut_face]
+            or a
+            ld a,b
+            jp z,.lean_add
+            cpl
+            inc a
+        .lean_add:
+            ld hl,feet_x
+            add [hl]
+            ld [hl],a
+            ret
+
+        ; ---- DRAW HELD SPEAR (level I..VII in HAND + PALM!) ----
+        .draw_held:
+            ld a,[forge_age]
+            cp 128
+            jp nc,.no_gun
+            ld a,[arm_flash]
+            or a
+            jp z,.no_flash
+            ld a,[frame]
+            and 4
+            jp nz,.no_flash
+            ld a,2
+            ld [p_paint],a
+        .no_flash:
+            ld a,[body+14]
+            call face_by
+            ; Does this hero pose hold a blade in HAND (body[10] != 255)?
+            ld a,[body+10]
+            cp 255
+            jp z,.chk_palm_gun
+            ; Map body[10] (0..14) -> pose 0..4
+            cp 15
+            jp c,.map_ok
+            ld a,9
+        .map_ok:
+            get spear_held_map
+            ; If upright (0), animate up0/up1 on frame & 8 for Lv III+
+            or a
+            jp nz,.pose_ok
+            ld a,[frame]
+            and 8
+            ld a,0
+            jp z,.pose_ok
+            ld a,1
+        .pose_ok:
+            ; Row base = level * 10 + pose * 2
+            add a
+            ld b,a
+            call spear_level
+            ld c,a
+            add a
+            add a
+            add c
+            add a
+            add b
+            push af
+            ; Attach at hero hand (body[8], body[9])
+            ld a,[body+8]
+            ld d,a
+            ld a,[body+9]
+            ld e,a
+            call attach
+            pop af
+            push af
+            ; Part A (<= 3 sprites) -> HAND slot (200..205)
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,spear_rows
+            add hl,de
+            ld bc,pictures+${HAND * 6}
+            ld a,$hand_tile
+            ld [p_tile],a
+            call show_picture
+            pop af
+            ; If a gun is in PALM (body[13] != 255), return Carry so draw_held draws the gun!
+            ld b,a
+            ld a,[body+13]
+            cp 255
+            jp nz,.want_gun
+            ; Past line 86 (packed 6-enemy ambush), skip optional PALM decorative part to protect frame budget
+            call lines_gone
+            cp 86
+            jp nc,.no_gun
+            ; Part B (<= 3 sprites) -> PALM slot (206..211)
+            ld a,b
+            inc a
+            ld l,a
+            ld h,0
+            add hl,hl
+            add hl,hl
+            add hl,hl
+            ld de,spear_rows
+            add hl,de
+            ; Check sprite count (byte 3 of row) before drawing
+            push hl
+            inc hl
+            inc hl
+            inc hl
+            ld a,[hl]
+            pop hl
+            or a
+            jp z,.no_gun
+            ld bc,pictures+${PALM * 6}
+            ld a,$palm_tile
+            ld [p_tile],a
+            call show_picture
+        .no_gun:
+            or a
+            ret
+        .chk_palm_gun:
+            ld a,[body+13]
+            cp 255
+            jp z,.no_gun
+        .want_gun:
+            scf
+            ret
+
+        ; ---- FLOOR BURNING LINE & WALL EXPLOSION (called from match_floor when blade == MATCH) ----
+        spear_floor:
+            call spear_own
+            ; 1. FUSE planted flames stay intact!
+            ld a,[fuse_one]
+            ld hl,fuse_two
+            or [hl]
+            jp z,spear_floor_2
+    ")
+    pepper.knight.call_far(mut p, "smith_flames")
+    code(mut p, "
+        spear_floor_2:
+            ; 2. Advance floor fire timer & reach when not frozen
+            ld a,[frozen]
+            or a
+            jp nz,.draw_fire
+            ld a,[fire_age]
+            or a
+            jp z,.draw_boom
+            cp $STRUCK
+            jp nz,.age_up
+            ld a,1
+            ld [fire_age],a
+            jp .draw_boom
+        .age_up:
+            inc a
+            ld b,a
+            ; Level-scaled duration: Lv I-II = 32, Lv III-IV = 40, Lv V-VII = 46
+            call spear_level
+            cp 2
+            ld c,32
+            jp c,.dur_ok
+            cp 4
+            ld c,40
+            jp c,.dur_ok
+            ld c,46
+        .dur_ok:
+            ld a,b
+            cp c
+            jp c,.keep_age
+            xor a
+        .keep_age:
+            ld [fire_age],a
+            bit 0,a
+            call nz,.extend_fire
+        .draw_fire:
+            ld a,[fire_age]
+            or a
+            jp z,.draw_boom
+            ; Draw floor flames! Yield past line 78 (packed 6-enemy ambush) so logic stays <= 128 lines
+            call lines_gone
+            cp 78
+            jp nc,.draw_boom
+            ld a,[fire_run]
+            ld d,a
+            and 15
+            jp z,.draw_boom
+            ld e,a                ; E = flame count
+            ld a,[fire_x]
+            ld b,a
+            ld a,[fire_y]
+            add 2
+            ld c,a
+            call spear_level
+            ld h,a                ; H = level 0..6
+        .fl_loop:
+            ld a,[oam_i]
+            cp 148
+            jp nc,.draw_boom
+            push bc
+            push de
+            push hl
+            ; Pick flame tile: taller/brighter at Lv III+!
+            ld a,[frame]
+            rrc a
+            add e
+            and 1
+            add a
+            ld l,a
+            ld a,[fire_age]
+            cp 24
+            jp nc,.fl_dying
+            ld a,h
+            cp 2
+            ld a,l
+            jp c,.fl_low
+            add $FLAMES           ; tall bright flames (118, 120)
+            jp .fl_put
+        .fl_low:
+            add ${FLAMES + 4}     ; smaller flames (122, 124) at Lv I-II
+            jp .fl_put
+        .fl_dying:
+            ld a,${FLAMES + 8}    ; embers (126)
+        .fl_put:
+            ld d,a
+            ld e,$BLAZE
+            push bc
+            call to_screen
+            call dot
+            pop bc
+            ; At Lv V+, add a second taller tongue above alternate flames if OAM has plenty of room!
+            pop hl
+            push hl
+            ld a,h
+            cp 4
+            jp c,.fl_next
+            ld a,[oam_i]
+            cp 132
+            jp nc,.fl_next
+            ld a,[fire_age]
+            cp 22
+            jp nc,.fl_next
+            ld a,b
+            and 8
+            jp z,.fl_next
+            ld a,c
+            sub 8
+            ld c,a
+            ld a,[frame]
+            and 2
+            add ${FLAMES + 4}
+            ld d,a
+            ld e,$BLAZE
+            call to_screen
+            call dot
+        .fl_next:
+            pop hl
+            pop de
+            pop bc
+            ; Step X by +8 or -8 along fire direction
+            bit 7,d
+            ld a,b
+            jp nz,.fl_dec
+            add 8
+            jp c,.draw_boom
+            ld b,a
+            jp .fl_cnt
+        .fl_dec:
+            sub 8
+            jp c,.draw_boom
+            ld b,a
+        .fl_cnt:
+            dec e
+            jp nz,.fl_loop
+
+        .draw_boom:
+            ; 3. Level V+ wall explosion visual (sp_boss bits 5..7)
+            ld a,[sp_boss]
+            and 0xE0
+            ret z
+            swap a
+            rrc a
+            and 7
+            ld e,a                ; E = 7..1
+            call lines_gone
+            cp 108
+            ret nc
+            ld a,[oam_i]
+            cp 144
+            ret nc
+            ; Expanding ring of 3 flame puffs around (sp_bx, sp_by)
+            ld a,8
+            sub e
+            add a
+            ld h,a                ; radius = 2..14 px
+            ; Upper puff
+            ld a,[sp_bx]
+            sub 4
+            ld b,a
+            ld a,[sp_by]
+            sub h
+            ld c,a
+            ld a,[frame]
+            and 2
+            add $FLAMES
+            ld d,a
+            ld e,$BLAZE
+            push hl
+            call to_screen
+            call dot
+            pop hl
+            ; Side puff 1
+            ld a,[sp_bx]
+            sub h
+            ld b,a
+            ld a,[sp_by]
+            ld c,a
+            ld a,${FLAMES + 4}
+            ld d,a
+            ld e,$BLAZE
+            push hl
+            call to_screen
+            call dot
+            pop hl
+            ; Side puff 2
+            ld a,[sp_bx]
+            add h
+            ld b,a
+            ld a,[sp_by]
+            sub 6
+            ld c,a
+            ld a,${FLAMES + 4}
+            ld d,a
+            ld e,$BLAZE
+            call to_screen
+            jp dot
+
+        ; Extend floor fire line along floor (up to 7 flames Lv I-II, 9 Lv III-IV, 10 Lv V-VII)
+        .extend_fire:
+            call spear_level
+            cp 2
+            ld b,7
+            jp c,.ef_cap
+            cp 4
+            ld b,9
+            jp c,.ef_cap
+            ld b,10
+        .ef_cap:
+            ld a,[fire_run]
+            ld c,a
+            and 31
+            cp b
+            ret nc
+            ; Multiply count by 8 -> pixel offset in B
+            add a
+            add a
+            add a
+            ld b,a
+            ; If laying behind dash (TRAIL bit 5), don't get ahead of hero
+            bit 5,c
+            jp z,.ef_pos
+            ld a,[dash_time]
+            or a
+            jp z,.ef_stop
+            bit 7,c
+            ld a,[px]
+            ld hl,fire_x
+            jp nz,.ef_dl
+            sub [hl]
+            jp .ef_dc
+        .ef_dl:
+            cpl
+            add [hl]
+            sub 7
+        .ef_dc:
+            cp b
+            ret c
+        .ef_pos:
+            bit 7,c
+            ld a,[fire_x]
+            jp nz,.ef_l
+            add b
+            jp c,.ef_stop
+            jp .ef_probe
+        .ef_l:
+            sub b
+            jp c,.ef_stop
+        .ef_probe:
+            add 4
+            ld [qx],a
+            ld a,[fire_y]
+            add 8
+            call probe_row
+            cp $SOLID
+            jp nc,.ef_stop
+            ld a,[fire_y]
+            add 16
+            call probe_row
+            cp $LEDGE
+            jp z,.ef_grow
+            cp $SOLID
+            jp c,.ef_stop
+        .ef_grow:
+            ld hl,fire_run
+            inc [hl]
+            ret
+        .ef_stop:
+            ld hl,fire_run
+            ld a,[hl]
+            or 16
+            ld [hl],a
+            and 15
+            ret nz
+            ld [fire_age],a
+            ret
+    ")
+}
+
+// ---- generated by work/weapons/spear_art.py ----
+
+const UI_ICON_NORM_HEX: str = """
+    00000000000000000000010000000100030106030D061A0C34186830D0606000
+    02000F023E0C5A3CB478E4B8E85090E060808000000000000000000000000000
+    """
+const UI_ICON_WHITE_HEX: str = """
+    00000000000000000000010000000100030107030F061E0C3C187830F0606000
+    02000F023E0C7E3CFC78FCB8F850F0E0E0808000000000000000000000000000
+    """
+const UI_SLOT_MASK_HEX: str = """
+    000000040000005D000005F400001BE400006F900001DE90000076400001E900
+    00079400001E40000079000001E40000079000001E4000007900000014000000
+    """
+const UI_RACK_MASK_HEX: str = """
+    00000000000000000000000000000000000000040000005D000005F400001BE4
+    00006F900001DE90000076400001E90000079400001E40000079000001E40000
+    079000001E400000790000001400000000000000000000000000000000000000
+    """
+const UI_BIG_MASK_HEX: str = """
+    00000000000000000000000000000010000000000000007400000000000015D0
+    0000000000007F40000000000001FE40000000000007FA4000000000015FE900
+    0000000007FFA400000000401FFE9000000001D47FFA4000000001BDFFEA4000
+    0000006BFFAA400000000056BEA9000000000197FAA400000000017DEE900000
+    00000657AE4000000000191E979000000000047957900000000001E475E40000
+    000007919050000000001E464000000000007919000000000001E40400000000
+    0007900000000000001E400000000000007900000000000005E4000000000000
+    1B900000000000001E4000000000000005000000000000000000000000000000
+    """
+
+const HELD_TILES_HEX: str = """
+    200070207020683068306830E478E478E478E478E478E478E47868306830683080C080C0000000000000000000000000
+    000000000000000000000000000080C0D060D060D060D060D060D060D060D060D060D060D060D060D060000000000000
+    80C0000000000000000000000000000000000000000000000000000000000000200070207020683068306830E478E478
+    E478E478E478E478E47868306830683080C080C0000000000000000000000000000000000000000000000000000080C0
+    D060D060D060D060D060D060D060D060D060D060D060D060D06000000000000080C00000000000000000000000000000
+    000000000000000000000000000000008000FC80FEFC0CF0708080000000000000000000000000000000000000000000
+    3F00FF3FFFFF00FFC03F3F000000000000000000000000000000000000000000C0C000C0000000000000000000000000
+    00000000000000000000000000000000F900F9F900F9F900000000000000000000000000000000000000000000000000
+    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000C0C000C0000000000000000000000000
+    0000000000000000000000000000000003007F03FF7F601F1C0303000000000000000000000000000000000000000000
+    F800FFF8FFFF00FF07F8F8000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    000000000000000000000000000000003E003E3E003E3E00000000000000000000000000000000000000000000000000
+    C0C000C000000000000000000000000000000000000000000000000000000000C0C000C0000000000000000000000000
+    00000000000000000000000000000000583058309C789C789C789C789C789C789C785830583058303810381010000000
+    40C0000000000000000000000000000000000000000000000000000000000000B060B060B060B060B060B060B060B060
+    B060B060B060B060B06000000000B06040C040C0000000000000000000000000000000000000000000000000000040C0
+    08001C081C081A0C1A0C1A0C1A0C391E391E391E391E391E783F783FFB4CFB4C80008000408040808000000000000000
+    00000000000000000000000000000000B418000000003418341834183418341834183418341834183418341834183418
+    000000000000000000000000000000000000000000000000000000000000000080C080C0000000000000000000000000
+    000000000000000000000000000080C080C0000000000000000000000000000000000000000000000000000000000000
+    08001C081C081A0C1A0C1A0C1A0C391E391E391E391E391E783F783FFB4CFB4C80008000408040808000000000000000
+    00000000000000000000000000000000B418000000003418341834183418341834183418341834183418341834183418
+    000000000000000000000000000000000000000000000000000000000000000080C080C0000000000000000000000000
+    000000000000000000000000000080C080C0000000000000000000000000000000000000000000000000000000000000
+    8000FE80FFFE06F8788080000000000000000000000000000000000000000000C000F0C0FF30FF3FFFFF00FFC03FCF30
+    30C0C000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
+    01000000F900F9F900F9F9000000010000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    00000000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
+    03000F03FF0CFFFCFFFF00FF03FCF30C0C030300000000000000000000000000800000009F009F9F009F9F0000008000
+    0000000000000000000000000000000001007F01FF7F601F1E0101000000000000000000000000000000000000000000
+    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000C0C000C0000000000000000000000000
+    00000000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
+    B74CB74C473F473F271E271E271E271E271E160C160C160C160C0E040E040400C080C080800080000000000000000000
+    000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000
+    40C00000000000000000000000000000000000000000000000000000000000002C182C182C182C182C182C182C182C18
+    2C182C182C182C182C1800000000AC1840C040C0000000000000000000000000000000000000000000000000000040C0
+    8080808080C080C080C080C080C080C080C080C080C080C080C080C00000000009001809180918091809180918093819
+    38197D367D362426C04000000D060D068000800080008000800080004080408020C020C0204010202000000000000000
+    59111C2785660040C000840604060000000000000000000000000000000000008080C080408080400040600020000000
+    00000000000000000000000000000000D060D060D060D060D060D060D060D060D060D060D06060000000000000000000
+    8080808080C080C080C080C080C080C080C080C080C080C080C080C00000000009001809180918091809180918093819
+    38197D367D366426C040400004060C068000800080008000800080004080408020C020C0204050202000000000000000
+    4466B65CB25C6086C40292189218020000000000000000000000000000000000D060D060D060D060D060D060D060D060
+    D060D060D06060000000000000000000F800FCF80000000004F8F8000000000000000000000000000000000000000000
+    FFFF00FF00000000000000000000000000000000000000000000000000000000400058403E381F1E1F07383800381807
+    011E0638B840400000000000000000008000208000C060206000C7C700C7A06060E0C000000000000000000000000000
+    0606030300000000F300FFFF0CFFF300010107070C0C000000000000000000007F00FF7F807F7F000000000000000000
+    0000000000000000000000000000000009016B0BF070E0E0E38073730073638002E28373740808000000000000000000
+    80800000000000003F00FFFFC0FF3F0000008080C0C00000000000000000000001000401000306040600E3E300E30506
+    0607030000000000000000000000000001007F01FF7F00000000807F7E01010000000000000000000000000000000000
+    F800FCF804F8F800000000000000000000000000000000000000000000000000FFFF00FF000000000000000000000000
+    0000000000000000000000000000000040C040C040C040C040C040404040000000000000000000000000000000000000
+    30204040E0C0E0C0C080C08080008000800080008000800000000000000000004000804042264B364B36211921191109
+    1109110911091109110909000000000020006000004020C0008040000000000000000000000000000000000000000000
+    840CC40C00402040542C673C333100000000040C040C040C040C040C040C040C6000B060B060B060B060B060B060B060
+    B060B060B060B06000000000B060B0608080808080C080C080C080C080C080C080C080C080C080C080C080C000000000
+    0900180918091809180938193819783978397D26FC5FDC5F181938203D262D0680008000800080004080408020C020C0
+    A04050A010A0208020402040000000002020442685460040C00084060406000000000000000000000000000000000000
+    4000400000808000004060002000000000000000000000000000000000000000D060D060D060D060D060D060D060D060
+    D060D060D060600000000000000000008080808080C080C080C080C080C080C080C080C080C080C080C080C000000000
+    0900180918091809180938193819783978397D26FC5FDC5F5819602064260C0680008000800080004080408020C020C0
+    A04050A050A06080204020404000000000809018325C6006C40292189218020000000000000000000000000000000000
+    D060D060D060D060D060D060D060D060D060D060D060600000000000000000008000F880FCF80000000004F878808000
+    00000000000000000000000000000000FFFF00FF00000000000000000000000000000000000000000000000000000000
+    30003E309F8EFF77FF773838003808770877118ECE303000000000000000000080004080206000000000C7C700C78000
+    008060000000000000000000000000000606030303010100F300FFFF0CFFF300010106070D0C00000000000000000000
+    7F00FF7F807F7F000000000000000000000000000000000000000000000000003101F333E7C6FEB8FFB87373007343B8
+    42BA21C7CE303000000000000000000080800000000000003F00FFFFC0FF3F0000008080C0C000000000000000000000
+    01000201040600000000E3E300E3010000010600000000000000000000000000010007017F07FF7F00000000807F7807
+    06010100000000000000000000000000F800FCF804F8F800000000000000000000000000000000000000000000000000
+    FFFF00FF0000000000000000000000000000000000000000000000000000000040C040C040C040C040C0404040400000
+    000000000000000000000000000000000B064B2641204119835FA35F5B26413941392119211911091109110911090900
+    4000C040C0408080B0A0F0A0E040E0C0E0C0C080C0808000800080008000000020006000004020404080808000000000
+    00000000000000000000000000000000840CC40C00402000142C440C400000000000040C040C040C040C040C040C040C
+    6000B060B060B060B060B060B060B060B060B060B060B06000000000000000001000381038103810341874387638713E
+    713EF27CF27C713E713EF27CF27C723C000000000000000000000000000000000000000080000080408080C0C0804080
+    2D16563077392C775D26A740A6400D468D068600000000000000000000000000000000000000000000000000A040A040
+    00402000200020000000000000000000900000000000000080009000000000009000D060D060D060D060D060D0609000
+    6000D060D06060000000000000000000000000000000000000000000000000001000381038103810341874387638713E
+    713EF27CF27C713E713EF27CF27C723CB65858C25CE654FEF45E3AC45D82759A359A9802800282000200020000000000
+    900000000000000000008000000000009000D060D060D060D060D060D060900080008000800000000000000000000000
+    0000000000000C001A0C1A0C0C0000000000000000000000000000000000000000000000000000000000000000000000
+    6000FE60FFFEFFFF00FF07F8649898000000000000000000000000000000000080000000000080000000000000000000
+    000000000000000000000000000000006080D6E06FF69F4FFF9F609F50CF9EE141800000000000000000000000000000
+    E600C0C000C0E4000000000000000000000000000000000000000000000000003600010E0601010019003F1926191B00
+    0D03031CEC00000000000000000000006F60FFFFF0FF6F60000000000000000000000000000000000000000000000000
+    6C008070608080009800FC986498D800B0C0C03837000000000000000000000006016B07F66FF9F2FFF906F90AF37987
+    8201000000000000000000000000000006007F06FF7FFFFF00FFE01F2619190000000000000000000000000000000000
+    8C00000000008400000000000000000000000000000000000000000000000000FE007F7F017FFE000000000000000000
+    00000000000000000000000000000000C0C0E0E0E0E0C0C0000000000000000000000000000000000000000000000000
+    E040E040E04040000000000000000000000000000000000000000000000000004DFBBB671A436D1A4E3C4F3E4F3E8E7C
+    8E7C4F3E4F3E8E7C8E7C6E1C2E1C2C180040400040000000000000000000000000000000000000000000000000000000
+    200020000040A040A040408000000000000000000000000000000000000000009000B060B060B060B060B060B0609000
+    000000009000100000000000000090000C00160C160C0C000000000000000000800080008C00164CB64CAC405C20772C
+    4000E040E040D060D060D060D060C8F0C8F0C8F0C8F0C8F0C4F8C4F8C2FCD26C10001000100010001000301030107030
+    70307620F779EC775D26A740A6400D46000000000000000000000000000000000000A04050A090E0E0804080A040A040
+    900000000000000080009000000000009000D060D060D060D060D060900000008D068600000000000000000000000600
+    0D061C0F1C0F1C0F0D060D060E0400000040200020002000000000000000000000008000800080000000000000000000
+    4000E040E040D060D060D060D060C8F0C8F0C8F0C8F0C8F0C4F8C4F8C2FCD26C10001000100010001000301030107030
+    70307620D779D57F7D174E3157205D26000000000000000000000000000000000000A04050A050A02080800040804080
+    900000000000000000008000000000009000D060D060D060D060D06090000000359A9802800282000200020000001800
+    3418723C723C723C34183418381000000000000000000000000000000000000000000000000000000000000000000000
+    FC00FEFC0CF0F0000000000000000000000000000000000000000000000000008000E080FFE0FFFFFFFF00FF00FF1FE0
+    608080000000000000000000000000008000E080E0E0E0A02080E020C020A08040A08060608080000000000000000000
+    D0D0F0F0F0F03030F430F0F0F0F0F470F0F0F0F0B0B010100000000000000000010100000000FD01F9F901F9FD010101
+    010101010000000000000000000000000E007F0EFF7F403F310E0E000000000000000000000000000000000000000000
+    2C2C3E3E3C3C3030BE323E3E3E3EBE3A3E3E3E3E3636202000000000000000002000E020E0E0E0A08020E0806080A020
+    40A020C0C0202000000000000000000001000701FF07FFFFFFFF00FF00FFF80706010100000000000000000000000000
+    7000FE70FFFE02FC8C7070000000000000000000000000000000000000000000FC007C7C007CFC000000000000000000
+    000000000000000000000000000000007E00FE7E601E1E00000000000000000000000000000000000000000000000000
+    B060B060B060B0607020702020000000000000000000000000000000000000005B2656202E107B16937EAE5956204B36
+    433F231F231F130F130F130F130F130F002050205020A04070E0F0E0E040E0C0E0C0C080C08080008000800080008000
+    9000B060B060B060B060B060900000000000900010000000000000009000000080008000800000000000000000000000
+    0000000010001000000000000000000004000E04160C160C261E261E261E160C0C00000000000000800080008C00164C
+    08001C081C081C081A0C1A04311E311E3916703F703F7837703F703FF877F07F00000000000000000000000000000000
+    100010001000100010000810081024D80000649864985AE46AF42AF4D52252A068906890801088104880488088000000
+    3F1B3F193F19752F6B3D7F29F5486B112B11031121002100230103010100000080000000000000009000900000000000
+    9000B0409000000000000000000000006000D060D0606000000000000000000000000000000000000000000000000000
+    100038103810381034182418722C623C623CF16EE17EE17EF16EE17EE0FFF0EF100010003F1B3F193D18752F752F752F
+    EB445508170917090108000809000B0100000000020D06090A01050E040E040E0E040A04050A050A0D0205020802040A
+    80008000408040804080A040A040A0405020200000000000000000000000000090000000000000000000800000000000
+    8000A0409000000000009000B0409000B6181A0002001800341818000000000000000000000000000000000000000000
+    F800FC7838C0C000000000000000000000000000000000000000000000000000F800FFF8FFFF24DB00FF00FF07F8F800
+    00000000000000000000000000000000E000FCE0BF5CDFFFBF63DF27FDFE00FF78E7DCE320DFE31C1CE0E00000000000
+    C40000000000C000000000000000000000000000000000000000000000000000010003017700010E06010100CE00FFCE
+    31CECF000C03033CEC000100020101001C6000FC08F41C60000000000004000000000000000000000000000000000000
+    02001F02FF1CF6E9EDFEF618ED90FFFD02FD7B9CEC1F13EC1CE0E21C1D020200B80000C080000000CC00FCCC30CCCC00
+    C00000F0DC000000000000000000000003007F03FF7FFFFF926D00FF00FF807F7C030300000000000000000000000000
+    03007F03FC7B700F0C03030000000000000000000000000000000000000000008C00000000000C000000000000000000
+    00000000000000000000000000000000E01800FC40BCE018000000000080000000000000000000000000000000000000
+    E040E040E0404000000000000000000000000000000000000000000000000000B54F4D334D334937201F211E100F100F
+    110E100F100F090608070807050205032E747C187C187C58787078707060706070607060706060406040604040004000
+    9000D0209000000000009000900000000000000010000000000000000000000001000201020101000000110012011201
+    11080108160916094A05AB44542F562F8000C080C080800000008000C080C48084008400C088D488D688AF12FE94D6BC
+    """
+
+const STROKE_TILES_HEX: str = """
+    8000FC80FEFC0CF07080800000000000000000000000000000000000000000003F00FF3FFFFF00FFC03F3F0000000000
+    00000000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
+    F900F9F900F9F900000000000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    00000000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
+    8000FC80FEFC0CF07080800000000000000000000000000000000000000000003F00FF3FFFFF00FFC03F3F0000000000
+    00000000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
+    F900F9F900F9F900000000000000000000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    00000000000000000000000000000000A010B0B080300000000000000000000000000000000000000000000000000000
+    8100401B010000000000000000000000000000000000000000000000000000008000FC80FEFC0CF07080800000000000
+    000000000000000000000000000000003F00FF3FFFFF00FFC03F3F000000000000000000000000000000000000000000
+    C0C000C000000000000000000000000000000000000000000000000000000000F900F9F900F9F9000000000000000000
+    00000000000000000000000000000000FF00FFFF00FFFF00000000000000000000000000000000000000000000000000
+    0803BB0B38B3B000000000000000000000000000000000000000000000000000D0080005000000000000000000000000
+    000000000000000000000000000000008000FC80FEFC0CF0708080000000000000000000000000000000000000000000
+    3F00FF3FFFFF00FFC03F3F000000000000000000000000000000000000000000C0C000C0000000000000000000000000
+    00000000000000000000000000000000F900F9F900F9F900000000000000000000000000000000000000000000000000
+    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000B8023BBBB80300010000000000000000
+    000000000000000000000000000000008000500D00000000000000000000000000000000000000000000000000000000
+    200070207020683068306830E478E478E478E478E478E478E47868306830683040604060000000000000000000000000
+    000000000000000000000000000040E0D060D060D060D060D060D060D060D060D060D060D060D060D060000000000000
+    40E040E000400040004040004000400000000000000000000000000000000000583058309C789C789C789C789C789C78
+    9C78583058305830381038101000000040C040C000000000000000000000000000000000000000000000000000000000
+    B060B060B060B060B060B060B060B060B060B060B060B060B06000000000B06040004000400000400040004040E040E0
+    40E000000000000000000000000000008000FE80FFFE06F8788080000000000000000000000000000000000000000000
+    C000F0C0FF30FF3FFFFF00FFC03FCF3030C0C000000000000000000000000000C0C000C0000000000000000000000000
+    0000000000000000000000000000000001000000F900F9F900F9F9000000010000000000000000000000000000000000
+    FF00FFFF00FFFF00000000000000000000000000000000000000000000000000C0C000C0000000000000000000000000
+    000000000000000000000000000000008000FE80FFFE06F8788080000000000000000000000000000000000000000000
+    C000F0C0FF30FF3FFFFF00FFC03FCF3030C0C000000000000000000000000000C0C000C0000000000000000000000000
+    0000000000000000000000000000000001000000F900F9F900F9F9000000010000000000000000000000000000000000
+    FF00FFFF00FFFF000000000000000000000000000000000000000000000000004018D858C09880000000000000000000
+    00000000000000000000000000000000C100002D01000000000000000000000000000000000000000000000000000000
+    8000FE80FFFE06F8788080000000000000000000000000000000000000000000C000F0C0FF30FF3FFFFF00FFC03FCF30
+    30C0C000000000000000000000000000C0C000C000000000000000000000000000000000000000000000000000000000
+    01000000F900F9F900F9F9000000010000000000000000000000000000000000FF00FFFF00FFFF000000000000000000
+    0000000000000000000000000000000000C0C0C000C00000000000000000000000000000000000000000000000000000
+    0001350316B73402000000000000000000000000000000000000000000000000500B8000000000000000000000000000
+    000000000000000000000000000000008000FE80FFFE06F8788080000000000000000000000000000000000000000000
+    C000F0C0FF30FF3FFFFF00FFC03FCF3030C0C000000000000000000000000000C0C000C0000000000000000000000000
+    0000000000000000000000000000000001000000F900F9F900F9F9000000010000000000000000000000000000000000
+    FF00FFFF00FFFF000000000000000000000000000000000000000000000000000080C0C000C000400000000000000000
+    000000000000000000000000000000001403371714A32000000000000000000000000000000000000000000000000000
+    D000000B0000000000000000000000000000000000000000000000000000000008001C081C081A0C1A0C1A0C1A0C391E
+    391E391E391E391E783F783FFB4CFB4C8000800040804080800000000000000000000000000000000000000000000000
+    B41800000000341834183418341834183418341834183418341834183418341800000000000000000000000000000000
+    0000000000000000000000000000000040604060000000000000000000000000000000000000000000000000000040E0
+    40E040E000E00040004000404000400040000000000000000000000000000000B74CB74C473F473F271E271E271E271E
+    271E160C160C160C160C0E040E040400C080C08080008000000000000000000000000000000000000000000000000000
+    800000000000000000000000000000000000000000000000000000000000000040C040C0000000000000000000000000
+    000000000000000000000000000000002C182C182C182C182C182C182C182C182C182C182C182C182C1800000000AC18
+    40004000400000400040004000E040E040E040E0000000000000000000000000FEFE00F8000000000000000000000000
+    00000000000000000000000000000000F800FCF80000000004F8F8000000000000000000000000000000000000000000
+    FEFE00FE00000000000000000000000000000000000000000000000000000000400058403E381F1E1F07383800381807
+    011E0638B8404000000000000000000068002218000C06020600CCCC00CC0A06160E4C30C00000000000000000000000
+    F300F3F300F3F3000000000000000000000000000000000000000000000000007F00FF7F807F7F000000000000000000
+    00000000000000000000000000000000C0002000FFFF00FC2000C0000000000000000000000000000000000000000000
+    8000F8F80000000000F8800000000000000000000000000000000000000000000C000000FCFC00FC00000C0000000000
+    00000000000000000000000000000000400058403E381F1E1F07383800381807011E0638B84040000000000000000000
+    68002218000C06020600CCCC00CC0A06160E4C30C00000000000000000000000F300F3F300F3F3000000000000000000
+    000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000
+    7F00FF7F807F7F000000000000000000000000000000000000000000000000000028E02040E0C0000000000000000000
+    00000000000000000000000000000000B100000B01000000000000000000000000000000000000000000000000000000
+    80004000FEFE00F84000800000000000000000000000000000000000000000008000F8F80000000000F8800000000000
+    000000000000000000000000000000000E000000FEFE00FE00000E000000000000000000000000000000000000000000
+    400058403E381F1E1F07383800381807011E0638B8404000000000000000000068002218000C06020600CCCC00CC0A06
+    160E4C30C00000000000000000000000F300F3F300F3F300000000000000000000000000000000000000000000000000
+    7F00FF7F807F7F00000000000000000000000000000000000000000000000000002820E0C0E000C00000000000000000
+    00000000000000000000000000000000C00028C4CC2C2804000000000000000000000000000000000000000000000000
+    0803B0000000000000000000000000000000000000000000000000000000000080004000FEFE00F84000800000000000
+    000000000000000000000000000000008000F8F80000000000F880000000000000000000000000000000000000000000
+    0E000000FEFE00FE00000E0000000000000000000000000000000000000000004000F8403E381F1E1F07383800381807
+    011E4638B84040000000000000000000EC10320E1C02CCCC00CC261ECC32000000000000000000000000000000000000
+    F200F3F300F3F0000000000000000000000000000000000000000000000000007F00FF7F807F7F000000000000000000
+    0000000000000000000000000000000000E8E0E000E00000000000000000000000000000000000000000000000000000
+    0004EC0408ECE800000000000000000000000000000000000000000000000000B8020001000000000000000000000000
+    000000000000000000000000000000008080808080C080C080C080C080C080C080C080C080C080C080C080C000000000
+    0900180918091809180918091809381938197D367D362426C04000000D060D0680008000800080008000800040804080
+    20C020C020401020200000000000000059111C2785660040C00084060406000000000000000000000000000000000000
+    8080C08040808040004060002000000000000000000000000000000000000000D060D060D060D060D060D060D060D060
+    D060D060D06060000000000000000000008040E040E000E0004000400040400040004000000000000000000000000000
+    40C040C040C040C040C040C040C040C040C040C040404040000000000000000030204040E0C0E0C0C080C08080008000
+    800080008000800000000000000000004000804042264B364B3621192119110911091109110911091109090000000000
+    20006000004020C0008040000000000000000000000000000000000000000000840CC40C00402040542C673C33310000
+    0000040C040C000000000000000000006000B060B060B060B060B060B060B060B060B060B060B06000000000B060B060
+    40004000400000400040004000E040E040E00020000000000000000000000000FEFE00F8000000000000000000000000
+    000000000000000000000000000000008000F880FCF80000000004F87880800000000000000000000000000000000000
+    FEFE00FE0000000000000000000000000000000000000000000000000000000030003E309F8EFF77FF77383800380877
+    0877118ECE303000000000000000000068002418020600000000CCCC00CC080010084620C00000000000000000000000
+    03010100F300F3F300F3F30000000001010000000000000000000000000000007F00FF7F807F7F000000000000000000
+    00000000000000000000000000000000E0001000FFFF00FE1000E0000000000000000000000000000000000000000000
+    80008080F8F80000000000F800808000000000000000000000000000000000008080010000001F1F001F000001008000
+    0000000000000000000000000000000030003E309F8EFF77FF773838003808770877118ECE3030000000000000000000
+    68002418000400000000CCCC00CC080010084420C0000000000000000000000003010100F300F3F300F3F30000000001
+    01000000000000000000000000000000C000000000000000000000000000000000000000000000000000000000000000
+    7F00FF7F807F7F00000000000000000000000000000000000000000000000000000A883830B880300000000000000000
+    00000000000000000000000000000000D108000501000000000000000000000000000000000000000000000000000000
+    F0000800FFFF00FF0800F000000000000000000000000000000000000000000080008080F8F80000000000F800808000
+    00000000000000000000000000000000800040C0000000008F8F008F00000000C0000000000000000000000000000000
+    30003E309F8EFF77FF773838003808770877118ECE303000000000000000000068002018000000000000C8C800C80800
+    10084020C0000000000000000000000003010100F300F3F300F3F3000000000101000000000000000000000000000000
+    7F00FF7F807F7F00000000000000000000000000000000000000000000000000000504DCD8DC00D80000000000000000
+    00000000000000000000000000000000D80000DCDC040004000000000000000000000000000000000000000000000000
+    0001B40200000000000000000000000000000000000000000000000000000000F0000800FFFF00FF0800F00000000000
+    0000000000000000000000000000000080008080F8F80000000000F80080800000000000000000000000000000000000
+    8040000000008F8F008F000000000000000000000000000000000000000000003000FE309F8E7F777F77383800380877
+    0877718ECE3030000000000000000000700018040C0064640064100CE418000000000000000000000000000000000000
+    010001010000F200F3F300F3F0000000020101000000000000000000000000007F00FF7F807F7F000000000000000000
+    00000000000000000000000000000000005D5CDC80DC0080000000000000000000000000000000000000000000000000
+    80005884845C58040000000000000000000000000000000000000000000000001403A000000000000000000000000000
+    000000000000000000000000000000008080808080C080C080C080C080C080C080C080C080C080C080C080C000000000
+    0900180918091809180938193819783978397D26FC5FDC5F181938203D262D0680008000800080004080408020C020C0
+    A04050A010A0208020402040000000002020442685460040C00084060406000000000000000000000000000000000000
+    4000400000808000004060002000000000000000000000000000000000000000D060D060D060D060D060D060D060D060
+    D060D060D06060000000000000000000008040E040E000E000E000400040400040004000400000000000000000000000
+    40C040C040C040C040C040C040C040C040C040C040C0404040400000000000000B064B2641204119835FA35F5B264139
+    413921192119110911091109110909004000C040C0408080B0A0F0A0E040E0C0E0C0C080C08080008000800080000000
+    2000600000402040408080800000000000000000000000000000000000000000840CC40C00402000142C440C40000000
+    0000040C0000000000000000000000006000B060B060B060B060B060B060B060B060B060B060B0600000000000000000
+    40004000400040000040004000E000E040E040E0002000000000000000000000E000F0E0E00000000000000000000000
+    000000000000000000000000000000006000FE60FFFEFFFF00FF07F86498980000000000000000000000000000000000
+    6080D6E06FF69F4FFF9F609F50CF9EE141800000000000000000000000000000C4000000000084000000000000000000
+    000000000000000000000000000000003600010E0601010019003F1926191B000D03031CEC0000000000000000000000
+    FF007E7E007EFF000000000000000000000000000000000000000000000000006000F060906060000000000000000000
+    00000000000000000000000000000000E000F0E0E0000000000000000000000000000000000000000000000000000000
+    6000FE60FFFEFFFF00FF07F864989800000000000000000000000000000000006080D6E06FF69F4FFF9F609F50CF9EE1
+    41800000000000000000000000000000C400000000008400000000000000000000000000000000000000000000000000
+    3600010E0601010019003F1926191B000D03031CEC0000000000000000000000FF007E7E007EFF000000000000000000
+    0000000000000000000000000000000058006080F0609060600000000000000000000000000000000000000000000000
+    0004845C18DC80580000000000000000000000000000000000000000000000000200B106020101000000000000000000
+    00000000000000000000000000000000F000F8F070808000000000000000000000000000000000000000000000000000
+    3000FF30FFFFFFFF00FF03FC32CCCC0000000000000000000000000000000000B0406BF0B77BCF27FFCF30CFA867CFF0
+    A0400000000000000000000000000000C400000000008400000000000000000000000000000000000000000000000000
+    3600000E0600000018003E1826181A000C02021CEC0000000000000000000000FF007E7E007EFF000000000000000000
+    00000000000000000000000000000000400018C0E080F060906060000000000000000000000000000000000000000000
+    0001018786B730B60030000000000000000000000000000000000000000000001800401B994340838000000000000000
+    00000000000000000000000000000000800040002D000005050000000000000000000000000000000000000000000000
+    F000F8F0708080000000000000000000000000000000000000000000000000003000FF30FFFFFFFF00FF03FC32CCCC00
+    000000000000000000000000000000008B70F7FB8F67FFCF30CFE8E70FF0000000000000000000000000000000000000
+    84000000000004000000000000000000000000000000000000000000000000000700700F06010D001F0C130C0E01C13E
+    0E000000000000000000000000000000FF007E7E007EFF00000000000000000000000000000000000000000000000000
+    6080F060906060004218180000000000000000000000000000000000000000000006061711B7A0B100A0000000000000
+    00000000000000000000000000000000C00010C0C810100B090300030000000000000000000000000000000000000000
+    0100040101048C006000000000000000000000000000000000000000000000001000381038103810341874387638713E
+    713EF27CF27C713E713EF27CF27C723C000000000000000000000000000000000000000080000080408080C0C0804080
+    2D16563077392C775D26A740A6400D468D068600000000000000000000000000000000000000000000000000A040A040
+    00402000200020000000000000000000900000000000000080009000000000009000D060D060D060D060D060D0609000
+    6000D060D060608040E040E040E000E000E000400040400040004000400000004F3E4F3E8E7C8E7C4F3E4F3E8E7C8E7C
+    6E1C2E1C2C181C081C081C08080000000000000000000000000000000000000000000000000000000000000000000000
+    200020000040A040A040408080C0C08040808000000000000000000000000000800080008C00164CB64CAC405C20772C
+    267D5D330D21360D271E0000000000009000B060B060B060B060B060B060900000000000900010000000000000009000
+    200020002000200000200020007000702070207020706010B060B06060000000FC00FEFC0CF0F0000000000000000000
+    000000000000000000000000000000008000E080FFE0FFFFFFFF00FF00FF1FE060808000000000000000000000000000
+    C4000000000084000000000000000000000000000000000000000000000000006C001FEC6F1F170D9904FF996699B50C
+    DA3D34CBD30C0C000000000000000000FE007C7C007CFE00000000000000000000000000000000000000000000000000
+    03000000000000000100830182010100000000010E00000000000000000000000E007F0EFF7F403F310E0E0000000000
+    000000000000000000000000000000008000FE80FFFE06F8788080000000000000000000000000000000000000000000
+    C000F0C0FFF0FF7FFFFF00FF807F0FF030C0C000000000000000000000000000C4000000000084000000000000000000
+    00000000000000000000000000000000B6000F76370F0B06CC02FFCC33CCDA066D1E1AE5690606000000000000000000
+    FE007C7C007CFE0000000000000000000000000000000000000000000000000001000000000000008000C18041808000
+    00000000070000000000000000000000DE007E8EFE7E40BEF00E0E000000000000000000000000000000000000000000
+    01000001813716B78136000000000000000000000000000000000000000000000300500B830000000000000000000000
+    00000000000000000000000000000000F000FFF0FFFF00FF0FF0F0000000000000000000000000000000000000000000
+    C000F8C0FEF87FDE9F4FFF9F609F50CFA1DE46B838C0C0000000000000000000C4000000000084000000000000000000
+    000000000000000000000000000000003600010E0601010019003F1926191B000D03031CED0000000000000000000000
+    FE007C7C007CFE00000000000000000000000000000000000000000000000000E000F0E0F8F008F010E0E00000000000
+    000000000000000000000000000000000C00010C0F282FE7CCE303C00000000000000000000000000000000000000000
+    00C0C0E020EC0C2C000C0000000000000000000000000000000000000000000000030803100BA81010A0A00000000000
+    0000000000000000000000000000000050008D0004010500000000000000000000000000000000000000000000000000
+    F000FFF0FFFF00FF0FF0F0000000000000000000000000000000000000000000C000F8C03EF8FFDE1FCFFF9F609FD0CF
+    21DEC63838C0C00000000000000000008400000000000400000000000000000000000000000000000000000000000000
+    0F00E11E0D031B003F1926191D03827D1C000100000000000000000000000000FE007C7C007CFE000000000000000000
+    00000000000000000000000000000000E000F0E0F8F008F010E0E3008000000000000000000000000000000000000000
+    08C0C7E82FE7042B0B04040101000000000000000000000000000000000000000004042C28ECC0E800C0000000000000
+    000000000000000000000000000000003800803A38838003000100000000000000000000000000000000000000000000
+    810054010D0004000000000000000000000000000000000000000000000000004000E040E040D060D060D060D060C8F0
+    C8F0C8F0C8F0C8F0C4F8C4F8C2FCD26C1000100010001000100030103010703070307620F779EC775D26A740A6400D46
+    000000000000000000000000000000000000A04050A090E0E0804080A040A04090000000000000008000900000000000
+    9000D060D060D060D060D060900000008D0686000000000000000000000006000D061C0F1C0F1C0F0D060D160E04040A
+    004020002000200000000000000000000000800080008000000000000000000040E040E040E000E000E000E000400040
+    40004000400040000000000000000000B060B06070207020200000000000000000000000000000000000000000000000
+    2E107B16937EAE5956204B36433F231F231F130F130F130F130F130F0B060B065020A04070E0F0E0E040E0C0E0C0C080
+    C08080008000800080008000000000009000B060B060B060B060B0609000000000009000100000000000000090000000
+    160D160C271E271E271E160C0C00000000000000800080008C00164CB64CAC4000000000000000000000000000000000
+    0000000000000000100010000020502040004000400040000040004000E000E000E040E040E040E040A0E04000000000
+    E000F0E0E0000000000000000000000000000000000000000000000000000000E000FCE0FFFC936D00FF03FC1CE0E000
+    000000000000000000000000000000008000F080FC707FFCFF8F7F9FF4FB00FFE09F708F837C8C707080800000000000
+    800000000000000000000000000000000000000000000000000000000000000004000F04DF0306391B0706013B00FF3B
+    C43B3D03330F0CF3B30004030F000000E60000404000E600000000000000000000000000000000000000000000000000
+    01000000000000006300F7639463630000000000070000000000000000000000F800FC7838C0C0000000000000000000
+    00000000000000000000000000000000F800FFF8FFFF24DB00FF00FF07F8F80000000000000000000000000000000000
+    E000FCE0BF5CDFFFBF63DF27FDFE00FF78E7DCE320DFE31C1CE0E0000000000080000000000000000000000000000000
+    00000000000000000000000000000000010003017700010E06010100CE00FFCE31CECF000C03033CEC00010003000000
+    E60000404000E600000000000000000000000000000000000000000000000000B60018A0BD982598B800000000000100
+    00000000000000000000000000000000810000DB8B5B005B010000000000000000000000000000000000000000000000
+    0500200DC500000000000000000000000000000000000000000000000000000080000000000000000000000000000000
+    00000000000000000000000000000000E000FFE09F6F07F818E0E0000000000000000000000000000000000000000000
+    8000E080FFE0FF7FFFFFA4DB00FF00FF807F1FE060808000000000000000000080000000000000000000000000000000
+    0000000000000000000000000000000020007C20FF1C37CBDB3F370CDB04FFDF20DFEF1C9B7C649BBC23231C5C202000
+    E60000404000E60000000000000000000000000000000000000000000000000000500E50020BC00000C01900BF19A619
+    1900C10000073F02025A0050000000000002D0060A00000A0A1A5E38FE76F8F6EEF0C0A080000000D006000200000000
+    04000100000050000C5002DC05DE528F0D0302010100000001000400000000008000C000F00170073007000600000000
+    000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000
+    E000FFE02FDF07F818E0E00000000000000000000000000000000000000000008000E080FFE0FF7FFFFFC9B600FF00FF
+    807F1FE06080800000000000000000008400000000000400000000000000000000000000000000000000000000000000
+    20007C20BF9CFF2323DFDF3CA11CFF9D629DBD7C639C8403BCA3A39C5C2020000050035A3807010031007B314A313700
+    E01F07C8C21A00500000000000000000E70000424200E400000000000000000000000000000000000000000000000000
+    5006800200004820E278FCF8FEF4DAB484180802020000008002500600000000050000000000408013C00CD3035F441F
+    130C0C00000005000000000000000000000300079007F004F00060000000000000000000000000000000000000000000
+    08001C081C081C081A0C1A04311E311E3916703F703F7837703F703FF877F07F00000000000000000000000000000000
+    100010001000100010000810081024D83F1B3F193F19752F6B3D7F29F5486B112B110311210021002301030101000000
+    0000649864985AE46AF42AF4D52252A06890689080108810488048808800000080000000000000009000900000000000
+    9000B040900000000000000000000000300068B068B03040207020702070007000700070007000200020200020002000
+    000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000
+    000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000
+    936F413F433D211F211F231D211F211F130D110F110F0B040B060702070207023C183830383030203020302030203020
+    200020002000000000000000000000009000D02090000000000090009000000000000000100000000000000000000000
+    0100000011001201120111080108160916094A05AB44542F562F5A2726192619800000008000C080C48084008400C088
+    D488D688AF12FE94D6BCAEF4FC98FC9800700070007000702070207020706010B068B068000000000000000000000000
+    8000800080008000008000800000000000000000000000000000000000000000
+    """
+
+const HELD_META_HEX: str = """
+    000003600001800003E00001000103600103C00103200203800203E00201000303600303C00303200403800403E00403
+    400503A00503000603600603C00603200703800703E00702200803800803E00803400903A00903000A03600A03C00A03
+    200B03800B02C00B03200C03800C03E00C03400D03A00D03000E03600E03C00E03200F02600F03C00F03201003801003
+    E01003401103A01103001203601203C01203201303801303E01303401403A01403001503601503C01503201603801603
+    E01603401703A01703001803601803C01803
+    """
+const HELD_LISTS_HEX: str = """
+    E9FE0004F9000203FBFF040409000003E9FE0004F9000203FBFF040409000003FD100004FD080204FF050403FE000004
+    FEF80204FFF60403FDEA0004FDF20204FEFC0404FE020004FFFA0203FF09040308FD000406FF0203F8FE0404F6FF0003
+    E8FC0004F4040204F8FD0404F8040004F900020309000403E8FC0004F4040204F8FD0404F8040004F900020309000403
+    FD100004FB080204FF050403FC000004FEF80204FFF60403FBF10004FCF90204FDE90404FE010004FFFA0203FF090403
+    08FB0004080302040703040406FF0003F8FC0204F6FF0403E8000003EDFB0204EE030404F8FB0003F8030203FFFF0404
+    E8000003EDFB0204EE030404F8FD0003FFFF0204FD0D0004FF0D0203FA050404FA050003FAFD0204FEF50404FAF60004
+    FAFE0204FAF40403FCEE0004FE060204FFEC040311FF00030602020405FA04040203000301FB0203F5FE0404E8000003
+    EDFB0204EE030404F8FB0003F8030203FFFF0404E8000003EDFB0204EE030404F8FD0003FFFF0204FC0D0004FF0D0203
+    FA050404FA050003FAFD0204FEF50404FAF60004FAFE0204FAF40403FBEE0004FE060204FFEC040311FF000303FA0204
+    030204040203000301FB0203F5FE0404E7FD0003ED030203F7FB0403F7030003F8FF020407FF0403E7FD0003F7FD0203
+    F8FF0404FCFC000307FF0203FC0D0003FE070204FB050403FEFD0004FAFD0203FEF50404FAFC0003FBF40203FCEC0403
+    FEF90004FE010204FE09040415FF000305FC020305030403FF030003F8FE0204F5FB0403E5FF0003ECFB0203EC030403
+    F5FF0004FCFB0203FC030403E5FF0003ECFB0203EC030403F5FF0004FCFD0203FC030403FE100003FB080203FA050403
+    FA010004FBF90204FDF00403FAFA0004FAF90203FBF10403FD090003FE020204FEEA040310FE000300FA020300020403
+    F8FE0004F4020203F0FB0403E7FC0003E8010203F7010403F7F90003FDFF020407FF0403E7FD0003F5F90203F5FD0403
+    F5050003F9FF020405FD0403FE130003FC0B0203F9030403FEFD0004F8FB0203FEF50404F8F80003FA000203FBF00403
+    FDE80003FEFE0204FE06040415FF000305F9020305000403F8FE0004F5F80203F5000403
+    """
+const STROKE_META_HEX: str = """
+    00000603C0000704A00107048002070460030403E00304036004060320050704000608040007080400080603C0080603
+    80090703600A0A04A00B0A04E00C0A04200E0703000F0703E00F0703C0100A0400120A0440130A048014070360150703
+    401607032017090440180A0480190A04C01A0603801B0603401C0703201D0904401E0A04801F0A04C0200703A0210703
+    802207036023090480240A04C0250A040027080300280803
+    """
+const STROKE_LISTS_HEX: str = """
+    F1140004F10C0204F3090403F2040604F2FC0804F3FA0A03F0260004F01E0204F21B0403F1160604F10E0804F10A0A03
+    F2020C03020800040200020404FD040303F8060403F0080403E80A0304E00C03020800040200020404FD040303F80604
+    03F0080403E80A0304E00C03D0FE0004E0FF0203E2FF0404F0FF060306FD000403FF0203F6FE0404EDFF0603F1140004
+    EF0C0204F3090403F0040604F2FC0804F3FA0A03F0260004EE1E0204F21B0403EF160604F10E0804F1090A03F2010C03
+    020800040000020404FD040301F8060403F0080403EE0A0303E50C0304DD0E03020800040000020404FD040301F80604
+    03F0080403EE0A0303E50C0304DD0E03CFFC0004DB040204DFFD0404DF040604E0FF0803F0FF0A0306FB000406030204
+    0503040403FF0603F6FC0804ECFF0A03F3150003F1110204F30E0403EE090604EE050803F2010A04F2F90C04F0260003
+    F0230204F0200403ED1B0604ED170803F1130A04F00F0C03F10B0E04F1071003F2FE1203020900030205020402020403
+    FFFD0604FFF9080303F50A0403ED0C0403E90E0303E2100304D91203020900030205020402020403FFFD060401F90803
+    03F50A0403ED0C0403E90E0303E2100304D91203CF000003D4FB0204D5030404DFFB0603DF030803E6FF0A04F1FF0C03
+    0AFF00030402020403FA040400030603FFFB0803F3FE0A04EAFF0C03F3150003F0110204F30E0403EE090604EE050803
+    F0010A04F2F90C04F0250003EF230204EF1D0403ED1B0604ED170803EF130A04F00E0C03F10B0E04F1051003F2FD1203
+    020600030105020400FE0403FFFD0604FFF9080301F50A0403ED0C0403E60E0303DF100304D612030206000301050204
+    01FE0403FFFD060401F8080300F50A0403ED0C0403E60E0303DF100304D61203CF000003D4FB0204D5030404DFFB0603
+    DF030803E6FF0A04F1FF0C0309FF000301FA02040102040400030603FFFB0803F3FE0A04E9FF0C03F2190003F0110203
+    EF090403F2060604EE010803F2FC0A04F2F90C03F12B0003EF230203EE1B0403F1180604ED130803F10E0A04F00B0C03
+    F1040E03F1FB1003030C00030104020300FC040303FA0604FFF5080303F00A0401ED0C0303E40E0302DC100303D41203
+    030C00030104020301FC040303FA060400F4080303F00A0403ED0C0302E40E0302DC100302D41203CEFD0003D4030203
+    DEFB0403DE030603DFFF0804EEFF0A0308FC000308030203FD030403FBFB0603F6FE0804E8FE0A03F2140003EF0C0203
+    F2050404EE040603F2FC0804EEFC0A03F1F40C03F0250003EE1D0203F1170404ED150603F10E0804ED0D0A03F0060C03
+    F0FD0E03F1F5100302040003FFFC020303F90404FFF4060303F0080402EC0A0301E40C0303DD0E0302D4100303CC1203
+    02040003FFFC020303F9040400F4060303F0080402EC0A0302E40C0303DD0E0302D4100304CC1203D0FF0003D7FB0203
+    D7030403E0FF0604E7FB0803E7030A03F7FF0C0310FE000300FA020300020403F6FE0604F0FB0803F0020A03E2FF0C03
+    F2190003F0110203ED090403F2060604EC010803F2FC0A04EEF90C03F1290003EF210203EC190403F1180604EB110803
+    F10E0A04F0090C03F1010E03F1F910030410000302080203FF00040303FA0604FDF8080303F00A04FEF00C03FEE90E03
+    FEE0100302D812030410000302080203FF00040303F90604FDF80803FFF00A0303EF0C04FEE90E03FFE0100302D81203
+    CEFC0003CF010203DEF90403DE010603E4FF0804EEFE0A03EE010C03FE000E031600000306FA020306000403F6FE0604
+    F6F80803F6000A03ECFE0C03E6000E03
+    """
