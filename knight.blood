@@ -14210,6 +14210,8 @@ pub fn program() -> pepper.sm83.Asm {
     let spear_bg_lo_bank = spear_art_bank + 2
     let spear_bg_hi_bank = spear_art_bank + 3
     pepper.knight_spear.data(mut p, spear_art_bank, spear_code_bank, spear_bg_lo_bank, spear_bg_hi_bank)
+    let spear_bite_bank = next_bank(mut p)
+    pepper.knight_spear_bite.data(mut p, spear_bite_bank, spear_bite_bank + 1)
     p.bank(next_bank(mut p))
     pepper.knight_needles.data(mut p)
     p.bank(next_bank(mut p))

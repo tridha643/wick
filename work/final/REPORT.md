@@ -37,7 +37,7 @@ Hits per attempt count damaging events across wins and losses, before healing. R
 
 ## Campaigns
 
-Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `547b48071b9c49171529167f986230f667ea4164aa817a566f7b6e34be4d1e6d`. The tapes were recorded on the build before it (`fb1e3dc1…`) and all five replay to the end on this one.
+Blood 0.0.23, PyBoy 2.9.1 CGB. Wick SHA-256 `8cdbdf8c5b5e0feca14bf781f3850b5115fc2b3dc8166836371cd6c5c932c3b7`. The tapes were recorded two builds before it (`fb1e3dc1…`) and all five replay to the end on this one.
 
 | Tape | Blade | Night | Wait | Seed | Tries | Frames to Crossing |
 | --- | --- | --- | ---: | --- | ---: | ---: |
@@ -71,5 +71,9 @@ Accepted exceptions
 - Beside the Snuffer the hammer needs more sprites than the console has. No part of him is gone for more than two pictures, but they shimmer.
 - One part of the Thorn worm can be gone for three pictures while the worm is dying. The fight is over by then.
 - In the Shade's hall a cold Continue clears the last room's other exits and signs. The hall has one way on and doesn't use them.
+
+Video memory
+- PyBoy lets writes to video memory through after the blank. The console drops them, and so do SameBoy and Gambatte, so a picture that's whole in PyBoy can flicker everywhere else. The Match spear's did, from level III up. Anything new that paints in the blank should be looked at in one of those two as well.
+- On SameBoy, all 18 weapons at levels I, III, V and VII lose no write in 1,040 frames each. The Match spear beside each gun loses one in 16,200 frames, and the next frame puts it right.
 
 Repeated pictures during post-kill slow motion count once. A sprite with one or two columns on the screen doesn't count. Hit stop counts every frame.

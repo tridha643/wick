@@ -1970,7 +1970,8 @@ fn send(mut p: pepper.sm83.Asm) {
     code(mut p, "
         bow_send:
             ld a,[0xFF44]
-            cp 148
+            sub 144               ; the blank's last line calls itself 0
+            cp 3
             ret nc
             ld hl,bow_sheet
             ld a,[hl]
@@ -2085,7 +2086,11 @@ fn send(mut p: pepper.sm83.Asm) {
             ld a,[bow_sun]
             cp $RAY_THIN
             ret c
-            ld b,a
+            ; It thins on every frame from here on, so late in the blank the next one does.
+            ld a,[0xFF44]
+            sub 144
+            cp 7
+            ret nc
             ld a,[bow_way]
             cp $UP
             jp nc,bow_clear_tall
@@ -2196,6 +2201,13 @@ fn send(mut p: pepper.sm83.Asm) {
         .laid:
             ld a,[bow_done]
         .tiles:
+            ; What's laid after the blank is lost, so the rest of them wait a frame.
+            push af
+            ld a,[0xFF44]
+            sub 144
+            cp 9
+            jp nc,.late
+            pop af
             push bc
             ld c,a
             push hl
@@ -2263,6 +2275,10 @@ fn send(mut p: pepper.sm83.Asm) {
             dec [hl]
             pop hl
             jp nz,.tiles
+            ld [bow_done],a
+            ret
+        .late:
+            pop af
             ld [bow_done],a
             ret
         ; D = the colours of its near edge and middle, E = what turns them into the far edge's. Keeps A.

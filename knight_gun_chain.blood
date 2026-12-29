@@ -1417,7 +1417,8 @@ fn paint(mut p: pepper.sm83.Asm) {
     ; Restore from the live map, never a stale copy of a door or smoke edge.
     chain_paint:
         ld a,[0xFF44]
-        cp 147
+        sub 144               ; the blank's last line calls itself 0
+        cp 3
         ret nc
         clr wax_pass
         ld a,[wax_first]

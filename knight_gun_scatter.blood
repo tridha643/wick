@@ -2185,7 +2185,8 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             or a
             ret nz
             ld a,[0xFF44]
-            cp 149
+            sub 144               ; the blank's last line calls itself 0
+            cp 4
             ret nc
             ; Priority 1: load OBJ sprite sheet chunk (192 B/frame x 3 = 576 B -> 0.4 scanlines).
             ld hl,sc_sheet
@@ -2287,6 +2288,7 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             ld a,[sc_n_old]
             or a
             jp z,.rp_done
+        .rp_wait:
             ; More old cells remain -> keep OLD tiles in VRAM and continue restoring cleanly next VBlank!
             ld a,1
             ld [sc_restoring],a
@@ -2297,6 +2299,11 @@ fn emit_vblank(mut p: pepper.sm83.Asm) {
             ld [gun_left],a
             ret
         .rp_done:
+            ; What's painted after the blank is lost, so late in it the new fire waits a frame.
+            ld a,[0xFF44]
+            sub 144
+            cp 7
+            jp nc,.rp_wait
             xor a
             ld [sc_restoring],a
         .do_paint:

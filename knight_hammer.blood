@@ -1837,7 +1837,8 @@ fn exhaust(mut p: pepper.sm83.Asm) {
         ; In the blank: the next 44 cells at most, eight cycles each and once for the tiles and once for the colours.
         rocket_send:
             ld a,[0xFF44]
-            cp 149
+            sub 144               ; the blank's last line calls itself 0
+            cp 4
             ret nc
             ld a,[bgq_n]
             or a

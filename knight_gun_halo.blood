@@ -3875,7 +3875,8 @@ fn vblank_bg(mut p: pepper.sm83.Asm) {
         ; Writes Chain's exact vivid red (0x185C) into BG pal 6 AND OBJ pal 3 colour 1 (0x9A)!
         halo_vblank:
             ld a,[0xFF44]
-            cp 149
+            sub 144               ; the blank's last line calls itself 0
+            cp 4
             ret nc
             ld a,[halo_bg_due]
             ld b,a
@@ -3989,19 +3990,15 @@ fn vblank_bg(mut p: pepper.sm83.Asm) {
             ld [$HB_OPS_N],a
             ld hl,$HB_OPS
         .vb_lp:
-            ld e,[hl]
-            inc hl
-            ld d,[hl]
-            inc hl
-            ld b,[hl]
-            inc hl
             ld a,[hl+]
-            push af
-            ld a,b
+            ld e,a
+            ld a,[hl+]
+            ld d,a
+            ld a,[hl+]
             ld [de],a
             ld a,1
             ld [0xFF4F],a
-            pop af
+            ld a,[hl+]
             ld [de],a
             xor a
             ld [0xFF4F],a

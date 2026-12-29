@@ -1020,9 +1020,23 @@ fn show(mut p: pepper.sm83.Asm) {
 fn paint(mut p: pepper.sm83.Asm) {
     pepper.knight_run.code(mut p,"
         gat_send:
+            ; The Match spear is drawn with the same tiles. While it's still on the wall it comes off, and the stream waits a frame.
+            ld a,[sp_owner]
+            cp ${pepper.knight_spear.OWNER}
+            jp nz,gat_sends
+            ld a,[sp_by]
+            ld hl,sp_bx
+            or [hl]
+            and 7
+            jp z,gat_sends
+    ")
+    tail(mut p,"spear_vblank")
+    pepper.knight_run.code(mut p,"
+        gat_sends:
             clr gun_left
             ld a,[0xFF44]
-            cp 148
+            sub 144               ; the blank's last line calls itself 0
+            cp 4
             ret nc
             ld a,[send_rows]
             or a
